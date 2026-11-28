@@ -299,7 +299,7 @@ do_undo() {
   if [ "$cur" = "$SRC" ]; then note "nothing to do: $PLIST already runs $SRC"; return 0; fi
   set_plist_program "$SRC"
   note "updated: $PLIST runs $SRC; the copy stays at $COPY"
-  note "the daemon keeps running the copy until: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
+  note "the change takes effect at the reload: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
 }
 
 do_check() {

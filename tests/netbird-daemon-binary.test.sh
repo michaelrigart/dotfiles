@@ -353,7 +353,7 @@ rc_is 0 "undo exits 0"
 ok "undo restores the original's converted form" plx_same "$PLIST" "$R/snap/plist.orig"
 ok "the copy stays" same "$COPY" "$BREWBIN"
 has "service restart" "undo names the restart"
-has "until: sudo" "undo says the daemon keeps the copy until the reload"
+has "takes effect at the reload: sudo" "undo says the change takes effect at the reload"
 hasnt "next start" "undo does not say the old binary runs from the next start"
 logs_ok "undo"
 
@@ -435,27 +435,25 @@ ok "a blocking staged copy: plist untouched" plist_untouched
 ok "a blocking staged copy: no staged file left" nostage
 logs_ok "a blocking staged copy"
 
-echo "M. the argument parser (every case carries --check, so a regressed guard stays read-only)"
+echo "M. the argument parser (runs on the fixture PATH inside the root; the cases that name no mode carry --check)"
 fresh
-OUT=$("$S" --test-stage bad-copy --check 2>&1); RC=$?
-rc_is 2 "--test-stage without --test-root exits 2"
-OUT=$("$S" --check --test-root "$R" 2>&1); RC=$?
-rc_is 2 "--test-root after the mode exits 2"
-OUT=$("$S" --test-root "$R" --check --test-stage bad-copy 2>&1); RC=$?
-rc_is 2 "--test-stage after the mode exits 2"
-OUT=$("$S" --test-root "$R" --test-stage nope --check 2>&1); RC=$?
-rc_is 2 "an unknown stage exits 2"
-has "nope" "an unknown stage is named"
-OUT=$("$S" --test-root rel --check 2>&1); RC=$?
-rc_is 2 "a relative test root exits 2"
-OUT=$("$S" --test-root "$T/missing" --check 2>&1); RC=$?
-rc_is 2 "a missing test root exits 2"
-OUT=$("$S" --test-root / --check 2>&1); RC=$?
-rc_is 2 "a test root of / exits 2"
-OUT=$("$S" --test-root "$R" --bogus 2>&1); RC=$?
-rc_is 2 "an unknown option exits 2"
-OUT=$("$S" --test-root "$R" --check --undo 2>&1); RC=$?
-rc_is 2 "two modes exit 2"
+parse(){              # label, text the rejection must print, arguments
+  local label=$1 want=$2; shift 2
+  OUT=$(PATH="$R/brewbin:$PATH" "$S" "$@" 2>&1); RC=$?
+  rc_is 2 "$label: exits 2"
+  has "$want" "$label: prints '$want'"
+  hasnt "test mode:" "$label: never reached test mode"
+  hasnt "brew prefix" "$label: never reached the brew prefix guard"
+}
+parse "--test-stage without --test-root" "usage:" --test-stage bad-copy --check
+parse "--test-root after the mode" "usage:" --check --test-root "$R"
+parse "--test-stage after the mode" "usage:" --test-root "$R" --check --test-stage bad-copy
+parse "an unknown stage" "unknown test stage: nope" --test-root "$R" --test-stage nope --check
+parse "a relative test root" "must be an absolute directory" --test-root rel --check
+parse "a missing test root" "is not a directory" --test-root "$T/missing" --check
+parse "a test root of /" "must not be /" --test-root / --check
+parse "an unknown option" "usage:" --test-root "$R" --bogus
+parse "two modes" "usage:" --test-root "$R" --check --undo
 [ "$(grep -c 'NETBIRD_DAEMON_BINARY_TEST' "$S")" = 0 ] && _pass "the script reads no environment test seam" || _fail "the script reads no environment test seam"
 [ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
 
