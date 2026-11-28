@@ -96,13 +96,20 @@ runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh 
 # runl_fifo LINE FIFO: the same with a feeder on the FIFO (it records what the line writes there in fifo-got,
 # then serves a valid backup to whatever reads it) and a bound of 5 s; RC is 124 past the bound.
 runl_fifo(){
-  local line=$1 f=$2 feeder pid i=0
-  : > "$T/fifo-got"
-  ( cat "$f" > "$T/fifo-got" 2>/dev/null && cat "$T/fx/doc.json" > "$f" 2>/dev/null ) </dev/null >/dev/null 2>&1 & feeder=$!
+  local line=$1 f=$2 feeder pid poke i=0
+  : > "$T/fifo-got"; rm -f "$T/fifo-drained"
+  ( cat "$f" > "$T/fifo-got" 2>/dev/null && : > "$T/fifo-drained" && cat "$T/fx/doc.json" > "$f" 2>/dev/null ) </dev/null >/dev/null 2>&1 & feeder=$!
   env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$line" >"$T/fifo-out" 2>/dev/null </dev/null & pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
   if kill -0 "$pid" 2>/dev/null; then pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
-  else wait "$pid"; RC=$?; fi
+  else
+    wait "$pid"; RC=$?
+    # Give the feeder an end of file, so it has recorded every byte the line wrote before it is killed.
+    ( : >> "$f" ) 2>/dev/null & poke=$!; i=0
+    while [ ! -e "$T/fifo-drained" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i+1)); done
+    kill "$poke" 2>/dev/null; wait "$poke" 2>/dev/null
+    [ -e "$T/fifo-drained" ] || RC=124
+  fi
   pkill -P "$feeder" 2>/dev/null; kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null
   OUT=$(cat "$T/fifo-out")
 }
