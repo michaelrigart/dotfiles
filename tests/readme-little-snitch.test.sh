@@ -222,6 +222,10 @@ if [ -n "$L_BASE" ]; then
   reset; mkdir "$BASEF"
   runl "$L_BASE"
   silent "base: a directory prints nothing"
+  reset; mkfifo "$BASEF"
+  runl_fifo "$L_BASE" "$BASEF"
+  silent "base: a FIFO prints nothing"
+  [ "$RC" -ne 124 ] && _pass "base: a FIFO does not hang" || _fail "base: a FIFO does not hang"
 fi
 
 echo "== step 4: count the machine's items"

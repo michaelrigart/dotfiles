@@ -80,7 +80,8 @@ read `nx ok` and `viu ok`.
 
 **6. Little Snitch files in `/tmp`.** The files stay in `/tmp` (spec 2026-11-25-little-snitch-provisioning
 chose it and accepted what can write there). The README's writes stop following a link, and a
-check can no longer pass on a file the step before it did not write:
+check can no longer pass on a file planted before its line ran (a swap while a line runs is not
+closed: Rulings):
 
 - the periodic review's build and its check become one line: the build, with `set -o noclobber`
   and `jq -e`, then the test `[ -f <file> ] && [ ! -L <file> ]`, then the check, joined by `&&`. A
@@ -142,8 +143,9 @@ anything else or no output means stop.
 - **4:** sandboxed Bash and the Read and Edit tools lose the plain-text login. Unsandboxed Bash
   keeps it, as with every other deny.
 - **6:** a `/tmp` writer can still change the backup's content (accepted in the earlier spec) and
-  can still make a step fail; it can no longer aim Michael's write at another file, or have a file
-  of its own pass the check after a failed build or fetch.
+  can still make a step fail. A link, a file or a FIFO it planted before the line runs no longer
+  aims Michael's write at another file, and no longer passes the check after a failed build or
+  fetch. A process that swaps the path while the line runs is not stopped (Rulings).
 - **8:** code that provisioning runs after step 6 no longer inherits a 1Password session.
 
 ## Michael's steps after merge
@@ -182,7 +184,15 @@ Rollback: revert the PR and `chezmoi apply`.
   unreachable, and its design did not settle in three review rounds. It goes to a line of its own,
   which the driver opens. Until then the daemon runs Homebrew's binary, as before PR #46.
 - **5:** a collecting verify was not taken: it breaks the checklist's read-only rule.
-- **6:** the review's private-directory fix was not taken (see What was checked).
+- **6:** the review's private-directory fix was not taken (see What was checked). The guards
+  close what is planted before a line runs. They do not close a race: each line names the path
+  more than once (the write, the tests, the check, the `chmod`), and a process of the same user
+  that swaps the path between two of them can have the check read its own file, have the `chmod`
+  reach another file through a hard link, or put a FIFO in place that receives the backup before
+  the test rejects it. No check by path in a folder that process can write closes this; it takes
+  a folder agents cannot write, which reverses the earlier spec's choice of `/tmp`. Accepted
+  (Michael, 2026-11-29): what a racer gains, reading or changing the backup's content, is what
+  that spec already accepted.
 - **9:** the remote-service hang does not reach `plugin add`. Its `git clone` stays unbounded:
   stopping a clone midway would leave a half-installed plugin, and a clone that hangs is visible
   and ends with ctrl-C.
