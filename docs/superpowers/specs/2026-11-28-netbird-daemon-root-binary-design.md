@@ -12,11 +12,13 @@ problem, not from that draft.
 accept the risk (B)": "I follow your recommendations. go" (A).
 **Sign-off:** Michael, 2026-11-28, in the line's own pane: "I follow your recommendations. go".
 **Review:** Codex's spec review ran three rounds (10, 3 and 0 findings); all are folded in.
-**Size:** about 180 lines of non-test code: a new `.scripts/netbird-daemon-binary.sh` about 150,
-`provision.sh` step 8b about 12, one checklist row, the README about 10, one Brewfile comment line,
-one line in `AGENTS.md`. Comparable: `install-claude-managed-settings.sh` (a root-owned install
-with a test root) is 207 lines and also validates a policy file. One increment, so no Increments
-section. It has a spec because it touches a root daemon, sudo and the remote access to hercules.
+**Size:** about 300 lines of non-test code: `.scripts/netbird-daemon-binary.sh` about 265 as
+built, `provision.sh` step 8b about 12, one checklist row, the README about 10, one Brewfile
+comment line, one line in `AGENTS.md`. The first estimate was about 180, with the script at 150;
+the script came out larger (the chain checks, the staged copy and plist, the argument-only test
+seams), and Michael kept it as one increment on 2026-11-29, in the line's own pane: "I follow your
+recommendations. go". One increment, so no Increments section. It has a spec because it touches a
+root daemon, sudo and the remote access to hercules.
 **Provisioning:** `netbird-daemon-binary`
 
 ## Problem
