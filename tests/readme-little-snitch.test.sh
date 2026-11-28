@@ -93,13 +93,14 @@ pick L_BUILD '--slurpfile'
 reset(){ rm -rf "$S"; mkdir -p "$S/tmp" "$S/metrics"; rm -f "$OP_DOC_FAIL" "$OP_LIST_FAIL"; }
 # runl LINE: the line in zsh with the stub op first on PATH and a scratch HOME; stdout only.
 runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$1" 2>/dev/null </dev/null); RC=$?; }
-# runl_fifo LINE FIFO: the same with a reader on the FIFO and a bound of 5 s. FIFO_GOT is what the
-# line wrote there. RC is 124 past the bound, or when the reader did not prove it read the FIFO to
-# its end. Nothing is stopped through pkill, which cannot list processes in the sandbox.
+# runl_fifo LINE FIFO: the same with a reader on the FIFO and a bound of 5 s. FIFO_GOT is empty only
+# when the reader recorded the end mark and not one byte more. RC is 124 past the bound, or when
+# the reader did not prove it read the FIFO to its end. Nothing is stopped through pkill, which
+# cannot list processes in the sandbox.
 FIFO_END='@@end-of-fifo@@'
 runl_fifo(){
   local line=$1 f=$2 rd pid i=0
-  : > "$T/fifo-got"; FIFO_GOT=""
+  : > "$T/fifo-got"; printf '%s\n' "$FIFO_END" > "$T/fifo-end"; FIFO_GOT=unknown
   cat "$f" > "$T/fifo-got" 2>/dev/null </dev/null & rd=$!
   env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$line" >"$T/fifo-out" 2>/dev/null </dev/null & pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
@@ -116,7 +117,9 @@ runl_fifo(){
   i=0; while kill -0 "$rd" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i+1)); done
   if kill -0 "$rd" 2>/dev/null; then kill "$rd" 2>/dev/null; RC=124; fi
   wait "$rd" 2>/dev/null
-  if grep -qxF "$FIFO_END" "$T/fifo-got"; then FIFO_GOT=$(grep -vxF "$FIFO_END" "$T/fifo-got"); else RC=124; fi
+  if cmp -s "$T/fifo-got" "$T/fifo-end"; then FIFO_GOT=""
+  elif grep -qxF "$FIFO_END" "$T/fifo-got"; then FIFO_GOT=bytes
+  else RC=124; fi
   OUT=$(cat "$T/fifo-out")
 }
 
