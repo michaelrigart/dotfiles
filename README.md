@@ -384,7 +384,7 @@ To try again, start the part again from its first step.
    ```
 
    ```bash
-   (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   [ ! -e /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Expect a first value of `0` and exactly one user ID: `[0,[<a user ID>]]`. Anything else, or no
@@ -510,7 +510,7 @@ To try again, start the part again from its first step.
    no output (an empty file), means stop.
 
    ```bash
-   (umask 077; set -o noclobber; jq -e --slurpfile r ~/Code/.metrics/little-snitch/review-rules.json '.rules = ($r | if length == 1 then .[0] else empty end | arrays)' /tmp/little-snitch-base.lsbackup > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   [ ! -e /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && (umask 077; set -o noclobber; jq -e --slurpfile r ~/Code/.metrics/little-snitch/review-rules.json '.rules = ($r | if length == 1 then .[0] else empty end | arrays)' /tmp/little-snitch-base.lsbackup > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Restore right after, with File › Restore from Backup… › Browse… (⇧⌘G `/tmp`), choosing

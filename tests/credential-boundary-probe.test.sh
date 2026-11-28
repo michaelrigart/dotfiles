@@ -64,7 +64,7 @@ check "and one INCONCLUSIVE line names the probe" "$(printf '%s\n' "$out" | grep
 rmdir "$cred"
 
 if [ "$(id -u)" -eq 0 ]; then
-  echo "  PASS: (skipped: running as root, so mode 000 does not deny)"
+  echo "  skip: running as root, so mode 000 does not deny"
 else
   printf 'x' > "$cred"; chmod 000 "$cred"
   out=$(run_suite); rc=$?

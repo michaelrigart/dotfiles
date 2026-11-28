@@ -83,16 +83,17 @@ chose it and accepted what can write there). The README's writes stop following 
 check can no longer pass on a file planted before its line ran (a swap while a line runs is not
 closed: Rulings):
 
-- the periodic review's build and its check become one line: the build, with `set -o noclobber`
-  and `jq -e`, then the test `[ -f <file> ] && [ ! -L <file> ]`, then the check, joined by `&&`. A
-  planted link or file makes the build fail, a review file that is not one array makes it exit
-  non-zero, and a FIFO at the path fails the test, so nothing is printed and the stop rule
-  applies;
+- the periodic review's build and its check become one line, joined by `&&`: a test that nothing
+  is at the path (`[ ! -e <file> ] && [ ! -L <file> ]`), the build with `set -o noclobber` and
+  `jq -e`, the test `[ -f <file> ] && [ ! -L <file> ]`, then the check. A link, file or FIFO
+  already at the path stops the line before anything is written, a review file that is not one
+  array makes the build exit non-zero, so nothing is printed and the stop rule applies;
 - after a Save dialog, one `&&` line tests that the file is not a link, is a regular file and has
   no other hard link, then runs `chmod -h 600` and the check, so the chmod never reaches another
   file;
-- the restore step's fetch writes through a `noclobber` redirect instead of `--out-file`, then the
-  same file test and the check, joined by `&&`: it never writes through a link, and a fetch that
+- the restore step's fetch runs after the same test that nothing is at the path and writes through
+  a `noclobber` redirect instead of `--out-file`, then the same file test and the check, joined by
+  `&&`: it never writes through a link, and a fetch that
   fails prints nothing, whatever was there before.
 
 **7. FileVault.** `configure.sh` reports enabled only on `FileVault is On`, as the `filevault-on`
@@ -192,7 +193,9 @@ Rollback: revert the PR and `chezmoi apply`.
   the test rejects it. No check by path in a folder that process can write closes this; it takes
   a folder agents cannot write, which reverses the earlier spec's choice of `/tmp`. Accepted
   (Michael, 2026-11-29): what a racer gains, reading or changing the backup's content, is what
-  that spec already accepted.
+  that spec already accepted. The same holds for a file swapped between two steps, for
+  example between a Save dialog and the line that checks the saved file: the checks cannot tell
+  whose file it is, and the content was never protected from a `/tmp` writer.
 - **9:** the remote-service hang does not reach `plugin add`. Its `git clone` stays unbounded:
   stopping a clone midway would leave a half-installed plugin, and a clone that hangs is visible
   and ends with ctrl-C.

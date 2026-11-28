@@ -233,7 +233,7 @@ run --machine alpha
 rc_is 2 "a missing checklist exits 2"
 
 echo "== the desktop login"
-is_notaqua(){ [[ $(printf '%s\n' "$OUT" | head -n 1) == "Not a desktop login:"*claude-login*forge-logins*vorta*"desktop login"* ]]; }
+is_notaqua(){ [[ $(printf '%s\n' "$OUT" | head -n 1) == "Not a desktop login:"*claude-login*forge-logins*vorta*"not reliable"*"desktop login"* ]]; }
 { row ok-one all script "Step one" true; row bad-one all script "Step two" false; } > "$LIST"
 run --machine alpha
 hasnt "Not a desktop login" "Aqua with exit 0: no not-Aqua line"

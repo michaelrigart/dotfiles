@@ -93,11 +93,12 @@ pick L_BUILD '--slurpfile'
 reset(){ rm -rf "$S"; mkdir -p "$S/tmp" "$S/metrics"; rm -f "$OP_DOC_FAIL" "$OP_LIST_FAIL"; }
 # runl LINE: the line in zsh with the stub op first on PATH and a scratch HOME; stdout only.
 runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$1" 2>/dev/null </dev/null); RC=$?; }
-# runl_fifo LINE FIFO: the same with a feeder on the FIFO (it swallows what the line writes there,
+# runl_fifo LINE FIFO: the same with a feeder on the FIFO (it records what the line writes there in fifo-got,
 # then serves a valid backup to whatever reads it) and a bound of 5 s; RC is 124 past the bound.
 runl_fifo(){
   local line=$1 f=$2 feeder pid i=0
-  ( cat "$f" >/dev/null 2>&1; cat "$T/fx/doc.json" > "$f" 2>/dev/null ) </dev/null >/dev/null 2>&1 & feeder=$!
+  : > "$T/fifo-got"
+  ( cat "$f" > "$T/fifo-got" 2>/dev/null && cat "$T/fx/doc.json" > "$f" 2>/dev/null ) </dev/null >/dev/null 2>&1 & feeder=$!
   env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$line" >"$T/fifo-out" 2>/dev/null </dev/null & pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
   if kill -0 "$pid" 2>/dev/null; then pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
@@ -139,12 +140,14 @@ refuses_planted(){
   silent "$label: a FIFO at the output prints nothing"
   rc_nonzero "$label: a FIFO at the output exits non-zero"
   [ "$RC" -ne 124 ] && _pass "$label: a FIFO at the output does not hang" || _fail "$label: a FIFO at the output does not hang"
+  [ ! -s "$T/fifo-got" ] && _pass "$label: a FIFO at the output receives nothing" || _fail "$label: a FIFO at the output receives nothing"
   reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
   mkfifo "$S/tmp/fifo"; ln -s "$S/tmp/fifo" "$OUTF"
   runl_fifo "$line" "$S/tmp/fifo"
   silent "$label: a link to a FIFO at the output prints nothing"
   rc_nonzero "$label: a link to a FIFO at the output exits non-zero"
   [ "$RC" -ne 124 ] && _pass "$label: a link to a FIFO at the output does not hang" || _fail "$label: a link to a FIFO at the output does not hang"
+  [ ! -s "$T/fifo-got" ] && _pass "$label: a link to a FIFO at the output receives nothing" || _fail "$label: a link to a FIFO at the output receives nothing"
 }
 
 echo "== step 6: build and check"
