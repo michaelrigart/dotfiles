@@ -21,7 +21,7 @@ first; this plan does not repeat its reasons.
 
 - **No task, test or check runs `sudo`, `launchctl load`/`unload`/`bootout`/`bootstrap`/`kickstart`,
   or `netbird service …` against the real machine**, or writes under `/usr/local` or
-  `/Library`. Every run of the new script in a suite passes `--test-root` or stops in the argument parser; `provision.test.sh`
+  `/Library`. Every run of the new script in a suite passes `--test-root`; `provision.test.sh`
   runs in its existing sandbox.
 - The copy's path is `/usr/local/libexec/netbird`; the plist is
   `/Library/LaunchDaemons/netbird.plist`; the launchd target is `system/netbird`.
@@ -169,9 +169,9 @@ spec leaves:
 
   Seam cases, each with `--check` as the mode so a regressed guard cannot start a real refresh:
   `--test-stage` without `--test-root` → exit 2; `--test-root` after the mode → exit 2; an
-  unknown stage → exit 2; a relative test root → exit 2. And one with an unknown option alone
-  (`--bogus`) and `NETBIRD_DAEMON_BINARY_TEST_ROOT=<fixture root>` in the environment: exit 2
-  from the argument parser, before anything is read, and no `test mode:` line.
+  unknown stage → exit 2; a relative test root → exit 2. And a source check: the script holds
+  no reference to an environment test seam (`grep -c 'NETBIRD_DAEMON_BINARY_TEST'` on it is 0);
+  a behavioural test would have to run a real refresh to see the fallback.
 
 - [ ] **Step 2: Run it**: `./tests/netbird-daemon-binary.test.sh` → fails (exit 2, subject
   missing).
@@ -179,7 +179,8 @@ spec leaves:
 - [ ] **Step 4: `git add` the three files** (`missing-subject` builds its fixture from `git
   ls-files`, so an untracked subject is never hidden), then run `./tests/run.sh
   netbird-daemon-binary missing-subject` → both pass; quote passed/total.
-- [ ] **Step 5: Revert check.** Remove the ACL test from the chain rule, see the three ACL cases
+- [ ] **Step 5: Revert check.** Add a line reading `NETBIRD_DAEMON_BINARY_TEST_ROOT` to the
+  script, see the source check fail, remove it. Remove the ACL test from the chain rule, see the three ACL cases
   fail, restore. Reduce the staged `version` check to its exit status, see `skew-copy` fail,
   restore.
 - [ ] **Step 6: Commit** the three files: `Add the NetBird daemon binary script`.
