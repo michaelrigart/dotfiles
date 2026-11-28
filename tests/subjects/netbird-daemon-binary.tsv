@@ -1,1 +1,2 @@
 .scripts/netbird-daemon-binary.sh	bash	own,guard
+.scripts/machine-checklist.tsv	data	-

@@ -458,6 +458,12 @@ parse "two modes" "usage:" "$R/brewbin" --test-root "$R" --check --undo
 [ "$(grep -c 'NETBIRD_DAEMON_BINARY_TEST' "$S")" = 0 ] && _pass "the script reads no environment test seam" || _fail "the script reads no environment test seam"
 [ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
 
+echo "N. the checklist row"
+CL="$SRC/.scripts/machine-checklist.tsv"
+[ -f "$CL" ] || { echo "missing machine checklist: $CL"; exit 2; }
+[ "$(awk -F'\t' '$1 == "netbird-daemon-binary"' "$CL" | wc -l | tr -d ' ')" = 1 ] && _pass "the checklist has exactly one netbird-daemon-binary row" || _fail "the checklist has exactly one netbird-daemon-binary row"
+[ "$(awk -F'\t' '$1 == "netbird-daemon-binary" {print $5}' "$CL")" = '"$DOTFILES/.scripts/netbird-daemon-binary.sh" --check' ] && _pass "its verify is the read-only --check" || _fail "its verify is the read-only --check"
+
 echo
 echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

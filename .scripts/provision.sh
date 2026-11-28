@@ -484,22 +484,31 @@ fi
 # ============================================================================
 # 8b. NetBird's daemon
 # ============================================================================
-# The cask installs the binary; the system daemon is a separate step. Skipped when launchd
-# already lists it. The sudo credential is the one step 0 cached.
+# The formula installs the binary; the daemon runs a root-owned copy of it, which netbird-daemon-binary.sh
+# keeps current, and the root commands below run that copy. Skipped when launchd already lists the daemon
+# as running. The sudo credential is the one step 0 cached.
 # Every external command below reads /dev/null, so an unexpected prompt fails into its warning
 # instead of hanging the unattended run.
-if NETBIRD_STATE=$(launchctl print system/netbird 2>/dev/null </dev/null); then
-  # Installed is not running: a daemon launchd lists without `state = running` is started.
-  case "$NETBIRD_STATE" in
-    *"state = running"*) log_info "✓ NetBird daemon already installed and running" ;;
-    *) log_info "Starting the NetBird daemon..."
-       sudo netbird service start </dev/null \
-         || warn "NetBird daemon installed but not started — run: sudo netbird service start" ;;
-  esac
+if "${SCRIPTS_DIR}/netbird-daemon-binary.sh" </dev/null; then
+  if NETBIRD_STATE=$(launchctl print system/netbird 2>/dev/null </dev/null); then
+    # Installed is not running: a daemon launchd lists without `state = running` is started.
+    case "$NETBIRD_STATE" in
+      *"state = running"*) log_info "✓ NetBird daemon already installed and running" ;;
+      *) log_info "Starting the NetBird daemon..."
+         sudo /usr/local/libexec/netbird service start </dev/null \
+           || warn "NetBird daemon installed but not started — run: sudo /usr/local/libexec/netbird service start" ;;
+    esac
+  elif plutil -lint /Library/LaunchDaemons/netbird.plist >/dev/null 2>&1 </dev/null; then
+    log_info "Starting the NetBird daemon..."
+    sudo /usr/local/libexec/netbird service start </dev/null \
+      || warn "NetBird daemon installed but not started — run: sudo /usr/local/libexec/netbird service start"
+  else
+    log_info "Installing the NetBird daemon..."
+    { sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start; } </dev/null \
+      || warn "NetBird daemon not installed or started — run: sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start"
+  fi
 else
-  log_info "Installing the NetBird daemon..."
-  { sudo netbird service install && sudo netbird service start; } </dev/null \
-    || warn "NetBird daemon not installed or started — run: sudo netbird service install && sudo netbird service start"
+  warn "NetBird daemon binary not refreshed — run: dotfiles-run netbird-daemon-binary"
 fi
 
 # ============================================================================

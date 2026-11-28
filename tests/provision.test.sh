@@ -52,6 +52,7 @@ case "$1" in -v|-n) exit 0 ;; esac
 # `sudo /usr/libexec/ApplicationFirewall/socketfilterfw`, which reached the host
 # binary through this stub's exec. Refuse anything outside the sandbox.
 case "$1" in
+  /usr/local/libexec/netbird) shift; exec "$SBX_ROOT/bin/netbird" "$@" ;;
   /*) r=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1")
       case "$r" in "$SBX_ROOT"|"$SBX_ROOT"/*) ;;
         # Record and DO NOT execute, but exit 0. The scripts under test run with set -e,
@@ -257,6 +258,14 @@ if [ "$1 $2" = "status --json" ]; then
 fi
 exit 0
 NB
+# plutil answers only step 8b's lint of NetBird's plist: it exits 0 when $T/nb-plist exists, and 99 with a
+# message (and a log line) for any other arguments.
+cat > "$T/bin/plutil" <<'PU'
+#!/usr/bin/env bash
+echo "plutil $*" >> "$CALLS"
+[ "$*" = "-lint /Library/LaunchDaemons/netbird.plist" ] || { echo "plutil-unexpected $*" >> "$CALLS"; echo "plutil stub: unexpected arguments" >&2; exit 99; }
+[ -e "$SBX_ROOT/nb-plist" ]
+PU
 # Syncthing's bundled binary, found through PROVISION_APPLICATIONS. It logs its arguments and
 # environment, writes its stdin to $T/syncthing-stdin, and `generate --home <dir>` writes
 # <dir>/config.xml (mode 600) in the shape the real one wrote: a <gui> with a user and a bcrypt
@@ -355,6 +364,15 @@ printf '#!/usr/bin/env bash\necho "getconf $*" >> "$CALLS"\n[ -e "$SBX_ROOT/fail
 for sc in reconcile-agents.sh; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\nif [ -e "$SBX_ROOT/mk-current-early" ]; then mkdir -p "$HOME/.codex/packages/app-server-daemon"; ln -sfn local-early "$HOME/.codex/packages/app-server-daemon/current"; fi\nexit 0\n' "$sc" > "$T/src/.scripts/$sc"
 done
+# netbird-daemon-binary.sh is the NetBird daemon's root-owned copy; here it only logs its arguments and
+# fails with $T/fail-daemon-binary. read-stdin-daemon-binary makes it read one line of stdin and fail on EOF.
+cat > "$T/src/.scripts/netbird-daemon-binary.sh" <<'ND'
+#!/usr/bin/env bash
+echo "netbird-daemon-binary.sh args=[$*]" >> "$CALLS"
+[ -e "$SBX_ROOT/read-stdin-daemon-binary" ] && { read -r _ || exit 1; }
+[ -e "$SBX_ROOT/fail-daemon-binary" ] && exit 1
+exit 0
+ND
 # machine-check.sh also records whether its stdin was closed (read-stdin-machine-check).
 cat > "$T/src/.scripts/machine-check.sh" <<'MC'
 #!/usr/bin/env bash
@@ -861,28 +879,67 @@ has "Could not set the desktop wallpaper" "and warns about the wallpaper"
 hasnt "Skipping the wallpaper" "and does not claim to have skipped it"
 CFG_DATA=; rm -rf "$T/home/.local/share/chezmoi" "$T/home/Library/Application Support"
 
-echo "N. NetBird's daemon is installed once"
+echo "N. NetBird's daemon runs the root-owned copy"
+NB=/usr/local/libexec/netbird
+nb_reset(){ rm -f "$T/lc-stopped" "$T/fail-netbird" "$T/nb-plist" "$T/fail-daemon-binary"; lc_reset; }
+nb_none(){ not_called "sudo netbird service" "$1: no service command runs through the Homebrew path"; not_called "plutil-unexpected" "$1: plutil is called only with the plist's lint"; }
+nb_line(){ grep -nF -- "$1" "$CALLS" | head -1 | cut -d: -f1; }
 reset; lc_reset; run 'hercules\ny\n'
 rc_is 0 "a run with no NetBird daemon finishes"
-called "sudo netbird service install" "an absent NetBird daemon is installed through the cached sudo credential"
-called "sudo netbird service start" "and started"
+called "netbird-daemon-binary.sh args=[]" "the daemon script is called with no argument"
 called "launchctl print system/netbird" "absence is read from launchd"
+called "plutil -lint /Library/LaunchDaemons/netbird.plist" "and the plist is linted"
+called "sudo $NB service install" "an absent NetBird daemon is installed from the copy"
+called "sudo $NB service start" "and started from it"
+la=$(nb_line "netbird-daemon-binary.sh args="); lb=$(nb_line "sudo $NB service")
+{ [ -n "$la" ] && [ -n "$lb" ] && [ "$la" -lt "$lb" ]; } && _pass "the daemon script runs before any service command" || _fail "the daemon script runs before any service command"
+li=$(nb_line "sudo $NB service install"); ls=$(nb_line "sudo $NB service start")
+{ [ -n "$li" ] && [ -n "$ls" ] && [ "$li" -lt "$ls" ]; } && _pass "and install runs before start" || _fail "and install runs before start"
+called "netbird service install" "the copy runs the netbird stub with its arguments"
+[ -s "$MUTLOG" ] && _fail "the copy is never refused as an outside path: $(head -1 "$MUTLOG")" || _pass "the copy is never refused as an outside path"
+nb_none "no daemon, no plist"
 reset; echo netbird > "$LAUNCHCTL_LOADED"; run 'hercules\ny\n'
-not_called "netbird service" "a NetBird daemon launchd already lists is left alone"
-lc_reset
+nb_reset
+called "netbird-daemon-binary.sh args=[]" "a listed running daemon still gets its copy refreshed"
+not_called "netbird service" "a NetBird daemon launchd already lists as running is left alone"
+not_called "plutil" "and its plist is not read"
+nb_none "listed and running"
 reset; echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"; run 'hercules\ny\n'
-rm -f "$T/lc-stopped"; lc_reset
+nb_reset
 rc_is 0 "a NetBird daemon installed but not running finishes"
-called "sudo netbird service start" "is started"
+called "sudo $NB service start" "is started from the copy"
 not_called "netbird service install" "and not installed again"
+nb_none "listed, not running"
+reset; : > "$T/nb-plist"; run 'hercules\ny\n'
+nb_reset
+rc_is 0 "a NetBird daemon whose plist lints but launchd does not list finishes"
+called "sudo $NB service start" "is started from the copy"
+not_called "netbird service install" "and not installed again"
+nb_none "plist but not listed"
 reset; echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"; : > "$T/fail-netbird"; run 'hercules\ny\n'
-rm -f "$T/lc-stopped" "$T/fail-netbird"; lc_reset
+nb_reset
 rc_is 0 "a failing NetBird start does not end the run"
-has "run: sudo netbird service start" "and the warning names the command"
+has "run: sudo $NB service start" "and the warning names the command on the copy"
+hasnt "run: sudo netbird service" "and not the Homebrew path"
+nb_none "failing start"
 reset; : > "$T/fail-netbird"; run 'hercules\ny\n'
-rm -f "$T/fail-netbird"
+nb_reset
 rc_is 0 "a failing NetBird install does not end the run"
-has "sudo netbird service install && sudo netbird service start" "and the warning names the two commands"
+has "run: sudo $NB service install && sudo $NB service start" "and the warning names the two commands on the copy"
+not_called "sudo $NB service start" "and the start is not tried after a failed install"
+nb_none "failing install"
+reset; : > "$T/fail-daemon-binary"; run 'hercules\ny\n'
+nb_reset
+rc_is 0 "a refresh that fails does not end the run"
+has "NetBird daemon binary not refreshed — run: dotfiles-run netbird-daemon-binary" "and the warning names the script"
+called "netbird-daemon-binary.sh args=[]" "the refresh was tried"
+not_called "launchctl print system/netbird" "and launchd is not read"
+not_called "sudo $NB" "and no service command runs"
+not_called "plutil" "and the plist is not read"
+nb_none "failing refresh"
+reset; echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"; : > "$T/fail-daemon-binary"; run 'hercules\ny\n'
+nb_reset
+not_called "sudo $NB" "a failing refresh starts nothing, even for a daemon launchd lists as stopped"
 
 echo "O. Neovim plugins and Herdr plugin links"
 CFG="$T/home/.config"; NVL="$T/home/.local/share/nvim/lazy/smart-splits.nvim"
@@ -1035,12 +1092,14 @@ rm -rf "$T/home/.codex"
 for t in netbird nvim herdr-link codex machine-check; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
-has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
+has "NetBird daemon not installed or started" "netbird service install and start on the copy read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
 has "herdr plugin not linked" "herdr plugin link reads /dev/null"
 has "codex daemon not pinned — run: $T/codexbin/codex" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
 for t in netbird nvim herdr-link codex machine-check; do rm -f "$T/read-stdin-$t"; done
+: > "$T/read-stdin-daemon-binary"; reset; run "$SPARE"; rm -f "$T/read-stdin-daemon-binary"
+has "NetBird daemon binary not refreshed" "netbird-daemon-binary.sh reads /dev/null"
 rm -rf "$T/home/.codex"
 for t in herdr-list codex-daemon netbird; do : > "$T/read-stdin-$t"; done
 echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"
@@ -1048,7 +1107,7 @@ reset; run "$SPARE"
 rc_is 0 "and neither do the list, real-bin and start reads"
 has "herdr plugins: could not list them" "herdr plugin list reads /dev/null"
 has "codex-daemon real-bin found no codex" "codex-daemon real-bin reads /dev/null"
-has "NetBird daemon installed but not started" "the NetBird start reads /dev/null"
+has "NetBird daemon installed but not started" "the NetBird start on the copy reads /dev/null"
 for t in herdr-list codex-daemon netbird; do rm -f "$T/read-stdin-$t"; done
 rm -f "$T/lc-stopped"; lc_reset; rm -rf "$CFG/herdr" "$T/herdr-list" "$T/home/.codex"
 # The preflight's reads: a read that left stdin open would take a spare line and find its item.
