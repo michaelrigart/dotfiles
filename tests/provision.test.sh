@@ -99,13 +99,16 @@ echo "mise $*" >> "$CALLS"
 exit 0
 MI
 # curl prints a fixture Oh My Zsh installer, which records that it ran and its KEEP_ZSHRC and creates
-# $ZSH/oh-my-zsh.sh; $T/omz-noop makes it create nothing, fail-curl exits 1 printing nothing.
+# $ZSH/oh-my-zsh.sh; $T/omz-noop makes it create nothing and exit 1, as the real one does when its clone
+# fails; $T/omz-fail makes it create the file and then exit 1. fail-curl prints an installer that records a
+# marker, then exits 1: a run that executes what a failed fetch printed shows the marker.
 cat > "$T/bin/curl" <<'CU'
 #!/usr/bin/env bash
 echo "curl $*" >> "$CALLS"
-[ -e "$SBX_ROOT/fail-curl" ] && exit 1
+if [ -e "$SBX_ROOT/fail-curl" ]; then echo 'echo "omz-installer-of-failed-curl" >> "$CALLS"'; exit 1; fi
 echo 'echo "omz-installer ran KEEP_ZSHRC=${KEEP_ZSHRC:-unset}" >> "$CALLS"'
 [ -e "$SBX_ROOT/omz-noop" ] || echo 'mkdir -p "$ZSH"; : > "$ZSH/oh-my-zsh.sh"'
+if [ -e "$SBX_ROOT/omz-noop" ] || [ -e "$SBX_ROOT/omz-fail" ]; then echo 'exit 1'; fi
 exit 0
 CU
 # ssh fails the way a machine without the forge's host key does, until $T/ssh-greets exists: then
@@ -213,6 +216,7 @@ O
 cat > "$T/bin/git" <<'G'
 #!/usr/bin/env bash
 echo "git $*" >> "$CALLS"
+/usr/bin/env | sed 's/^/git-fullenv /' >> "$CALLS"
 case "$*" in *"branch --show-current"*) cat "$SBX_ROOT/branch" 2>/dev/null ;; esac
 [ "$1" = pull ] && [ -e "$SBX_ROOT/fail-git-pull" ] && exit 1
 if [ "$1" = clone ]; then
@@ -1473,6 +1477,7 @@ rm -rf "$OMZ"; : > "$T/fail-curl"
 reset; run 'hercules\ny\n'; rm -f "$T/fail-curl"
 rc_is 0 "an installer fetch that fails does not end the run"
 closing_line "oh-my-zsh: not installed — run provision.sh again" "and the closing list says Oh My Zsh is not installed"
+not_called "omz-installer-of-failed-curl" "and what the failed fetch printed never runs"
 called "configure.sh --hostname hercules" "and configure.sh still runs"
 rm -rf "$OMZ"
 reset; run 'hercules\ny\n'
@@ -1484,6 +1489,12 @@ reset; run 'hercules\ny\n'; rm -f "$T/omz-noop"
 rc_is 0 "an installer that creates nothing does not end the run"
 called "omz-installer ran KEEP_ZSHRC=yes" "the installer ran"
 closing_line "oh-my-zsh: not installed — run provision.sh again" "and the closing list says Oh My Zsh is not installed"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+rm -rf "$OMZ"; : > "$T/omz-fail"
+reset; run 'hercules\ny\n'; rm -f "$T/omz-fail"
+rc_is 0 "an installer that fails after creating oh-my-zsh.sh does not end the run"
+closing_line "oh-my-zsh: its installer reported a failure — read its output above" "and the closing list says the installer reported a failure"
+hasnt "oh-my-zsh: not installed" "and it does not say Oh My Zsh is missing"
 called "configure.sh --hostname hercules" "and configure.sh still runs"
 rm -rf "$OMZ"
 : > "$T/fail-mise"
@@ -1505,7 +1516,10 @@ no_session_later(){ local ln
   if [ -n "$ln" ] && tail -n +"$ln" "$CALLS" | grep -qE 'OP_SESSION_abc|fixture-token'; then _fail "$1: no later child has the session"; else _pass "$1: no later child has the session"; fi
   for t in brew mise nvim configure; do
     [ -n "$ln" ] && tail -n +"$ln" "$CALLS" | grep -q "^$t-fullenv HOME=" && _pass "$1: $t ran after step 6" || _fail "$1: $t ran after step 6"
-  done; }
+  done
+  # The ssh check is not the first child after step 6: step 7's `git remote set-url` is.
+  if awk '/^git remote set-url /{f=1; seen=1; next} f&&/^git-fullenv /{ if ($0 ~ /OP_SESSION_abc|fixture-token/) bad=1; env=1; next} {f=0} END{exit !(seen && env && !bad)}' "$CALLS"
+  then _pass "$1: step 7's git remote set-url has no session"; else _fail "$1: step 7's git remote set-url has no session"; fi; }
 SBX_SRC="$T/fresh"; rm -rf "$SBX_SRC"
 reset; fresh_steps; items_all; run 'hercules\ny\n'
 rc_is 0 "a fresh machine signed in with a session variable: the run finishes"

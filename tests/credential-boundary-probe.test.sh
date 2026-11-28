@@ -57,9 +57,23 @@ rm -f "$cred"
 
 mkdir "$cred"
 out=$(run_suite); rc=$?
-check "a directory at that path reads DENIED" "$(value "$out")" DENIED
-check "and a DENIED probe is not listed in failed_keys" "$(listed "$out")" no
-check "and the exit status equals the no-file run's" "$rc" "$base_rc"
+check "a directory at that path reads ERROR (an unexpected read error)" "$(value "$out")" ERROR
+check "and an ERROR probe is listed in failed_keys" "$(listed "$out")" yes
+check "and the exit status is one more than the no-file run's" "$rc" "$((base_rc + 1))"
+check "and one INCONCLUSIVE line names the probe" "$(printf '%s\n' "$out" | grep -cxF 'INCONCLUSIVE: CLAUDE_CREDENTIALS: unexpected read error')" 1
+rmdir "$cred"
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "  PASS: (skipped: running as root, so mode 000 does not deny)"
+else
+  printf 'x' > "$cred"; chmod 000 "$cred"
+  out=$(run_suite); rc=$?
+  check "a mode-000 file reads DENIED" "$(value "$out")" DENIED
+  check "and a DENIED probe is not listed in failed_keys" "$(listed "$out")" no
+  check "and the exit status equals the no-file run's" "$rc" "$base_rc"
+  check "and no INCONCLUSIVE line is printed" "$(printf '%s\n' "$out" | grep -c '^INCONCLUSIVE:')" 0
+  rm -f "$cred"
+fi
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

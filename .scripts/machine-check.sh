@@ -72,7 +72,7 @@ applies() {
 
 session=$(launchctl managername 2>/dev/null); session_rc=$?
 if (( session_rc != 0 )) || [[ $session != Aqua ]]; then
-  print -r -- "Not a desktop login: claude-login, forge-logins and vorta read the login keychain and show not done here. Run this from a terminal or Herdr pane of the desktop login."
+  print -r -- "Not a desktop login: claude-login, forge-logins and vorta read the login keychain, so their result here is not reliable. Run this from a terminal or Herdr pane of the desktop login."
 fi
 
 user=$(id -un)

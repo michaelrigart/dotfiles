@@ -233,7 +233,7 @@ run --machine alpha
 rc_is 2 "a missing checklist exits 2"
 
 echo "== the desktop login"
-NOTAQUA="Not a desktop login: claude-login, forge-logins and vorta read the login keychain and show not done here. Run this from a terminal or Herdr pane of the desktop login."
+is_notaqua(){ [[ $(printf '%s\n' "$OUT" | head -n 1) == "Not a desktop login:"*claude-login*forge-logins*vorta*"desktop login"* ]]; }
 { row ok-one all script "Step one" true; row bad-one all script "Step two" false; } > "$LIST"
 run --machine alpha
 hasnt "Not a desktop login" "Aqua with exit 0: no not-Aqua line"
@@ -244,11 +244,11 @@ BASE_TODO=$OUT; BASE_TODO_RC=$RC
 notaqua(){ # notaqua <description> <managername output> <exit status>
   printf '%s' "$2" > "$LAUNCHCTL_OUT_FILE"; echo "$3" > "$LAUNCHCTL_RC_FILE"
   run --machine alpha
-  [ "$(printf '%s\n' "$OUT" | head -n 1)" = "$NOTAQUA" ] && _pass "$1: the first line is the not-Aqua line" || _fail "$1: the first line is the not-Aqua line"
+  is_notaqua && _pass "$1: the first line is the not-Aqua line" || _fail "$1: the first line is the not-Aqua line"
   [ "$RC" -eq "$BASE_RC" ] && _pass "$1: the exit status is unchanged" || _fail "$1: the exit status is unchanged (rc=$RC)"
   [ "$(printf '%s\n' "$OUT" | tail -n +2)" = "$BASE_OUT" ] && _pass "$1: the rows and summary are unchanged" || _fail "$1: the rows and summary are unchanged"
   run --machine alpha --todo
-  [ "$(printf '%s\n' "$OUT" | head -n 1)" = "$NOTAQUA" ] && _pass "$1: the first line is the not-Aqua line in --todo" || _fail "$1: the first line is the not-Aqua line in --todo"
+  is_notaqua && _pass "$1: the first line is the not-Aqua line in --todo" || _fail "$1: the first line is the not-Aqua line in --todo"
   [ "$RC" -eq "$BASE_TODO_RC" ] && _pass "$1: the --todo exit status is unchanged" || _fail "$1: the --todo exit status is unchanged (rc=$RC)"
   [ "$(printf '%s\n' "$OUT" | tail -n +2)" = "$BASE_TODO" ] && _pass "$1: the --todo list is unchanged" || _fail "$1: the --todo list is unchanged"
 }

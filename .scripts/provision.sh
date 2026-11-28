@@ -621,9 +621,13 @@ else
   # KEEP_ZSHRC=yes is load-bearing: ~/.zshrc is chezmoi-managed (dot_zshrc), and the
   # installer otherwise replaces it with its own template, backs the real one up to
   # ~/.zshrc.pre-oh-my-zsh, and step 14 then deletes that backup.
-  KEEP_ZSHRC=yes sh -c "$OMZ_INSTALLER" "" --unattended || true
-  [ -f "${XDG_DATA_HOME}/oh-my-zsh/oh-my-zsh.sh" ] \
-    || warn "oh-my-zsh: not installed — run provision.sh again"
+  OMZ_STATUS=0
+  KEEP_ZSHRC=yes sh -c "$OMZ_INSTALLER" "" --unattended || OMZ_STATUS=$?
+  if [ ! -f "${XDG_DATA_HOME}/oh-my-zsh/oh-my-zsh.sh" ]; then
+    warn "oh-my-zsh: not installed — run provision.sh again"
+  elif [ "$OMZ_STATUS" -ne 0 ]; then
+    warn "oh-my-zsh: its installer reported a failure — read its output above"
+  fi
 fi
 
 # ============================================================================
