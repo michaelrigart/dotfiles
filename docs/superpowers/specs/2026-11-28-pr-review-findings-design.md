@@ -112,7 +112,8 @@ git@gitlab.com and check gitlab.com's host key first".
 
 **14. Refresh run twice.** Before the store, the README gives one read-only count of the items
 with this machine's title (`op item list --vault Private --categories Document --format json`, the
-titles counted with `jq`): 0 means `create`, 1 means `edit`, more means stop.
+titles counted with `jq` only when the listing succeeded): 0 means `create`, 1 means `edit`,
+anything else or no output means stop.
 
 ## tagteam
 

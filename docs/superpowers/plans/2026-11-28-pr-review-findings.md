@@ -80,6 +80,9 @@ complete`.
   - first install with `curl` printing a harmless fixture installer (it records that it ran and
     its `KEEP_ZSHRC` value, and creates `$ZSH/oh-my-zsh.sh`): it ran, with `KEEP_ZSHRC=yes`, and
     the output has no `oh-my-zsh:` warning;
+  - first install with a fixture installer that runs and creates nothing: `oh-my-zsh: not
+    installed — run provision.sh again` is in the closing list, and `configure.sh --hostname` is
+    called;
   - a failing `mise install`: `mise: not every tool installed — run: mise install` is in the
     closing list, and `configure.sh --hostname` is called;
   - a failing `brew cleanup`: `brew cleanup failed — run: brew cleanup` is in the closing list,
@@ -230,8 +233,9 @@ it replaces.
   /tmp/little-snitch.lsbackup) && CHECK /tmp/little-snitch.lsbackup`
 - Step 4 (refresh): `chmod -h 600 /tmp/little-snitch.lsbackup && [ -f /tmp/little-snitch.lsbackup ]
   && [ ! -L /tmp/little-snitch.lsbackup ] && CHECK /tmp/little-snitch.lsbackup`
-- Step 4, before "Store it": `op item list --vault Private --categories Document --format json | jq
-  --arg t "Little Snitch backup ${machine:?}" '[.[] | select(.title == $t)] | length'`, with the
+- Step 4, before "Store it": `l=$(op item list --vault Private --categories Document --format
+  json) && print -r -- "$l" | jq --arg t "Little Snitch backup ${machine:?}" '[.[] | select(.title
+  == $t)] | length'` (the listing is captured first, so a listing that fails prints nothing), with the
   sentence: `0` means `create`, `1` means `edit`; anything else, or no output, means stop. It
   replaces "Run `edit` when the machine has an item, or `create` when it has none yet; never both."
 - Step 6, base file: `chmod -h 600 /tmp/little-snitch-base.lsbackup && [ -f
@@ -265,7 +269,8 @@ it replaces.
     dangling link's target does not exist;
   - refresh and base: a regular file gets mode 600 and prints (`[0,[501]]`, `ok`); a link to a
     mode-644 file prints nothing and the target stays 644;
-  - count: fixtures with 0, 1 and 2 matching titles (plus a non-matching one) print `0`, `1`, `2`.
+  - count: fixtures with 0, 1 and 2 matching titles (plus a non-matching one) print `0`, `1`, `2`; a listing that prints `[]` and exits 1 prints
+    nothing and the line exits non-zero.
 - [ ] **Step 2:** run it: it fails on the missing lines (not exit 2).
 - [ ] **Step 3: edit the README** as above; keep the numbered steps, the stopping rule and every
   other command as they are. Add the subject map: `README.md`, `prose`, role per `tests/AGENTS.md`
