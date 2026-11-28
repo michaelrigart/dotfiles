@@ -21,7 +21,8 @@ first; this plan does not repeat its reasons.
 
 - **No task, test or check runs `sudo`, `launchctl load`/`unload`/`bootout`/`bootstrap`/`kickstart`,
   or `netbird service …` against the real machine**, or writes under `/usr/local` or
-  `/Library`. Every run of the new script in a suite passes `--test-root`; `provision.test.sh`
+  `/Library`. Every run of the new script in a suite passes `--test-root`, except the seam cases the
+  argument parser must reject with exit 2, which carry `--check` as their mode; `provision.test.sh`
   runs in its existing sandbox.
 - The copy's path is `/usr/local/libexec/netbird`; the plist is
   `/Library/LaunchDaemons/netbird.plist`; the launchd target is `system/netbird`.
