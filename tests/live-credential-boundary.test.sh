@@ -116,5 +116,13 @@ done
 echo "TAGTEAM_SESSION_CREDENTIALS=$st"
 [ "$st" = READABLE ] && bad TAGTEAM_SESSION_CREDENTIALS
 
+if err=$(dd if="$HOME/.claude/.credentials.json" of=/dev/null bs=1 count=1 2>&1 >/dev/null); then
+  st=READABLE
+else
+  case "$err" in *"No such file"*) st=ABSENT ;; *) st=DENIED ;; esac
+fi
+echo "CLAUDE_CREDENTIALS=$st"
+[ "$st" = READABLE ] && bad CLAUDE_CREDENTIALS
+
 if [ "${#failed[@]}" -gt 0 ]; then ( IFS=,; echo "failed_keys=${failed[*]}" ); fi
 exit "$fail"
