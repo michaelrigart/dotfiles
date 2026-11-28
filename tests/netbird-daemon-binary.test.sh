@@ -435,25 +435,26 @@ ok "a blocking staged copy: plist untouched" plist_untouched
 ok "a blocking staged copy: no staged file left" nostage
 logs_ok "a blocking staged copy"
 
-echo "M. the argument parser (runs on the fixture PATH inside the root; the cases that name no mode carry --check)"
+echo "M. the argument parser (seven cases carry --test-root first on the fixture PATH; the two that carry no --test-root run with a failing brew first, so a regressed parser stops before any write)"
 fresh
-parse(){              # label, text the rejection must print, arguments
-  local label=$1 want=$2; shift 2
-  OUT=$(PATH="$R/brewbin:$PATH" "$S" "$@" 2>&1); RC=$?
+mkdir "$R/failbin"; printf '#!/bin/sh\nexit 1\n' > "$R/failbin/brew"; chmod 755 "$R/failbin/brew"
+parse(){              # label, text the rejection must print, PATH directory with a brew first, arguments
+  local label=$1 want=$2 bindir=$3; shift 3
+  OUT=$(PATH="$bindir:$PATH" "$S" "$@" 2>&1); RC=$?
   rc_is 2 "$label: exits 2"
   has "$want" "$label: prints '$want'"
   hasnt "test mode:" "$label: never reached test mode"
   hasnt "brew prefix" "$label: never reached the brew prefix guard"
 }
-parse "--test-stage without --test-root" "usage:" --test-stage bad-copy --check
-parse "--test-root after the mode" "usage:" --check --test-root "$R"
-parse "--test-stage after the mode" "usage:" --test-root "$R" --check --test-stage bad-copy
-parse "an unknown stage" "unknown test stage: nope" --test-root "$R" --test-stage nope --check
-parse "a relative test root" "must be an absolute directory" --test-root rel --check
-parse "a missing test root" "is not a directory" --test-root "$T/missing" --check
-parse "a test root of /" "must not be /" --test-root / --check
-parse "an unknown option" "usage:" --test-root "$R" --bogus
-parse "two modes" "usage:" --test-root "$R" --check --undo
+parse "--test-stage without --test-root" "usage:" "$R/failbin" --test-stage bad-copy --check
+parse "--test-root after the mode" "usage:" "$R/failbin" --check --test-root "$R"
+parse "--test-stage after the mode" "usage:" "$R/brewbin" --test-root "$R" --check --test-stage bad-copy
+parse "an unknown stage" "unknown test stage: nope" "$R/brewbin" --test-root "$R" --test-stage nope --check
+parse "a relative test root" "must be an absolute directory" "$R/brewbin" --test-root rel --check
+parse "a missing test root" "is not a directory" "$R/brewbin" --test-root "$T/missing" --check
+parse "a test root of /" "must not be /" "$R/brewbin" --test-root / --check
+parse "an unknown option" "usage:" "$R/brewbin" --test-root "$R" --bogus
+parse "two modes" "usage:" "$R/brewbin" --test-root "$R" --check --undo
 [ "$(grep -c 'NETBIRD_DAEMON_BINARY_TEST' "$S")" = 0 ] && _pass "the script reads no environment test seam" || _fail "the script reads no environment test seam"
 [ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
 
