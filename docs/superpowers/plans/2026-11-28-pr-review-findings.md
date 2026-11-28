@@ -77,6 +77,9 @@ complete`.
   - first install with `curl` exiting non-zero and printing nothing: `oh-my-zsh: not installed —
     run provision.sh again` is in the closing list, no `sh -c` installer runs, `configure.sh
     --hostname` is called;
+  - first install with `curl` printing a harmless fixture installer (it records that it ran and
+    its `KEEP_ZSHRC` value, and creates `$ZSH/oh-my-zsh.sh`): it ran, with `KEEP_ZSHRC=yes`, and
+    the output has no `oh-my-zsh:` warning;
   - a failing `mise install`: `mise: not every tool installed — run: mise install` is in the
     closing list, and `configure.sh --hostname` is called;
   - a failing `brew cleanup`: `brew cleanup failed — run: brew cleanup` is in the closing list,
@@ -85,8 +88,10 @@ complete`.
     `op account add` path (stubs log their environment as the `netbird` stub does). Fresh setup:
     the `op` stub in step 5c and the `chezmoi` stub in step 6 see `OP_SESSION_abc`; no call logged
     after step 6 (`brew`, `mise`, `nvim`, `configure.sh`) has `OP_SESSION_abc` or the string
-    `fixture-token` anywhere in its environment. The same run started with `OP_SIGNIN` exported and
-    empty by the caller: still no `fixture-token` in any later child. An existing checkout
+    `fixture-token` anywhere in its environment. The same run with `OP_SIGNIN=` added to the
+    `env -i` list the suite's `run` builds (the sign-in `op` stub's logged environment shows it
+    present and empty, which proves it arrived exported): still no `fixture-token` in any later
+    child. An existing checkout
     (`SRC_PRESENT=1`): no `chezmoi` call, and no later child has `fixture-token`. With `op signin`
     printing nothing: the run completes as before;
   - FileVault (section J), with a knob beside `$FV`: the stub printing `FileVault is Off, but will
@@ -97,7 +102,9 @@ complete`.
     $T/apps/Vorta.app` with 2 arguments; the login-apps job (the suite rewrites `/Applications` to
     `$T/apps` before it runs the plist's script) logs `open -g $T/apps/<name>.app` with 2 arguments
     for each installed app, "Alfred 5" included, and nothing for an app that is not installed;
-    every `open -g -a <name>` assertion is replaced by its path form, and no call contains ` -a `;
+    every `open -g -a <name>` assertion is replaced by its path form, and neither the step-15b call
+    nor any call of the login-apps job contains ` -a ` (step 5's `open -a 1Password` is not
+    touched);
   - the GitLab warning: the closing list has exactly `    ⚠ SSH to GitLab not confirmed — the
     gitlab-ssh row checks it once the native agent is loaded; if it still fails, run ssh -T
     git@gitlab.com and check gitlab.com's host key first`.
@@ -145,10 +152,12 @@ complete`.
     that lists that pair.
   - `tests/credential-boundary-probe.test.sh`, modelled on `tests/write-boundary-probe.test.sh`:
     it runs `tests/live-credential-boundary.test.sh` with `HOME` set to a scratch directory (and
-    whatever the suite reads for tagteam's data pointed there too), never the real home, and reads
-    only the `CLAUDE_CREDENTIALS=` line and the `failed_keys=` line. Cases: no file →
+    whatever the suite reads for tagteam's data pointed there too), never the real home, with `SSH_AUTH_SOCK` unset and a stub
+    `ssh-add` first on `PATH` (the live suite calls it), and reads only the `CLAUDE_CREDENTIALS=`
+    line, the `failed_keys=` line and the exit status. Cases: no file →
     `CLAUDE_CREDENTIALS=ABSENT`, and the key is not in `failed_keys`; a regular file with one byte
-    of fixture text → `READABLE`, and `failed_keys` names `CLAUDE_CREDENTIALS`; a directory at
+    of fixture text → `READABLE`, `failed_keys` names `CLAUDE_CREDENTIALS`, and the exit status is exactly one more
+    than the no-file case's; a directory at
     that path → `DENIED`, and the key is not in `failed_keys`. Exit 2 when the live suite is
     missing. Subject map: `tests/live-credential-boundary.test.sh`, `bash`, role per
     `tests/AGENTS.md`.
@@ -240,7 +249,9 @@ it replaces.
   when a substring matches no line or more than one, rewrites `/tmp/` and
   `~/Code/.metrics/little-snitch/` to scratch directories under `mktemp -d`, and runs each with
   `zsh -fc`, `from` and `machine` set, and a stub `op` on `PATH` (`document get` prints a fixture
-  to stdout or exits 1 by a knob file; `item list` prints a fixture JSON array). The base backup
+  to stdout, and exits 1 after printing it when a knob file exists; `item list` prints a fixture
+  JSON array only when its arguments include `--vault Private`, `--categories Document` and
+  `--format json`, and otherwise prints `[]` and exits 1). The base backup
   fixture is `{"globalDefaults":{"x":1},"users":[{"uid":0},{"uid":501}],"rules":["base"]}`; the
   review fixture is the one array `["reviewed"]`. Cases:
   - build: a clean run prints `[0,[501]]`, writes mode 600, and the written file has `.rules ==
@@ -248,8 +259,8 @@ it replaces.
     link, and a regular valid backup already there, each prints nothing and exits non-zero, the
     link's target and the planted file are byte-identical afterwards, and the dangling link's
     target does not exist; a review file holding two arrays prints nothing;
-  - restore: a good fetch prints `[0,[501]]` and writes mode 600; a failing fetch prints nothing;
-    with the output path a link to a file, a dangling link, and a planted valid backup, each
+  - restore: a good fetch prints `[0,[501]]` and writes mode 600; a fetch that prints the whole valid fixture and then exits 1 prints nothing and the line exits
+    non-zero; with the output path a link to a file, a dangling link, and a planted valid backup, each
     prints nothing, the target and the planted file are byte-identical afterwards, and the
     dangling link's target does not exist;
   - refresh and base: a regular file gets mode 600 and prints (`[0,[501]]`, `ok`); a link to a
