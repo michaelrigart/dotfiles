@@ -244,4 +244,10 @@ sitting as above.
 
 ## Rulings
 
-None yet.
+- **Undo and the chain** (plan review, 2026-11-28): "used by every mode" means refresh and check.
+  `--undo` does not check the copy's chain: it leaves the copy, and refusing it on a broken chain
+  would hold the daemon on a copy known to be unsafe.
+- **A plist that does not lint counts as absent in step 8b** (plan review, 2026-11-28): the step
+  reads the plist with `plutil -lint`, which the suite can stub without an environment seam.
+  With an unreadable plist `service install` refuses, the start is skipped and the warning names
+  both commands; launchd could not have loaded that plist either.
