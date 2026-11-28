@@ -2,6 +2,10 @@
 
 **Status:** Implemented — the pull request from branch `fix/pr-review-findings` (run completed 2026-11-28; do not run again)
 
+Where a task's text and the code differ, the code follows a later review round: the spec's Review
+line and its Design section record each such change (the `OP_SIGNIN` unset, the installer's status,
+the Little Snitch lines, the probe's states, the not-desktop-login wording).
+
 > **For agentic workers:** run with the `plan-run` skill (subagent-driven). Steps use checkbox
 > (`- [ ]`) syntax for tracking.
 

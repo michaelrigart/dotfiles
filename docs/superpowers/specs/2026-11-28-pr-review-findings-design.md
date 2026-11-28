@@ -57,16 +57,16 @@ Numbers are the review's.
 cleanup`) become `cmd || warn "…"`, each warning naming the command to re-run, as the file's own
 rule at lines 17 to 18 asks. In step 11 the Oh My Zsh pull is guarded the same way; the first
 install fetches the installer into a variable first, warns when the fetch fails or is empty (today
-`sh -c "$(curl …)"` runs an empty script and exits 0), and warns when `oh-my-zsh.sh` is missing
-afterwards. The run then always reaches `configure.sh`, the Codex pin and the closing list.
+`sh -c "$(curl …)"` runs an empty script and exits 0), and warns once when `oh-my-zsh.sh` is
+missing afterwards or the installer exited non-zero. The run then always reaches `configure.sh`, the Codex pin and the closing list.
 
 **3. NetBird's root daemon runs a user-writable binary.** Not in this change (Rulings).
 
 **4. A deny rule for the plain-text Claude Code login.** `Read(~/.claude/.credentials.json)` and
 `Edit(~/.claude/.credentials.json)` join the tagteam rules in
 `dot_claude/modify_private_settings.json`. `live-credential-boundary` gains a
-`CLAUDE_CREDENTIALS` probe in the suite's own convention: `ABSENT`, `DENIED`, or `READABLE`, which
-fails. On a machine whose login is in the keychain the file is absent, so the live suite measures
+`CLAUDE_CREDENTIALS` probe: `ABSENT`, `DENIED` (a permission error only), `READABLE`, which
+fails, or `ERROR` for any other read error, which fails too and prints an `INCONCLUSIVE:` line. On a machine whose login is in the keychain the file is absent, so the live suite measures
 the rule only where the file exists; elsewhere `tests/claude-settings.test.sh` pins that the rule
 is rendered. Effect: where that file is the only login (an SSH-login pane on hercules), a `claude`
 started by sandboxed Bash is logged out; `review` uses its API key and is unaffected.
@@ -106,8 +106,8 @@ and `configure.sh` do not inherit it. The same runs on the already-provisioned p
 
 **11. Keychain rows outside the desktop login.** `machine-check.sh` prints one line when
 `launchctl managername` is not `Aqua`: the keychain-backed rows (`claude-login`, `forge-logins`,
-`vorta`) read not done from an SSH login; run it from a terminal or Herdr pane of the desktop
-login. The rows `claude-login` and `forge-logins` say the same in their step.
+`vorta`) give a result that is not reliable from an SSH login; run it from a terminal or Herdr
+pane of the desktop login. The rows `claude-login` and `forge-logins` say the same in their step.
 
 **12. herdr-core-desktop.** No change (Rulings).
 
