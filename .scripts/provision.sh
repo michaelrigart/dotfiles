@@ -233,7 +233,6 @@ else
   # prints its session variable instead.
   OP_SIGNIN=$(op signin) && eval "$OP_SIGNIN" && op whoami &>/dev/null </dev/null \
     || { log_error "1Password CLI sign-in failed — run provision.sh again"; exit 1; }
-  unset OP_SIGNIN
   log_info "✓ 1Password CLI authenticated"
 fi
 
@@ -422,6 +421,7 @@ else
   rm -f "${UNAPPLIED}"
 fi
 # The session `op account add` exports is for steps 5c and 6 only.
+unset OP_SIGNIN
 unset -m 'OP_SESSION_*' || true
 
 # ============================================================================
@@ -621,9 +621,7 @@ else
   # KEEP_ZSHRC=yes is load-bearing: ~/.zshrc is chezmoi-managed (dot_zshrc), and the
   # installer otherwise replaces it with its own template, backs the real one up to
   # ~/.zshrc.pre-oh-my-zsh, and step 14 then deletes that backup.
-  if [[ -n "${OMZ_INSTALLER//[[:space:]]/}" ]]; then
-    KEEP_ZSHRC=yes sh -c "$OMZ_INSTALLER" "" --unattended || true
-  fi
+  KEEP_ZSHRC=yes sh -c "$OMZ_INSTALLER" "" --unattended || true
   [ -f "${XDG_DATA_HOME}/oh-my-zsh/oh-my-zsh.sh" ] \
     || warn "oh-my-zsh: not installed — run provision.sh again"
 fi

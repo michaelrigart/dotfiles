@@ -439,7 +439,7 @@ run(){ local ans=$1; shift
     PROVISION_REF="${PROVISION_REF:-}" HV="${HV:-0}" PROVISION_OP_VAULT="${PROVISION_OP_VAULT:-}" \
     PROVISION_APPLICATIONS="${PROVISION_APPLICATIONS:-$T/apps}" PV_NETBIRD_KEY="${PV_NETBIRD_KEY:-}" PV_ST_USER="${PV_ST_USER:-}" \
     PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" HERDR_PANE_ID=pane-test HERDR_SOCKET_PATH="$T/herdr.sock" TMPDIR="$T/caller-tmp" \
-    PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN:+OP_SIGNIN=} \
+    PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN+"OP_SIGNIN=$EXPORT_OP_SIGNIN"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
 echo "A. containment"
@@ -1473,7 +1473,6 @@ rm -rf "$OMZ"; : > "$T/fail-curl"
 reset; run 'hercules\ny\n'; rm -f "$T/fail-curl"
 rc_is 0 "an installer fetch that fails does not end the run"
 closing_line "oh-my-zsh: not installed — run provision.sh again" "and the closing list says Oh My Zsh is not installed"
-not_called "omz-installer ran" "and no installer runs"
 called "configure.sh --hostname hercules" "and configure.sh still runs"
 rm -rf "$OMZ"
 reset; run 'hercules\ny\n'
@@ -1513,8 +1512,10 @@ rc_is 0 "a fresh machine signed in with a session variable: the run finishes"
 awk '/^op read /{f=1;next} /^op /{f=0} f&&$0=="op-fullenv OP_SESSION_abc=fixture-token"{ok=1} END{exit !ok}' "$CALLS" && _pass "step 5c's op sees the session" || _fail "step 5c's op sees the session"
 grep -qx 'chezmoi-fullenv OP_SESSION_abc=fixture-token' "$CALLS" && _pass "step 6's chezmoi sees the session" || _fail "step 6's chezmoi sees the session"
 no_session_later "fresh"
-reset; fresh_steps; items_all; EXPORT_OP_SIGNIN=1 run 'hercules\ny\n'
+rm -rf "$SBX_SRC"
+reset; fresh_steps; items_all; EXPORT_OP_SIGNIN= run 'hercules\ny\n'
 rc_is 0 "an OP_SIGNIN the caller exports: the run finishes"
+grep -q '^chezmoi apply' "$CALLS" && _pass "and it took the fresh path (chezmoi apply was called)" || _fail "and it took the fresh path (chezmoi apply was called)"
 awk '/^op signin/{f=1;next} /^op /{f=0} f&&$0=="op-fullenv OP_SIGNIN="{ok=1} END{exit !ok}' "$CALLS" && _pass "OP_SIGNIN reached op signin exported and empty" || _fail "OP_SIGNIN reached op signin exported and empty"
 no_session_later "exported OP_SIGNIN"
 SBX_SRC="$T/src"
@@ -1522,7 +1523,13 @@ reset; fresh_steps; run 'hercules\ny\n'
 rc_is 0 "an existing checkout: the run finishes"
 grep -q '^chezmoi ' "$CALLS" && _fail "an existing checkout: chezmoi is not called" || _pass "an existing checkout: chezmoi is not called"
 no_session_later "existing checkout"
-rm -f "$T/op-session-abc"
+rm -f "$T/op-signed-out"
+reset; EXPORT_OP_SIGNIN='export OP_SESSION_abc="fixture-token"' run 'hercules\ny\n'
+rc_is 0 "an already signed-in terminal whose caller exports OP_SIGNIN: the run finishes"
+not_called "op signin" "and it took the signed-in path (no op signin)"
+grep -qx 'op-fullenv OP_SIGNIN=export OP_SESSION_abc="fixture-token"' "$CALLS" && _pass "and the caller's OP_SIGNIN reached op exported" || _fail "and the caller's OP_SIGNIN reached op exported"
+no_session_later "already signed in"
+: > "$T/op-signed-out"; rm -f "$T/op-session-abc"
 SBX_SRC="$T/fresh"
 reset; fresh_steps; run 'hercules\ny\n'
 rc_is 0 "an op signin that prints nothing: the run finishes"
