@@ -1,6 +1,6 @@
 # Fixes from the review of PRs #46, #47 and #53 to #59 — Implementation Plan
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `fix/pr-review-findings` (run completed 2026-11-28; do not run again)
 
 > **For agentic workers:** run with the `plan-run` skill (subagent-driven). Steps use checkbox
 > (`- [ ]`) syntax for tracking.

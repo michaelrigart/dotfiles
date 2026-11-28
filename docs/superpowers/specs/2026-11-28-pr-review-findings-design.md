@@ -1,6 +1,6 @@
 # Fixes from the review of PRs #46, #47 and #53 to #59
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `fix/pr-review-findings`
 **Date:** 2026-11-28
 **Branch:** `fix/pr-review-findings`, in the `wt` checkout
 `~/.local/share/chezmoi-fix-pr-review-findings`, from main 1beb83d
@@ -13,7 +13,9 @@ three questions: finding 3 leaves this change for a line of its own, D1 yes, D3 
 about the previous round's fixes to finding 3's NetBird daemon script, so that finding was put to
 Michael and taken out; the rest of rounds 1 and 2 is folded in, and round 3 found nothing outside
 finding 3. Codex's plan review (round 1) moved the restore fetch from `--out-file` to a
-`noclobber` redirect: the file test came after the write.
+`noclobber` redirect: the file test came after the write. The task reviews (sp-reviewer) added the FIFO,
+hard-link and `jq -e` guards of section 6, the agent-run tagteam effect of finding 4, and moved the
+`OP_SIGNIN` unset to cover every path.
 **Size:** about 100 lines of non-test code: `provision.sh` about 35, the README's Little Snitch
 section about 30, `machine-check.sh` about 8, three checklist rows, three deny-rule lines, and
 one-to-three-line edits in `configure.sh`, `reconcile-agents.sh` and the login-apps plist.
@@ -96,7 +98,7 @@ check can no longer pass on a file the step before it did not write:
 row does; anything else warns.
 
 **8. The 1Password session variable.** After step 6, the last step that reads 1Password,
-`provision.sh` unsets every `OP_SESSION_*` variable, so brew, the Oh My Zsh installer, mise, Neovim
+`provision.sh` unsets every `OP_SESSION_*` variable and `OP_SIGNIN`, the text it evaluated, so brew, the Oh My Zsh installer, mise, Neovim
 and `configure.sh` do not inherit it. The same runs on the already-provisioned path.
 
 **10. Login apps.** The login-apps job and step 15b open the path they tested (`open -g
