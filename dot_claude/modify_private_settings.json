@@ -204,7 +204,7 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
           "Read(**/*.key)",              "Edit(**/*.key)",
           "Read(**/*.pem)",              "Edit(**/*.pem)",
           "Bash(basecamp auth token*)",
-          # tagteam can hold a login in plaintext in three places: rescue/, displaced/ and
+          # tagteam can hold a login in plaintext in three places in its own data folder: rescue/, displaced/ and
           # each tagteam run profile. A Read() deny is also copied into the sandbox
           # read-deny list, so this covers sandboxed Bash as well as the Read tool.
           "Read(~/.local/share/tagteam/rescue/**)",    "Edit(~/.local/share/tagteam/rescue/**)",

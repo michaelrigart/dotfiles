@@ -82,7 +82,7 @@ EOF
   fi
 fi
 
-# tagteam can hold a login in plaintext in three places. A path that does not exist yet was
+# tagteam can hold a login in plaintext in three places in its own data folder. A path that does not exist yet was
 # not measured (ABSENT); only a readable one is a failure. The sandbox answers ENOENT for a
 # missing path even under a deny, and EPERM for an existing denied one, so the error text
 # tells the two apart. A sandboxed suite cannot create a fixture there itself.

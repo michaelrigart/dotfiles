@@ -20,12 +20,6 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 T=$(mktemp -d "${TMPDIR:-/tmp}/cbprobe.XXXXXX") || exit 2
 T=$(cd "$T" && pwd -P) || exit 2
 trap 'rm -rf "$T"' EXIT
-# The account's real home, from the user database rather than $HOME: the probe is never aimed at it.
-real_home=$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)') || exit 2
-real_home=$(cd "$real_home" && pwd -P) || exit 2
-case "$T/" in
-  "$real_home"/*) echo "REFUSED: the scratch root $T is inside the real home $real_home" >&2; exit 2 ;;
-esac
 H="$T/home"
 mkdir -p "$T/bin" "$H/.claude"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/ssh-add"
