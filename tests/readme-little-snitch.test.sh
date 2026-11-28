@@ -93,23 +93,30 @@ pick L_BUILD '--slurpfile'
 reset(){ rm -rf "$S"; mkdir -p "$S/tmp" "$S/metrics"; rm -f "$OP_DOC_FAIL" "$OP_LIST_FAIL"; }
 # runl LINE: the line in zsh with the stub op first on PATH and a scratch HOME; stdout only.
 runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$1" 2>/dev/null </dev/null); RC=$?; }
-# runl_fifo LINE FIFO: the same with a reader on the FIFO that records what the line writes there
-# in fifo-got, and a bound of 5 s; RC is 124 past the bound, or when the reader never finishes.
-# Nothing is stopped through pkill, which cannot list processes in the sandbox.
+# runl_fifo LINE FIFO: the same with a reader on the FIFO and a bound of 5 s. FIFO_GOT is what the
+# line wrote there. RC is 124 past the bound, or when the reader did not prove it read the FIFO to
+# its end. Nothing is stopped through pkill, which cannot list processes in the sandbox.
+FIFO_END='@@end-of-fifo@@'
 runl_fifo(){
   local line=$1 f=$2 rd pid i=0
-  : > "$T/fifo-got"
+  : > "$T/fifo-got"; FIFO_GOT=""
   cat "$f" > "$T/fifo-got" 2>/dev/null </dev/null & rd=$!
   env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$line" >"$T/fifo-out" 2>/dev/null </dev/null & pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
   if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
   else wait "$pid"; RC=$?; fi
-  # Hold the FIFO open for reading and writing (that never blocks), then let go: whatever waits on
-  # it gets through and sees an end of file, so the reader has recorded every byte the line wrote.
-  { sleep 0.3; } 9<>"$f"
+  # Open the FIFO for reading and writing (that never blocks), send an end mark after whatever the
+  # line wrote, and hold the FIFO until the reader has recorded the mark; then let go, so the reader
+  # and anything else waiting on the FIFO see an end of file.
+  if exec 9<>"$f"; then
+    printf '%s\n' "$FIFO_END" >&9
+    i=0; while ! grep -qxF "$FIFO_END" "$T/fifo-got" && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+    exec 9>&-
+  fi
   i=0; while kill -0 "$rd" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i+1)); done
   if kill -0 "$rd" 2>/dev/null; then kill "$rd" 2>/dev/null; RC=124; fi
   wait "$rd" 2>/dev/null
+  if grep -qxF "$FIFO_END" "$T/fifo-got"; then FIFO_GOT=$(grep -vxF "$FIFO_END" "$T/fifo-got"); else RC=124; fi
   OUT=$(cat "$T/fifo-out")
 }
 
@@ -146,14 +153,14 @@ refuses_planted(){
   silent "$label: a FIFO at the output prints nothing"
   rc_nonzero "$label: a FIFO at the output exits non-zero"
   [ "$RC" -ne 124 ] && _pass "$label: a FIFO at the output does not hang" || _fail "$label: a FIFO at the output does not hang"
-  [ ! -s "$T/fifo-got" ] && _pass "$label: a FIFO at the output receives nothing" || _fail "$label: a FIFO at the output receives nothing"
+  [ -z "$FIFO_GOT" ] && _pass "$label: a FIFO at the output receives nothing" || _fail "$label: a FIFO at the output receives nothing"
   reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
   mkfifo "$S/tmp/fifo"; ln -s "$S/tmp/fifo" "$OUTF"
   runl_fifo "$line" "$S/tmp/fifo"
   silent "$label: a link to a FIFO at the output prints nothing"
   rc_nonzero "$label: a link to a FIFO at the output exits non-zero"
   [ "$RC" -ne 124 ] && _pass "$label: a link to a FIFO at the output does not hang" || _fail "$label: a link to a FIFO at the output does not hang"
-  [ ! -s "$T/fifo-got" ] && _pass "$label: a link to a FIFO at the output receives nothing" || _fail "$label: a link to a FIFO at the output receives nothing"
+  [ -z "$FIFO_GOT" ] && _pass "$label: a link to a FIFO at the output receives nothing" || _fail "$label: a link to a FIFO at the output receives nothing"
 }
 
 echo "== step 6: build and check"
