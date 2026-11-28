@@ -1,0 +1,431 @@
+#!/usr/bin/env bash
+# Tests for .scripts/netbird-daemon-binary.sh. Every run points the script at a scratch root
+# with --test-root: no sudo, nothing under /usr/local or /Library, no real daemon. The one
+# exception is the argument-parser cases that must exit 2, which carry --check as their mode.
+# Run: ./tests/netbird-daemon-binary.test.sh
+set -u
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+S="$SRC/.scripts/netbird-daemon-binary.sh"
+PB=/usr/libexec/PlistBuddy
+pass=0; fail=0; OUT=""; RC=0
+_pass(){ echo "  PASS: $1"; pass=$((pass+1)); }
+_fail(){ echo "  FAIL: $1"; fail=$((fail+1)); }
+has(){ case "$OUT" in *"$1"*) _pass "$2";; *) _fail "$2 (output: $OUT)";; esac; }
+hasnt(){ case "$OUT" in *"$1"*) _fail "$2 (output: $OUT)";; *) _pass "$2";; esac; }
+rc_is(){ [ "$RC" -eq "$1" ] && _pass "$2" || _fail "$2 (rc=$RC, output: $OUT)"; }
+ok(){ if "${@:2}"; then _pass "$1"; else _fail "$1"; fi; }
+
+[ -f "$S" ] || { echo "missing script under test: $S"; exit 2; }
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/ndbtest.XXXXXX") || { echo "cannot create a temp dir"; exit 2; }
+trap 'chmod -R -N "$T" 2>/dev/null; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+T=$(cd "$T" && pwd -P)
+[ -n "$T" ] && [ -d "$T" ] || { echo "REFUSING: temp root did not resolve"; exit 2; }
+case "$T" in "$HOME"|"$HOME"/*) echo "REFUSING: temp root is inside the real HOME"; exit 2;; esac
+ME=$(id -un)
+N=0; R=""; FX=""; LIBEXEC=""; COPY=""; PLIST=""; BREWBIN=""; CSIG=""; PSIG=""
+
+# A netbird stand-in: answers version and status --json from fixture files and logs its
+# arguments. The build number only makes two stand-ins differ byte for byte.
+mk_netbird(){
+  cat > "$1" <<EOF
+#!/bin/bash
+# build $2
+FX="$FX"
+echo "\$*" >> "\$FX/log-netbird"
+case "\${1:-}" in
+  version) [ -f "\$FX/version-fail" ] && exit 1; cat "\$FX/version" ;;
+  status)
+    [ -f "\$FX/status-fail" ] && exit 1
+    [ -f "\$FX/status-hang" ] && /bin/sleep 60
+    printf '{"daemonVersion":"%s","cliVersion":"0.84.0"}\n' "\$(cat "\$FX/daemonVersion")" ;;
+  *) exit 0 ;;
+esac
+EOF
+  chmod 755 "$1"
+}
+
+mk_plist(){            # file program; Label, KeepAlive, RunAtLoad and the argument list
+  rm -f "$1"
+  $PB -c "Add :Label string netbird" -c "Add :KeepAlive bool true" -c "Add :RunAtLoad bool false" \
+      -c "Add :ProgramArguments array" -c "Add :ProgramArguments: string $2" \
+      -c "Add :ProgramArguments: string service" -c "Add :ProgramArguments: string run" \
+      -c "Add :ProgramArguments: string --log-level" -c "Add :ProgramArguments: string info" "$1" >/dev/null 2>&1
+  chmod 644 "$1"
+}
+
+fresh(){
+  N=$((N+1)); R="$T/r$N"; FX="$R/fx"
+  mkdir -m 755 "$R" "$R/usr" "$R/usr/local" "$R/bin" "$R/brewbin" "$R/Library" \
+    "$R/Library/LaunchDaemons" "$R/opt" "$R/opt/homebrew" "$R/opt/homebrew/bin" "$R/snap" "$FX"
+  LIBEXEC="$R/usr/local/libexec"; COPY="$LIBEXEC/netbird"
+  PLIST="$R/Library/LaunchDaemons/netbird.plist"; BREWBIN="$R/opt/homebrew/bin/netbird"
+  echo 0.84.0 > "$FX/version"; echo 0.83.1 > "$FX/daemonVersion"; echo "$BREWBIN" > "$FX/program"
+  mk_netbird "$BREWBIN" 1
+  cat > "$R/brewbin/brew" <<EOF
+#!/bin/bash
+[ -f "$FX/brew-fail" ] && { echo "brew: broken" >&2; exit 1; }
+[ "\${1:-}" = --prefix ] || exit 1
+if [ -f "$FX/prefix" ]; then cat "$FX/prefix"; else echo "$R/opt/homebrew"; fi
+EOF
+  cat > "$R/bin/launchctl" <<EOF
+#!/bin/bash
+echo "\$*" >> "$FX/log-launchctl"
+if [ "\${1:-} \${2:-}" = "print system/netbird" ] && [ -f "$FX/program" ]; then
+  printf 'system/netbird = {\n\tactive count = 1\n\tpath = /Library/LaunchDaemons/netbird.plist\n\tprogram = %s\n}\n' "\$(cat "$FX/program")"
+  exit 0
+fi
+exit 113
+EOF
+  chmod 755 "$R/brewbin/brew" "$R/bin/launchctl"
+  mk_plist "$PLIST" "$BREWBIN"
+}
+
+oldcopy(){ mkdir -m 755 "$LIBEXEC"; mk_netbird "$COPY" 0; }
+run(){ OUT=$(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" "$@" 2>&1); RC=$?; }
+run_stage(){ local st=$1; shift; OUT=$(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage "$st" "$@" 2>&1); RC=$?; }
+mode_is(){ [ "$(stat -f %Lp "$1")" = "$2" ]; }
+sig(){ stat -f '%i %m %Lp' "$1" 2>/dev/null; }
+same(){ cmp -s "$1" "$2"; }
+nostage(){ [ -z "$(find "$R" \( -name '.netbird.*' -o -name 'netbird.plist.*' \) -print 2>/dev/null)" ]; }
+plprog(){ $PB -c 'Print :ProgramArguments:0' "$1" 2>/dev/null; }
+plx(){ /usr/bin/plutil -convert xml1 -o - "$1"; }
+plx_same(){ [ "$(plx "$1")" = "$(plx "$2")" ]; }
+plx_changed_lines(){ plx "$1" > "$R/snap/a.xml"; plx "$2" > "$R/snap/b.xml"; diff "$R/snap/a.xml" "$R/snap/b.xml" | grep -c '^[<>]'; }
+lints(){ /usr/bin/plutil -lint "$1" >/dev/null 2>&1; }
+before(){ CSIG=$(sig "$COPY"); PSIG=$(sig "$PLIST"); cp "$PLIST" "$R/snap/plist.orig" 2>/dev/null; }
+copy_untouched(){ [ "$(sig "$COPY")" = "$CSIG" ]; }
+plist_untouched(){ [ "$(sig "$PLIST")" = "$PSIG" ] && same "$PLIST" "$R/snap/plist.orig"; }
+logs_ok(){            # the stubs saw no service command and no launchctl but print
+  local bad=0
+  if [ -s "$FX/log-launchctl" ] && [ -n "$(grep -vx 'print system/netbird' "$FX/log-launchctl")" ]; then bad=1; fi
+  if [ -f "$FX/log-netbird" ] && grep -q '^service' "$FX/log-netbird"; then bad=1; fi
+  if [ "$bad" = 0 ]; then _pass "$1: launchctl saw only print, netbird saw no service"; else _fail "$1: a service command or a launchctl verb other than print ran"; fi
+}
+refused(){            # label, text the reason must name; the fixture is already unsafe
+  before; run
+  rc_is 1 "$1: exits 1"
+  has "$2" "$1: names $2"
+  ok "$1: old copy untouched" copy_untouched
+  ok "$1: plist untouched" plist_untouched
+  ok "$1: no staged file left" nostage
+  logs_ok "$1"
+}
+migrated(){           # a refresh done and the daemon reloaded onto the copy
+  fresh; run
+  [ "$RC" -eq 0 ] || _fail "setup refresh (rc=$RC): $OUT"
+  echo "$COPY" > "$FX/program"; echo 0.84.0 > "$FX/daemonVersion"
+}
+count_files(){ find "$R" -name "$1" 2>/dev/null | wc -l | tr -d ' '; }
+wait_for_files(){     # pattern, count: bounded wait for staged files
+  local i=0
+  while [ "$i" -lt 150 ]; do
+    [ "$(count_files "$1")" -ge "$2" ] && return 0
+    /bin/sleep 0.2; i=$((i+1))
+  done
+  return 1
+}
+distinct_names(){ find "$R" -name "$1" 2>/dev/null | sed 's|.*/||' | sort -u | wc -l | tr -d ' '; }
+
+echo "A. first refresh"
+fresh; before; run
+rc_is 0 "first run exits 0"
+has "test mode: $R" "first run announces test mode"
+[ "${OUT%%$'\n'*}" = "test mode: $R" ] && _pass "test mode is the first line" || _fail "test mode is the first line"
+ok "libexec created 755" mode_is "$LIBEXEC" 755
+ok "the copy is a regular file" test -f "$COPY" -a ! -L "$COPY"
+ok "the copy is 755" mode_is "$COPY" 755
+ok "the copy is byte-identical to the source" same "$COPY" "$BREWBIN"
+[ "$(plprog "$PLIST")" = "$COPY" ] && _pass "the plist entry is the copy" || _fail "the plist entry is the copy"
+ok "the plist is 644" mode_is "$PLIST" 644
+ok "the plist lints" lints "$PLIST"
+[ "$(plx_changed_lines "$R/snap/plist.orig" "$PLIST")" = 2 ] && _pass "the converted plist differs in one line only" || _fail "the converted plist differs in one line only"
+has "still runs Homebrew's" "first run says the daemon still runs Homebrew's"
+ok "no staged file left" nostage
+logs_ok "first run"
+
+echo "B. second run changes nothing"
+csig=$(sig "$COPY"); psig=$(sig "$PLIST"); cino=$(stat -f %i "$COPY"); pino=$(stat -f %i "$PLIST")
+run
+rc_is 0 "second run exits 0"
+[ "$(sig "$COPY")" = "$csig" ] && [ "$(stat -f %i "$COPY")" = "$cino" ] && _pass "copy inode and mtime unchanged" || _fail "copy inode and mtime unchanged"
+[ "$(sig "$PLIST")" = "$psig" ] && [ "$(stat -f %i "$PLIST")" = "$pino" ] && _pass "plist inode and mtime unchanged" || _fail "plist inode and mtime unchanged"
+has "still runs Homebrew's" "second run says it again"
+logs_ok "second run"
+
+echo "C. loaded on the copy, daemon on the copy's version"
+echo "$COPY" > "$FX/program"; echo 0.84.0 > "$FX/daemonVersion"
+csig=$(sig "$COPY"); psig=$(sig "$PLIST")
+run
+rc_is 0 "exits 0"
+has "nothing to do" "says nothing to do"
+[ "$(sig "$COPY")" = "$csig" ] && [ "$(sig "$PLIST")" = "$psig" ] && _pass "nothing changed" || _fail "nothing changed"
+logs_ok "nothing to do"
+
+echo "D. a rebuilt source with the same version"
+printf '# rebuilt\n' >> "$BREWBIN"
+cino=$(stat -f %i "$COPY")
+run
+rc_is 0 "exits 0"
+[ "$(stat -f %i "$COPY")" != "$cino" ] && _pass "the copy was replaced" || _fail "the copy was replaced"
+ok "the new copy matches the source" same "$COPY" "$BREWBIN"
+has "from its next start" "asks for the restart"
+hasnt "nothing to do" "never says nothing to do after replacing the copy"
+logs_ok "rebuilt source"
+
+echo "E. a Mac with both prefixes"
+fresh; mkdir -m 755 "$R/usr/local/bin"; mk_netbird "$R/usr/local/bin/netbird" 2
+echo "$R/usr/local" > "$FX/prefix"
+run
+rc_is 0 "exits 0"
+ok "the copy is the /usr/local one" same "$COPY" "$R/usr/local/bin/netbird"
+same "$COPY" "$BREWBIN" && _fail "the copy is not the other prefix's" || _pass "the copy is not the other prefix's"
+run --undo
+rc_is 0 "undo exits 0"
+[ "$(plprog "$PLIST")" = "$R/usr/local/bin/netbird" ] && _pass "undo restores that link's path" || _fail "undo restores that link's path"
+logs_ok "both prefixes"
+
+echo "F. refused, nothing changed"
+fresh; mkdir -m 755 "$LIBEXEC"; cp "$BREWBIN" "$R/elsewhere"; ln -s "$R/elsewhere" "$COPY"
+refused "a symlink at the copy's path to identical bytes" "$COPY"
+ok "the symlink is still one" test -L "$COPY"
+ok "its target is unchanged" same "$R/elsewhere" "$BREWBIN"
+
+fresh; mkdir -m 755 "$LIBEXEC" "$COPY"
+refused "a directory at the copy's path" "$COPY"
+ok "the directory is still one" test -d "$COPY"
+
+fresh; mkdir -m 755 "$R/real-libexec"; mk_netbird "$R/real-libexec/netbird" 0; ln -s "$R/real-libexec" "$LIBEXEC"
+refused "libexec a symlink" "$LIBEXEC"
+
+fresh; oldcopy; chmod 775 "$LIBEXEC"
+refused "libexec group-writable" "$LIBEXEC"
+ok "libexec is still 775" mode_is "$LIBEXEC" 775
+
+fresh; oldcopy; chmod +a "user:$ME allow add_file,delete_child" "$LIBEXEC"
+refused "libexec with an allow ACL" "$LIBEXEC"
+
+fresh; oldcopy; chmod +a "group:everyone deny delete" "$LIBEXEC"
+refused "libexec with a deny-only ACL" "$LIBEXEC"
+
+fresh; oldcopy; chmod +a "group:everyone allow write" "$COPY"
+refused "the copy with an allow ACL" "$COPY"
+
+fresh; rm -rf "$R/usr/local"
+refused "usr/local missing" "$R/usr/local"
+ok "usr/local was not created" test ! -e "$R/usr/local"
+
+fresh; oldcopy; chmod 775 "$R/usr/local"
+refused "usr/local group-writable" "$R/usr/local: "
+
+echo "G. the source"
+fresh; rm "$BREWBIN"
+before; run
+rc_is 1 "missing source exits 1"
+has "$BREWBIN" "missing source is named"
+ok "missing source: nothing created" test ! -e "$LIBEXEC"
+ok "missing source: plist untouched" plist_untouched
+ok "missing source: no staged file" nostage
+logs_ok "missing source"
+
+fresh; chmod 644 "$BREWBIN"
+before; run
+rc_is 1 "non-executable source exits 1"
+has "$BREWBIN" "non-executable source is named"
+ok "non-executable source: nothing created" test ! -e "$LIBEXEC"
+ok "non-executable source: plist untouched" plist_untouched
+
+fresh; touch "$FX/version-fail"
+before; run
+rc_is 1 "a source failing version exits 1"
+has "$BREWBIN" "a source failing version is named"
+ok "a source failing version: nothing created" test ! -e "$LIBEXEC"
+ok "a source failing version: plist untouched" plist_untouched
+logs_ok "failing source"
+
+fresh; echo /nowhere/else > "$FX/prefix"
+run
+rc_is 2 "a brew prefix outside the test root exits 2"
+has "outside the test root" "a prefix outside the test root is named"
+ok "a prefix outside the test root: nothing created" test ! -e "$LIBEXEC"
+
+fresh; touch "$FX/brew-fail"
+run
+rc_is 1 "a failing brew exits 1"
+has "brew" "a failing brew is named"
+ok "a failing brew: nothing created" test ! -e "$LIBEXEC"
+
+fresh
+OUT=$(PATH=/usr/bin:/bin "$S" --test-root "$R" 2>&1); RC=$?
+rc_is 1 "no brew exits 1"
+has "brew" "no brew is named"
+
+echo "H. a failed or interrupted staged copy keeps the old one"
+for st in bad-copy skew-copy hup-copy; do
+  fresh; oldcopy; before; run_stage "$st"
+  [ "$RC" -ne 0 ] && _pass "$st: exit not 0 (rc=$RC)" || _fail "$st: exit not 0"
+  ok "$st: old copy untouched" copy_untouched
+  ok "$st: plist untouched" plist_untouched
+  ok "$st: no staged file left" nostage
+  logs_ok "$st"
+done
+fresh; oldcopy; run_stage skew-copy
+has "staged copy failed" "skew-copy names the failed staged copy"
+
+echo "I. the plist"
+fresh; rm "$PLIST"
+run
+rc_is 0 "no plist exits 0"
+has "no service installed" "no plist is said"
+ok "no plist: the copy is created" same "$COPY" "$BREWBIN"
+ok "no plist: the copy is 755" mode_is "$COPY" 755
+ok "no plist: nothing created beside it" test ! -e "$PLIST"
+
+fresh; before; run_stage bad-plist
+rc_is 1 "a corrupt staged plist exits 1"
+ok "a corrupt staged plist: plist untouched" plist_untouched
+ok "a corrupt staged plist: no staged file" nostage
+logs_ok "bad-plist"
+
+fresh; rm "$PLIST"; $PB -c "Add :Label string netbird" "$PLIST" >/dev/null 2>&1; chmod 644 "$PLIST"
+before; run
+rc_is 1 "a plist without ProgramArguments exits 1"
+has "$PLIST" "a plist without ProgramArguments is named"
+ok "no ProgramArguments: plist untouched" plist_untouched
+ok "no ProgramArguments: no staged file" nostage
+
+echo "J. per-run staging"
+fresh; mkdir -m 755 "$LIBEXEC"
+(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage hold-copy >"$R/out1" 2>&1 & echo $! > "$R/pid1")
+(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage hold-copy >"$R/out2" 2>&1 & echo $! > "$R/pid2")
+sleep 0.3
+P1=$(cat "$R/pid1"); P2=$(cat "$R/pid2")
+if wait_for_files '.netbird.*' 2; then
+  _pass "two staged copies exist at once"
+  [ "$(distinct_names '.netbird.*')" = 2 ] && _pass "their names differ" || _fail "their names differ"
+else
+  _fail "two staged copies exist at once"
+fi
+touch "$R/release"
+for i in $(seq 1 100); do kill -0 "$P1" 2>/dev/null || kill -0 "$P2" 2>/dev/null || break; /bin/sleep 0.2; done
+if kill -0 "$P1" 2>/dev/null || kill -0 "$P2" 2>/dev/null; then _fail "both runs finished"; kill "$P1" "$P2" 2>/dev/null; else _pass "both runs finished"; fi
+ok "a valid copy" same "$COPY" "$BREWBIN"
+ok "the plist lints" lints "$PLIST"
+[ "$(plprog "$PLIST")" = "$COPY" ] && _pass "the plist entry is the copy" || _fail "the plist entry is the copy"
+ok "no staged file left" nostage
+case "$(cat "$R/out1" "$R/out2")" in *"still runs Homebrew's"*) _pass "the runs finished their refresh";; *) _fail "the runs finished their refresh ($(cat "$R/out1" "$R/out2"))";; esac
+
+fresh; mkdir -m 755 "$LIBEXEC"
+(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage hold-plist >"$R/out1" 2>&1 & echo $! > "$R/pid1")
+(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage hold-plist >"$R/out2" 2>&1 & echo $! > "$R/pid2")
+sleep 0.3
+P1=$(cat "$R/pid1"); P2=$(cat "$R/pid2")
+if wait_for_files 'netbird.plist.*' 2; then
+  _pass "two staged plists exist at once"
+  [ "$(distinct_names 'netbird.plist.*')" = 2 ] && _pass "their names differ" || _fail "their names differ"
+else
+  _fail "two staged plists exist at once"
+fi
+touch "$R/release"
+for i in $(seq 1 100); do kill -0 "$P1" 2>/dev/null || kill -0 "$P2" 2>/dev/null || break; /bin/sleep 0.2; done
+if kill -0 "$P1" 2>/dev/null || kill -0 "$P2" 2>/dev/null; then _fail "both runs finished"; kill "$P1" "$P2" 2>/dev/null; else _pass "both runs finished"; fi
+ok "a valid copy" same "$COPY" "$BREWBIN"
+ok "the plist lints" lints "$PLIST"
+[ "$(plprog "$PLIST")" = "$COPY" ] && _pass "the plist entry is the copy" || _fail "the plist entry is the copy"
+ok "no staged file left" nostage
+
+fresh; oldcopy; before
+PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --test-stage hold-copy >"$R/out1" 2>&1 &
+P1=$!
+if wait_for_files '.netbird.*' 1; then
+  kill -TERM "$P1"; wait "$P1" 2>/dev/null; RC=$?
+  [ "$RC" -ne 0 ] && _pass "TERM while the copy is staged: exit not 0 (rc=$RC)" || _fail "TERM while the copy is staged: exit not 0"
+else
+  kill "$P1" 2>/dev/null; _fail "the copy was staged"
+fi
+ok "TERM: old copy untouched" copy_untouched
+ok "TERM: plist untouched" plist_untouched
+ok "TERM: no staged file left" nostage
+
+echo "K. undo"
+fresh; cp "$PLIST" "$R/snap/plist.orig"; run; echo "$COPY" > "$FX/program"
+run --undo
+rc_is 0 "undo exits 0"
+ok "undo restores the original's converted form" plx_same "$PLIST" "$R/snap/plist.orig"
+ok "the copy stays" same "$COPY" "$BREWBIN"
+has "next start" "undo says when it takes effect"
+logs_ok "undo"
+
+fresh; cp "$PLIST" "$R/snap/plist.orig"; run
+rm "$BREWBIN"; before; run --undo
+rc_is 1 "undo with the source missing exits 1"
+ok "undo with the source missing: plist untouched" plist_untouched
+ok "undo with the source missing: no staged file" nostage
+
+fresh; run
+touch "$FX/version-fail"; before; run --undo
+rc_is 1 "undo with a source failing version exits 1"
+ok "undo with a source failing version: plist untouched" plist_untouched
+
+fresh; cp "$PLIST" "$R/snap/plist.orig"; run
+chmod 775 "$LIBEXEC"; run --undo
+rc_is 0 "undo does not check the copy's chain"
+ok "undo with a broken chain still restores the plist" plx_same "$PLIST" "$R/snap/plist.orig"
+
+echo "L. check"
+migrated; run --check
+rc_is 0 "all holding exits 0"
+
+check_fails(){ run --check; rc_is 1 "$1: exits 1"; has "$2" "$1: reason names $2"
+  [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 2 ] && _pass "$1: one reason" || _fail "$1: one reason ($OUT)"; }
+migrated; $PB -c "Set :ProgramArguments:0 $BREWBIN" "$PLIST" >/dev/null
+check_fails "the plist entry not the copy" "ProgramArguments"
+migrated; chmod 775 "$LIBEXEC"
+check_fails "a broken chain" "$LIBEXEC: writable by group or others"
+migrated; echo "$BREWBIN" > "$FX/program"
+check_fails "the loaded program still Homebrew's" "loaded program"
+migrated; printf '# rebuilt\n' >> "$BREWBIN"
+check_fails "a copy differing from the source with the same version" "differs from"
+migrated; echo 0.83.1 > "$FX/daemonVersion"
+check_fails "daemonVersion behind the copy's" "daemonVersion"
+migrated; touch "$FX/status-fail"
+check_fails "status --json failing" "status --json failed"
+migrated; touch "$FX/status-hang"
+s=$SECONDS; run --check; el=$((SECONDS - s))
+rc_is 1 "status --json blocking exits 1"
+has "timed out" "status --json blocking names a timeout"
+[ "$el" -lt 20 ] && _pass "status --json blocking returns inside 20 s (${el} s)" || _fail "status --json blocking returns inside 20 s (${el} s)"
+migrated; rm "$PLIST"
+check_fails "no plist" "$PLIST"
+migrated; run --check
+ok "check wrote nothing" nostage
+logs_ok "check"
+
+echo "M. the argument parser (every case carries --check, so a regressed guard stays read-only)"
+fresh
+OUT=$("$S" --test-stage bad-copy --check 2>&1); RC=$?
+rc_is 2 "--test-stage without --test-root exits 2"
+OUT=$("$S" --check --test-root "$R" 2>&1); RC=$?
+rc_is 2 "--test-root after the mode exits 2"
+OUT=$("$S" --test-root "$R" --check --test-stage bad-copy 2>&1); RC=$?
+rc_is 2 "--test-stage after the mode exits 2"
+OUT=$("$S" --test-root "$R" --test-stage nope --check 2>&1); RC=$?
+rc_is 2 "an unknown stage exits 2"
+has "nope" "an unknown stage is named"
+OUT=$("$S" --test-root rel --check 2>&1); RC=$?
+rc_is 2 "a relative test root exits 2"
+OUT=$("$S" --test-root "$T/missing" --check 2>&1); RC=$?
+rc_is 2 "a missing test root exits 2"
+OUT=$("$S" --test-root / --check 2>&1); RC=$?
+rc_is 2 "a test root of / exits 2"
+OUT=$("$S" --bogus 2>&1); RC=$?
+rc_is 2 "an unknown option exits 2"
+OUT=$("$S" --check --undo 2>&1); RC=$?
+rc_is 2 "two modes exit 2"
+[ "$(grep -c 'NETBIRD_DAEMON_BINARY_TEST' "$S")" = 0 ] && _pass "the script reads no environment test seam" || _fail "the script reads no environment test seam"
+[ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
+[ "$(grep -cE 'launchctl[" ]+(load|unload|bootout|bootstrap|kickstart)' "$S")" = 0 ] && _pass "the script names no launchctl verb that changes the service" || _fail "the script names no launchctl verb that changes the service"
+
+echo
+echo "RESULT: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
