@@ -1,0 +1,238 @@
+# NetBird's root-owned daemon binary Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Status:** In progress
+
+**Goal:** NetBird's root LaunchDaemon runs a root-owned copy at `/usr/local/libexec/netbird`, kept
+by one script that never stops the daemon, with a checklist row and a provisioning step.
+
+**Architecture:** A new `.scripts/netbird-daemon-binary.sh` with three modes (refresh, `--undo`,
+`--check`) built on one trusted-chain rule and one staged-plist edit. `provision.sh` step 8b calls
+it and runs the service commands through the copy. A checklist row runs `--check`.
+
+**Tech Stack:** bash 3.2 (`#!/bin/bash -p`), zsh for `provision.sh`, the repository's shell test
+suites.
+
+**Spec:** `docs/superpowers/specs/2026-11-28-netbird-daemon-root-binary-design.md`. Read it
+first; this plan does not repeat its reasons.
+
+## Global Constraints
+
+- **No task, test or check runs `sudo`, `launchctl load`/`unload`/`bootout`/`bootstrap`/`kickstart`,
+  or `netbird service …` against the real machine**, or writes under `/usr/local` or
+  `/Library`. Every run of the new script in a suite sets its test root; `provision.test.sh`
+  runs in its existing sandbox.
+- The copy's path is `/usr/local/libexec/netbird`; the plist is
+  `/Library/LaunchDaemons/netbird.plist`; the launchd target is `system/netbird`.
+- An unsafe path is refused, never repaired. Nothing is written before its step's checks pass.
+- The script never stops, starts, loads, unloads, installs or uninstalls the service.
+- Suites are executed (`./tests/x.test.sh`), mode 755, exit 2 when their subject is missing;
+  read `tests/AGENTS.md` before writing one. Run the suites for what you changed, never the full
+  suite. No license headers; comments only where the surrounding code has them.
+- Commit messages: imperative mood, no agent attribution. Check `git branch --show-current` is
+  `fix/netbird-daemon-root-binary` before each commit.
+
+## Review Focus
+
+1. `/usr/local` missing: the refresh refuses and names it; it does not create it. (Task 1 test.)
+2. The daemon is not running or `status --json` fails: `--check` exits 1 with a reason and does
+   not hang. (Task 1 test.)
+3. The run is interrupted (HUP, INT, TERM) between staging and rename: no staged file remains,
+   the old copy and plist are intact. (Task 1 test, with the stage seam below.)
+4. `sudo` fails (no cached credential, stdin `/dev/null`): exit 1, nothing changed. Not testable
+   under the test root, which uses no sudo; the reviewer reads `priv`'s callers for it.
+5. A plist with no `ProgramArguments` array: the staged edit fails, the plist stays
+   byte-identical, exit 1. (Task 1 test.)
+
+---
+
+### Task 1: The script and its suite
+
+**Depends on:** none
+
+**Files:**
+- Create: `.scripts/netbird-daemon-binary.sh` (mode 755)
+- Create: `tests/netbird-daemon-binary.test.sh` (mode 755)
+- Create: `tests/subjects/netbird-daemon-binary.tsv`
+  (`.scripts/netbird-daemon-binary.sh	bash	own,guard`)
+- Modify: `tests/missing-subject.test.sh` only if a `guard` row needs registering there (read it)
+
+**Model on:** `.scripts/install-claude-managed-settings.sh` and its suite: `bash -p`, every tool
+by absolute path, one `priv` function holding the only `sudo`, the test-root seam, the
+owner/mode/ACL rule (`perm_reasons` there), `trap` cleanup of staged files.
+
+**Interfaces (produces):**
+- `netbird-daemon-binary.sh` (no argument): refresh. Exit 0 done or nothing to do, 1 refused or
+  failed, 2 usage.
+- `netbird-daemon-binary.sh --undo`: exit 0, 1, 2 as above.
+- `netbird-daemon-binary.sh --check`: exit 0 all hold, 1 with the first reason on stderr.
+- `NETBIRD_DAEMON_BINARY_TEST_ROOT=<absolute dir>`: prints `test mode: <root>` on stderr; every
+  path below is under `<root>`; the expected owner is the invoking user; the chain walk stops at
+  `<root>` (which stands for `/`); no sudo. Outside test mode the stage seam variable is refused
+  (exit 2), as in the model script.
+- `NETBIRD_DAEMON_BINARY_TEST_STAGE=<name>` (test mode only): `bad-copy` makes the staged copy
+  fail its `version`; `bad-plist` corrupts the staged plist before its check; `hup-copy` sends
+  the script HUP after staging the copy and before the rename.
+
+**Paths** (prefix `<root>` in test mode):
+- source: `/opt/homebrew/bin/netbird` when `/opt/homebrew/bin/brew` exists, else
+  `/usr/local/bin/netbird` (Homebrew's two prefixes; no `brew` call)
+- chain: `/`, `/usr`, `/usr/local`, `/usr/local/libexec`, `/usr/local/libexec/netbird`
+- plist: `/Library/LaunchDaemons/netbird.plist`
+- `launchctl`: `/bin/launchctl`; in test mode `<root>/bin/launchctl` (a fixture stub)
+- the daemon's version: `<source> status --json`, field `daemonVersion`, read with `/usr/bin/jq`
+  under an empty `HOME`
+
+**Behaviour:** the spec's Design section, steps 1 to 6, Undo and Check, exactly. Decisions the
+spec leaves:
+- Staged names: `/usr/bin/mktemp <dir>/.netbird.XXXXXX` for the copy,
+  `<plistdir>/netbird.plist.XXXXXX` for the plist.
+- The plist edit is one function, `set_plist_program <path>`, used by refresh and undo.
+- A source "resolves to a regular executable file" is tested on its real path (`-f`, `-x`);
+  `version` runs with stdin `/dev/null`.
+- `--check` reads the loaded program from the line `program = <path>` of
+  `launchctl print system/netbird`.
+- Messages go to stderr, one reason per line, each naming the path. The closing message of a
+  refresh is one of: `nothing to do`; `the daemon still runs Homebrew's binary until: sudo
+  /usr/local/libexec/netbird service restart (or a reboot)`; `the daemon runs the new copy from
+  its next start: sudo /usr/local/libexec/netbird service restart`; both restart lines end with
+  `— on hercules at the desktop or over the LAN, never over NetBird`. With no plist: `no service
+  installed: provision.sh installs it`.
+
+- [ ] **Step 1: Write the suite**, failing because the script does not exist (exit 2 guard), then
+  with the cases below. Fixtures per case under a fresh root: `opt/homebrew/bin/brew` (empty
+  executable), `opt/homebrew/bin/netbird` (a script answering `version` and `status --json` from
+  fixture files and appending its arguments to a log), `usr/local` (755), `bin/launchctl`
+  (prints `program = …` from a fixture file, logs its arguments), a plist copied from this
+  heredoc of the real one's shape (ProgramArguments `/opt/homebrew/bin/netbird service run
+  --log-level info …`, KeepAlive true).
+
+  Refresh cases, each asserting exit status, stderr and file state:
+  - first run: `usr/local/libexec` created 755; the copy is a regular file, 755, byte-identical
+    to the source; the plist's entry is the copy; the plist is mode 644, lints, and differs from
+    the original only in that line; message "still runs Homebrew's".
+  - second run: exit 0, `nothing to do`, mtimes and inodes of copy and plist unchanged.
+  - changed source: the copy is replaced (new inode); with the loaded program already the copy,
+    message "new copy from its next start".
+  - refused, with fixture, old copy and plist byte-identical and at their modes and no staged
+    file left: a symlink at the copy's path to a byte-identical file elsewhere; a directory at
+    the copy's path; `libexec` a symlink; `libexec` group-writable (still 775 afterwards);
+    `libexec` with an ACL granting the user write (`chmod +a`); the copy with such an ACL;
+    `usr/local` missing; `usr/local` group-writable.
+  - source missing, source not executable, source failing `version`: exit 1, nothing created.
+  - stage `bad-copy`: old copy and plist kept, no staged file. Stage `hup-copy`: the same.
+  - no plist: exit 0, the copy is created, message `no service installed`.
+  - stage `bad-plist`, and a plist without `ProgramArguments`: plist byte-identical, no staged
+    file, exit 1.
+  - per-run staging: two refreshes started together against one root, each with a changed
+    source, both exit 0 and leave a valid copy, a linting plist and no staged file.
+  - after every case: the `launchctl` log holds only `print system/netbird`, and the netbird log
+    holds no `service`.
+
+  Undo cases: after a refresh, `--undo` restores a plist byte-identical to the original; with
+  the source missing, and with it failing `version`, the plist stays byte-identical and exit 1.
+
+  Check cases: all holding → 0. Each alone → 1 and its reason: plist entry not the copy; chain
+  broken (group-writable `libexec`); loaded program still `/opt/homebrew/bin/netbird` after the
+  plist edit; a copy differing from the source while both report the same version;
+  `daemonVersion` behind the copy's version; `status --json` failing; no plist.
+
+  Seam cases: the stage variable without the test root → exit 2; an unknown stage → exit 2; a
+  relative test root → exit 2.
+
+- [ ] **Step 2: Run it**: `./tests/netbird-daemon-binary.test.sh` → fails (exit 2, subject
+  missing).
+- [ ] **Step 3: Write the script** to the Behaviour above.
+- [ ] **Step 4: Run** `./tests/run.sh netbird-daemon-binary missing-subject` → both pass; quote
+  passed/total.
+- [ ] **Step 5: Revert check.** Remove the ACL test from the chain rule, see the two ACL cases
+  fail, restore. Remove the staged `version` check, see `bad-copy` fail, restore.
+- [ ] **Step 6: Commit** the three files: `Add the NetBird daemon binary script`.
+
+### Task 2: Provisioning and the checklist row
+
+**Depends on:** Task 1 (calls `netbird-daemon-binary.sh`, exit statuses as its Interfaces say)
+
+**Files:**
+- Modify: `.scripts/provision.sh`, step 8b only (lines 481 to 500)
+- Modify: `.scripts/machine-checklist.tsv` (one row after `netbird-service`)
+- Modify: `tests/provision.test.sh`, section N and the stdin cases at lines 979 to 996 that
+  name the NetBird warnings
+- Modify: `tests/subjects/provision.tsv` if the suite now loads the new script
+
+**Interfaces:**
+- `provision.sh` gains two seams beside `PROVISION_BREW_BIN`:
+  `NETBIRD_DAEMON_BIN="${PROVISION_NETBIRD_DAEMON_BIN:-/usr/local/libexec/netbird}"` and
+  `NETBIRD_PLIST="${PROVISION_NETBIRD_PLIST:-/Library/LaunchDaemons/netbird.plist}"`.
+- Step 8b, in order:
+  1. `"${SCRIPTS_DIR}/netbird-daemon-binary.sh" </dev/null`; on failure `warn "NetBird daemon
+     binary not refreshed — run: dotfiles-run netbird-daemon-binary"` and skip the rest of 8b.
+  2. `launchctl print system/netbird` succeeds with `state = running`: log, nothing else.
+  3. It succeeds without `state = running`, or it fails and `$NETBIRD_PLIST` exists:
+     `sudo "$NETBIRD_DAEMON_BIN" service start </dev/null`, warning `NetBird daemon installed but
+     not started — run: sudo /usr/local/libexec/netbird service start`.
+  4. Otherwise: `{ sudo "$NETBIRD_DAEMON_BIN" service install && sudo "$NETBIRD_DAEMON_BIN"
+     service start; } </dev/null`, warning `NetBird daemon not installed or started — run: sudo
+     /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service
+     start`.
+  The block's comment says the binary comes from the formula (not "the cask") and that the root
+  commands run the copy.
+- The row, tab-separated, exactly:
+  `netbird-daemon-binary` / `all` / `script` / `NetBird's root daemon runs the root-owned copy
+  /usr/local/libexec/netbird, current with Homebrew's (after a brew upgrade of netbird:
+  dotfiles-run netbird-daemon-binary, then sudo /usr/local/libexec/netbird service restart; on
+  hercules both at the desktop or over the LAN, never over NetBird)` /
+  `"$DOTFILES/.scripts/netbird-daemon-binary.sh" --check`
+
+- [ ] **Step 1: Change section N first.** In the suite's sandbox the daemon script is a logging
+  stub in `$SBX_SRC/.scripts` (exit 1 when `$T/fail-daemon-binary` exists) and
+  `PROVISION_NETBIRD_DAEMON_BIN` points at a logging stub under `$T` that honours `fail-netbird`;
+  `PROVISION_NETBIRD_PLIST` at a file under `$T`. Assertions: the daemon script is called before
+  any service command; no daemon and no plist → install then start through the copy's stub; a
+  listed running daemon → no service command; listed, not running → start, no install; not
+  listed but the plist exists → start, no install; a failing start and a failing install each
+  warn with the new text and the run ends 0; a failing refresh warns, calls no service command
+  and the run ends 0; `not_called "sudo netbird service"` over the whole section. Keep the stdin
+  cases' intent (each command reads `/dev/null`) with the new warning texts.
+- [ ] **Step 2: Run** `./tests/provision.test.sh` → the new assertions fail.
+- [ ] **Step 3: Edit step 8b and add the row.**
+- [ ] **Step 4: Run** `./tests/run.sh provision provisioning machine-check` → pass; quote
+  passed/total. `provisioning` lints the row, the spec's `**Provisioning:**` line and that the
+  script is reachable.
+- [ ] **Step 5: Revert check.** Put `sudo netbird service install` back, see section N fail,
+  restore.
+- [ ] **Step 6: Commit**: `Install NetBird's daemon from the root-owned copy`.
+
+### Task 3: Docs
+
+**Depends on:** Task 1 (names only)
+
+**Files:**
+- Modify: `README.md` (manual step 11 at line 203; the upgrade line at 545; provisioning step 8
+  at line 52)
+- Modify: `dot_config/homebrew/Brewfile.tmpl` (line 89)
+- Modify: `AGENTS.md` (the `.scripts/` helper list)
+
+- [ ] **Step 1: README.** Step 11's command becomes
+  `~/.local/share/chezmoi/.scripts/netbird-daemon-binary.sh` then `sudo
+  /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start`.
+  Step 8's sentence names the root-owned copy. After the upgrade line, one comment line: after
+  an upgrade of netbird, `dotfiles-run netbird-daemon-binary` then `sudo
+  /usr/local/libexec/netbird service restart` (hercules: at the desktop or over the LAN).
+- [ ] **Step 2: Brewfile comment** line 89: `# daemon: a root-owned copy,
+  .scripts/netbird-daemon-binary.sh`, aligned like its neighbours.
+- [ ] **Step 3: `AGENTS.md`**: add `netbird-daemon-binary.sh` to the helper list, with: it never
+  stops the daemon; its real run (sudo) and every daemon restart are Michael's; agents run only
+  its suite.
+- [ ] **Step 4: Run** `./tests/run.sh provision provisioning agent-instructions` → pass.
+- [ ] **Step 5: Commit**: `Document the NetBird daemon binary script`.
+
+## After the last task
+
+Per the `plan-run` skill: `./tests/run.sh --changed`, the linters the repository runs, a
+sandboxed run of the change as its user (`.scripts/netbird-daemon-binary.sh --check` on this
+machine: read-only, expected exit 1 naming the plist entry; and `command chezmoi --source
+<checkout> cat ~/.config/homebrew/Brewfile`), `change-facts`, the final review, Codex's pre-merge
+review, then the PR with the spec's After merge steps and the note that
+`fix/pr-review-findings` also edits `provision.sh` and the README.
