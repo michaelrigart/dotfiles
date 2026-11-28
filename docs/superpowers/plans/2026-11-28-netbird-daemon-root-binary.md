@@ -21,8 +21,7 @@ first; this plan does not repeat its reasons.
 
 - **No task, test or check runs `sudo`, `launchctl load`/`unload`/`bootout`/`bootstrap`/`kickstart`,
   or `netbird service …` against the real machine**, or writes under `/usr/local` or
-  `/Library`. Every run of the new script in a suite passes `--test-root`, except the one read-only
-  `--check` seam case; `provision.test.sh`
+  `/Library`. Every run of the new script in a suite passes `--test-root` or stops in the argument parser; `provision.test.sh`
   runs in its existing sandbox.
 - The copy's path is `/usr/local/libexec/netbird`; the plist is
   `/Library/LaunchDaemons/netbird.plist`; the launchd target is `system/netbird`.
@@ -170,9 +169,9 @@ spec leaves:
 
   Seam cases, each with `--check` as the mode so a regressed guard cannot start a real refresh:
   `--test-stage` without `--test-root` → exit 2; `--test-root` after the mode → exit 2; an
-  unknown stage → exit 2; a relative test root → exit 2; with
-  `NETBIRD_DAEMON_BINARY_TEST_ROOT=<fixture root>` in the environment and no `--test-root`, no
-  `test mode:` line is printed (the run is `--check` against the real machine: read-only).
+  unknown stage → exit 2; a relative test root → exit 2. And one with an unknown option alone
+  (`--bogus`) and `NETBIRD_DAEMON_BINARY_TEST_ROOT=<fixture root>` in the environment: exit 2
+  from the argument parser, before anything is read, and no `test mode:` line.
 
 - [ ] **Step 2: Run it**: `./tests/netbird-daemon-binary.test.sh` → fails (exit 2, subject
   missing).
