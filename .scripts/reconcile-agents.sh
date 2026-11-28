@@ -424,6 +424,9 @@ EOF
   # once with every plugin installed from a configured marketplace. It still asks that service
   # for the account's installed plugins, hence the time bound. `--disable` fails at once on a
   # feature name Codex no longer knows, where `-c features.<name>=false` would be ignored.
+  # `plugin add` from a configured marketplace never asks that service (Codex 0.169.0 to 0.172.0,
+  # `plugin_cmd.rs`); only its `git clone` can wait, and it is left unbounded, since a clone
+  # stopped midway leaves a half-installed plugin.
   local proj pid enabled mkt line
   if run_json json "codex plugin list" bounded codex plugin list --json --disable remote_plugin \
      && project "$json" \
