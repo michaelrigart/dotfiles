@@ -51,8 +51,8 @@ kardianos/service v1.3.0 (its `go.mod`):
 - Measured in a scratch directory: `install` replaces a symlink at its destination instead of
   following it; `install -d -m 755` resets the mode of an existing directory (so the script never
   runs it on one); `PlistBuddy Set`
-  rewrites the plist in place (same inode), and the result differs from the original only in the
-  path line and passes `plutil -lint`.
+  rewrites the plist in place (same inode), and the result passes `plutil -lint` and differs from
+  the original in the path line and in the indentation of the closing `</dict>`.
 - `/`, `/usr` and `/usr/local` are root-owned 755 directories with no ACL; `/usr/local/libexec`
   does not exist.
 
@@ -118,10 +118,11 @@ a refreshed copy reads as not done). A daemon still running the old build of a s
 rebuild is the one state the row cannot see; the refresh's closing message asks for the restart
 whenever the copy changed.
 
-**Test root.** As in `install-claude-managed-settings.sh`: `NETBIRD_DAEMON_BINARY_TEST_ROOT=<absolute
-directory>` puts every path under that directory, expects the invoking user as owner, stops the
-chain walk at the root, uses no sudo, and prints `test mode: <root>` on stderr. machine-check runs
-verifies under `env -i`, so the variable cannot reach the row.
+**Test root.** As in `install-claude-managed-settings.sh`, but as an argument: `--test-root
+<absolute directory>`, first on the command line, puts every path under that directory, expects
+the invoking user as owner, stops the chain walk at the root, uses no sudo, and prints `test
+mode: <root>` on stderr. The script reads no environment variable for it (Rulings), so nothing
+inherited reaches the row, provisioning or a documented command.
 
 **`provision.sh` step 8b.** It runs the refresh first. Then: a daemon launchd lists and that runs
 is left alone (provisioning does not restart it; the closing checklist shows the row as to do
@@ -206,8 +207,9 @@ from a version string.
   granting a user write, a copy with such an ACL. A source that is missing, or executable but
   failing `version`, changes nothing; a staged copy whose `version` fails keeps the old copy and
   the plist. No plist exits 0 and creates the copy; a plist whose staged edit fails its check is
-  left byte-identical; the edited plist differs from the original only in the path, is mode 644
-  and `--check` reads it; `--undo` restores exactly the original, and with a missing or
+  left byte-identical; the edited plist differs from the original only in the path (compared as `plutil -convert xml1`
+  output, since PlistBuddy may change whitespace), is mode 644 and `--check` reads it; `--undo`
+  restores the original (compared the same way), and with a missing or
   non-running Homebrew binary leaves the plist byte-identical. Staged files carry per-run names. The closing message
   distinguishes "still Homebrew's until the reload" from "new copy at the next start". No run
   calls `launchctl load`, `unload`, `bootout`, `bootstrap` or `kickstart`, or `netbird service`
@@ -247,6 +249,10 @@ sitting as above.
 - **Undo and the chain** (plan review, 2026-11-28): "used by every mode" means refresh and check.
   `--undo` does not check the copy's chain: it leaves the copy, and refusing it on a broken chain
   would hold the daemon on a copy known to be unsafe.
+- **The test seams are arguments, not environment variables** (plan review, 2026-11-28): two
+  rounds found an inherited test variable making a refresh validate a fixture before `sudo` ran
+  the real copy (from provisioning, then from the README's commands). An argument cannot be
+  inherited, so no caller has to strip anything.
 - **A plist that does not lint counts as absent in step 8b** (plan review, 2026-11-28): the step
   reads the plist with `plutil -lint`, which the suite can stub without an environment seam.
   With an unreadable plist `service install` refuses, the start is skipped and the warning names

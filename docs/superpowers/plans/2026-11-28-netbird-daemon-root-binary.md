@@ -21,7 +21,8 @@ first; this plan does not repeat its reasons.
 
 - **No task, test or check runs `sudo`, `launchctl load`/`unload`/`bootout`/`bootstrap`/`kickstart`,
   or `netbird service …` against the real machine**, or writes under `/usr/local` or
-  `/Library`. Every run of the new script in a suite sets its test root; `provision.test.sh`
+  `/Library`. Every run of the new script in a suite passes `--test-root`, except the one read-only
+  `--check` seam case; `provision.test.sh`
   runs in its existing sandbox.
 - The copy's path is `/usr/local/libexec/netbird`; the plist is
   `/Library/LaunchDaemons/netbird.plist`; the launchd target is `system/netbird`.
@@ -69,11 +70,12 @@ one included.
   failed, 2 usage.
 - `netbird-daemon-binary.sh --undo`: exit 0, 1, 2 as above.
 - `netbird-daemon-binary.sh --check`: exit 0 all hold, 1 with the first reason on stderr.
-- `NETBIRD_DAEMON_BINARY_TEST_ROOT=<absolute dir>`: prints `test mode: <root>` on stderr; every
-  path below is under `<root>`; the expected owner is the invoking user; the chain walk stops at
-  `<root>` (which stands for `/`); no sudo. Outside test mode the stage seam variable is refused
-  (exit 2), as in the model script.
-- `NETBIRD_DAEMON_BINARY_TEST_STAGE=<name>` (test mode only): `bad-copy` makes the staged copy
+- `--test-root <absolute dir>`, accepted only as the first two arguments: prints `test mode:
+  <root>` on stderr; every path below is under `<root>`; the expected owner is the invoking
+  user; the chain walk stops at `<root>` (which stands for `/`); no sudo. **The script reads no
+  environment variable for its test seams** (spec, Rulings): unlike the model script's, they
+  cannot be inherited by provisioning, `dotfiles-run` or a pasted README command.
+- `--test-stage <name>`, accepted only directly after `--test-root <dir>`: `bad-copy` makes the staged copy
   fail its `version`; `skew-copy` makes it answer a different version with exit 0; `bad-plist`
   corrupts the staged plist before its check; `hup-copy` sends the script HUP after staging the
   copy and before the rename; `hold-copy` makes the script wait, after staging the copy, until
@@ -112,14 +114,17 @@ spec leaves:
   with the cases below. Fixtures per case under a fresh root: a fixture `brew` first on `PATH` that prints `<root>/opt/homebrew` for `--prefix` (the
   dual-prefix case overrides its answer), `opt/homebrew/bin/netbird` (a script answering `version` and `status --json` from
   fixture files and appending its arguments to a log), `usr/local` (755), `bin/launchctl`
-  (prints `program = …` from a fixture file, logs its arguments), a plist copied from this
-  heredoc of the real one's shape (ProgramArguments `/opt/homebrew/bin/netbird service run
-  --log-level info …`, KeepAlive true).
+  (prints `program = …` from a fixture file, logs its arguments), a plist the suite builds with `/usr/libexec/PlistBuddy` (Label `netbird`, KeepAlive true,
+  RunAtLoad false, ProgramArguments `<root>/opt/homebrew/bin/netbird`, `service`, `run`,
+  `--log-level`, `info`), so it is already in PlistBuddy's serialization. Every "same plist"
+  comparison where an edit happened is made on `plutil -convert xml1 -o - <file>` output, since
+  PlistBuddy may change whitespace (measured on the real plist: the closing `</dict>` line);
+  "byte-identical" is asserted only where the script must not have written at all.
 
   Refresh cases, each asserting exit status, stderr and file state:
   - first run: `usr/local/libexec` created 755; the copy is a regular file, 755, byte-identical
-    to the source; the plist's entry is the copy; the plist is mode 644, lints, and differs from
-    the original only in that line; message "still runs Homebrew's".
+    to the source; the plist's entry is the copy; the plist is mode 644, lints, and its converted
+    form differs from the original's only in that line; message "still runs Homebrew's".
   - second run on the same fixture (launchd still loaded with Homebrew's path): exit 0, inodes
     and mtimes of copy and plist unchanged, and the message is again "still runs Homebrew's".
   - a fixture whose loaded program is the copy and whose `daemonVersion` is the copy's: exit 0,
@@ -151,7 +156,7 @@ spec leaves:
   - after every case: the `launchctl` log holds only `print system/netbird`, and the netbird log
     holds no `service`.
 
-  Undo cases: after a refresh, `--undo` restores a plist byte-identical to the original; with
+  Undo cases: after a refresh, `--undo` restores a plist whose converted form equals the original's; with
   the source missing, and with it failing `version`, the plist stays byte-identical and exit 1.
   Undo does not check the copy's chain (spec, Rulings): after a refresh, with `libexec` made
   group-writable, `--undo` still restores the plist and exits 0.
@@ -163,9 +168,11 @@ spec leaves:
   (a stub that sleeps 60 s: `--check` returns 1 with a timeout reason inside 20 s, the suite's
   own deadline being longer); no plist.
 
-  Seam cases, each run with `--check` so a regressed guard cannot start a real refresh: the
-  stage variable without the test root → exit 2; an unknown stage → exit 2; a relative test
-  root → exit 2.
+  Seam cases, each with `--check` as the mode so a regressed guard cannot start a real refresh:
+  `--test-stage` without `--test-root` → exit 2; `--test-root` after the mode → exit 2; an
+  unknown stage → exit 2; a relative test root → exit 2; with
+  `NETBIRD_DAEMON_BINARY_TEST_ROOT=<fixture root>` in the environment and no `--test-root`, no
+  `test mode:` line is printed (the run is `--check` against the real machine: read-only).
 
 - [ ] **Step 2: Run it**: `./tests/netbird-daemon-binary.test.sh` → fails (exit 2, subject
   missing).
@@ -187,9 +194,8 @@ spec leaves:
 - Modify: `.scripts/machine-checklist.tsv` (one row after `netbird-service`)
 - Modify: `tests/provision.test.sh`: the `sudo` stub (line 44), a new `plutil` stub beside the
   other stubs, the sandbox source's `.scripts` fixture, section N, and the stdin cases at lines
-  979 to 996 that name the NetBird warnings. `run()` keeps its `env -i`: every
-  fixture switch is a file under `$T` or a stub on the sandbox `PATH`, except the one
-  pass-through Step 1 names
+  979 to 996 that name the NetBird warnings. `run()` is not changed: every
+  fixture switch is a file under `$T` or a stub on the sandbox `PATH`
 - Modify: `tests/netbird-daemon-binary.test.sh` (the row assertion) and its subject map
   (`.scripts/machine-checklist.tsv	data	-`)
 - Modify: `tests/subjects/provision.tsv` if the suite now loads the new script
@@ -201,11 +207,10 @@ spec leaves:
   /Library/LaunchDaemons/netbird.plist >/dev/null 2>&1 </dev/null` (bare `plutil`, like the
   file's bare `launchctl`, so the suite's `PATH` stub answers). A plist that does not lint
   counts as absent (spec, Rulings).
-- The helper is called as `env -u NETBIRD_DAEMON_BINARY_TEST_ROOT -u
-  NETBIRD_DAEMON_BINARY_TEST_STAGE "${SCRIPTS_DIR}/netbird-daemon-binary.sh"`: an inherited test
-  variable must never make the refresh validate a fixture while `sudo` then runs the real copy.
+- The helper is called with no argument; its test seams are arguments only (Task 1), so nothing
+  inherited can make the refresh validate a fixture while `sudo` then runs the real copy.
 - Step 8b, in order:
-  1. the helper, called as above, `</dev/null`; on failure `warn "NetBird daemon
+  1. `"${SCRIPTS_DIR}/netbird-daemon-binary.sh" </dev/null`; on failure `warn "NetBird daemon
      binary not refreshed — run: dotfiles-run netbird-daemon-binary"` and skip the rest of 8b.
   2. `launchctl print system/netbird` succeeds with `state = running`: log, nothing else.
   3. It succeeds without `state = running`, or it fails and the plist lints:
@@ -225,17 +230,15 @@ spec leaves:
   `"$DOTFILES/.scripts/netbird-daemon-binary.sh" --check`
 
 - [ ] **Step 1: Change section N first.** In the suite's sandbox the daemon script is a logging
-  stub in `$SBX_SRC/.scripts` (exit 1 when `$T/fail-daemon-binary` exists) that also logs its
-  environment, like the `netbird` stub. The `sudo` stub,
+  stub in `$SBX_SRC/.scripts` (exit 1 when `$T/fail-daemon-binary` exists) that logs its
+  arguments. The `sudo` stub,
   which today records and refuses every absolute path outside the sandbox, gains one case: the
   exact word `/usr/local/libexec/netbird` runs the suite's `netbird` stub with the remaining
   arguments (so `fail-netbird` applies) and is still logged as `sudo /usr/local/libexec/netbird
   …`; every other outside path stays refused. The `plutil` stub logs its call, exits 99 with a
   message unless its arguments are exactly `-lint /Library/LaunchDaemons/netbird.plist`, and
-  otherwise exits 0 only when `$T/nb-plist` exists. `run()` gains one optional pass-through,
-  `${NB_TEST_ROOT:+NETBIRD_DAEMON_BINARY_TEST_ROOT=$NB_TEST_ROOT}`, for one case: with it set,
-  the helper stub's logged environment holds no `NETBIRD_DAEMON_BINARY_TEST` variable.
-  Assertions: the daemon script is called before
+  otherwise exits 0 only when `$T/nb-plist` exists.
+  Assertions: the daemon script is called with no argument, before
   any service command; no daemon and no plist → `sudo /usr/local/libexec/netbird service
   install` then `… service start`; a
   listed running daemon → no service command; listed, not running → start, no install; not
