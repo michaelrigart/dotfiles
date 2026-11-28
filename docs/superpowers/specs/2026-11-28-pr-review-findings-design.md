@@ -12,7 +12,8 @@ three questions: finding 3 leaves this change for a line of its own, D1 yes, D3 
 **Review:** Codex's spec review ran three rounds (12, 7 and 5 findings). The last two were mostly
 about the previous round's fixes to finding 3's NetBird daemon script, so that finding was put to
 Michael and taken out; the rest of rounds 1 and 2 is folded in, and round 3 found nothing outside
-finding 3.
+finding 3. Codex's plan review (round 1) moved the restore fetch from `--out-file` to a
+`noclobber` redirect: the file test came after the write.
 **Size:** about 100 lines of non-test code: `provision.sh` about 35, the README's Little Snitch
 section about 30, `machine-check.sh` about 8, three checklist rows, three deny-rule lines, and
 one-to-three-line edits in `configure.sh`, `reconcile-agents.sh` and the login-apps plist.
@@ -84,8 +85,9 @@ check can no longer pass on a file the step before it did not write:
   stop rule applies;
 - after a Save dialog, `chmod -h 600`, the test `[ -f <file> ] && [ ! -L <file> ]` and the check
   are one `&&` line, for the same reason;
-- the restore step's fetch, the same test and the check are one `&&` line too, so a fetch that
-  fails prints nothing, whatever file was there before.
+- the restore step's fetch writes through a `noclobber` redirect instead of `--out-file`, joined
+  to the check with `&&`, so it never writes through a link, and a fetch that fails prints
+  nothing, whatever file was there before.
 
 **7. FileVault.** `configure.sh` reports enabled only on `FileVault is On`, as the `filevault-on`
 row does; anything else warns.
@@ -155,7 +157,8 @@ Rollback: revert the PR and `chezmoi apply`.
 - `tests/machine-check.test.sh`: the not-Aqua line.
 - The README: its changed lines are run in a scratch directory: a planted link and a planted
   regular backup that would pass the check each give no output from the build line; a fetch that
-  fails beside such a backup gives none from the restore line; `chmod -h` leaves a link's target
+  fails gives none from the restore line, and a link or a backup planted at its output is left
+  untouched; `chmod -h` leaves a link's target
   mode alone, and the line prints nothing for a link.
 
 ## Rulings
