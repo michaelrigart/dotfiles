@@ -80,14 +80,17 @@ read `nx ok` and `viu ok`.
 chose it and accepted what can write there). The README's writes stop following a link, and a
 check can no longer pass on a file the step before it did not write:
 
-- the periodic review's build and its check become one line: the build, with `set -o noclobber`,
-  then `&&` the check. A planted link or file makes the build fail, so nothing is printed and the
-  stop rule applies;
-- after a Save dialog, `chmod -h 600`, the test `[ -f <file> ] && [ ! -L <file> ]` and the check
-  are one `&&` line, for the same reason;
-- the restore step's fetch writes through a `noclobber` redirect instead of `--out-file`, joined
-  to the check with `&&`, so it never writes through a link, and a fetch that fails prints
-  nothing, whatever file was there before.
+- the periodic review's build and its check become one line: the build, with `set -o noclobber`
+  and `jq -e`, then the test `[ -f <file> ] && [ ! -L <file> ]`, then the check, joined by `&&`. A
+  planted link or file makes the build fail, a review file that is not one array makes it exit
+  non-zero, and a FIFO at the path fails the test, so nothing is printed and the stop rule
+  applies;
+- after a Save dialog, one `&&` line tests that the file is not a link, is a regular file and has
+  no other hard link, then runs `chmod -h 600` and the check, so the chmod never reaches another
+  file;
+- the restore step's fetch writes through a `noclobber` redirect instead of `--out-file`, then the
+  same file test and the check, joined by `&&`: it never writes through a link, and a fetch that
+  fails prints nothing, whatever was there before.
 
 **7. FileVault.** `configure.sh` reports enabled only on `FileVault is On`, as the `filevault-on`
 row does; anything else warns.
@@ -117,9 +120,15 @@ anything else or no output means stop.
 
 ## tagteam
 
-- **4:** tagteam is unaffected. It writes `~/.claude/.credentials.json` only from an SSH login,
-  from Michael's own shell, outside the sandbox; the rules bind the agents' Read and Edit tools and
-  sandboxed Bash. Claude Code reads its own login in-process, outside both.
+- **4:** tagteam as Michael runs it is unaffected. It writes `~/.claude/.credentials.json` only
+  from an SSH login, from his own shell, outside the sandbox; the rules bind the agents' Read and
+  Edit tools and sandboxed Bash. Claude Code reads its own login in-process, outside both. One
+  effect, found by the task review after sign-off: `tagteam doctor`, `list` and `history`, which
+  agents run in sandboxed Bash, fall back to that file when the keychain item is absent
+  (`tagteam-cc/src/live.rs`, `doctor.rs`), so where the file exists an agent's `tagteam list`
+  reads the live login as unreadable and its `doctor` cannot report the plain-text login. That is
+  the state row `claude-login` already asks Michael to end; switching and the status line run
+  outside the sandbox and are not affected.
 - **5:** no tagteam call changes; the verify still runs `tagteam alias --json` only.
 - **10:** `chezmoi apply` reloads the changed login-apps job, which opens the listed apps that are
   not running; nothing tagteam uses is restarted.
