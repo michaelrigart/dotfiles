@@ -87,11 +87,14 @@ csrutil status
 # SSH from the home LAN (the filevault-on row). This script only REPORTS FileVault off --
 # turning it on is slow, password-prompting and not something provisioning should do
 # behind your back.
-if fdesetup status | grep -q "FileVault is Off"; then
+FILEVAULT_STATUS=$(fdesetup status) || true
+if [[ "$FILEVAULT_STATUS" == *"FileVault is On"* ]]; then
+  log_info "✓ FileVault is enabled"
+elif [[ "$FILEVAULT_STATUS" == *"FileVault is Off"* ]]; then
   log_warn "FileVault is OFF on ${HOSTNAME} — enable it in"
   log_warn "  System Settings → Privacy & Security"
 else
-  log_info "✓ FileVault is enabled"
+  log_warn "FileVault status not read on ${HOSTNAME} — run: fdesetup status"
 fi
 
 log_info "Enabling Firewall..."

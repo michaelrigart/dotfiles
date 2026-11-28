@@ -233,6 +233,7 @@ else
   # prints its session variable instead.
   OP_SIGNIN=$(op signin) && eval "$OP_SIGNIN" && op whoami &>/dev/null </dev/null \
     || { log_error "1Password CLI sign-in failed — run provision.sh again"; exit 1; }
+  unset OP_SIGNIN
   log_info "✓ 1Password CLI authenticated"
 fi
 
@@ -420,6 +421,8 @@ else
   DOTFILES_PROVISIONING=1 chezmoi apply --force
   rm -f "${UNAPPLIED}"
 fi
+# The session `op account add` exports is for steps 5c and 6 only.
+unset -m 'OP_SESSION_*' || true
 
 # ============================================================================
 # 7. Switch chezmoi remote to SSH for future commits
@@ -443,7 +446,7 @@ log_info "Testing SSH connection to GitLab..."
 if ssh -o StrictHostKeyChecking=accept-new -T git@gitlab.com 2>&1 | grep -q "Welcome to GitLab, @"; then
   log_info "✓ SSH connection to GitLab successful"
 else
-  warn "SSH to GitLab not confirmed — run ssh -T git@gitlab.com: check gitlab.com's host key, then that the agent holds a key GitLab accepts"
+  warn "SSH to GitLab not confirmed — the gitlab-ssh row checks it once the native agent is loaded; if it still fails, run ssh -T git@gitlab.com and check gitlab.com's host key first"
 fi
 
 # ============================================================================
@@ -608,15 +611,21 @@ fi
 log_info "Installing oh-my-zsh..."
 if [ -d "${XDG_DATA_HOME}/oh-my-zsh" ]; then
   log_info "✓ oh-my-zsh already installed"
-  (cd "${XDG_DATA_HOME}/oh-my-zsh" && git pull)
+  (cd "${XDG_DATA_HOME}/oh-my-zsh" && git pull) \
+    || warn "oh-my-zsh: update failed — run: git -C ${XDG_DATA_HOME}/oh-my-zsh pull"
 else
   log_info "Installing oh-my-zsh to ${XDG_DATA_HOME}/oh-my-zsh..."
   # Set ZSH to XDG location before installation
   export ZSH="${XDG_DATA_HOME}/oh-my-zsh"
+  OMZ_INSTALLER=$(curl -fsSL https://raw.githubusercontent.com/robbyrussell/oh-my-zsh/master/tools/install.sh) || OMZ_INSTALLER=""
   # KEEP_ZSHRC=yes is load-bearing: ~/.zshrc is chezmoi-managed (dot_zshrc), and the
   # installer otherwise replaces it with its own template, backs the real one up to
   # ~/.zshrc.pre-oh-my-zsh, and step 14 then deletes that backup.
-  KEEP_ZSHRC=yes sh -c "$(curl -fsSL https://raw.githubusercontent.com/robbyrussell/oh-my-zsh/master/tools/install.sh)" "" --unattended
+  if [[ -n "${OMZ_INSTALLER//[[:space:]]/}" ]]; then
+    KEEP_ZSHRC=yes sh -c "$OMZ_INSTALLER" "" --unattended || true
+  fi
+  [ -f "${XDG_DATA_HOME}/oh-my-zsh/oh-my-zsh.sh" ] \
+    || warn "oh-my-zsh: not installed — run provision.sh again"
 fi
 
 # ============================================================================
@@ -624,7 +633,7 @@ fi
 # ============================================================================
 if command -v mise &>/dev/null; then
   log_info "Installing mise tools..."
-  mise install
+  mise install || warn "mise: not every tool installed — run: mise install"
 else
   log_warn "mise not found, skipping tool installation"
 fi
@@ -678,7 +687,7 @@ rm -f "${HOME}/.shell.pre-oh-my-zsh"
 # 15. Homebrew cleanup
 # ============================================================================
 log_info "Cleaning up Homebrew..."
-brew cleanup
+brew cleanup || warn "brew cleanup failed — run: brew cleanup"
 
 # ============================================================================
 # 15b. Vorta imports its own export
@@ -705,7 +714,7 @@ if (( NEED_VORTA )) && [ -n "$PV_VORTA_EXPORT" ]; then
         warn "${VORTA_INIT} could not be written — Vorta's profile was not handed over; see the vorta row"
       else
         log_info "Starting Vorta so it imports its profile..."
-        /usr/bin/timeout -k 5 60 open -g -a Vorta </dev/null || log_warn "open -a Vorta did not return cleanly"
+        /usr/bin/timeout -k 5 60 open -g "$APPS/Vorta.app" </dev/null || log_warn "open Vorta.app did not return cleanly"
         vorta_waited=0
         while [ -e "$VORTA_INIT" ] && (( vorta_waited < 120 )); do
           sleep 5; vorta_waited=$(( vorta_waited + 5 ))

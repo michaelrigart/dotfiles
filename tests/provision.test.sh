@@ -13,6 +13,9 @@ hasnt(){ case "$OUT" in *"$1"*) _fail "$2";; *) _pass "$2";; esac; }
 rc_is(){ [ "$RC" -eq "$1" ] && _pass "$2" || _fail "$2 (rc=$RC)"; }
 called(){ grep -qF -- "$1" "$CALLS" && _pass "$2" || _fail "$2"; }
 not_called(){ grep -qF -- "$1" "$CALLS" && _fail "$2" || _pass "$2"; }
+closing_line(){ printf '%s\n' "$OUT" | grep -qxF -- "    ⚠ $1" && _pass "$2" || _fail "$2"; }
+open_called(){ awk -v want="open $1" -v n="$2" '$0==want{getline nx; if (nx=="open-argc " n) ok=1} END{exit !ok}' "$CALLS" && _pass "$3" || _fail "$3"; }
+not_vorta(){ grep -qE '^open .*Vorta' "$CALLS" && _fail "$1" || _pass "$1"; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/provtest.XXXXXX") || { echo "cannot create a temp dir"; exit 2; }
 trap 'rm -rf "$T"' EXIT
@@ -60,23 +63,51 @@ case "$1" in
 esac
 exec "$@"
 SU
-# fail-brew-bundle fails `brew bundle`; its check then names a missed item on stderr, as Homebrew 7 does.
+# fail-brew-cleanup fails `brew cleanup`. fail-brew-bundle fails `brew bundle`; its check then names a missed item on stderr, as Homebrew 7 does.
 # outdated-brew-bundle: everything is installed but glab has a newer release, so only a check
 # without --no-upgrade fails. With both markers, the install fails on that upgrade.
-printf '#!/usr/bin/env bash\necho "brew[$0] $*" >> "$CALLS"\ncase "$1" in shellenv) echo "export PATH=\\"%s/brew/bin:\\$PATH\\"";; --prefix) echo "%s/brew";;\n  bundle) [ -e "$SBX_ROOT/st-appears" ] && : > "$HOME/Library/Application Support/Syncthing/config.xml"; [ -e "$SBX_ROOT/vi-appears" ] && echo keep-me > "$HOME/.vorta-init.json"; [ -e "$SBX_ROOT/vi-appears-link" ] && ln -s "$SBX_ROOT/elsewhere" "$HOME/.vorta-init.json"; if [ -e "$SBX_ROOT/outdated-brew-bundle" ] && [ "$2" = check ]; then case " $* " in *" --no-upgrade "*) exit 0;; esac; echo "→ Formula glab needs to be installed or updated." >&2; exit 1; fi; [ -e "$SBX_ROOT/fail-brew-bundle" ] || exit 0; [ "$2" = check ] && echo "→ Cask microsoft-office needs to be installed." >&2; exit 1;; esac\nexit 0\n' "$T" "$T" > "$T/brew/bin/brew"
+printf '#!/usr/bin/env bash\necho "brew[$0] $*" >> "$CALLS"\n/usr/bin/env | sed "s/^/brew-fullenv /" >> "$CALLS"\ncase "$1" in shellenv) echo "export PATH=\\"%s/brew/bin:\\$PATH\\"";; --prefix) echo "%s/brew";;\n  bundle) [ -e "$SBX_ROOT/st-appears" ] && : > "$HOME/Library/Application Support/Syncthing/config.xml"; [ -e "$SBX_ROOT/vi-appears" ] && echo keep-me > "$HOME/.vorta-init.json"; [ -e "$SBX_ROOT/vi-appears-link" ] && ln -s "$SBX_ROOT/elsewhere" "$HOME/.vorta-init.json"; if [ -e "$SBX_ROOT/outdated-brew-bundle" ] && [ "$2" = check ]; then case " $* " in *" --no-upgrade "*) exit 0;; esac; echo "→ Formula glab needs to be installed or updated." >&2; exit 1; fi; [ -e "$SBX_ROOT/fail-brew-bundle" ] || exit 0; [ "$2" = check ] && echo "→ Cask microsoft-office needs to be installed." >&2; exit 1;;\n  cleanup) [ -e "$SBX_ROOT/fail-brew-cleanup" ] && exit 1;; esac\nexit 0\n' "$T" "$T" > "$T/brew/bin/brew"
 cp "$T/brew/bin/brew" "$T/bin/brew"
 # Homebrew's zsh, which step 10 makes the login shell only when it is installed.
 printf '#!/bin/sh\nexec /bin/zsh "$@"\n' > "$T/brew/bin/zsh"
 # tee is stubbed because step 10 pipes into `sudo tee -a /etc/shells`; without it the
 # delegating sudo reaches the real /etc/shells. Anything the script writes outside the
 # temp roots needs a stub here — that is the whole isolation boundary.
-# fdesetup is controllable via $FV so both FileVault branches can be exercised.
-printf '#!/usr/bin/env bash\necho "fdesetup $*" >> "$CALLS"\necho "FileVault is ${FV:-Off}."\n' > "$T/bin/fdesetup"
+# fdesetup is controllable via $FV and $FV_MODE so every FileVault branch can be exercised.
+# $FV_MODE: pending prints the Off-until-restart line, empty prints nothing, fail exits 1 printing nothing.
+cat > "$T/bin/fdesetup" <<'FD'
+#!/usr/bin/env bash
+echo "fdesetup $*" >> "$CALLS"
+case "${FV_MODE:-}" in
+  pending) echo "FileVault is Off, but will be enabled after the next restart." ;;
+  empty) ;;
+  fail) exit 1 ;;
+  *) echo "FileVault is ${FV:-Off}." ;;
+esac
+FD
 printf '#!/usr/bin/env bash\necho "pmset $*" >> "$CALLS"\nexit "${PMSET_RC:-0}"\n' > "$T/bin/pmset"
 printf '#!/usr/bin/env bash\necho "csrutil $*" >> "$CALLS"\nexit 0\n' > "$T/bin/csrutil"
-for t in op chezmoi git xcode-select mise chsh open curl defaults killall tee; do
+for t in op chezmoi git xcode-select chsh open defaults killall tee; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\nexit 0\n' "$t" > "$T/bin/$t"
 done
+# mise logs its environment; fail-mise fails it.
+cat > "$T/bin/mise" <<'MI'
+#!/usr/bin/env bash
+echo "mise $*" >> "$CALLS"
+/usr/bin/env | sed 's/^/mise-fullenv /' >> "$CALLS"
+[ -e "$SBX_ROOT/fail-mise" ] && exit 1
+exit 0
+MI
+# curl prints a fixture Oh My Zsh installer, which records that it ran and its KEEP_ZSHRC and creates
+# $ZSH/oh-my-zsh.sh; $T/omz-noop makes it create nothing, fail-curl exits 1 printing nothing.
+cat > "$T/bin/curl" <<'CU'
+#!/usr/bin/env bash
+echo "curl $*" >> "$CALLS"
+[ -e "$SBX_ROOT/fail-curl" ] && exit 1
+echo 'echo "omz-installer ran KEEP_ZSHRC=${KEEP_ZSHRC:-unset}" >> "$CALLS"'
+[ -e "$SBX_ROOT/omz-noop" ] || echo 'mkdir -p "$ZSH"; : > "$ZSH/oh-my-zsh.sh"'
+exit 0
+CU
 # ssh fails the way a machine without the forge's host key does, until $T/ssh-greets exists: then
 # it greets on stderr as GitHub (exit 1) and GitLab do when the key authenticates.
 cat > "$T/bin/ssh" <<'SH'
@@ -101,12 +132,13 @@ echo "pgrep $*" >> "$CALLS"
 case "$*" in *"-x vorta-darwin"*) [ -e "$SBX_ROOT/vorta-running" ] && exit 0 ;; esac
 exit "${PGREP_RC:-1}"
 PG
-# open logs its arguments. With $T/vorta-imports it plays Vorta's start: it copies ~/.vorta-init.json to
+# open logs its arguments and their count. With $T/vorta-imports it plays Vorta's start: it copies ~/.vorta-init.json to
 # $T/vorta-init-seen, its mode to $T/vorta-init-mode, and deletes it, as Vorta does after an import.
 # read-stdin-open makes it read one line of stdin and fail on EOF, before importing.
 cat > "$T/bin/open" <<'OP'
 #!/usr/bin/env bash
 echo "open $*" >> "$CALLS"
+echo "open-argc $#" >> "$CALLS"
 [ -e "$SBX_ROOT/read-stdin-open" ] && { read -r _ || exit 1; }
 f="$HOME/.vorta-init.json"
 if [ -e "$SBX_ROOT/vorta-imports" ] && [ -f "$f" ]; then
@@ -144,6 +176,7 @@ L
 # authorizes each terminal session and `op whoami` only reports it: with $T/op-signed-out,
 # whoami fails until `op signin` has run ($T/op-authorized), or, with $T/op-manual (an account
 # added without the app integration), until the session variable signin prints is exported.
+# With $T/op-session-abc, signin prints `export OP_SESSION_abc="fixture-token"` and whoami accepts it.
 # `account list` gives as many empty answers as $T/op-no-account counts; fail-op-signin fails.
 # `read` and `document get` answer from the files $T/op-items/<vault>/<item>/<field> (a Document's
 # content in .../document) and exit 1 when the file is absent. Their log line names items only.
@@ -151,16 +184,19 @@ cat > "$T/bin/op" <<'O'
 #!/usr/bin/env bash
 echo "op $*" >> "$CALLS"
 echo "op-env OP_BIOMETRIC_UNLOCK_ENABLED=${OP_BIOMETRIC_UNLOCK_ENABLED:-unset}" >> "$CALLS"
+/usr/bin/env | sed 's/^/op-fullenv /' >> "$CALLS"
 case "$1" in
   whoami)  [ -e "$SBX_ROOT/op-signed-out" ] || exit 0
            [ -e "$SBX_ROOT/op-authorized" ] && exit 0
            [ "${OP_SESSION_test:-}" = tok ] && exit 0
+           [ "${OP_SESSION_abc:-}" = fixture-token ] && exit 0
            echo "[ERROR] account is not signed in" >&2; exit 1 ;;
   account) n=$(cat "$SBX_ROOT/op-no-account" 2>/dev/null || echo 0)
            if [ "$n" -gt 0 ]; then echo $((n - 1)) > "$SBX_ROOT/op-no-account"; echo '[]'; exit 0; fi
            echo '[{"account_uuid":"A","email":"tester@example.com","url":"my.1password.com","user_uuid":"U"}]' ;;
   signin)  [ -e "$SBX_ROOT/fail-op-signin" ] && exit 1
-           if [ -e "$SBX_ROOT/op-manual" ]; then echo 'export OP_SESSION_test="tok"'; else : > "$SBX_ROOT/op-authorized"; fi ;;
+           if [ -e "$SBX_ROOT/op-manual" ]; then echo 'export OP_SESSION_test="tok"'
+           elif [ -e "$SBX_ROOT/op-session-abc" ]; then echo 'export OP_SESSION_abc="fixture-token"'; else : > "$SBX_ROOT/op-authorized"; fi ;;
   read)    [ -e "$SBX_ROOT/read-stdin-op" ] && { read -r _ || exit 1; }
            f="$SBX_ROOT/op-items/${2#op://}"
            [ -f "$f" ] || { echo "[ERROR] \"$2\" isn't an item in any vault" >&2; exit 1; }
@@ -178,6 +214,7 @@ cat > "$T/bin/git" <<'G'
 #!/usr/bin/env bash
 echo "git $*" >> "$CALLS"
 case "$*" in *"branch --show-current"*) cat "$SBX_ROOT/branch" 2>/dev/null ;; esac
+[ "$1" = pull ] && [ -e "$SBX_ROOT/fail-git-pull" ] && exit 1
 if [ "$1" = clone ]; then
   for last; do :; done
   mkdir -p "$last" && cp -R "$SBX_ROOT/src/." "$last"
@@ -265,6 +302,7 @@ cat > "$T/bin/nvim" <<'NV'
 #!/usr/bin/env bash
 echo "nvim $*" >> "$CALLS"
 echo "nvim-path-head ${PATH%%:*}" >> "$CALLS"
+/usr/bin/env | sed 's/^/nvim-fullenv /' >> "$CALLS"
 [ -e "$SBX_ROOT/read-stdin-nvim" ] && { read -r _ || exit 1; }
 [ -e "$SBX_ROOT/fail-nvim" ] && exit 1
 exit 0
@@ -284,7 +322,7 @@ H
 # kern.hv_vmm_present is 1 inside a VM; $HV chooses.
 printf '#!/usr/bin/env bash\necho "sysctl $*" >> "$CALLS"\necho "${HV:-0}"\n' > "$T/bin/sysctl"
 # chezmoi also logs the marker provisioning sets for its apply; fail-chezmoi-apply fails the apply.
-printf '#!/usr/bin/env bash\necho "chezmoi $*" >> "$CALLS"\necho "chezmoi-env DOTFILES_PROVISIONING=${DOTFILES_PROVISIONING:-unset}" >> "$CALLS"\n[ "$1" = apply ] && [ -e "$SBX_ROOT/fail-chezmoi-apply" ] && exit 1\nexit 0\n' > "$T/bin/chezmoi"
+printf '#!/usr/bin/env bash\necho "chezmoi $*" >> "$CALLS"\necho "chezmoi-env DOTFILES_PROVISIONING=${DOTFILES_PROVISIONING:-unset}" >> "$CALLS"\n/usr/bin/env | sed "s/^/chezmoi-fullenv /" >> "$CALLS"\n[ "$1" = apply ] && [ -e "$SBX_ROOT/fail-chezmoi-apply" ] && exit 1\nexit 0\n' > "$T/bin/chezmoi"
 # The pin runs the real codex through `codex-daemon real-bin`, under env -i: the stub codex
 # cannot read $CALLS from the environment, so its path is baked in, and it logs its whole
 # environment (that is what the pin's clean-environment assertions read).
@@ -371,7 +409,7 @@ assert_inside(){ local r; r=$(canon "$2")
 # Vorta's settings.db holds a profile with a repository, so no step reads a 1Password item.
 ST_DIR="$T/home/Library/Application Support/Syncthing"; VORTA_DIR="$T/home/Library/Application Support/Vorta"
 VI="$T/home/.vorta-init.json"; mkdir -p "$T/apps/Vorta.app"
-nowrite(){ not_called "open -g -a Vorta" "$1: Vorta is not started"
+nowrite(){ not_vorta "$1: Vorta is not started"
   [ -e "$VI" ] || [ -L "$VI" ] && _fail "$1: no file is written" || _pass "$1: no file is written"; }
 reset(){ rm -f "$VI" "$T/vorta-init-seen" "$T/vorta-init-mode"; : > "$CALLS"; : > "$MUTLOG"; printf 'ComputerName=MacBook Pro\nLocalHostName=MacBook-Pro\n' > "$IDDB"
   mkdir -p "$T/home/.config/chezmoi"; : > "$T/home/.config/chezmoi/chezmoi.toml"; rm -f "$T/op-authorized"
@@ -401,7 +439,7 @@ run(){ local ans=$1; shift
     PROVISION_REF="${PROVISION_REF:-}" HV="${HV:-0}" PROVISION_OP_VAULT="${PROVISION_OP_VAULT:-}" \
     PROVISION_APPLICATIONS="${PROVISION_APPLICATIONS:-$T/apps}" PV_NETBIRD_KEY="${PV_NETBIRD_KEY:-}" PV_ST_USER="${PV_ST_USER:-}" \
     PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" HERDR_PANE_ID=pane-test HERDR_SOCKET_PATH="$T/herdr.sock" TMPDIR="$T/caller-tmp" \
-    PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" \
+    PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN:+OP_SIGNIN=} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
 echo "A. containment"
@@ -585,6 +623,7 @@ called "ssh -o StrictHostKeyChecking=accept-new -T git@github.com" "the GitHub S
 # hercules had no gitlab.com host key (2026-11-27), so the sandboxed live-agent-auth failed.
 called "ssh -o StrictHostKeyChecking=accept-new -T git@gitlab.com" "nor can GitLab's, which records gitlab.com's host key"
 has "⚠ SSH to GitLab not confirmed" "an unconfirmed GitLab is in the closing list"
+closing_line "SSH to GitLab not confirmed — the gitlab-ssh row checks it once the native agent is loaded; if it still fails, run ssh -T git@gitlab.com and check gitlab.com's host key first" "and says only what was checked, and where to look"
 called "configure.sh --hostname hercules" "configure.sh is told the identity, not asked"
 has "⚠ Brewfile not found" "a missing Brewfile is in the closing list"
 : > "$T/ssh-greets"
@@ -667,7 +706,7 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds).
 cfg_run(){ local ans=$1; shift
   OUT=$(cd "$T" && printf '%b' "$ans" | env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T/home" USER=tester \
-        FV="${FV:-Off}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
+        FV="${FV:-Off}" FV_MODE="${FV_MODE:-}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
         LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" \
         CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" \
         zsh "$SRC/.scripts/configure.sh" "$@" 2>&1); RC=$?; }
@@ -716,6 +755,19 @@ has   "FileVault is enabled"        "hercules with FileVault on is correct"
 FV=Off cfg hercules hercules hercules hercules
 has   "FileVault is OFF on hercules" "hercules without FileVault is flagged"
 has   "Privacy & Security"          "and the remedy is named"
+FV_MODE=pending cfg hercules hercules hercules hercules
+has   "FileVault is OFF on hercules" "FileVault off until the next restart is flagged off"
+hasnt "FileVault status not read"   "and is not a status that was not read"
+hasnt "FileVault is enabled"        "and is not reported enabled"
+FV_MODE=empty cfg hercules hercules hercules hercules
+has   "FileVault status not read on hercules — run: fdesetup status" "a status that prints nothing says it was not read"
+hasnt "FileVault is enabled"        "and is not reported enabled"
+hasnt "FileVault is OFF"            "nor called off"
+FV_MODE=fail cfg hercules hercules hercules hercules
+has   "FileVault status not read on hercules — run: fdesetup status" "a status that fails says it was not read"
+hasnt "FileVault is enabled"        "and is not reported enabled"
+hasnt "FileVault is OFF"            "nor called off"
+has   "macOS configuration complete" "and configure.sh still completes"
 FV=Off
 : > "$CALLS"; cfg hercules hercules hercules hercules
 called "pmset -a autorestart 1 sleep 0 womp 1" "hercules enables restart-after-power-loss, no sleep and wake-on-network"
@@ -1013,7 +1065,7 @@ mkdir -p "$T/apps/Vorta.app"; : > "$T/fast-sleep"
 reset; fresh_steps; items_all; run "$SPARE"
 rm -f "$T/read-stdin-pgrep"
 hasnt "quit Vorta, then run provision.sh again" "pgrep -x vorta-darwin reads /dev/null"
-called "open -g -a Vorta" "and Vorta is started"
+called "open -g $T/apps/Vorta.app" "and Vorta is started"
 : > "$T/read-stdin-open"
 reset; fresh_steps; items_all; run "$SPARE"
 rm -f "$T/read-stdin-open" "$T/fast-sleep"
@@ -1283,11 +1335,13 @@ OLD_UMASK=$(umask); umask 022
 mkdir -p "$T/apps/Vorta.app"; : > "$T/vorta-imports"; : > "$T/fast-sleep"
 reset; fresh_steps; items_all; run 'hercules\ny\n'
 rc_is 0 "a fresh machine: the run finishes"
-called "open -g -a Vorta" "Vorta is started in the background"
+called "open -g $T/apps/Vorta.app" "Vorta is started in the background"
+open_called "-g $T/apps/Vorta.app" 2 "Vorta is started by the path step 15b tested, as one argument"
+grep -E '^open .*Vorta' "$CALLS" | grep -qF ' -a ' && _fail "Vorta is not started by name" || _pass "Vorta is not started by name"
 [ "$(cat "$T/vorta-init-mode" 2>/dev/null)" = 600 ] && _pass "the file is mode 600 under umask 022" || _fail "the file is mode 600 under umask 022"
 printf '%s\n' "$VORTA_EXPORT" | cmp -s - "$T/vorta-init-seen" && _pass "Vorta sees the export byte for byte" || _fail "Vorta sees the export byte for byte"
 [ -e "$VI" ] && _fail "the file is gone after the import" || _pass "the file is gone after the import"
-ol=$(grep -n '^open -g -a Vorta' "$CALLS" | head -1 | cut -d: -f1); cl=$(grep -n 'configure.sh --hostname' "$CALLS" | head -1 | cut -d: -f1)
+ol=$(grep -n "^open -g $T/apps/Vorta.app" "$CALLS" | head -1 | cut -d: -f1); cl=$(grep -n 'configure.sh --hostname' "$CALLS" | head -1 | cut -d: -f1)
 { [ -n "$ol" ] && [ -n "$cl" ] && [ "$ol" -lt "$cl" ]; } && _pass "Vorta starts before configure.sh" || _fail "Vorta starts before configure.sh"
 not_called "$MK_VORTA" "no log line carries the password"
 hasnt "$MK_VORTA" "the run prints no password"
@@ -1319,7 +1373,7 @@ reset; fresh_steps; items_all; printf 'keep me\n' > "$VI"; run 'hercules\ny\n'
 rc_is 0 "a pending file: the run finishes"
 not_called "op document" "a pending file: the export is not read"
 called "op read op://Private/NetBird setup key/credential" "a pending file: the other steps still read their items"
-not_called "open -g -a Vorta" "a pending file: Vorta is not started"
+not_vorta "a pending file: Vorta is not started"
 [ "$(cat "$VI")" = "keep me" ] && _pass "a pending file: its content is unchanged" || _fail "a pending file: its content is unchanged"
 has "⚠ $VI is waiting for Vorta" "a pending file: the closing list names it"
 has "Failed to import profile" "a pending file: and what to do if the import fails"
@@ -1329,7 +1383,7 @@ hasnt "BorgBase" "a pending file: no item is named, read or unread"
 reset; fresh_steps; items_all; ln -s "$T/elsewhere" "$VI"; run 'hercules\ny\n'
 rc_is 0 "a dangling symlink: the run finishes"
 not_called "op document" "a dangling symlink: the export is not read"
-not_called "open -g -a Vorta" "a dangling symlink: Vorta is not started"
+not_vorta "a dangling symlink: Vorta is not started"
 [ -e "$T/elsewhere" ] && _fail "nothing is written through the symlink" || _pass "nothing is written through the symlink"
 [ -L "$VI" ] && _pass "and the symlink is left" || _fail "and the symlink is left"
 has "⚠ $VI is waiting for Vorta" "a dangling symlink: the closing list names the path"
@@ -1342,11 +1396,11 @@ mkdir -p "$T/home/.config/homebrew"; : > "$T/home/.config/homebrew/Brewfile"
 reset; fresh_steps; items_all; : > "$T/vi-appears"; run 'hercules\ny\n'
 rc_is 0 "a file that appears mid-run: the run finishes"
 called "op document get BorgBase hercules --vault Private" "a file that appears mid-run: the export was read at the preflight"
-not_called "open -g -a Vorta" "a file that appears mid-run: Vorta is not started"
+not_vorta "a file that appears mid-run: Vorta is not started"
 [ "$(cat "$VI")" = "keep-me" ] && _pass "a file that appears mid-run: its content is unchanged" || _fail "a file that appears mid-run: its content is unchanged"
 has "⚠ $VI is waiting for Vorta" "a file that appears mid-run: the closing list says it is waiting"
 reset; fresh_steps; items_all; : > "$T/vi-appears-link"; run 'hercules\ny\n'
-not_called "open -g -a Vorta" "a symlink that appears mid-run: Vorta is not started"
+not_vorta "a symlink that appears mid-run: Vorta is not started"
 [ -e "$T/elsewhere" ] && _fail "a symlink that appears mid-run: nothing is written through it" || _pass "a symlink that appears mid-run: nothing is written through it"
 has "⚠ $VI is waiting for Vorta" "a symlink that appears mid-run: the closing list says it is waiting"
 rm -rf "$T/home/.config/homebrew"
@@ -1398,13 +1452,82 @@ else
   : > "$CALLS"
   OUT=$(CALLS="$CALLS" SBX_ROOT="$SBX_ROOT" HOME="$T/home" /bin/zsh -fc "$script" login-apps Syncthing Vorta "Alfred 5" 1Password "Elgato Control Center" </dev/null 2>&1); RC=$?
   rc_is 0 "the job exits 0 though the last app is not installed"
-  called "open -g -a Syncthing" "an installed Syncthing is opened in the background"
-  called "open -g -a Vorta" "an installed Vorta is opened in the background"
-  called "open -g -a Alfred 5" "an app whose name has a space is opened whole"
-  not_called "open -g -a 1Password" "an app that is not installed (1Password) is not opened"
-  not_called "open -g -a Elgato Control Center" "Elgato Control Center is not opened when absent"
+  open_called "-g $T/apps/Syncthing.app" 2 "an installed Syncthing is opened in the background, by the path it tested"
+  open_called "-g $T/apps/Vorta.app" 2 "an installed Vorta is opened in the background, by the path it tested"
+  open_called "-g $T/apps/Alfred 5.app" 2 "an app whose name has a space is opened as one argument"
+  not_called "1Password" "an app that is not installed (1Password) is not opened"
+  not_called "Elgato Control Center" "Elgato Control Center is not opened when absent"
+  not_called " -a " "no call of the job names the app to Launch Services"
+  [ "$(grep -c '^open ' "$CALLS")" -eq 3 ] && _pass "the job opens the three installed apps and nothing else" || _fail "the job opens the three installed apps and nothing else"
   rm -rf "$T/apps/Alfred 5.app"
 fi
+
+echo "AA. an optional step that fails is a warning, and the run still reaches configure.sh"
+OMZ="$T/home/.local/share/oh-my-zsh"
+mkdir -p "$OMZ"; : > "$T/fail-git-pull"
+reset; run 'hercules\ny\n'; rm -f "$T/fail-git-pull"
+rc_is 0 "a failing Oh My Zsh pull does not end the run"
+closing_line "oh-my-zsh: update failed — run: git -C $OMZ pull" "and the closing list names the command to re-run"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+rm -rf "$OMZ"; : > "$T/fail-curl"
+reset; run 'hercules\ny\n'; rm -f "$T/fail-curl"
+rc_is 0 "an installer fetch that fails does not end the run"
+closing_line "oh-my-zsh: not installed — run provision.sh again" "and the closing list says Oh My Zsh is not installed"
+not_called "omz-installer ran" "and no installer runs"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+rm -rf "$OMZ"
+reset; run 'hercules\ny\n'
+rc_is 0 "a first install finishes"
+called "omz-installer ran KEEP_ZSHRC=yes" "the installer runs with KEEP_ZSHRC=yes"
+hasnt "oh-my-zsh:" "and nothing is warned about Oh My Zsh"
+rm -rf "$OMZ"; : > "$T/omz-noop"
+reset; run 'hercules\ny\n'; rm -f "$T/omz-noop"
+rc_is 0 "an installer that creates nothing does not end the run"
+called "omz-installer ran KEEP_ZSHRC=yes" "the installer ran"
+closing_line "oh-my-zsh: not installed — run provision.sh again" "and the closing list says Oh My Zsh is not installed"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+rm -rf "$OMZ"
+: > "$T/fail-mise"
+reset; run 'hercules\ny\n'; rm -f "$T/fail-mise"
+rc_is 0 "a failing mise install does not end the run"
+closing_line "mise: not every tool installed — run: mise install" "and the closing list names the command to re-run"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+: > "$T/fail-brew-cleanup"
+reset; run 'hercules\ny\n'; rm -f "$T/fail-brew-cleanup"
+rc_is 0 "a failing brew cleanup does not end the run"
+closing_line "brew cleanup failed — run: brew cleanup" "and the closing list names the command to re-run"
+called "configure.sh --hostname hercules" "and configure.sh still runs"
+
+echo "AB. the session variable op account add exports is for steps 5c and 6 only"
+: > "$T/op-signed-out"; : > "$T/op-session-abc"; : > "$T/fast-sleep"
+# After the step-7 SSH check no child may carry the session, and the tools named below must have run.
+no_session_later(){ local ln
+  ln=$(grep -n '^ssh .*git@github.com' "$CALLS" | head -1 | cut -d: -f1)
+  if [ -n "$ln" ] && tail -n +"$ln" "$CALLS" | grep -qE 'OP_SESSION_abc|fixture-token'; then _fail "$1: no later child has the session"; else _pass "$1: no later child has the session"; fi
+  for t in brew mise nvim configure; do
+    [ -n "$ln" ] && tail -n +"$ln" "$CALLS" | grep -q "^$t-fullenv HOME=" && _pass "$1: $t ran after step 6" || _fail "$1: $t ran after step 6"
+  done; }
+SBX_SRC="$T/fresh"; rm -rf "$SBX_SRC"
+reset; fresh_steps; items_all; run 'hercules\ny\n'
+rc_is 0 "a fresh machine signed in with a session variable: the run finishes"
+awk '/^op read /{f=1;next} /^op /{f=0} f&&$0=="op-fullenv OP_SESSION_abc=fixture-token"{ok=1} END{exit !ok}' "$CALLS" && _pass "step 5c's op sees the session" || _fail "step 5c's op sees the session"
+grep -qx 'chezmoi-fullenv OP_SESSION_abc=fixture-token' "$CALLS" && _pass "step 6's chezmoi sees the session" || _fail "step 6's chezmoi sees the session"
+no_session_later "fresh"
+reset; fresh_steps; items_all; EXPORT_OP_SIGNIN=1 run 'hercules\ny\n'
+rc_is 0 "an OP_SIGNIN the caller exports: the run finishes"
+awk '/^op signin/{f=1;next} /^op /{f=0} f&&$0=="op-fullenv OP_SIGNIN="{ok=1} END{exit !ok}' "$CALLS" && _pass "OP_SIGNIN reached op signin exported and empty" || _fail "OP_SIGNIN reached op signin exported and empty"
+no_session_later "exported OP_SIGNIN"
+SBX_SRC="$T/src"
+reset; fresh_steps; run 'hercules\ny\n'
+rc_is 0 "an existing checkout: the run finishes"
+grep -q '^chezmoi ' "$CALLS" && _fail "an existing checkout: chezmoi is not called" || _pass "an existing checkout: chezmoi is not called"
+no_session_later "existing checkout"
+rm -f "$T/op-session-abc"
+SBX_SRC="$T/fresh"
+reset; fresh_steps; run 'hercules\ny\n'
+rc_is 0 "an op signin that prints nothing: the run finishes"
+has "macOS provision complete" "and reaches the end"
+SBX_SRC="$T/src"; rm -rf "$T/fresh"; rm -f "$T/op-signed-out" "$T/fast-sleep"
 
 echo "Z. no secret leaves its stdin or its file, and a second run changes nothing"
 # One run of a machine with every step undone, whose caller already exports two secret variables
@@ -1415,7 +1538,7 @@ PV_NETBIRD_KEY=decoy PV_ST_PASSWORD=decoy run 'hercules\ny\n'
 rc_is 0 "a fresh machine with all three items: the run finishes"
 called "netbird up --no-browser --setup-key-file /dev/stdin" "NetBird joined"
 called "syncthing generate" "Syncthing's config was generated"
-called "open -g -a Vorta" "Vorta was started"
+called "open -g $T/apps/Vorta.app" "Vorta was started"
 called "netbird-env HOME=" "netbird's environment is logged"
 called "syncthing-env HOME=" "syncthing's environment is logged"
 called "configure-fullenv HOME=" "configure.sh's environment is logged"
@@ -1452,7 +1575,7 @@ not_called "op read" "the second run reads no item"
 not_called "op document" "and no document"
 not_called "netbird up" "runs no netbird up"
 not_called "generate" "generates no Syncthing config"
-not_called "open -g -a Vorta" "does not start Vorta"
+not_vorta "does not start Vorta"
 [ -e "$VI" ] || [ -L "$VI" ] && _fail "and writes no Vorta file" || _pass "and writes no Vorta file"
 cmp -s "$ST_DIR/config.xml" "$T/config.z" && _pass "config.xml is byte for byte as it was" || _fail "config.xml is byte for byte as it was"
 [ -s "$T/syncthing-stdin" ] || [ -s "$T/netbird-up-stdin" ] && _fail "no secret reached any stdin" || _pass "no secret reached any stdin"
