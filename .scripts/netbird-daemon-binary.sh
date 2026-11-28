@@ -165,17 +165,20 @@ source_runs() {
 
 plist_program() { "$PLISTBUDDY" -c 'Print :ProgramArguments:0' "$PLIST" 2>/dev/null; }
 
-# Sets LOADED to the program of the loaded system/netbird job; on failure sets LOADED_REASON.
+# Sets LOADED to the program of the loaded system/netbird job and returns 0. Returns 2 when
+# launchctl says there is no such job (exit 113), 1 when the program could not be read for any
+# other reason; both set LOADED_REASON.
 read_loaded() {
   local out rc line re='^[[:space:]]*program = (.+)$'
   LOADED=""
   out=$(tmo "$LAUNCHCTL" print system/netbird 2>/dev/null); rc=$?
-  if timed_out "$rc"; then LOADED_REASON="system/netbird: launchctl print timed out"; return 1; fi
-  if [ "$rc" -ne 0 ]; then LOADED_REASON="system/netbird: not loaded"; return 1; fi
+  if timed_out "$rc"; then LOADED_REASON="system/netbird: the loaded program could not be read: launchctl print timed out"; return 1; fi
+  if [ "$rc" -eq 113 ]; then LOADED_REASON="system/netbird: not loaded"; return 2; fi
+  if [ "$rc" -ne 0 ]; then LOADED_REASON="system/netbird: the loaded program could not be read: launchctl print failed (exit $rc)"; return 1; fi
   while IFS= read -r line; do
     if [[ $line =~ $re ]]; then LOADED=${BASH_REMATCH[1]}; return 0; fi
   done <<<"$out"
-  LOADED_REASON="system/netbird: no program line in launchctl print"; return 1
+  LOADED_REASON="system/netbird: the loaded program could not be read: no program line in launchctl print"; return 1
 }
 
 # Sets DAEMON_VER from the source's status --json; on failure sets DAEMON_REASON.
@@ -204,8 +207,9 @@ hold() {
 install_copy() {
   local v rc
   if [ ! -d "$LIBEXEC" ]; then
-    priv /bin/mkdir -m 0755 "$LIBEXEC" 2>/dev/null || [ -d "$LIBEXEC" ] \
+    priv /bin/mkdir -m 0755 "$LIBEXEC" || [ -d "$LIBEXEC" ] \
       || die "staged copy failed: cannot create $LIBEXEC; copy left as it was"
+    own "$LIBEXEC" || die "staged copy failed: cannot set the owner of $LIBEXEC; copy left as it was"
   fi
   STAGED_COPY=$(priv /usr/bin/mktemp "$LIBEXEC/.netbird.XXXXXX") \
     || { STAGED_COPY=""; die "staged copy failed: cannot create a temporary file in $LIBEXEC; copy left as it was"; }
@@ -221,6 +225,7 @@ install_copy() {
   check_perms "$STAGED_COPY" || die "staged copy failed: $STAGED_COPY: ${PERMS%%$'\n'*}; copy left as it was"
   [ "$PERM_MODE" = 755 ] || die "staged copy failed: $STAGED_COPY: mode $PERM_MODE, expected 755; copy left as it was"
   v=$(tmo "$STAGED_COPY" version 2>/dev/null); rc=$?
+  if timed_out "$rc"; then die "staged copy failed: $STAGED_COPY: version timed out; copy left as it was"; fi
   if [ "$rc" -ne 0 ] || [ "$v" != "$SRC_VER" ]; then
     die "staged copy failed: $STAGED_COPY: version answered '$v' (exit $rc), the source's is '$SRC_VER'; copy left as it was"
   fi
@@ -251,7 +256,7 @@ set_plist_program() {
 }
 
 do_refresh() {
-  local cur copy_changed=0
+  local cur copy_changed=0 loaded_rc
   resolve_source || die "$SRC_REASON"
   source_runs || die "$SRC_REASON"
   chain_check 0 || die "unsafe path: $CHAIN_REASON"
@@ -272,10 +277,13 @@ do_refresh() {
     set_plist_program "$COPY"
     note "updated: $PLIST runs $COPY"
   fi
-  read_loaded || LOADED=""
-  if [ -n "$LOADED" ] && [ "$LOADED" != "$COPY" ]; then
+  read_loaded; loaded_rc=$?
+  if [ "$loaded_rc" = 1 ]; then
+    note "$LOADED_REASON"
+    note "the daemon may still run Homebrew's binary until: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
+  elif [ "$loaded_rc" = 0 ] && [ "$LOADED" != "$COPY" ]; then
     note "the daemon still runs Homebrew's binary until: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
-  elif [ "$copy_changed" = 0 ] && [ "$LOADED" = "$COPY" ] && daemon_version && [ "$DAEMON_VER" = "$SRC_VER" ]; then
+  elif [ "$copy_changed" = 0 ] && [ "$loaded_rc" = 0 ] && daemon_version && [ "$DAEMON_VER" = "$SRC_VER" ]; then
     note "nothing to do"
   else
     note "the daemon runs the new copy from its next start: sudo $COPY service restart — $RESTART_RULE"
@@ -291,7 +299,7 @@ do_undo() {
   if [ "$cur" = "$SRC" ]; then note "nothing to do: $PLIST already runs $SRC"; return 0; fi
   set_plist_program "$SRC"
   note "updated: $PLIST runs $SRC; the copy stays at $COPY"
-  note "the daemon runs Homebrew's binary again from its next start: sudo $COPY service restart — $RESTART_RULE"
+  note "the daemon keeps running the copy until: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
 }
 
 do_check() {
