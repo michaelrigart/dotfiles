@@ -384,7 +384,7 @@ To try again, start the part again from its first step.
    ```
 
    ```bash
-   (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Expect a first value of `0` and exactly one user ID: `[0,[<a user ID>]]`. Anything else, or no
@@ -441,11 +441,11 @@ To try again, start the part again from its first step.
    ```
 
    With Terminal access off, use File › Create Backup… and save it to `/tmp`, named
-   `little-snitch.lsbackup` in the save dialog. Then make it private and run the check on it. Read
+   `little-snitch.lsbackup` in the save dialog. Then make it private, if it is a plain file with no other link, and run the check on it. Read
    the result: it must be `[0,[<the output of id -u>]]`. Anything else, or no output, means stop.
 
    ```bash
-   chmod -h 600 /tmp/little-snitch.lsbackup && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   [ ! -L /tmp/little-snitch.lsbackup ] && [ -f /tmp/little-snitch.lsbackup ] && [ "$(stat -f %l /tmp/little-snitch.lsbackup)" = 1 ] && chmod -h 600 /tmp/little-snitch.lsbackup && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Count the items that already have this machine's title: `0` means `create`, `1` means `edit`;
@@ -486,11 +486,11 @@ To try again, start the part again from its first step.
    ```
 
    Use File › Create Backup… and save it to `/tmp`, named `little-snitch-base.lsbackup` in the save
-   dialog. Then make it private. The line prints `ok` once the file is a plain file of mode 600; no
-   `ok` means stop.
+   dialog. Then make it private. The line prints `ok` once the file is a plain file with no other link and
+   mode 600; no `ok` means stop.
 
    ```bash
-   chmod -h 600 /tmp/little-snitch-base.lsbackup && [ -f /tmp/little-snitch-base.lsbackup ] && [ ! -L /tmp/little-snitch-base.lsbackup ] && echo ok
+   [ ! -L /tmp/little-snitch-base.lsbackup ] && [ -f /tmp/little-snitch-base.lsbackup ] && [ "$(stat -f %l /tmp/little-snitch-base.lsbackup)" = 1 ] && chmod -h 600 /tmp/little-snitch-base.lsbackup && echo ok
    ```
 
    Ask an agent for the review. A restart clears `/tmp`: if that happens, start again here.
@@ -510,7 +510,7 @@ To try again, start the part again from its first step.
    no output (an empty file), means stop.
 
    ```bash
-   (umask 077; set -o noclobber; jq --slurpfile r ~/Code/.metrics/little-snitch/review-rules.json '.rules = ($r | if length == 1 then .[0] else empty end | arrays)' /tmp/little-snitch-base.lsbackup > /tmp/little-snitch.lsbackup) && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   (umask 077; set -o noclobber; jq -e --slurpfile r ~/Code/.metrics/little-snitch/review-rules.json '.rules = ($r | if length == 1 then .[0] else empty end | arrays)' /tmp/little-snitch-base.lsbackup > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Restore right after, with File › Restore from Backup… › Browse… (⇧⌘G `/tmp`), choosing

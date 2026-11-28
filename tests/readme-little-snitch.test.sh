@@ -5,6 +5,7 @@
 # planted file, a failed fetch printing nothing, `chmod -h` leaving a link's target alone, and the
 # count of the machine's items. Run: ./tests/readme-little-snitch.test.sh
 set -u
+umask 022
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 README="$SRC/README.md"
 pass=0; fail=0; OUT=""; RC=0
@@ -41,6 +42,7 @@ cat > "$T/bin/op" <<'S'
 args=" $* "
 case "$1 $2" in
   "document get")
+    if [ "$3" != "$OP_EXPECT_TITLE" ] || [[ $args != *" --vault Private "* ]]; then exit 1; fi
     cat "$OP_FIXTURE_DOC"
     [ -e "$OP_DOC_FAIL" ] && exit 1
     exit 0;;
@@ -60,6 +62,8 @@ BASE_JSON='{"globalDefaults":{"x":1},"users":[{"uid":0},{"uid":501}],"rules":["b
 printf '%s\n' "$BASE_JSON" > "$T/fx/doc.json"
 printf '%s\n' '["reviewed"]' > "$T/fx/review.json"
 export OP_FIXTURE_DOC="$T/fx/doc.json" OP_FIXTURE_LIST="$T/fx/list.json"
+FROM=src
+export OP_EXPECT_TITLE="Little Snitch backup $FROM"
 export OP_DOC_FAIL="$T/knob-doc-fail" OP_LIST_FAIL="$T/knob-list-fail"
 
 # section: the README's Little Snitch section, without its leading indentation.
@@ -88,7 +92,19 @@ pick L_BUILD '--slurpfile'
 
 reset(){ rm -rf "$S"; mkdir -p "$S/tmp" "$S/metrics"; rm -f "$OP_DOC_FAIL" "$OP_LIST_FAIL"; }
 # runl LINE: the line in zsh with the stub op first on PATH and a scratch HOME; stdout only.
-runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from=src machine=m zsh -fc "$1" 2>/dev/null </dev/null); RC=$?; }
+runl(){ OUT=$(env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$1" 2>/dev/null </dev/null); RC=$?; }
+# runl_fifo LINE FIFO: the same with a feeder on the FIFO (it swallows what the line writes there,
+# then serves a valid backup to whatever reads it) and a bound of 5 s; RC is 124 past the bound.
+runl_fifo(){
+  local line=$1 f=$2 feeder pid i=0
+  ( cat "$f" >/dev/null 2>&1; cat "$T/fx/doc.json" > "$f" 2>/dev/null ) </dev/null >/dev/null 2>&1 & feeder=$!
+  env PATH="$T/bin:$PATH" HOME="$T/home" from="$FROM" machine=m zsh -fc "$line" >"$T/fifo-out" 2>/dev/null </dev/null & pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  if kill -0 "$pid" 2>/dev/null; then pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
+  else wait "$pid"; RC=$?; fi
+  pkill -P "$feeder" 2>/dev/null; kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null
+  OUT=$(cat "$T/fifo-out")
+}
 
 OUTF="$S/tmp/little-snitch.lsbackup"
 BASEF="$S/tmp/little-snitch-base.lsbackup"
@@ -117,6 +133,18 @@ refuses_planted(){
   silent "$label: a planted valid backup at the output prints nothing"
   rc_nonzero "$label: a planted valid backup at the output exits non-zero"
   same_as "$OUTF" "$PLANT" "$label: the planted backup is byte-identical"
+  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  mkfifo "$OUTF"
+  runl_fifo "$line" "$OUTF"
+  silent "$label: a FIFO at the output prints nothing"
+  rc_nonzero "$label: a FIFO at the output exits non-zero"
+  [ "$RC" -ne 124 ] && _pass "$label: a FIFO at the output does not hang" || _fail "$label: a FIFO at the output does not hang"
+  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  mkfifo "$S/tmp/fifo"; ln -s "$S/tmp/fifo" "$OUTF"
+  runl_fifo "$line" "$S/tmp/fifo"
+  silent "$label: a link to a FIFO at the output prints nothing"
+  rc_nonzero "$label: a link to a FIFO at the output exits non-zero"
+  [ "$RC" -ne 124 ] && _pass "$label: a link to a FIFO at the output does not hang" || _fail "$label: a link to a FIFO at the output does not hang"
 }
 
 echo "== step 6: build and check"
@@ -132,6 +160,7 @@ if [ -n "$L_BUILD" ]; then
   reset; printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["a"]' '["b"]' > "$S/metrics/review-rules.json"
   runl "$L_BUILD"
   silent "build: a review file holding two arrays prints nothing"
+  rc_nonzero "build: a review file holding two arrays exits non-zero"
 fi
 
 echo "== step 1: restore"
@@ -163,6 +192,15 @@ if [ -n "$L_REFRESH" ]; then
   reset
   runl "$L_REFRESH"
   silent "refresh: no file prints nothing"
+  reset; cp "$PLANT" "$S/tmp/target"; chmod 755 "$S/tmp/target"; ln "$S/tmp/target" "$OUTF"
+  runl "$L_REFRESH"
+  silent "refresh: a hard link prints nothing"
+  rc_nonzero "refresh: a hard link exits non-zero"
+  mode_is "$S/tmp/target" 755 "refresh: a hard link's other name stays mode 755"
+  reset; mkfifo "$OUTF"
+  runl_fifo "$L_REFRESH" "$OUTF"
+  silent "refresh: a FIFO prints nothing"
+  [ "$RC" -ne 124 ] && _pass "refresh: a FIFO does not hang" || _fail "refresh: a FIFO does not hang"
 fi
 
 echo "== step 6: base file"
@@ -176,6 +214,14 @@ if [ -n "$L_BASE" ]; then
   silent "base: a link prints nothing"
   rc_nonzero "base: a link exits non-zero"
   mode_is "$S/tmp/target" 644 "base: a link's target stays mode 644"
+  reset; cp "$PLANT" "$S/tmp/target"; chmod 755 "$S/tmp/target"; ln "$S/tmp/target" "$BASEF"
+  runl "$L_BASE"
+  silent "base: a hard link prints nothing"
+  rc_nonzero "base: a hard link exits non-zero"
+  mode_is "$S/tmp/target" 755 "base: a hard link's other name stays mode 755"
+  reset; mkdir "$BASEF"
+  runl "$L_BASE"
+  silent "base: a directory prints nothing"
 fi
 
 echo "== step 4: count the machine's items"
