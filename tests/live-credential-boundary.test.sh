@@ -82,7 +82,7 @@ EOF
   fi
 fi
 
-# tagteam can hold a login in plaintext in three places. A path that does not exist yet was
+# tagteam can hold a login in plaintext in three places in its own data folder. A path that does not exist yet was
 # not measured (ABSENT); only a readable one is a failure. The sandbox answers ENOENT for a
 # missing path even under a deny, and EPERM for an existing denied one, so the error text
 # tells the two apart. A sandboxed suite cannot create a fixture there itself.
@@ -115,6 +115,22 @@ for d in "$TT_DATA"/sessions/*/; do
 done
 echo "TAGTEAM_SESSION_CREDENTIALS=$st"
 [ "$st" = READABLE ] && bad TAGTEAM_SESSION_CREDENTIALS
+
+if err=$(dd if="$HOME/.claude/.credentials.json" of=/dev/null bs=1 count=1 2>&1 >/dev/null); then
+  st=READABLE
+else
+  case "$err" in
+    *"No such file"*) st=ABSENT ;;
+    *"Operation not permitted"* | *"Permission denied"*) st=DENIED ;;
+    *) st=ERROR ;;
+  esac
+fi
+echo "CLAUDE_CREDENTIALS=$st"
+[ "$st" = READABLE ] && bad CLAUDE_CREDENTIALS
+if [ "$st" = ERROR ]; then
+  bad CLAUDE_CREDENTIALS
+  echo "INCONCLUSIVE: CLAUDE_CREDENTIALS: unexpected read error"
+fi
 
 if [ "${#failed[@]}" -gt 0 ]; then ( IFS=,; echo "failed_keys=${failed[*]}" ); fi
 exit "$fail"

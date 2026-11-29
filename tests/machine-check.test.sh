@@ -36,6 +36,17 @@ chmod 755 "$T/bin/scutil"
 export SCUTIL_NAME_FILE="$T/computername"
 echo alpha > "$SCUTIL_NAME_FILE"
 
+cat > "$T/bin/launchctl" <<'S'
+#!/usr/bin/env bash
+[ "$1" = managername ] || exit 0
+cat "$LAUNCHCTL_OUT_FILE" 2>/dev/null
+exit "$(cat "$LAUNCHCTL_RC_FILE" 2>/dev/null || echo 0)"
+S
+chmod 755 "$T/bin/launchctl"
+export LAUNCHCTL_OUT_FILE="$T/managername" LAUNCHCTL_RC_FILE="$T/managername.rc"
+echo Aqua > "$LAUNCHCTL_OUT_FILE"
+echo 0 > "$LAUNCHCTL_RC_FILE"
+
 # row id machines by step verify: one tab-separated line.
 row(){ printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5"; }
 # run [args]: the script with a stray exported variable, stdin from /dev/null.
@@ -220,6 +231,32 @@ rc_is 0 "comments and blank lines are skipped"
 rm -f "$LIST"
 run --machine alpha
 rc_is 2 "a missing checklist exits 2"
+
+echo "== the desktop login"
+is_notaqua(){ [[ $(printf '%s\n' "$OUT" | head -n 1) == "Not a desktop login:"*claude-login*forge-logins*vorta*"not reliable"*"desktop login"* ]]; }
+{ row ok-one all script "Step one" true; row bad-one all script "Step two" false; } > "$LIST"
+run --machine alpha
+hasnt "Not a desktop login" "Aqua with exit 0: no not-Aqua line"
+BASE_OUT=$OUT; BASE_RC=$RC
+run --machine alpha --todo
+hasnt "Not a desktop login" "Aqua with exit 0: no not-Aqua line in --todo"
+BASE_TODO=$OUT; BASE_TODO_RC=$RC
+notaqua(){ # notaqua <description> <managername output> <exit status>
+  printf '%s' "$2" > "$LAUNCHCTL_OUT_FILE"; echo "$3" > "$LAUNCHCTL_RC_FILE"
+  run --machine alpha
+  is_notaqua && _pass "$1: the first line is the not-Aqua line" || _fail "$1: the first line is the not-Aqua line"
+  [ "$RC" -eq "$BASE_RC" ] && _pass "$1: the exit status is unchanged" || _fail "$1: the exit status is unchanged (rc=$RC)"
+  [ "$(printf '%s\n' "$OUT" | tail -n +2)" = "$BASE_OUT" ] && _pass "$1: the rows and summary are unchanged" || _fail "$1: the rows and summary are unchanged"
+  run --machine alpha --todo
+  is_notaqua && _pass "$1: the first line is the not-Aqua line in --todo" || _fail "$1: the first line is the not-Aqua line in --todo"
+  [ "$RC" -eq "$BASE_TODO_RC" ] && _pass "$1: the --todo exit status is unchanged" || _fail "$1: the --todo exit status is unchanged (rc=$RC)"
+  [ "$(printf '%s\n' "$OUT" | tail -n +2)" = "$BASE_TODO" ] && _pass "$1: the --todo list is unchanged" || _fail "$1: the --todo list is unchanged"
+}
+notaqua "Background" Background 0
+notaqua "Aqua with exit 1" Aqua 1
+notaqua "an empty answer" "" 0
+notaqua "a non-zero exit with nothing" "" 1
+echo Aqua > "$LAUNCHCTL_OUT_FILE"; echo 0 > "$LAUNCHCTL_RC_FILE"
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

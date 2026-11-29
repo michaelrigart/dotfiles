@@ -25,7 +25,7 @@
     <array>
         <string>/bin/zsh</string>
         <string>-fc</string>
-        <string>for a; do [ -d "/Applications/$a.app" ] &amp;&amp; /usr/bin/open -g -a "$a"; done; exit 0</string>
+        <string>for a; do [ -d "/Applications/$a.app" ] &amp;&amp; /usr/bin/open -g "/Applications/$a.app"; done; exit 0</string>
         <string>login-apps</string>
         <string>Syncthing</string>
         <string>Vorta</string>
