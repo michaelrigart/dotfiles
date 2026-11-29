@@ -51,7 +51,7 @@ fi
 LIBEXEC="$PFX/usr/local/libexec"; COPY="$LIBEXEC/netbird"
 PLISTDIR="$PFX/Library/LaunchDaemons"; PLIST="$PLISTDIR/netbird.plist"
 PLISTBUDDY=/usr/libexec/PlistBuddy
-RESTART_RULE="on hercules at the desktop or over the LAN, never over NetBird"
+RESTART_RULE="on hercules at the desktop or by Screen Sharing from the LAN, never over NetBird"
 
 # The only place sudo appears: every write goes through here.
 priv() { if [ "$TEST_MODE" = 1 ]; then "$@"; else /usr/bin/sudo "$@"; fi; }

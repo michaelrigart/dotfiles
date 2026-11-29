@@ -490,14 +490,14 @@ has "service restart" "undo names the restart"
 has "takes effect at the reload: sudo $BREWBIN service restart" "undo names the restart through the restored path"
 RLINE=$(printf '%s\n' "$OUT" | grep 'service restart')
 case "$RLINE" in *"$COPY"*) _fail "undo's restart line never names the copy ($RLINE)";; *) _pass "undo's restart line never names the copy";; esac
-has "on hercules at the desktop or over the LAN, never over NetBird" "undo keeps the hercules rule"
+has "on hercules at the desktop or by Screen Sharing from the LAN, never over NetBird" "undo keeps the hercules rule"
 hasnt "next start" "undo does not say the old binary runs from the next start"
 logs_ok "undo"
 before; run --undo
 rc_is 0 "a second undo before the reload exits 0"
 ok "a second undo before the reload: plist untouched" plist_untouched
 has "has not reloaded it: sudo $BREWBIN service restart" "a second undo before the reload still names the restart through Homebrew's path"
-has "on hercules at the desktop or over the LAN, never over NetBird" "a second undo before the reload keeps the hercules rule"
+has "on hercules at the desktop or by Screen Sharing from the LAN, never over NetBird" "a second undo before the reload keeps the hercules rule"
 hasnt "nothing to do" "a second undo before the reload is not nothing to do"
 touch "$FX/launchctl-fail"; run --undo; rm "$FX/launchctl-fail"
 has "sudo $BREWBIN service restart" "an undo that cannot read the loaded program names the restart"

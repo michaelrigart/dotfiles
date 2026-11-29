@@ -535,7 +535,7 @@ To try again, start the part again from its first step.
 # Update everything
 chezmoi update                    # Pull dotfiles and apply origin's main
 brew update && brew upgrade       # Update packages
-# After an upgrade of netbird: dotfiles-run netbird-daemon-binary && sudo /usr/local/libexec/netbird service restart (hercules: at the desktop or over the LAN)
+# After an upgrade of netbird: dotfiles-run netbird-daemon-binary && sudo /usr/local/libexec/netbird service restart (hercules: at the desktop or by Screen Sharing from the LAN)
 mise upgrade                      # Update dev tools
 cd $ZSH && git pull              # Update Oh My Zsh
 ```
