@@ -264,7 +264,8 @@ Undo: `dotfiles-run netbird-daemon-binary --undo`, then the restart it prints (`
 the same hercules rule.
 
 After each later `brew upgrade` that moves netbird: steps 2 to 5 again, on hercules in one
-sitting as above.
+sitting as above. Step 2 then only replaces the copy: the plist already names it, and the daemon
+runs the old copy until its next start, which a KeepAlive respawn can bring before step 3.
 
 ## Rulings
 

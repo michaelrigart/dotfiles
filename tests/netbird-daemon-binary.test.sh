@@ -343,6 +343,12 @@ ok "usr/local was not created" test ! -e "$R/usr/local"
 fresh; oldcopy; chmod 775 "$R/usr/local"
 refused "usr/local group-writable" "$R/usr/local: "
 
+fresh; oldcopy; chmod 775 "$R/usr"
+refused "usr group-writable" "$R/usr: "
+
+fresh; oldcopy; chmod 775 "$R"
+refused "the top of the chain group-writable" "$R: "
+
 echo "G. the source"
 fresh; rm "$BREWBIN"
 before; run
