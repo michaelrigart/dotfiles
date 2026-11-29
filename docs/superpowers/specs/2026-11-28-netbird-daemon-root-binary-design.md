@@ -1,6 +1,6 @@
 # NetBird's root daemon runs a root-owned binary
 
-**Status:** In progress
+**Status:** Implemented (branch `fix/netbird-daemon-root-binary`, its PR against `main`)
 **Date:** 2026-11-28
 **Branch:** `fix/netbird-daemon-root-binary`, in the `wt` checkout
 `~/.local/share/chezmoi-fix-netbird-daemon-root-binary`, from main 1beb83d
