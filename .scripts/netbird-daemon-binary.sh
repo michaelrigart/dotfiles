@@ -269,7 +269,7 @@ do_refresh() {
   fi
   chain_check 1 || die "verify failed: $CHAIN_REASON"
   if [ ! -e "$PLIST" ]; then
-    note "no service installed: provision.sh installs it"
+    note "no service installed: provision.sh installs it; by hand: sudo $COPY service install && sudo $COPY service start"
     return 0
   fi
   cur=$(plist_program)

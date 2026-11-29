@@ -133,6 +133,15 @@ wait_for_files(){     # pattern, count: bounded wait for staged files
 }
 distinct_names(){ find "$R" -name "$1" 2>/dev/null | sed 's|.*/||' | sort -u | wc -l | tr -d ' '; }
 
+# Gate: the suite's safety rests on the script entering test mode. --check is read-only even if
+# the parser regressed, so probe with it before any case that can write.
+fresh
+GATE=$(PATH="$R/brewbin:$PATH" "$S" --test-root "$R" --check 2>&1 </dev/null)
+if [ "${GATE%%$'\n'*}" != "test mode: $R" ]; then
+  echo "INCONCLUSIVE: $S did not announce 'test mode: $R' first on --test-root; refusing to run any case that can write"
+  exit 2
+fi
+
 echo "A. first refresh"
 fresh; before; run
 rc_is 0 "first run exits 0"
@@ -286,7 +295,7 @@ echo "I. the plist"
 fresh; rm "$PLIST"
 run
 rc_is 0 "no plist exits 0"
-has "no service installed" "no plist is said"
+has "no service installed: provision.sh installs it; by hand: sudo $COPY service install && sudo $COPY service start" "no plist is said, with the commands to install it by hand"
 ok "no plist: the copy is created" same "$COPY" "$BREWBIN"
 ok "no plist: the copy is 755" mode_is "$COPY" 755
 ok "no plist: nothing created beside it" test ! -e "$PLIST"
@@ -459,6 +468,12 @@ parse "an unknown option" "usage:" "$R/brewbin" --test-root "$R" --bogus
 parse "two modes" "usage:" "$R/brewbin" --test-root "$R" --check --undo
 [ "$(grep -c 'NETBIRD_DAEMON_BINARY_TEST' "$S")" = 0 ] && _pass "the script reads no environment test seam" || _fail "the script reads no environment test seam"
 [ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
+[ "$(grep -oE '(^|[^A-Za-z0-9_}])/bin/launchctl' "$S" | wc -l | tr -d ' ')" = 1 ] && _pass "/bin/launchctl appears once, in its assignment (the test root's own bin/launchctl aside)" || _fail "/bin/launchctl appears once, in its assignment"
+svc_calls(){          # code outside comments and quoted strings (the messages that name commands) that controls a service
+  grep -v -E '^[[:space:]]*#' "$1" | sed 's/"[^"]*"//g' \
+    | grep -E 'service[[:space:]]+(start|stop|restart|install|uninstall)|kickstart|bootout|bootstrap|launchctl[[:space:]]+(load|unload)'
+}
+[ -z "$(svc_calls "$S")" ] && _pass "no service-control call outside comments and message strings" || _fail "no service-control call outside comments and message strings"
 
 echo "N. the checklist row"
 [ "$(awk -F'\t' '$1 == "netbird-daemon-binary"' "$CL" | wc -l | tr -d ' ')" = 1 ] && _pass "the checklist has exactly one netbird-daemon-binary row" || _fail "the checklist has exactly one netbird-daemon-binary row"
