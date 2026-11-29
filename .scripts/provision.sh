@@ -504,8 +504,13 @@ if "${SCRIPTS_DIR}/netbird-daemon-binary.sh" </dev/null; then
       || warn "NetBird daemon installed but not started — run: sudo /usr/local/libexec/netbird service start"
   else
     log_info "Installing the NetBird daemon..."
-    { sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start; } </dev/null \
-      || warn "NetBird daemon not installed or started — run: sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start"
+    # Two warnings: install refuses an existing plist, so after a failed start only the start is repeated.
+    if sudo /usr/local/libexec/netbird service install </dev/null; then
+      sudo /usr/local/libexec/netbird service start </dev/null \
+        || warn "NetBird daemon installed but not started — run: sudo /usr/local/libexec/netbird service start"
+    else
+      warn "NetBird daemon not installed — run: sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start"
+    fi
   fi
 else
   warn "NetBird daemon binary not refreshed — run: dotfiles-run netbird-daemon-binary"

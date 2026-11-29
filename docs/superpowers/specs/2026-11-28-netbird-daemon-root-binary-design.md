@@ -143,7 +143,9 @@ documented command.
 is left alone (provisioning does not restart it; the closing checklist shows the row as to do
 until the restart); one launchd lists but that does not run, and one it does not list although
 the plist exists (today that case runs `service install`, which refuses the plist, and never
-reaches the start), is started; with no plist the service is installed and started. The install
+reaches the start), is started; with no plist the service is installed and started, and a start
+that fails after the install warns with the start alone, since a second install would refuse the
+plist the first one wrote. The install
 and start commands become `sudo /usr/local/libexec/netbird
 service …`, so the plist gets the copy's path and no root command runs Homebrew's binary. When the
 refresh failed, the step warns with the command to re-run and installs nothing: it never falls

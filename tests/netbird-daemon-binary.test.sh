@@ -145,8 +145,8 @@ plx(){ /usr/bin/plutil -convert xml1 -o - "$1"; }
 plx_same(){ [ "$(plx "$1")" = "$(plx "$2")" ]; }
 plx_changed_lines(){ plx "$1" > "$R/snap/a.xml"; plx "$2" > "$R/snap/b.xml"; diff "$R/snap/a.xml" "$R/snap/b.xml" | grep -c '^[<>]'; }
 lints(){ /usr/bin/plutil -lint "$1" >/dev/null 2>&1; }
-before(){ CSIG=$(sig "$COPY"); PSIG=$(sig "$PLIST"); cp "$PLIST" "$R/snap/plist.orig" 2>/dev/null; }
-copy_untouched(){ [ "$(sig "$COPY")" = "$CSIG" ]; }
+before(){ CSIG=$(sig "$COPY"); PSIG=$(sig "$PLIST"); cp "$PLIST" "$R/snap/plist.orig" 2>/dev/null; rm -f "$R/snap/copy.orig"; [ ! -f "$COPY" ] || cp "$COPY" "$R/snap/copy.orig"; }
+copy_untouched(){ [ "$(sig "$COPY")" = "$CSIG" ] && { [ ! -f "$R/snap/copy.orig" ] || same "$COPY" "$R/snap/copy.orig"; }; }
 plist_untouched(){ [ "$(sig "$PLIST")" = "$PSIG" ] && same "$PLIST" "$R/snap/plist.orig"; }
 logs_ok(){            # the stubs saw only the read calls: launchctl print, netbird version and status --json
   local bad=0

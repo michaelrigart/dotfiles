@@ -234,7 +234,7 @@ G
 # after the first status call, $T/netbird-status-later when it exists (the preflight reads the first,
 # step 8c the later ones): its line k answers the k-th later call, its last line every call after, and
 # an empty line is a status that cannot be read. `up` writes its stdin to $T/netbird-up-stdin;
-# fail-netbird-up fails only `up`.
+# fail-netbird-up fails only `up`, fail-netbird-start only `service start`.
 cat > "$T/bin/netbird" <<'NB'
 #!/usr/bin/env bash
 echo "netbird $*" >> "$CALLS"
@@ -246,6 +246,7 @@ if [ "$1" = up ]; then
 fi
 [ -e "$SBX_ROOT/read-stdin-netbird" ] && { read -r _ || exit 1; }
 [ -e "$SBX_ROOT/fail-netbird" ] && exit 1
+[ "$1 $2" = "service start" ] && [ -e "$SBX_ROOT/fail-netbird-start" ] && exit 1
 if [ "$1 $2" = "status --json" ]; then
   n=$(cat "$SBX_ROOT/netbird-status-n" 2>/dev/null || echo 0); echo $((n + 1)) > "$SBX_ROOT/netbird-status-n"
   f="$SBX_ROOT/netbird-status"
@@ -881,7 +882,7 @@ CFG_DATA=; rm -rf "$T/home/.local/share/chezmoi" "$T/home/Library/Application Su
 
 echo "N. NetBird's daemon runs the root-owned copy"
 NB=/usr/local/libexec/netbird
-nb_reset(){ rm -f "$T/lc-stopped" "$T/fail-netbird" "$T/nb-plist" "$T/fail-daemon-binary"; lc_reset; }
+nb_reset(){ rm -f "$T/lc-stopped" "$T/fail-netbird" "$T/fail-netbird-start" "$T/nb-plist" "$T/fail-daemon-binary"; lc_reset; }
 nb_none(){ not_called "sudo netbird service" "$1: no service command runs through the Homebrew path"; not_called "plutil-unexpected" "$1: plutil is called only with the plist's lint"; }
 nb_line(){ grep -nF -- "$1" "$CALLS" | head -1 | cut -d: -f1; }
 reset; lc_reset; run 'hercules\ny\n'
@@ -928,6 +929,13 @@ rc_is 0 "a failing NetBird install does not end the run"
 has "run: sudo $NB service install && sudo $NB service start" "and the warning names the two commands on the copy"
 not_called "sudo $NB service start" "and the start is not tried after a failed install"
 nb_none "failing install"
+reset; : > "$T/fail-netbird-start"; run 'hercules\ny\n'
+nb_reset
+rc_is 0 "a NetBird install whose start fails does not end the run"
+called "sudo $NB service install" "the install ran"
+has "NetBird daemon installed but not started — run: sudo $NB service start" "and the warning names only the start"
+hasnt "run: sudo $NB service install" "and never the install again, which refuses the plist it just wrote"
+nb_none "install then failing start"
 reset; : > "$T/fail-daemon-binary"; run 'hercules\ny\n'
 nb_reset
 rc_is 0 "a refresh that fails does not end the run"
@@ -1094,7 +1102,7 @@ rm -rf "$T/home/.codex"
 for t in netbird nvim herdr-link codex machine-check; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
-has "NetBird daemon not installed or started" "netbird service install and start on the copy read /dev/null"
+has "NetBird daemon not installed — run" "netbird service install on the copy reads /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
 has "herdr plugin not linked" "herdr plugin link reads /dev/null"
 has "codex daemon not pinned — run: $T/codexbin/codex" "the pin reads /dev/null"
