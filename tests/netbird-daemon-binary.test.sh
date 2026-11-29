@@ -209,10 +209,10 @@ OUT=$("$NOTTY" /bin/sh -c 'echo $$' 2>&1); [ "$OUT" = "$(echo "$OUT" | tr -dc '0
 i=0; while [ ! -s "$T/launch-pid" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
 [ "$(cat "$T/launch-pid" 2>/dev/null)" = "$LP" ] && _pass "the launched process keeps the launcher's pid" || _fail "the launched process keeps the launcher's pid"
 kill -TERM "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
-OUTSIDE=$(mktemp "$(dirname "$T")/ndb-outside.XXXXXX") && echo keep > "$OUTSIDE" || { echo "cannot create the control file outside $T"; exit 2; }
+OUTDIR=$(mktemp -d "$(dirname "$T")/ndb-outside.XXXXXX") && OUTSIDE="$OUTDIR/control" && echo keep > "$OUTSIDE" || { echo "cannot create the control directory outside $T"; exit 2; }
 "$BOX" /bin/sh -c 'echo changed > "$1"; : > "$1.new"' _ "$OUTSIDE" >/dev/null 2>&1
 if [ "$(cat "$OUTSIDE")" = keep ] && [ ! -e "$OUTSIDE.new" ]; then _pass "sandbox: a write outside the suite's root is denied (the control file keeps its content, no new file)"; else _fail "sandbox: a write outside the suite's root is denied"; fi
-rm -f "$OUTSIDE" "$OUTSIDE.new"
+rm -f "$OUTSIDE" "$OUTSIDE.new"; rmdir "$OUTDIR"
 "$BOX" /bin/sh -c ': > "$1"' _ "$T/inside" >/dev/null 2>&1
 [ -e "$T/inside" ] && _pass "sandbox: a write inside the suite's root works" || _fail "sandbox: a write inside the suite's root works"
 /usr/bin/perl -MIO::Socket::INET -MIO::Socket::UNIX -MIO::Select -e '
@@ -419,10 +419,9 @@ logs_ok "no ProgramArguments"
 
 echo "J. per-run staging"
 wait_for_modes(){     # pattern, mode, count: bounded wait until that many files of that name have that mode
-  local i=0 f n
+  local i=0 n
   while [ "$i" -lt 150 ]; do
-    n=0
-    for f in $(find "$R" -name "$1" 2>/dev/null); do [ "$(stat -f %Lp "$f" 2>/dev/null)" = "$2" ] && n=$((n+1)); done
+    n=$(find "$R" -name "$1" -perm "$2" 2>/dev/null | grep -c .)
     [ "$n" -ge "$3" ] && return 0
     /bin/sleep 0.2; i=$((i+1))
   done
@@ -435,8 +434,9 @@ hold_pair(){          # stage, staged-file pattern, mode: two runs of one root h
   if wait_for_files "$pat" 2; then
     _pass "$st: two staged files exist at once"
     [ "$(distinct_names "$pat")" = 2 ] && _pass "$st: their names differ" || _fail "$st: their names differ"
-    # Both runs are held until $R/release exists, so the final mode is reached before the hold ends
-    # (root's mktemp would leave 600): a chmod after the hold never lets this wait succeed.
+    # Both runs are held until $R/release exists, and hold-plist holds before the unprivileged
+    # Program lookup: the final mode must be there by then (root's mktemp would leave 600), so a
+    # chmod after the lookup or after the hold never lets this wait succeed.
     ok "$st: both staged files reach their final mode $mode while held" wait_for_modes "$pat" "$mode" 2
   else
     _fail "$st: two staged files exist at once"

@@ -285,8 +285,8 @@ set_plist_program() {
     || { STAGED_PLIST=""; die "staged plist failed: cannot create a temporary file in $PLISTDIR; $PLIST left as it was"; }
   priv /bin/cp "$PLIST" "$STAGED_PLIST" || die "staged plist failed: cannot copy $PLIST; it was left as it was"
   finish_staged_plist
-  if plist_get "$STAGED_PLIST" Program >/dev/null; then has_program=1; fi
   if [ "$STAGE" = hold-plist ]; then hold; fi
+  if plist_get "$STAGED_PLIST" Program >/dev/null; then has_program=1; fi
   priv "$PLISTBUDDY" -c "Set :ProgramArguments:0 $1" "$STAGED_PLIST" >/dev/null 2>&1 \
     || die "staged plist failed: $PLIST: cannot set ProgramArguments[0]; it was left as it was"
   if [ "$has_program" = 1 ]; then
