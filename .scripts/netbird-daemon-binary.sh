@@ -72,15 +72,24 @@ note() { echo "$1" >&2; }
 tmo() { /usr/bin/timeout -k 2 10 "$@" </dev/null; }
 timed_out() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }
 
+# Moves the first line of $REST into $LINE; returns 1 when nothing is left. A loop over a here-string
+# would need a temporary file, which the suite's sandbox does not allow.
+pop_line() {
+  [ -n "$REST" ] || return 1
+  case "$REST" in
+    *$'\n'*) LINE=${REST%%$'\n'*}; REST=${REST#*$'\n'} ;;
+    *) LINE=$REST; REST="" ;;
+  esac
+}
+
 # True when `ls -lde` lists any ACL entry (allow or deny). The first line is the path itself;
 # entry lines look like " 0: group:everyone deny delete". An ls failure counts as an ACL.
 has_acl() {
-  local out line first=1
-  out=$(/bin/ls -lde "$1" 2>/dev/null) || return 0
-  while IFS= read -r line; do
-    if [ "$first" = 1 ]; then first=0; continue; fi
-    if [[ $line =~ ^[[:space:]]*[0-9]+: ]]; then return 0; fi
-  done <<<"$out"
+  REST=$(/bin/ls -lde "$1" 2>/dev/null) || return 0
+  pop_line
+  while pop_line; do
+    if [[ $LINE =~ ^[[:space:]]*[0-9]+: ]]; then return 0; fi
+  done
   return 1
 }
 
@@ -195,15 +204,16 @@ test_plist_guard() {
 # launchctl says there is no such job (exit 113), 1 when the program could not be read for any
 # other reason; both set LOADED_REASON.
 read_loaded() {
-  local out rc line re='^[[:space:]]*program = (.+)$'
+  local out rc re='^[[:space:]]*program = (.+)$'
   LOADED=""
   out=$(tmo "$LAUNCHCTL" print system/netbird 2>/dev/null); rc=$?
   if timed_out "$rc"; then LOADED_REASON="system/netbird: the loaded program could not be read: launchctl print timed out"; return 1; fi
   if [ "$rc" -eq 113 ]; then LOADED_REASON="system/netbird: not loaded"; return 2; fi
   if [ "$rc" -ne 0 ]; then LOADED_REASON="system/netbird: the loaded program could not be read: launchctl print failed (exit $rc)"; return 1; fi
-  while IFS= read -r line; do
-    if [[ $line =~ $re ]]; then LOADED=${BASH_REMATCH[1]}; return 0; fi
-  done <<<"$out"
+  REST=$out
+  while pop_line; do
+    if [[ $LINE =~ $re ]]; then LOADED=${BASH_REMATCH[1]}; return 0; fi
+  done
   LOADED_REASON="system/netbird: the loaded program could not be read: no program line in launchctl print"; return 1
 }
 

@@ -60,9 +60,6 @@ cat > "$PROFILE" <<'EOF'
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath (param "T")) (literal "/dev/null") (literal "/dev/dtracehelper"))
-; macOS bash 3.2 spills every here-string (the script has some) into /private/var/tmp, whatever TMPDIR
-; says; an anchored regex for just its sh-thd-N file did not match under sandbox-exec, so the directory
-(allow file-write* (subpath "/private/var/tmp"))
 (deny network*)
 (deny process-exec (literal "/usr/bin/sudo") (literal "/bin/launchctl"))
 EOF
@@ -217,11 +214,11 @@ OUT=$("$NOTTY" /bin/sh -c 'echo $$' 2>&1); [ "$OUT" = "$(echo "$OUT" | tr -dc '0
 i=0; while [ ! -s "$T/launch-pid" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
 [ "$(cat "$T/launch-pid" 2>/dev/null)" = "$LP" ] && _pass "the launched process keeps the launcher's pid" || _fail "the launched process keeps the launcher's pid"
 kill -TERM "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
-OUT=$("$BOX" /bin/bash -p -c 'x=$(cat <<<"here string"); echo "$x"' 2>&1); [ "$OUT" = "here string" ] && _pass "a bash -p run through the launcher can use a here-string" || _fail "a bash -p run through the launcher can use a here-string ($OUT)"
 if [ "$SBX" = 1 ]; then
-  OUTSIDE="$(dirname "$T")/ndb-outside.$$"
-  "$BOX" /bin/sh -c ': > "$1"' _ "$OUTSIDE" >/dev/null 2>&1
-  if [ ! -e "$OUTSIDE" ]; then _pass "sandbox: a write outside the suite's root is denied"; else _fail "sandbox: a write outside the suite's root is denied"; rm -f "$OUTSIDE"; fi
+  OUTSIDE=$(mktemp "$(dirname "$T")/ndb-outside.XXXXXX") && echo keep > "$OUTSIDE" || { echo "cannot create the control file outside $T"; exit 2; }
+  "$BOX" /bin/sh -c 'echo changed > "$1"; : > "$1.new"' _ "$OUTSIDE" >/dev/null 2>&1
+  if [ "$(cat "$OUTSIDE")" = keep ] && [ ! -e "$OUTSIDE.new" ]; then _pass "sandbox: a write outside the suite's root is denied (the control file keeps its content, no new file)"; else _fail "sandbox: a write outside the suite's root is denied"; fi
+  rm -f "$OUTSIDE" "$OUTSIDE.new"
   "$BOX" /bin/sh -c ': > "$1"' _ "$T/inside" >/dev/null 2>&1
   [ -e "$T/inside" ] && _pass "sandbox: a write inside the suite's root works" || _fail "sandbox: a write inside the suite's root works"
   /usr/bin/perl -MIO::Socket::INET -MIO::Socket::UNIX -MIO::Select -e '
@@ -240,12 +237,19 @@ if [ "$SBX" = 1 ]; then
   }
   denied "a TCP connection is denied" /usr/bin/perl -e "$probe" tcp "$LPORT"
   denied "a unix-socket connection is denied" /usr/bin/perl -e "$probe" unix "$T/listen.sock"
-  denied "exec of sudo is denied" /usr/bin/sudo -V
-  denied "exec of launchctl is denied" /bin/launchctl help
+  denied_exec(){        # label, then a command: it works directly and sandbox-exec cannot exec it (exit 71)
+    local label=$1 rc; shift
+    if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
+    "$BOX" "$@" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 71 ] && _pass "sandbox: $label" || _fail "sandbox: $label (exit $rc, not sandbox-exec's 71)"
+  }
+  denied_exec "exec of sudo is denied" /usr/bin/sudo -V
+  denied_exec "exec of launchctl is denied" /bin/launchctl help
   kill "$LPID" 2>/dev/null; wait "$LPID" 2>/dev/null
 fi
 LINES=$(grep -n '\$S\b\|\${S}' "$0" | grep -v -E 'grep|svc_calls|\[ -f|echo|# launcher')
 [ -z "$LINES" ] && _pass "no line invokes the script except the launcher definition" || _fail "no line invokes the script except the launcher definition: $LINES"
+[ "$(grep -c '<<' "$S")" = 0 ] && _pass "the script has no here-string or here-document (they need a temp file the sandbox denies)" || _fail "the script has no here-string or here-document"
 
 echo "A. first refresh"
 fresh; before; run
@@ -421,10 +425,15 @@ ok "no ProgramArguments: no staged file" nostage
 logs_ok "no ProgramArguments"
 
 echo "J. per-run staging"
-modes_are(){          # pattern, mode: every file of that name under $R has that mode, and there is one
-  local f n=0
-  for f in $(find "$R" -name "$1" 2>/dev/null); do n=$((n+1)); [ "$(stat -f %Lp "$f")" = "$2" ] || return 1; done
-  [ "$n" -gt 0 ]
+wait_for_modes(){     # pattern, mode, count: bounded wait until that many files of that name have that mode
+  local i=0 f n
+  while [ "$i" -lt 150 ]; do
+    n=0
+    for f in $(find "$R" -name "$1" 2>/dev/null); do [ "$(stat -f %Lp "$f" 2>/dev/null)" = "$2" ] && n=$((n+1)); done
+    [ "$n" -ge "$3" ] && return 0
+    /bin/sleep 0.2; i=$((i+1))
+  done
+  return 1
 }
 hold_pair(){          # stage, staged-file pattern, mode: two runs of one root held at the same step
   local st=$1 pat=$2 mode=$3 p1 p2 r1 r2
@@ -433,7 +442,9 @@ hold_pair(){          # stage, staged-file pattern, mode: two runs of one root h
   if wait_for_files "$pat" 2; then
     _pass "$st: two staged files exist at once"
     [ "$(distinct_names "$pat")" = 2 ] && _pass "$st: their names differ" || _fail "$st: their names differ"
-    ok "$st: the staged files already have their final mode $mode (root's mktemp makes them 0600)" modes_are "$pat" "$mode"
+    # Both runs are held until $R/release exists, so the final mode is reached before the hold ends
+    # (root's mktemp would leave 600): a chmod after the hold never lets this wait succeed.
+    ok "$st: both staged files reach their final mode $mode while held" wait_for_modes "$pat" "$mode" 2
   else
     _fail "$st: two staged files exist at once"
   fi
