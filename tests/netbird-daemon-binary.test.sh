@@ -464,7 +464,7 @@ hold_pair(){          # stage, staged-file pattern, mode: two runs of one root h
 fresh; mkdir -m 755 "$LIBEXEC"
 hold_pair hold-copy '.netbird.*' 755
 fresh; mkdir -m 755 "$LIBEXEC"
-hold_pair hold-plist 'netbird.plist.*' 644
+hold_pair hold-plist '.netbird.plist.*' 644
 
 fresh; oldcopy; before
 PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --test-stage hold-copy >"$R/out1" 2>&1 &

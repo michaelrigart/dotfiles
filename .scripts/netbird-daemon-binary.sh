@@ -281,7 +281,7 @@ finish_staged_plist() {
 # never reads it), checked before the rename.
 set_plist_program() {
   local has_program=0
-  STAGED_PLIST=$(priv /usr/bin/mktemp "$PLISTDIR/netbird.plist.XXXXXX") \
+  STAGED_PLIST=$(priv /usr/bin/mktemp "$PLISTDIR/.netbird.plist.XXXXXX") \
     || { STAGED_PLIST=""; die "staged plist failed: cannot create a temporary file in $PLISTDIR; $PLIST left as it was"; }
   priv /bin/cp "$PLIST" "$STAGED_PLIST" || die "staged plist failed: cannot copy $PLIST; it was left as it was"
   finish_staged_plist

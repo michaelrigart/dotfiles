@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Implemented (branch `fix/netbird-daemon-root-binary`, its PR against `main`)
+**Status:** Implemented (branch `fix/netbird-daemon-root-binary`, PR #61 against `main`)
 
 **Goal:** NetBird's root LaunchDaemon runs a root-owned copy at `/usr/local/libexec/netbird`, kept
 by one script that never stops the daemon, with a checklist row and a provisioning step.

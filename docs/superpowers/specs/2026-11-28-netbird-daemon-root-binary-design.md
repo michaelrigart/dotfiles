@@ -1,6 +1,6 @@
 # NetBird's root daemon runs a root-owned binary
 
-**Status:** Implemented (branch `fix/netbird-daemon-root-binary`, its PR against `main`)
+**Status:** Implemented (branch `fix/netbird-daemon-root-binary`, PR #61 against `main`)
 **Date:** 2026-11-28
 **Branch:** `fix/netbird-daemon-root-binary`, in the `wt` checkout
 `~/.local/share/chezmoi-fix-netbird-daemon-root-binary`, from main 1beb83d
@@ -91,8 +91,8 @@ refused, never repaired:
    the running daemon keeps its own). A failure removes the staged file and leaves the old copy.
 4. The whole chain is checked again; when it does not hold the script stops before the plist.
 5. When `/Library/LaunchDaemons/netbird.plist` exists and its `ProgramArguments[0]` is not the
-   copy: under sudo, copy the plist to a staged file of this run's own beside it (its name does
-   not end in `.plist`, so launchd never reads it), set the entry there, give it root:wheel 644
+   copy: under sudo, copy the plist to a staged file of this run's own beside it (its name
+   starts with a dot and does not end in `.plist`, so launchd never reads it), set the entry there, give it root:wheel 644
    (a `mktemp` file starts at 600, which `--check` could not read), check it with `plutil -lint`
    and by reading the entry back, then rename it over the plist. A plist that also carries a
    `Program` key (launchd executes that key first; NetBird writes none today) has it set and
@@ -149,7 +149,8 @@ plist the first one wrote. The install
 and start commands become `sudo /usr/local/libexec/netbird
 service …`, so the plist gets the copy's path and no root command runs Homebrew's binary. When the
 refresh failed, the step warns with the command to re-run and installs nothing: it never falls
-back to Homebrew's path. This is the only block of `provision.sh` this change touches.
+back to Homebrew's path. This is the only block of `provision.sh` this change touches, besides the comment that
+lists the steps using the cached sudo credential.
 
 **Checklist.** A new row after `netbird-service`: `netbird-daemon-binary`, all machines, by
 script, verify `"$DOTFILES/.scripts/netbird-daemon-binary.sh" --check`. Its text names the two
@@ -199,7 +200,8 @@ from a version string.
   the daemon) is kept: the copy's path never changes. What changes: after an upgrade the daemon
   stays on the old version, also across a reboot, until the refresh; the row shows it.
 - **hercules.** The refresh, the restart and Little Snitch's answer are done in one sitting, at
-  the desktop (Screen Sharing from the LAN) or over ssh to its LAN address, never over NetBird:
+  the desktop (Screen Sharing from the LAN) or over ssh to its LAN address, never over NetBird
+  (Little Snitch's alert itself needs the desktop: it cannot be answered over ssh):
   once migrated, a refreshed copy runs at the daemon's next start, a KeepAlive respawn included,
   and waits for Little Snitch. That is today's rule for a `brew upgrade` of netbird there (spec
   2026-11-15, Unattended hercules). What gets safer: a `brew upgrade` on hercules from away no
@@ -247,7 +249,7 @@ For fenrir and hercules, both already set up. Michael runs these; no agent does.
 
 1. Pull and `chezmoi apply`, as after any merge.
 On hercules, steps 2 to 5 are one sitting at the desktop (Screen Sharing from the LAN) or over
-ssh to its LAN address, never over NetBird.
+ssh to its LAN address, never over NetBird; step 4's alert needs the desktop.
 
 2. `dotfiles-run netbird-daemon-binary`. It asks for the sudo password, makes the copy and edits
    the plist. The daemon keeps running, still from Homebrew's binary.
