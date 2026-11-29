@@ -257,5 +257,6 @@ sitting as above.
   inherited, so no caller has to strip anything.
 - **A plist that does not lint counts as absent in step 8b** (plan review, 2026-11-28): the step
   reads the plist with `plutil -lint`, which the suite can stub without an environment seam.
-  With an unreadable plist `service install` refuses, the start is skipped and the warning names
-  both commands; launchd could not have loaded that plist either.
+  In a real run a plist that exists but cannot be read never reaches that test: the refresh
+  fails on it first, so the step warns that the binary was not refreshed and runs no root
+  command. The test therefore only tells a present plist from an absent one.
