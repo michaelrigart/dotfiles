@@ -95,8 +95,9 @@ refused, never repaired:
    not end in `.plist`, so launchd never reads it), set the entry there, give it root:wheel 644
    (a `mktemp` file starts at 600, which `--check` could not read), check it with `plutil -lint`
    and by reading the entry back, then rename it over the plist. A failed check removes
-   the staged file and leaves the plist alone. When there is no plist the script says so and
-   exits 0: installing the service is `provision.sh`'s.
+   the staged file and leaves the plist alone. When there is no plist the script says so, names
+   the install and start commands for a run by hand, and exits 0: installing the service is
+   `provision.sh`'s.
 6. It ends by saying what is left. The loaded job's program is not the copy: the daemon still
    runs Homebrew's binary, also after a respawn, until `sudo /usr/local/libexec/netbird service
    restart` or a reboot. The loaded program is the copy but the running daemon's version is not
@@ -193,8 +194,8 @@ from a version string.
   path, peer and IP are unchanged.
 - **Little Snitch.** It asks once about `/usr/local/libexec/netbird`, at the daemon's first start
   from it, and again after each refresh (the binary is ad-hoc signed, as today after each
-  upgrade). Until Michael answers, the daemon's connections wait. Afterwards the rules backup is refreshed (README, Little
-  Snitch, step 4).
+  upgrade). Until Michael answers, the daemon's connections wait. Afterwards the rules backup is
+  refreshed (README, Little Snitch, step 4).
 - **`fix/pr-review-findings`** edits `provision.sh` steps 11, 12 and 15 and the README's Little
   Snitch section, not step 8b; the PR says so, and the second to merge rebases.
 
@@ -238,6 +239,7 @@ ssh to its LAN address, never over NetBird.
    the plist. The daemon keeps running, still from Homebrew's binary.
 3. Restart the daemon: `sudo /usr/local/libexec/netbird service restart`.
 4. Answer Little Snitch's alert for `/usr/local/libexec/netbird`, then check `netbird status`.
+   Store a fresh rules backup afterwards (README, Little Snitch, step 4); that part can wait.
 5. `dotfiles-run machine-check`: `netbird-daemon-binary` and `netbird-service` are done. On
    hercules, also log in over NetBird once from the hotspot before leaving the LAN.
 
@@ -257,6 +259,6 @@ sitting as above.
   inherited, so no caller has to strip anything.
 - **A plist that does not lint counts as absent in step 8b** (plan review, 2026-11-28): the step
   reads the plist with `plutil -lint`, which the suite can stub without an environment seam.
-  In a real run a plist that exists but cannot be read never reaches that test: the refresh
+  In a real run a plist that exists but is corrupt never reaches that test: the refresh
   fails on it first, so the step warns that the binary was not refreshed and runs no root
   command. The test therefore only tells a present plist from an absent one.
