@@ -895,7 +895,7 @@ la=$(nb_line "netbird-daemon-binary.sh args="); lb=$(nb_line "sudo $NB service")
 { [ -n "$la" ] && [ -n "$lb" ] && [ "$la" -lt "$lb" ]; } && _pass "the daemon script runs before any service command" || _fail "the daemon script runs before any service command"
 li=$(nb_line "sudo $NB service install"); ls=$(nb_line "sudo $NB service start")
 { [ -n "$li" ] && [ -n "$ls" ] && [ "$li" -lt "$ls" ]; } && _pass "and install runs before start" || _fail "and install runs before start"
-called "netbird service install" "the copy runs the netbird stub with its arguments"
+for w in install start; do grep -qxF -- "netbird service $w" "$CALLS" && _pass "the copy runs the netbird stub with service $w" || _fail "the copy runs the netbird stub with service $w"; done
 [ -s "$MUTLOG" ] && _fail "the copy is never refused as an outside path: $(head -1 "$MUTLOG")" || _pass "the copy is never refused as an outside path"
 nb_none "no daemon, no plist"
 reset; echo netbird > "$LAUNCHCTL_LOADED"; run 'hercules\ny\n'
@@ -939,7 +939,9 @@ not_called "plutil" "and the plist is not read"
 nb_none "failing refresh"
 reset; echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"; : > "$T/fail-daemon-binary"; run 'hercules\ny\n'
 nb_reset
-not_called "sudo $NB" "a failing refresh starts nothing, even for a daemon launchd lists as stopped"
+rc_is 0 "a failing refresh for a listed, stopped daemon does not end the run"
+not_called "netbird service" "and starts nothing, on either path"
+nb_none "failing refresh, stopped daemon"
 
 echo "O. Neovim plugins and Herdr plugin links"
 CFG="$T/home/.config"; NVL="$T/home/.local/share/nvim/lazy/smart-splits.nvim"

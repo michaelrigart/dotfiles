@@ -16,6 +16,8 @@ rc_is(){ [ "$RC" -eq "$1" ] && _pass "$2" || _fail "$2 (rc=$RC, output: $OUT)"; 
 ok(){ if "${@:2}"; then _pass "$1"; else _fail "$1"; fi; }
 
 [ -f "$S" ] || { echo "missing script under test: $S"; exit 2; }
+CL="$SRC/.scripts/machine-checklist.tsv"
+[ -f "$CL" ] || { echo "missing machine checklist: $CL"; exit 2; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/ndbtest.XXXXXX") || { echo "cannot create a temp dir"; exit 2; }
 trap 'chmod -R -N "$T" 2>/dev/null; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
@@ -459,8 +461,6 @@ parse "two modes" "usage:" "$R/brewbin" --test-root "$R" --check --undo
 [ "$(grep -c '/usr/bin/sudo' "$S")" = 1 ] && _pass "sudo appears in one place" || _fail "sudo appears in one place"
 
 echo "N. the checklist row"
-CL="$SRC/.scripts/machine-checklist.tsv"
-[ -f "$CL" ] || { echo "missing machine checklist: $CL"; exit 2; }
 [ "$(awk -F'\t' '$1 == "netbird-daemon-binary"' "$CL" | wc -l | tr -d ' ')" = 1 ] && _pass "the checklist has exactly one netbird-daemon-binary row" || _fail "the checklist has exactly one netbird-daemon-binary row"
 [ "$(awk -F'\t' '$1 == "netbird-daemon-binary" {print $5}' "$CL")" = '"$DOTFILES/.scripts/netbird-daemon-binary.sh" --check' ] && _pass "its verify is the read-only --check" || _fail "its verify is the read-only --check"
 

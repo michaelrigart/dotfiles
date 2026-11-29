@@ -176,7 +176,7 @@ else
   git clone --branch "${PROVISION_REF}" https://github.com/michaelrigart/dotfiles.git "${SRC_DIR}"
   : > "${UNAPPLIED}"
 fi
-# The scripts this run executes outside the sandbox (steps 9, 12b and 16, and the closing check)
+# The scripts this run executes outside the sandbox (steps 8b, 9, 12b and 16, and the closing check)
 # come from this run's own clone. A checkout that already existed may have been written by the
 # sandbox, so they then come from a fresh clone of the same ref, removed when the run ends.
 SCRIPTS_DIR="${SRC_DIR}/.scripts"
