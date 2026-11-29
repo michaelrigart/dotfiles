@@ -49,7 +49,7 @@ This will:
 5. Generate the chezmoi config and apply the dotfiles
 6. Switch the chezmoi remote to SSH
 7. Install all packages from [Brewfile](dot_config/homebrew/Brewfile.tmpl)
-8. Install the NetBird daemon, join it with the setup key, then generate Syncthing's config with its GUI login, both only when not yet set up
+8. Install the NetBird daemon from a root-owned copy of its binary, join it with the setup key, then generate Syncthing's config with its GUI login, both only when not yet set up
 9. Reconcile the AI agent plugins, then set Homebrew zsh as the default shell
 10. Install Oh My Zsh
 11. Install development tools via mise
@@ -200,7 +200,7 @@ mise install
 #     michael layout (cmd-shift-L).
 
 # 11. NetBird daemon, then Neovim's plugins installed and Herdr's linked, then the Codex pin
-sudo netbird service install && sudo netbird service start
+~/.local/share/chezmoi/.scripts/netbird-daemon-binary.sh && sudo /usr/local/libexec/netbird service install && sudo /usr/local/libexec/netbird service start
 PATH=~/.local/share/mise/shims:$PATH nvim --headless "+Lazy! install" \
   "+luafile $HOME/.local/share/chezmoi/.scripts/nvim-finish-install.lua" "+cq 2"
 for dir in ~/.config/herdr/plugin-*(N/) ~/.local/share/nvim/lazy/smart-splits.nvim; do
@@ -535,6 +535,7 @@ To try again, start the part again from its first step.
 # Update everything
 chezmoi update                    # Pull dotfiles and apply origin's main
 brew update && brew upgrade       # Update packages
+# After an upgrade of netbird: dotfiles-run netbird-daemon-binary && sudo /usr/local/libexec/netbird service restart (hercules: at the desktop or over the LAN)
 mise upgrade                      # Update dev tools
 cd $ZSH && git pull              # Update Oh My Zsh
 ```

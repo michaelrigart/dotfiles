@@ -67,15 +67,15 @@ every agent: Claude Code and Codex both load it natively.
   `machine-check.sh`, `load-launchagents.sh`, `preflight-ssh-agent.sh`); outside provisioning,
   Michael runs them with `dotfiles-run <name>`, from a fresh clone of origin's main. Those that
   change settings need interaction, so are not `run_once_` scripts, except one: the loader runs at
-  apply when a `be.netronix.*` plist changes (`run_onchange_after_load-launchagents.sh`).
-  **Lasting machine setup reaches provisioning in the same change:** a `provision.sh` or
-  `configure.sh` step where a script can do it, always a row in `machine-checklist.tsv` with a
-  verify where one exists. A spec with after-merge steps carries a `**Provisioning:**` line (row
-  ids, or `none — <reason>`); after-merge commands are for machines already set up;
-  `tests/provisioning.test.sh` holds it. `install-claude-managed-settings.sh` installs the Claude
-  Code mods lock into `/Library/Application Support/ClaudeCode/` and refuses a `managed-settings.d`
-  beside it; only `configure.sh` runs it, never `chezmoi apply`; running it for real (sudo,
-  `--replace`) is Michael's: agents use its suite and `tests/provision.test.sh`.
+  apply when a `be.netronix.*` plist changes (`run_onchange_after_load-launchagents.sh`). **Lasting
+  machine setup reaches provisioning in the same change:** a `provision.sh` or `configure.sh` step
+  where a script can do it, always a row in `machine-checklist.tsv` with a verify where one exists.
+  A spec with after-merge steps carries a `**Provisioning:**` line (row ids, or `none — <reason>`);
+  after-merge commands are for machines already set up; `tests/provisioning.test.sh` holds it.
+  `install-claude-managed-settings.sh` installs the Claude Code mods lock into `/Library/Application
+  Support/ClaudeCode/` and refuses a `managed-settings.d` beside it; only `configure.sh` runs it,
+  never `chezmoi apply`; running it for real (sudo, `--replace`) is Michael's: agents use its suite
+  and `tests/provision.test.sh`. Running `netbird-daemon-binary.sh` or restarting NetBird is his.
   `forge-protection.sh check` is read-only, its output (repository names) never committed; agents
   run only its mocked suite. Scripts are mode `755` (not the 644 policy file or an imported module).
 - The global pre-push hook and its secret scan live in `dot_config/git/hooks/` and deploy to
