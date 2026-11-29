@@ -132,8 +132,11 @@ mode: <root>` on stderr. It refuses to write a plist that is a symbolic link or 
 directory resolves outside the root. The suite does not rely on that alone: it starts every run
 of the script without a controlling terminal and under `sandbox-exec`, with writes only under
 the fixture, no network and no exec of sudo or launchctl. Inside an outer sandbox, where a
-second one cannot be applied, the suite says so and the outer one is the boundary. The script reads no environment variable for it (Rulings), so nothing
-inherited reaches the row, provisioning or a documented command.
+second one cannot be applied, the suite runs nothing and exits 2 (INCONCLUSIVE): it is tagged
+`unsandboxed`, so a default run skips it and the pre-merge run names it
+(`./tests/run.sh netbird-daemon-binary`, Michael's decision of 2026-11-29). The script reads no
+environment variable for it (Rulings), so nothing inherited reaches the row, provisioning or a
+documented command.
 
 **`provision.sh` step 8b.** It runs the refresh first. Then: a daemon launchd lists and that runs
 is left alone (provisioning does not restart it; the closing checklist shows the row as to do

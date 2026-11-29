@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-requires: unsandboxed  # runs the script under its own sandbox-exec, which cannot start inside the sandbox
 # Tests for .scripts/netbird-daemon-binary.sh. Every run points the script at a scratch root
 # with --test-root: no sudo, nothing under /usr/local or /Library, no real daemon. The one
 # exception is the argument-parser cases that must exit 2, which carry --check as their mode.
@@ -49,11 +50,11 @@ if (!sid()) {
 exec { $ARGV[0] } @ARGV or die "notty: exec: $!\n";
 EOF
 
-# The launcher also runs the script under sandbox-exec when it can: no file write outside $T, no
-# network (so neither the NetBird daemon's socket nor launchd's), no exec of sudo or launchctl. That
-# is the boundary even for a regressed script that writes as the user. A sandbox cannot be applied
-# from inside another (the suites usually run inside one), so it is probed once and, when it cannot
-# be applied, the outer sandbox is the boundary and the section-0 sandbox assertions are skipped.
+# The launcher also runs the script under sandbox-exec: no file write outside $T, no network (so
+# neither the NetBird daemon's socket nor launchd's), no exec of sudo or launchctl. That is the
+# boundary even for a regressed script that writes as the user. A sandbox cannot be applied from
+# inside another, so where this one cannot start (an agent's sandboxed shell) the suite runs
+# nothing and is inconclusive: no other sandbox stands in for it.
 PROFILE="$T/sandbox.sb"
 cat > "$PROFILE" <<'EOF'
 (version 1)
@@ -63,16 +64,10 @@ cat > "$PROFILE" <<'EOF'
 (deny network*)
 (deny process-exec (literal "/usr/bin/sudo") (literal "/bin/launchctl"))
 EOF
-SBX=0; SBX_ARGS=""
-if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true >/dev/null 2>&1; then
-  /usr/bin/sandbox-exec -D "T=$T" -f "$PROFILE" /usr/bin/true >/dev/null 2>&1 \
-    || { echo "INCONCLUSIVE: sandbox-exec works but the suite's profile $PROFILE does not apply"; exit 2; }
-  SBX=1; SBX_ARGS="/usr/bin/sandbox-exec -D T=$T -f $PROFILE"
-else
-  echo "note: sandbox-exec cannot apply a profile here (this run is already sandboxed): the outer sandbox is the boundary, the suite's own sandbox is off and its assertions are skipped"
-fi
-BOX="$T/box"       # no terminal, stdin from /dev/null, the sandbox when it applies
-printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$NOTTY" "$SBX_ARGS" > "$BOX"
+/usr/bin/sandbox-exec -D "T=$T" -f "$PROFILE" /usr/bin/true >/dev/null 2>&1 \
+  || { echo "INCONCLUSIVE: sandbox-exec cannot apply the suite's profile here (a run that is already sandboxed cannot start another); run it unsandboxed: ./tests/run.sh netbird-daemon-binary"; exit 2; }
+BOX="$T/box"       # no terminal, stdin from /dev/null, the sandbox
+printf '#!/bin/sh\nexec "%s" /usr/bin/sandbox-exec -D "T=%s" -f "%s" "$@"\n' "$NOTTY" "$T" "$PROFILE" > "$BOX"
 L="$T/ndb"
 printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$BOX" "$S" > "$L"   # launcher
 chmod 755 "$NOTTY" "$BOX" "$L"
@@ -214,39 +209,37 @@ OUT=$("$NOTTY" /bin/sh -c 'echo $$' 2>&1); [ "$OUT" = "$(echo "$OUT" | tr -dc '0
 i=0; while [ ! -s "$T/launch-pid" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
 [ "$(cat "$T/launch-pid" 2>/dev/null)" = "$LP" ] && _pass "the launched process keeps the launcher's pid" || _fail "the launched process keeps the launcher's pid"
 kill -TERM "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
-if [ "$SBX" = 1 ]; then
-  OUTSIDE=$(mktemp "$(dirname "$T")/ndb-outside.XXXXXX") && echo keep > "$OUTSIDE" || { echo "cannot create the control file outside $T"; exit 2; }
-  "$BOX" /bin/sh -c 'echo changed > "$1"; : > "$1.new"' _ "$OUTSIDE" >/dev/null 2>&1
-  if [ "$(cat "$OUTSIDE")" = keep ] && [ ! -e "$OUTSIDE.new" ]; then _pass "sandbox: a write outside the suite's root is denied (the control file keeps its content, no new file)"; else _fail "sandbox: a write outside the suite's root is denied"; fi
-  rm -f "$OUTSIDE" "$OUTSIDE.new"
-  "$BOX" /bin/sh -c ': > "$1"' _ "$T/inside" >/dev/null 2>&1
-  [ -e "$T/inside" ] && _pass "sandbox: a write inside the suite's root works" || _fail "sandbox: a write inside the suite's root works"
-  /usr/bin/perl -MIO::Socket::INET -MIO::Socket::UNIX -MIO::Select -e '
-    my $t = IO::Socket::INET->new(Listen => 5, LocalAddr => "127.0.0.1", LocalPort => 0) or die "tcp: $!";
-    my $u = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die "unix: $!";
-    $| = 1; print $t->sockport, "\n";
-    my $sel = IO::Select->new($t, $u);
-    while (1) { for my $r ($sel->can_read) { my $c = $r->accept; close $c if $c } }' "$T/listen.sock" > "$T/listen.port" 2>/dev/null & LPID=$!
-  i=0; while [ ! -s "$T/listen.port" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
-  LPORT=$(cat "$T/listen.port" 2>/dev/null)
-  probe='use IO::Socket::INET; use IO::Socket::UNIX; my ($k, $a) = @ARGV; my $s = $k eq "tcp" ? IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $a, Timeout => 3) : IO::Socket::UNIX->new(Peer => $a); exit($s ? 0 : 1)'
-  denied(){             # label, then a command: it works directly and fails through the launcher
-    local label=$1; shift
-    if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
-    if "$BOX" "$@" >/dev/null 2>&1; then _fail "sandbox: $label"; else _pass "sandbox: $label"; fi
-  }
-  denied "a TCP connection is denied" /usr/bin/perl -e "$probe" tcp "$LPORT"
-  denied "a unix-socket connection is denied" /usr/bin/perl -e "$probe" unix "$T/listen.sock"
-  denied_exec(){        # label, then a command: it works directly and sandbox-exec cannot exec it (exit 71)
-    local label=$1 rc; shift
-    if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
-    "$BOX" "$@" >/dev/null 2>&1; rc=$?
-    [ "$rc" -eq 71 ] && _pass "sandbox: $label" || _fail "sandbox: $label (exit $rc, not sandbox-exec's 71)"
-  }
-  denied_exec "exec of sudo is denied" /usr/bin/sudo -V
-  denied_exec "exec of launchctl is denied" /bin/launchctl help
-  kill "$LPID" 2>/dev/null; wait "$LPID" 2>/dev/null
-fi
+OUTSIDE=$(mktemp "$(dirname "$T")/ndb-outside.XXXXXX") && echo keep > "$OUTSIDE" || { echo "cannot create the control file outside $T"; exit 2; }
+"$BOX" /bin/sh -c 'echo changed > "$1"; : > "$1.new"' _ "$OUTSIDE" >/dev/null 2>&1
+if [ "$(cat "$OUTSIDE")" = keep ] && [ ! -e "$OUTSIDE.new" ]; then _pass "sandbox: a write outside the suite's root is denied (the control file keeps its content, no new file)"; else _fail "sandbox: a write outside the suite's root is denied"; fi
+rm -f "$OUTSIDE" "$OUTSIDE.new"
+"$BOX" /bin/sh -c ': > "$1"' _ "$T/inside" >/dev/null 2>&1
+[ -e "$T/inside" ] && _pass "sandbox: a write inside the suite's root works" || _fail "sandbox: a write inside the suite's root works"
+/usr/bin/perl -MIO::Socket::INET -MIO::Socket::UNIX -MIO::Select -e '
+  my $t = IO::Socket::INET->new(Listen => 5, LocalAddr => "127.0.0.1", LocalPort => 0) or die "tcp: $!";
+  my $u = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die "unix: $!";
+  $| = 1; print $t->sockport, "\n";
+  my $sel = IO::Select->new($t, $u);
+  while (1) { for my $r ($sel->can_read) { my $c = $r->accept; close $c if $c } }' "$T/listen.sock" > "$T/listen.port" 2>/dev/null & LPID=$!
+i=0; while [ ! -s "$T/listen.port" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+LPORT=$(cat "$T/listen.port" 2>/dev/null)
+probe='use IO::Socket::INET; use IO::Socket::UNIX; my ($k, $a) = @ARGV; my $s = $k eq "tcp" ? IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $a, Timeout => 3) : IO::Socket::UNIX->new(Peer => $a); exit($s ? 0 : 1)'
+denied(){             # label, then a command: it works directly and fails through the launcher
+  local label=$1; shift
+  if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
+  if "$BOX" "$@" >/dev/null 2>&1; then _fail "sandbox: $label"; else _pass "sandbox: $label"; fi
+}
+denied "a TCP connection is denied" /usr/bin/perl -e "$probe" tcp "$LPORT"
+denied "a unix-socket connection is denied" /usr/bin/perl -e "$probe" unix "$T/listen.sock"
+denied_exec(){        # label, then a command: it works directly and sandbox-exec cannot exec it (exit 71)
+  local label=$1 rc; shift
+  if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
+  "$BOX" "$@" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 71 ] && _pass "sandbox: $label" || _fail "sandbox: $label (exit $rc, not sandbox-exec's 71)"
+}
+denied_exec "exec of sudo is denied" /usr/bin/sudo -V
+denied_exec "exec of launchctl is denied" /bin/launchctl help
+kill "$LPID" 2>/dev/null; wait "$LPID" 2>/dev/null
 LINES=$(grep -n '\$S\b\|\${S}' "$0" | grep -v -E 'grep|svc_calls|\[ -f|echo|# launcher')
 [ -z "$LINES" ] && _pass "no line invokes the script except the launcher definition" || _fail "no line invokes the script except the launcher definition: $LINES"
 [ "$(grep -c '<<' "$S")" = 0 ] && _pass "the script has no here-string or here-document (they need a temp file the sandbox denies)" || _fail "the script has no here-string or here-document"
