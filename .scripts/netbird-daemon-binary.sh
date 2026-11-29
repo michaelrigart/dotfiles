@@ -7,7 +7,8 @@
 # It never stops, starts, loads, unloads, installs or uninstalls the service: the daemon keeps
 # its definition until the next reload. An unsafe path is refused, never repaired. Writes use sudo.
 # Tests: --test-root <absolute directory>, first on the command line, puts every path under that
-# directory, expects the invoking user as owner, stops the chain walk at it and uses no sudo.
+# directory, expects the invoking user as owner, stops the chain walk at it, uses no sudo and
+# refuses to write a plist that is a symbolic link or sits in a directory resolving outside it.
 # --test-stage <name>, directly after it, injects one failure (bad-copy, skew-copy, bad-plist,
 # hup-copy) or waits until <root>/release exists (hold-copy, hold-plist). They are arguments,
 # never environment variables, so nothing inherited can reach a real run.
@@ -163,7 +164,32 @@ source_runs() {
   return 0
 }
 
-plist_program() { "$PLISTBUDDY" -c 'Print :ProgramArguments:0' "$PLIST" 2>/dev/null; }
+plist_get() { "$PLISTBUDDY" -c "Print :$2" "$1" 2>/dev/null; }
+
+# Returns 0 when plist $1 runs program $2: ProgramArguments[0] and, when the key exists, Program
+# (launchd executes Program first). Otherwise sets PLIST_REASON, naming the key, and returns 1.
+plist_runs() {
+  local v
+  v=$(plist_get "$1" ProgramArguments:0)
+  if [ "$v" != "$2" ]; then PLIST_REASON="ProgramArguments[0] is '${v:-none}', not $2"; return 1; fi
+  if v=$(plist_get "$1" Program) && [ "$v" != "$2" ]; then PLIST_REASON="Program is '$v', not $2"; return 1; fi
+  return 0
+}
+
+# Test mode only: the plist is never a symbolic link, and its directory resolves, physically, to
+# somewhere under the test root, so nothing is staged or renamed outside it. No plist, no check.
+test_plist_guard() {
+  local root dir
+  [ "$TEST_MODE" = 1 ] || return 0
+  [ -e "$PLIST" ] || [ -L "$PLIST" ] || return 0
+  [ ! -L "$PLIST" ] || die "test mode: $PLIST is a symbolic link; refusing to write"
+  root=$(cd "$ROOT" 2>/dev/null && pwd -P) || die "test mode: cannot resolve $ROOT"
+  dir=$(cd "$PLISTDIR" 2>/dev/null && pwd -P) || die "test mode: cannot resolve $PLISTDIR"
+  case "$dir" in
+    "$root"/*) ;;
+    *) die "test mode: $PLISTDIR resolves to $dir, outside the test root $root; refusing to write" ;;
+  esac
+}
 
 # Sets LOADED to the program of the loaded system/netbird job and returns 0. Returns 2 when
 # launchctl says there is no such job (exit 113), 1 when the program could not be read for any
@@ -233,33 +259,37 @@ install_copy() {
   STAGED_COPY=""
 }
 
-# Sets ProgramArguments[0] of the plist to $1 through a staged file of this run's own beside it
-# (its name does not end in .plist, so launchd never reads it), checked before the rename.
+# Sets ProgramArguments[0] of the plist, and Program when the key exists (never adding it), to $1
+# through a staged file of this run's own beside it (its name does not end in .plist, so launchd
+# never reads it), checked before the rename.
 set_plist_program() {
-  local got
   STAGED_PLIST=$(priv /usr/bin/mktemp "$PLISTDIR/netbird.plist.XXXXXX") \
     || { STAGED_PLIST=""; die "staged plist failed: cannot create a temporary file in $PLISTDIR; $PLIST left as it was"; }
   priv /bin/cp "$PLIST" "$STAGED_PLIST" || die "staged plist failed: cannot copy $PLIST; it was left as it was"
   if [ "$STAGE" = hold-plist ]; then hold; fi
   priv "$PLISTBUDDY" -c "Set :ProgramArguments:0 $1" "$STAGED_PLIST" >/dev/null 2>&1 \
     || die "staged plist failed: $PLIST: cannot set ProgramArguments[0]; it was left as it was"
+  if plist_get "$STAGED_PLIST" Program >/dev/null; then
+    priv "$PLISTBUDDY" -c "Set :Program $1" "$STAGED_PLIST" >/dev/null 2>&1 \
+      || die "staged plist failed: $PLIST: cannot set Program; it was left as it was"
+  fi
   if [ "$STAGE" = bad-plist ]; then printf 'not a plist' > "$STAGED_PLIST"; fi
   if ! priv /bin/chmod 0644 "$STAGED_PLIST" || ! own "$STAGED_PLIST"; then
     die "staged plist failed: cannot set the mode of $STAGED_PLIST; $PLIST left as it was"
   fi
   /usr/bin/plutil -lint "$STAGED_PLIST" >/dev/null 2>&1 \
     || die "staged plist failed: $STAGED_PLIST does not lint; $PLIST left as it was"
-  got=$("$PLISTBUDDY" -c 'Print :ProgramArguments:0' "$STAGED_PLIST" 2>/dev/null)
-  [ "$got" = "$1" ] || die "staged plist failed: $STAGED_PLIST has ProgramArguments[0] '$got', expected $1; $PLIST left as it was"
+  plist_runs "$STAGED_PLIST" "$1" || die "staged plist failed: $STAGED_PLIST: $PLIST_REASON; $PLIST left as it was"
   priv /bin/mv -f "$STAGED_PLIST" "$PLIST" || die "staged plist failed: cannot move it into place; $PLIST left as it was"
   STAGED_PLIST=""
 }
 
 do_refresh() {
-  local cur copy_changed=0 loaded_rc
+  local copy_changed=0 loaded_rc
   resolve_source || die "$SRC_REASON"
   source_runs || die "$SRC_REASON"
   chain_check 0 || die "unsafe path: $CHAIN_REASON"
+  test_plist_guard
   if [ -e "$COPY" ] && /usr/bin/cmp -s "$COPY" "$SRC"; then
     :
   else
@@ -272,8 +302,7 @@ do_refresh() {
     note "no service installed: provision.sh installs it; by hand: sudo $COPY service install && sudo $COPY service start"
     return 0
   fi
-  cur=$(plist_program)
-  if [ "$cur" != "$COPY" ]; then
+  if ! plist_runs "$PLIST" "$COPY"; then
     set_plist_program "$COPY"
     note "updated: $PLIST runs $COPY"
   fi
@@ -291,22 +320,20 @@ do_refresh() {
 }
 
 do_undo() {
-  local cur
   resolve_source || die "$SRC_REASON"
   source_runs || die "$SRC_REASON"
+  test_plist_guard
   if [ ! -e "$PLIST" ]; then note "no service installed: $PLIST does not exist, nothing to undo"; return 0; fi
-  cur=$(plist_program)
-  if [ "$cur" = "$SRC" ]; then note "nothing to do: $PLIST already runs $SRC"; return 0; fi
+  if plist_runs "$PLIST" "$SRC"; then note "nothing to do: $PLIST already runs $SRC"; return 0; fi
   set_plist_program "$SRC"
   note "updated: $PLIST runs $SRC; the copy stays at $COPY"
-  note "the change takes effect at the reload: sudo $COPY service restart (or a reboot) — $RESTART_RULE"
+  note "the change takes effect at the reload: sudo $SRC service restart (or a reboot) — $RESTART_RULE"
 }
 
 do_check() {
-  local cur copy_ver rc
+  local copy_ver rc
   [ -e "$PLIST" ] || die "plist: $PLIST: no such file"
-  cur=$(plist_program)
-  [ "$cur" = "$COPY" ] || die "plist: $PLIST: ProgramArguments[0] is '${cur:-none}', not $COPY"
+  plist_runs "$PLIST" "$COPY" || die "plist: $PLIST: $PLIST_REASON"
   chain_check 1 || die "chain: $CHAIN_REASON"
   read_loaded || die "launchd: $LOADED_REASON"
   [ "$LOADED" = "$COPY" ] || die "launchd: loaded program is $LOADED, not $COPY: restart the service"

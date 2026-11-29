@@ -12,8 +12,8 @@ problem, not from that draft.
 accept the risk (B)": "I follow your recommendations. go" (A).
 **Sign-off:** Michael, 2026-11-28, in the line's own pane: "I follow your recommendations. go".
 **Review:** Codex's spec review ran three rounds (10, 3 and 0 findings); all are folded in.
-**Size:** about 300 lines of non-test code: `.scripts/netbird-daemon-binary.sh` about 265 as
-built, `provision.sh` step 8b about 12, one checklist row, the README about 10, one Brewfile
+**Size:** about 330 lines of non-test code: `.scripts/netbird-daemon-binary.sh` about 290 as
+built (265 before the pre-merge review's fixes), `provision.sh` step 8b about 12, one checklist row, the README about 10, one Brewfile
 comment line, one line in `AGENTS.md`. The first estimate was about 180, with the script at 150;
 the script came out larger (the chain checks, the staged copy and plist, the argument-only test
 seams), and Michael kept it as one increment on 2026-11-29, in the line's own pane: "I follow your
@@ -94,7 +94,9 @@ refused, never repaired:
    copy: under sudo, copy the plist to a staged file of this run's own beside it (its name does
    not end in `.plist`, so launchd never reads it), set the entry there, give it root:wheel 644
    (a `mktemp` file starts at 600, which `--check` could not read), check it with `plutil -lint`
-   and by reading the entry back, then rename it over the plist. A failed check removes
+   and by reading the entry back, then rename it over the plist. A plist that also carries a
+   `Program` key (launchd executes that key first; NetBird writes none today) has it set and
+   checked the same way, here, in undo and in `--check`; the key is never added. A failed check removes
    the staged file and leaves the plist alone. When there is no plist the script says so, names
    the install and start commands for a run by hand, and exits 0: installing the service is
    `provision.sh`'s.
@@ -109,7 +111,9 @@ tool is called by absolute path; sudo appears in one function.
 
 **Undo** (`--undo`): Homebrew's `netbird` must pass step 1 (a missing link or a binary that does
 not run stops the undo, plist untouched); then the plist's entry goes back to that link through
-the same staged edit as step 5. The copy stays. It takes effect at the reload, like the migration.
+the same staged edit as step 5. The copy stays. It takes effect at the reload, like the
+migration; the closing line names the restart through Homebrew's path, never through the copy,
+whose chain undo does not check.
 
 **Check** (`--check`; read-only, no sudo, for the checklist row). Exit 0 only when all hold, else
 1 with the first reason on stderr: the plist's `ProgramArguments[0]` is the copy; the chain holds;
@@ -124,7 +128,9 @@ whenever the copy changed.
 **Test root.** As in `install-claude-managed-settings.sh`, but as an argument: `--test-root
 <absolute directory>`, first on the command line, puts every path under that directory, expects
 the invoking user as owner, stops the chain walk at the root, uses no sudo, and prints `test
-mode: <root>` on stderr. The script reads no environment variable for it (Rulings), so nothing
+mode: <root>` on stderr. It refuses to write a plist that is a symbolic link or whose
+directory resolves outside the root. The suite does not rely on that alone: it starts every run
+of the script without a controlling terminal, so sudo could neither prompt nor reuse a ticket. The script reads no environment variable for it (Rulings), so nothing
 inherited reaches the row, provisioning or a documented command.
 
 **`provision.sh` step 8b.** It runs the refresh first. Then: a daemon launchd lists and that runs
@@ -243,7 +249,9 @@ ssh to its LAN address, never over NetBird.
 5. `dotfiles-run machine-check`: `netbird-daemon-binary` and `netbird-service` are done. On
    hercules, also log in over NetBird once from the hotspot before leaving the LAN.
 
-Undo: `dotfiles-run netbird-daemon-binary --undo`, then step 3, under the same hercules rule.
+Undo: `dotfiles-run netbird-daemon-binary --undo`, then the restart it prints (`sudo
+/opt/homebrew/bin/netbird service restart`, not step 3's: undo does not check the copy), under
+the same hercules rule.
 
 After each later `brew upgrade` that moves netbird: steps 2 to 5 again, on hercules in one
 sitting as above.
