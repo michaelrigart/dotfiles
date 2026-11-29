@@ -113,7 +113,8 @@ tool is called by absolute path; sudo appears in one function.
 not run stops the undo, plist untouched); then the plist's entry goes back to that link through
 the same staged edit as step 5. The copy stays. It takes effect at the reload, like the
 migration; the closing line names the restart through Homebrew's path, never through the copy,
-whose chain undo does not check.
+whose chain undo does not check. A repeated undo writes nothing, and still names that restart
+while launchd's loaded job is not Homebrew's binary or cannot be read.
 
 **Check** (`--check`; read-only, no sudo, for the checklist row). Exit 0 only when all hold, else
 1 with the first reason on stderr: the plist's `ProgramArguments[0]` is the copy; the chain holds;

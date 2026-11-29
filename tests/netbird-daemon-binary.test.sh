@@ -187,15 +187,6 @@ wait_for_files(){     # pattern, count: bounded wait for staged files
 }
 distinct_names(){ find "$R" -name "$1" 2>/dev/null | sed 's|.*/||' | sort -u | wc -l | tr -d ' '; }
 
-# Gate: the suite's safety rests on the script entering test mode. --check is read-only even if
-# the parser regressed, so probe with it before any case that can write.
-fresh
-GATE=$(PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --check 2>&1)
-if [ "${GATE%%$'\n'*}" != "test mode: $R" ]; then
-  echo "INCONCLUSIVE: $S did not announce 'test mode: $R' first on --test-root; refusing to run any case that can write"
-  exit 2
-fi
-
 echo "0. the launcher"
 tty_probe='if ( : </dev/tty ) 2>/dev/null; then echo tty; else echo notty; fi; [ -z "$(cat)" ] && echo eof'
 OUT=$(echo data | "$NOTTY" /bin/sh -c "$tty_probe" 2>&1); has "notty" "a run through the launcher has no controlling terminal"
@@ -240,8 +231,25 @@ denied_exec(){        # label, then a command: it works directly and sandbox-exe
 denied_exec "exec of sudo is denied" /usr/bin/sudo -V
 denied_exec "exec of launchctl is denied" /bin/launchctl help
 kill "$LPID" 2>/dev/null; wait "$LPID" 2>/dev/null
-LINES=$(grep -n '\$S\b\|\${S}' "$0" | grep -v -E 'grep|svc_calls|\[ -f|echo|# launcher')
+# A failed launcher or sandbox check stops the suite here, before the script runs at all.
+if [ "$fail" -gt 0 ]; then
+  echo "REFUSING: a launcher or sandbox check failed; no case that runs the script is started"
+  echo "RESULT: $pass passed, $fail failed"
+  exit 1
+fi
+
+# Gate: the suite's safety rests on the script entering test mode. --check is read-only even if
+# the parser regressed, so probe with it before any case that can write.
+fresh
+GATE=$(PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --check 2>&1)
+if [ "${GATE%%$'\n'*}" != "test mode: $R" ]; then
+  echo "INCONCLUSIVE: $S did not announce 'test mode: $R' first on --test-root; refusing to run any case that can write"
+  exit 2
+fi
+LINES=$(grep -n '\$S\b\|\${S}' "$0" | grep -v -E 'grep|awk|svc_calls|\[ -f|echo|# launcher')
 [ -z "$LINES" ] && _pass "no line invokes the script except the launcher definition" || _fail "no line invokes the script except the launcher definition: $LINES"
+ORDER=$(awk '/^set_plist_program\(\)/{f=1} f&&/finish_staged_plist/&&!a{a=NR} f&&/hold-plist/&&!h{h=NR} f&&/plist_get "\$STAGED_PLIST" Program/&&!p{p=NR} f&&/^}/{exit} END{print (a&&h&&p&&a<h&&h<p) ? "ok" : "no"}' "$S")
+[ "$ORDER" = ok ] && _pass "the staged plist gets its final mode, then the hold, then the unprivileged Program lookup (root's 0600 file is unreadable to it)" || _fail "the staged plist gets its final mode, then the hold, then the unprivileged Program lookup"
 [ "$(grep -c '<<' "$S")" = 0 ] && _pass "the script has no here-string or here-document (they need a temp file the sandbox denies)" || _fail "the script has no here-string or here-document"
 
 echo "A. first refresh"
@@ -485,6 +493,21 @@ case "$RLINE" in *"$COPY"*) _fail "undo's restart line never names the copy ($RL
 has "on hercules at the desktop or over the LAN, never over NetBird" "undo keeps the hercules rule"
 hasnt "next start" "undo does not say the old binary runs from the next start"
 logs_ok "undo"
+before; run --undo
+rc_is 0 "a second undo before the reload exits 0"
+ok "a second undo before the reload: plist untouched" plist_untouched
+has "has not reloaded it: sudo $BREWBIN service restart" "a second undo before the reload still names the restart through Homebrew's path"
+has "on hercules at the desktop or over the LAN, never over NetBird" "a second undo before the reload keeps the hercules rule"
+hasnt "nothing to do" "a second undo before the reload is not nothing to do"
+touch "$FX/launchctl-fail"; run --undo; rm "$FX/launchctl-fail"
+has "sudo $BREWBIN service restart" "an undo that cannot read the loaded program names the restart"
+hasnt "nothing to do" "an undo that cannot read the loaded program is not nothing to do"
+echo "$BREWBIN" > "$FX/program"; run --undo
+has "nothing to do" "an undo after the reload says nothing to do"
+hasnt "service restart" "an undo after the reload names no restart"
+rm "$FX/program"; run --undo
+has "nothing to do" "an undo with no loaded job says nothing to do"
+logs_ok "repeated undo"
 
 fresh; cp "$PLIST" "$R/snap/plist.orig"; run
 rm "$BREWBIN"; before; run --undo

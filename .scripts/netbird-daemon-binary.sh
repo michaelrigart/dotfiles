@@ -338,11 +338,21 @@ do_refresh() {
 }
 
 do_undo() {
+  local loaded_rc
   resolve_source || die "$SRC_REASON"
   source_runs || die "$SRC_REASON"
   test_plist_guard
   if [ ! -e "$PLIST" ]; then note "no service installed: $PLIST does not exist, nothing to undo"; return 0; fi
-  if plist_runs "$PLIST" "$SRC"; then note "nothing to do: $PLIST already runs $SRC"; return 0; fi
+  if plist_runs "$PLIST" "$SRC"; then
+    read_loaded; loaded_rc=$?
+    if [ "$loaded_rc" = 2 ] || { [ "$loaded_rc" = 0 ] && [ "$LOADED" = "$SRC" ]; }; then
+      note "nothing to do: $PLIST already runs $SRC"
+      return 0
+    fi
+    if [ "$loaded_rc" = 1 ]; then note "$LOADED_REASON"; fi
+    note "$PLIST already runs $SRC, but the daemon has not reloaded it: sudo $SRC service restart (or a reboot) — $RESTART_RULE"
+    return 0
+  fi
   set_plist_program "$SRC"
   note "updated: $PLIST runs $SRC; the copy stays at $COPY"
   note "the change takes effect at the reload: sudo $SRC service restart (or a reboot) — $RESTART_RULE"
