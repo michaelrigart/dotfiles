@@ -48,9 +48,37 @@ if (!sid()) {
 }
 exec { $ARGV[0] } @ARGV or die "notty: exec: $!\n";
 EOF
+
+# The launcher also runs the script under sandbox-exec when it can: no file write outside $T, no
+# network (so neither the NetBird daemon's socket nor launchd's), no exec of sudo or launchctl. That
+# is the boundary even for a regressed script that writes as the user. A sandbox cannot be applied
+# from inside another (the suites usually run inside one), so it is probed once and, when it cannot
+# be applied, the outer sandbox is the boundary and the section-0 sandbox assertions are skipped.
+PROFILE="$T/sandbox.sb"
+cat > "$PROFILE" <<'EOF'
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "T")) (literal "/dev/null") (literal "/dev/dtracehelper"))
+; macOS bash 3.2 spills every here-string (the script has some) into /private/var/tmp, whatever TMPDIR
+; says; an anchored regex for just its sh-thd-N file did not match under sandbox-exec, so the directory
+(allow file-write* (subpath "/private/var/tmp"))
+(deny network*)
+(deny process-exec (literal "/usr/bin/sudo") (literal "/bin/launchctl"))
+EOF
+SBX=0; SBX_ARGS=""
+if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true >/dev/null 2>&1; then
+  /usr/bin/sandbox-exec -D "T=$T" -f "$PROFILE" /usr/bin/true >/dev/null 2>&1 \
+    || { echo "INCONCLUSIVE: sandbox-exec works but the suite's profile $PROFILE does not apply"; exit 2; }
+  SBX=1; SBX_ARGS="/usr/bin/sandbox-exec -D T=$T -f $PROFILE"
+else
+  echo "note: sandbox-exec cannot apply a profile here (this run is already sandboxed): the outer sandbox is the boundary, the suite's own sandbox is off and its assertions are skipped"
+fi
+BOX="$T/box"       # no terminal, stdin from /dev/null, the sandbox when it applies
+printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$NOTTY" "$SBX_ARGS" > "$BOX"
 L="$T/ndb"
-printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$NOTTY" "$S" > "$L"   # launcher
-chmod 755 "$NOTTY" "$L"
+printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$BOX" "$S" > "$L"   # launcher
+chmod 755 "$NOTTY" "$BOX" "$L"
 N=0; R=""; FX=""; LIBEXEC=""; COPY=""; PLIST=""; BREWBIN=""; CSIG=""; PSIG=""
 
 # A netbird stand-in: answers version and status --json from fixture files and logs its
@@ -189,6 +217,33 @@ OUT=$("$NOTTY" /bin/sh -c 'echo $$' 2>&1); [ "$OUT" = "$(echo "$OUT" | tr -dc '0
 i=0; while [ ! -s "$T/launch-pid" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
 [ "$(cat "$T/launch-pid" 2>/dev/null)" = "$LP" ] && _pass "the launched process keeps the launcher's pid" || _fail "the launched process keeps the launcher's pid"
 kill -TERM "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
+OUT=$("$BOX" /bin/bash -p -c 'x=$(cat <<<"here string"); echo "$x"' 2>&1); [ "$OUT" = "here string" ] && _pass "a bash -p run through the launcher can use a here-string" || _fail "a bash -p run through the launcher can use a here-string ($OUT)"
+if [ "$SBX" = 1 ]; then
+  OUTSIDE="$(dirname "$T")/ndb-outside.$$"
+  "$BOX" /bin/sh -c ': > "$1"' _ "$OUTSIDE" >/dev/null 2>&1
+  if [ ! -e "$OUTSIDE" ]; then _pass "sandbox: a write outside the suite's root is denied"; else _fail "sandbox: a write outside the suite's root is denied"; rm -f "$OUTSIDE"; fi
+  "$BOX" /bin/sh -c ': > "$1"' _ "$T/inside" >/dev/null 2>&1
+  [ -e "$T/inside" ] && _pass "sandbox: a write inside the suite's root works" || _fail "sandbox: a write inside the suite's root works"
+  /usr/bin/perl -MIO::Socket::INET -MIO::Socket::UNIX -MIO::Select -e '
+    my $t = IO::Socket::INET->new(Listen => 5, LocalAddr => "127.0.0.1", LocalPort => 0) or die "tcp: $!";
+    my $u = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die "unix: $!";
+    $| = 1; print $t->sockport, "\n";
+    my $sel = IO::Select->new($t, $u);
+    while (1) { for my $r ($sel->can_read) { my $c = $r->accept; close $c if $c } }' "$T/listen.sock" > "$T/listen.port" 2>/dev/null & LPID=$!
+  i=0; while [ ! -s "$T/listen.port" ] && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+  LPORT=$(cat "$T/listen.port" 2>/dev/null)
+  probe='use IO::Socket::INET; use IO::Socket::UNIX; my ($k, $a) = @ARGV; my $s = $k eq "tcp" ? IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $a, Timeout => 3) : IO::Socket::UNIX->new(Peer => $a); exit($s ? 0 : 1)'
+  denied(){             # label, then a command: it works directly and fails through the launcher
+    local label=$1; shift
+    if ! "$@" >/dev/null 2>&1; then _fail "sandbox: $label (the control, run directly, fails)"; return; fi
+    if "$BOX" "$@" >/dev/null 2>&1; then _fail "sandbox: $label"; else _pass "sandbox: $label"; fi
+  }
+  denied "a TCP connection is denied" /usr/bin/perl -e "$probe" tcp "$LPORT"
+  denied "a unix-socket connection is denied" /usr/bin/perl -e "$probe" unix "$T/listen.sock"
+  denied "exec of sudo is denied" /usr/bin/sudo -V
+  denied "exec of launchctl is denied" /bin/launchctl help
+  kill "$LPID" 2>/dev/null; wait "$LPID" 2>/dev/null
+fi
 LINES=$(grep -n '\$S\b\|\${S}' "$0" | grep -v -E 'grep|svc_calls|\[ -f|echo|# launcher')
 [ -z "$LINES" ] && _pass "no line invokes the script except the launcher definition" || _fail "no line invokes the script except the launcher definition: $LINES"
 
@@ -366,13 +421,19 @@ ok "no ProgramArguments: no staged file" nostage
 logs_ok "no ProgramArguments"
 
 echo "J. per-run staging"
-hold_pair(){          # stage, staged-file pattern: two runs of one root held at the same step
-  local st=$1 pat=$2 p1 p2 r1 r2
+modes_are(){          # pattern, mode: every file of that name under $R has that mode, and there is one
+  local f n=0
+  for f in $(find "$R" -name "$1" 2>/dev/null); do n=$((n+1)); [ "$(stat -f %Lp "$f")" = "$2" ] || return 1; done
+  [ "$n" -gt 0 ]
+}
+hold_pair(){          # stage, staged-file pattern, mode: two runs of one root held at the same step
+  local st=$1 pat=$2 mode=$3 p1 p2 r1 r2
   PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --test-stage "$st" >"$R/out1" 2>&1 & p1=$!
   PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --test-stage "$st" >"$R/out2" 2>&1 & p2=$!
   if wait_for_files "$pat" 2; then
     _pass "$st: two staged files exist at once"
     [ "$(distinct_names "$pat")" = 2 ] && _pass "$st: their names differ" || _fail "$st: their names differ"
+    ok "$st: the staged files already have their final mode $mode (root's mktemp makes them 0600)" modes_are "$pat" "$mode"
   else
     _fail "$st: two staged files exist at once"
   fi
@@ -389,9 +450,9 @@ hold_pair(){          # stage, staged-file pattern: two runs of one root held at
   logs_ok "$st"
 }
 fresh; mkdir -m 755 "$LIBEXEC"
-hold_pair hold-copy '.netbird.*'
+hold_pair hold-copy '.netbird.*' 755
 fresh; mkdir -m 755 "$LIBEXEC"
-hold_pair hold-plist 'netbird.plist.*'
+hold_pair hold-plist 'netbird.plist.*' 644
 
 fresh; oldcopy; before
 PATH="$R/brewbin:$PATH" "$L" --test-root "$R" --test-stage hold-copy >"$R/out1" 2>&1 &
@@ -528,9 +589,10 @@ rc_is 0 "refresh with only Program differing exits 0"
 run --check
 rc_is 0 "only Program differing: --check passes after the refresh"
 
-fresh; run; $PB -c "Add :Program string $COPY" "$PLIST" >/dev/null
+fresh; $PB -c "Add :Program string $COPY" "$PLIST" >/dev/null
+[ "$(plprog "$PLIST")" = "$BREWBIN" ] && _pass "setup: ProgramArguments[0] is already Homebrew's" || _fail "setup: ProgramArguments[0] is already Homebrew's"
 run --undo
-rc_is 0 "undo with ProgramArguments already Homebrew's but Program the copy exits 0"
+rc_is 0 "undo with ProgramArguments[0] already Homebrew's but Program the copy exits 0"
 [ "$(plprog "$PLIST")" = "$BREWBIN" ] && [ "$(prog_key "$PLIST")" = "$BREWBIN" ] && _pass "undo sets Program too" || _fail "undo sets Program too"
 
 fresh; run

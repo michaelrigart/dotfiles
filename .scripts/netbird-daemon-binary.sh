@@ -259,24 +259,32 @@ install_copy() {
   STAGED_COPY=""
 }
 
+# Root's mktemp makes the staged plist 0600 root, which the unprivileged reads could not open: it
+# gets its final mode and owner right after the copy, and again after the edits.
+finish_staged_plist() {
+  { priv /bin/chmod 0644 "$STAGED_PLIST" && own "$STAGED_PLIST"; } \
+    || die "staged plist failed: cannot set the mode of $STAGED_PLIST; $PLIST left as it was"
+}
+
 # Sets ProgramArguments[0] of the plist, and Program when the key exists (never adding it), to $1
 # through a staged file of this run's own beside it (its name does not end in .plist, so launchd
 # never reads it), checked before the rename.
 set_plist_program() {
+  local has_program=0
   STAGED_PLIST=$(priv /usr/bin/mktemp "$PLISTDIR/netbird.plist.XXXXXX") \
     || { STAGED_PLIST=""; die "staged plist failed: cannot create a temporary file in $PLISTDIR; $PLIST left as it was"; }
   priv /bin/cp "$PLIST" "$STAGED_PLIST" || die "staged plist failed: cannot copy $PLIST; it was left as it was"
+  finish_staged_plist
+  if plist_get "$STAGED_PLIST" Program >/dev/null; then has_program=1; fi
   if [ "$STAGE" = hold-plist ]; then hold; fi
   priv "$PLISTBUDDY" -c "Set :ProgramArguments:0 $1" "$STAGED_PLIST" >/dev/null 2>&1 \
     || die "staged plist failed: $PLIST: cannot set ProgramArguments[0]; it was left as it was"
-  if plist_get "$STAGED_PLIST" Program >/dev/null; then
+  if [ "$has_program" = 1 ]; then
     priv "$PLISTBUDDY" -c "Set :Program $1" "$STAGED_PLIST" >/dev/null 2>&1 \
       || die "staged plist failed: $PLIST: cannot set Program; it was left as it was"
   fi
   if [ "$STAGE" = bad-plist ]; then printf 'not a plist' > "$STAGED_PLIST"; fi
-  if ! priv /bin/chmod 0644 "$STAGED_PLIST" || ! own "$STAGED_PLIST"; then
-    die "staged plist failed: cannot set the mode of $STAGED_PLIST; $PLIST left as it was"
-  fi
+  finish_staged_plist
   /usr/bin/plutil -lint "$STAGED_PLIST" >/dev/null 2>&1 \
     || die "staged plist failed: $STAGED_PLIST does not lint; $PLIST left as it was"
   plist_runs "$STAGED_PLIST" "$1" || die "staged plist failed: $STAGED_PLIST: $PLIST_REASON; $PLIST left as it was"
