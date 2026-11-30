@@ -34,7 +34,8 @@ off, so run it sandboxed first and retry unsandboxed after the sandbox failure. 
 back with `wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
 waits up to ten seconds for the new session; when it prints `no Claude terminal in it` or that the
 space is not listed, or `wt-message` refuses because the recipient is not yet an agent, wait a few
-seconds, find the terminal with `herdr-app ls`, and try once more before telling Michael. When
+seconds, find the terminal with `herdr-app ls` (unsandboxed, like `wt-message`: the space whose
+folder is the checkout, its terminal with `app` `claude-code`), and try once more before telling Michael. When
 `wt-message` refuses (exit 1, one line), the sender tells Michael.
 
 A brief reaches an agent as `<hc from="<machine>/<terminal>">: driver brief <id> is in the file

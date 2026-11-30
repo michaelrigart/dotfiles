@@ -177,10 +177,12 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 - On success it prints one line with the home machine, the checkout path and the address of the
   new Claude terminal (`<home>/<terminal>`), which a driver needs for the brief.
 - A non-zero exit, a timeout or a missing remote checkout is reported with the remote output and
-  returns 1. Only a timeout (`hc exec` exit 124) may leave the checkout unprepared on the home
-  machine, and only then does the message give the existing recovery, `wt-prepare <branch>` run
-  there; any other status is reported as a failed hand-over with that status, and nothing more.
-- A `hc machine ls` that exits non-zero or prints no JSON is refused as `hc machine ls failed`,
+  returns 1. A timeout (`hc exec` exit 124) or a remote shell ended by a signal (a status over
+  128) may leave the checkout unprepared on the home machine, and only then does the message
+  give the existing recovery, `wt-prepare <branch>` run there; any other status is reported as a
+  failed hand-over with that status, and nothing more: a remote `wt` that fails prints its own
+  recovery.
+- A `hc machine ls` that exits non-zero or prints anything but a machine list is refused as `hc machine ls failed`,
   followed by hc's own output (standard error included) and `nothing was created.`; only a
   successful listing that lacks the home, or lists it in another state, is refused as not listed as
   connected.

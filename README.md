@@ -159,9 +159,10 @@ no line is opened between the two applies. Design:
    git -C ~/.local/share/chezmoi pull --ff-only
    ```
 
-2. On the same Mac, edit the note. `op-edit` saves the note first, then applies the file. A note of
-   the wrong shape fails that apply and leaves the old file in place: run the command again and fix
-   the note. If it reports that the apply did not run, the note is already changed, so run
+2. On the same Mac, edit the note. `op-edit` saves the note first, then applies the file. Either way
+   the note is changed once it says so. If it then reports that the apply did not run, read the
+   error above that line: a `Project homes note:` error means the note has the wrong shape, so run
+   the command again and fix it; any other error means the apply was refused, so run
    `chezmoi apply` on this Mac before anything on the other one.
 
    ```bash

@@ -5145,6 +5145,12 @@ hasnt "does not list" "AA9d ... not as a machine that is not listed"
 has "no json at all" "AA9d ... with what hc printed"
 has "nothing was created." "AA9d ... and that nothing was created"
 nothing_made AA9d
+MOCK_HC_MACHINES='{"error":{"kind":"x"}}' arun "$REPO" wt feature/a
+rc_is 1 "AA9d machine ls answers JSON that is no machine list: refused"
+has "hc machine ls failed" "AA9d ... as a failure of hc machine ls"
+has '"kind":"x"' "AA9d ... with what hc printed"
+hasnt "does not list" "AA9d ... not as a machine that is not listed"
+nothing_made AA9d
 MOCK_HC_LS_RC=1 MOCK_HC_MACHINES='' MOCK_HC_LS_ERR='hc: not logged in' arun "$REPO" wt feature/a
 rc_is 1 "AA9d machine ls fails and prints nothing else: refused"
 has "hc: not logged in" "AA9d ... with hc's stderr"
@@ -5217,6 +5223,7 @@ aa_app Org/repo-feature-b
 arun "$REPO" wt --no-focus feature/b
 rc_is 0 "AA12 --no-focus: wt succeeds"
 alog_hasnt "space.select" "AA12 --no-focus: nothing is selected here"
+has "Claude terminal otherbox/t7" "AA12 --no-focus: the Claude terminal is still printed"
 eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-b" "AA12 --no-focus: the remote call carries --no-focus too"
 eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt feature/b)" "AA12 --no-focus is not passed on: the script adds it"
 
@@ -5229,7 +5236,7 @@ has "no-such-start" "AA13 the remote message is shown"
 has "otherbox" "AA13 ... and the home is named"
 hasnt "nothing was created" "AA13 ... and it does not claim nothing was created"
 has "hand-over to otherbox failed (hc exec exit 1)" "AA13 ... and says the hand-over failed with its status"
-hasnt "wt-prepare" "AA13 ... and gives no recovery: only a timeout may leave a checkout unprepared"
+hasnt "wt-prepare" "AA13 ... and gives no recovery: the remote wt printed its own"
 
 # AA13b a timeout may leave the checkout
 aa_setup
@@ -5242,6 +5249,12 @@ has "otherbox" "AA13b ... the home is named"
 has "wt-prepare feature/a" "AA13b ... with the command to run there"
 hasnt "nothing was created" "AA13b ... and it does not claim nothing was created"
 has "exit 124" "AA13b ... naming the status"
+aa_setup
+home_entry
+MOCK_HC_EXEC_AFTER_RC=137 arun "$REPO" wt feature/a
+rc_is 1 "AA13b a remote shell ended by a signal: wt returns 1"
+has "wt-prepare feature/a" "AA13b ... with the command to run there too"
+has "exit 137" "AA13b ... naming the status"
 
 # AA13c any other status is a plain failure
 aa_setup

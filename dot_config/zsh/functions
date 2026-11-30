@@ -313,14 +313,14 @@ _code_handover() {
     listing="$("$hc" machine ls --json 2>"$errf")"; lrc=$?
     err="$(<"$errf")"; command rm -f -- "$errf"
   else
-    listing="$("$hc" machine ls --json 2>&1)"; lrc=$?
+    listing="$("$hc" machine ls --json 2>/dev/null)"; lrc=$?
   fi
-  if (( lrc )) || [[ -z "$listing" ]] || ! print -r -- "$listing" | /usr/bin/jq empty >/dev/null 2>&1; then
+  if (( lrc )) || [[ -z "$listing" ]] || ! print -r -- "$listing" | /usr/bin/jq -e '.machines | type == "array"' >/dev/null 2>&1; then
     shown="$err"
     [[ -n "$listing" ]] && shown+="${shown:+$'\n'}$listing"
     shown="  ${shown:-(no output)}"
     shown="${shown//$'\n'/$'\n'  }"
-    (( lrc )) && why="exit $lrc" || why="it printed no JSON"
+    (( lrc )) && why="exit $lrc" || why="it printed no machine list"
     print -ru2 -- "$who, and hc machine ls failed ($why):"$'\n'"$shown"$'\n'"nothing was created."
     return 1
   fi
@@ -384,7 +384,7 @@ _code_wt_handover() {
   _code_handover "$home" "$key" "$(_code_script wt)" wt "$@"; rc=$?
   if (( rc )); then
     if [[ -n "$_CODE_SENT" ]]; then
-      if (( rc == 124 )); then
+      if (( rc == 124 || rc > 128 )); then
         print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc); the checkout may exist there unprepared; on $home run: wt-prepare $(_wt_q "$branch")"
       else
         print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc)."
