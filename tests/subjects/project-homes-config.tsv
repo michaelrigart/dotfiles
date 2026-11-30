@@ -1,0 +1,2 @@
+dot_config/code/private_config.json.tmpl	data	own,guard
+.scripts/machine-checklist.tsv	data	-

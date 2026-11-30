@@ -1,0 +1,19 @@
+{{- $c := fromJson (onepasswordRead "op://Private/Project homes/notes") -}}
+{{- if ne (kindOf $c) "map" -}}
+{{-   fail "Project homes note: must be one JSON object" -}}
+{{- end -}}
+{{- if ne (keys $c | sortAlpha | join ",") "default_machine,projects" -}}
+{{-   fail "Project homes note: the keys must be exactly default_machine and projects" -}}
+{{- end -}}
+{{- if or (ne (kindOf $c.default_machine) "string") (not (has $c.default_machine .known_hostnames)) -}}
+{{-   fail (printf "Project homes note: default_machine must be one of %s" (join ", " .known_hostnames)) -}}
+{{- end -}}
+{{- if ne (kindOf $c.projects) "map" -}}
+{{-   fail "Project homes note: projects must be an object" -}}
+{{- end -}}
+{{- range $project, $machine := $c.projects -}}
+{{-   if or (ne (kindOf $machine) "string") (not (has $machine $.known_hostnames)) -}}
+{{-     fail (printf "Project homes note: %s must name one of %s" $project (join ", " $.known_hostnames)) -}}
+{{-   end -}}
+{{- end -}}
+{{ toPrettyJson $c }}
