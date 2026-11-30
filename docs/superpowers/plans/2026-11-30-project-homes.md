@@ -54,7 +54,8 @@ Testing sections before any task.
 ### Task 1: the file's template and the checklist rows
 
 **Depends on:** none. Runs first: `tests/provisioning.test.sh` is red on this branch until the
-spec's `**Provisioning:**` line names existing rows. Your check, no per-task review.
+spec's `**Provisioning:**` line names existing rows. Gets a per-task review: it changes the
+host-key check, and later tasks read the file it renders.
 
 **Files:**
 - Create: `dot_config/code/private_config.json.tmpl`, `tests/project-homes-config.test.sh` (bash,
@@ -76,6 +77,14 @@ spec's `**Provisioning:**` line names existing rows. Your check, no per-task rev
     entry whose value is a number; a third top-level key; `default_machine` `otherbox`; an entry
     naming `otherbox`;
   - the template text contains the exact reference `op://Private/Project homes/notes`.
+  - the two widened verifies, read from the checklist's own rows and run as
+    `env -i HOME=… MACHINE=alpha KNOWN_HOSTNAMES="alpha beta" PATH=<stubs>:/usr/bin:/bin /bin/zsh -f -c <verify>`
+    with stub `ssh` and `hc` that log their arguments: `peer-host-key` asks only `beta` and
+    passes on `Permission denied (publickey)`, fails when the stub prints a host-key failure;
+    with `MACHINE=beta` it asks only `alpha`; with three names it asks both others and fails
+    when the second one fails. `herdr-machine` likewise: passes when the stub's listing has
+    `beta`, fails when it lacks it, never asks for `alpha` itself. The suite's map gets
+    `.scripts/machine-checklist.tsv` (`data`, `-`).
 - [ ] **Step 2:** `./tests/project-homes-config.test.sh` exits 2 (no template yet).
 - [ ] **Step 3: implement the template.** Parse with `fromJson`, check the shape with `fail` and
   a message naming what is wrong, emit with `toPrettyJson`.
@@ -105,12 +114,15 @@ Tasks 3, 4 and 6 call what it creates.
 **Files:**
 - Modify: `dot_config/zsh/functions` (`dev` L146-206, `wt` L974-982, new helpers beside
   `_wt_primary`)
-- Test: `tests/wt-functions.test.sh` (new section `AA`), `tests/dev.test.sh` (new section `L`)
+- Test: `tests/wt-functions.test.sh` (new section `AA`), `tests/dev.test.sh` (new section `L`),
+  `tests/subjects/wt-functions.tsv` (add `dot_config/herdr-app/bin/executable_wt-app`, `zsh`,
+  `-`: the loopback executes it)
 
 **Produces:**
 - `_code_home <dir>`: returns 0 and sets the globals `_CODE_KEY` (`Org/repo`), `_CODE_HOME` and
-  `_CODE_THIS`; all three are empty when no rule applies (outside `~/Code`, no file). Returns 2
-  after printing `code-home: …` on stderr for a broken file or an empty machine name.
+  `_CODE_THIS`; all three are empty when no rule applies (not a git repository or git missing,
+  outside `~/Code`, no file), and it prints nothing then. Returns 2 after printing
+  `code-home: …` on stderr for a broken file or an empty machine name, and for nothing else.
 - `_code_handover <home> <rel-cwd> <script> [arg…]`: the two checks, then
   `hc exec --on <home> --cwd "$HOME/Code/<rel-cwd>" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic <script> <arg0> [arg…]`.
   Returns `hc`'s status; prints the remote output.
@@ -133,7 +145,8 @@ Tasks 3, 4 and 6 call what it creates.
      empty.
   2. file with this machine as default, and as the project's entry: local, `$CLOG` empty.
   3. a repository outside `~/Code` with any file: local.
-  4. entry `otherbox`: no local checkout; `$CLOG` holds exactly `exec`, `--on`, `otherbox`,
+  4. entry `otherbox`: no local checkout; `$CLOG` holds two call records in order, `machine`
+     `ls` first, and the second is exactly `exec`, `--on`, `otherbox`,
      `--cwd`, `$HOME/Code/Org/repo`, `--timeout`, `600`, `--env`, `WT_DELEGATED=1`, `--`,
      `/bin/zsh`, `-ic`, the script, `wt`, `feature/a`; the checkout exists under the remote home;
      the output has `opened` , `otherbox` and the Claude terminal from `$MOCK_APP_LS`
@@ -155,7 +168,11 @@ Tasks 3, 4 and 6 call what it creates.
   12. without `--no-focus` the `herdr-app` log has `space.select` with the remote space's id;
       with `--no-focus` it has none. The remote call always carries `--no-focus`.
   13. the remote `wt` failing (a start point that does not exist there): its message is shown,
-      `wt` returns 1.
+      `wt` returns 1, and the output does not say `nothing was created`.
+  13b. a timeout: with `MOCK_HC_EXEC_AFTER_RC=124` the loopback runs the command (the remote
+      checkout now exists), then prints `timed out` and exits 124. `wt` returns 1, shows the
+      remote output, names `otherbox` and gives `wt-prepare feature/a` to run there; it does
+      not say `nothing was created`.
   14. `wt-prompt` after a hand-over waits for Enter (`_WT_NOTICE` set).
   15. `~/Code` a symlink to another folder: an entry `otherbox` still hands over.
   16. `runsnap` (the agent shell snapshot): `wt` with entry `otherbox` hands over.
@@ -163,8 +180,10 @@ Tasks 3, 4 and 6 call what it creates.
   local when no file; entry `otherbox` hands over with `$CLOG` holding the path relative to
   `~/Code` as the argument; a path missing on the remote exits 1 and never runs `fzf`
   (`MOCK_FZF_SELECT` set, selection never used); a linked checkout whose remote twin is on
-  another branch (`feature/a` here, `feature-a` there) exits 1; `--no-focus` suppresses the
-  local `space.select`; a broken file refuses.
+  another branch (`feature/a` here, `feature-a` there) exits 1; a detached linked checkout
+  here whose remote twin is on a branch exits 1 and opens no space there; a detached one on both
+  sides reaches the remote `dev`, whose own `is detached` refusal comes back with exit 1;
+  `--no-focus` suppresses the local `space.select`; a broken file refuses.
 - [ ] **Step 3:** `./tests/run.sh wt-functions` and `./tests/dev.test.sh` fail on the new
   sections only.
 - [ ] **Step 4: implement.**
@@ -180,24 +199,32 @@ Tasks 3, 4 and 6 call what it creates.
     `"$(_wt_primary)"` and `$PWD` to be equal under `:A` (exit 1 with a `wt:` line otherwise),
     then runs `"$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"`.
   - `dev`: after `repo` is resolved, `_code_home "$repo"`; hand over with `_CODE_DEV_REMOTE`,
-    arguments the path relative to the resolved `~/Code` and the checkout's branch (empty for a
-    primary checkout). The script requires `git -C <path> rev-parse --show-toplevel` to equal
-    the path under `:A` and, when a branch was passed, `symbolic-ref --short HEAD` to equal it,
-    then runs `dev --no-focus <path>`.
-  - Messages: every refusal starts `wt:` or `dev:`, names `_CODE_KEY`, the home and this
-    machine, and ends `nothing was created.`
+    arguments the path relative to the resolved `~/Code`, a kind (`primary`, `branch` or
+    `detached`) and, for `branch`, the branch. The lookup runs before `dev`'s own
+    `_wt_prepare_for_herdr`. The script requires `git -C <path> rev-parse --show-toplevel` to
+    equal the path under `:A`; for `branch`, `symbolic-ref --short HEAD` to equal it; for
+    `detached`, HEAD to be detached there too; then runs `dev --no-focus <path>`.
+  - Messages: every refusal made before the hand-over starts `wt:` or `dev:`, names
+    `_CODE_KEY`, the home and this machine, and ends `nothing was created.` A failure of the
+    hand-over itself never says that: it shows the remote output, names the home, and for `wt`
+    adds `the checkout may exist there unprepared; on <home> run: wt-prepare <branch>`.
 - [ ] **Step 5:** both suites pass; `zsh -n dot_config/zsh/functions`. Commit:
   `Open wt lines and dev spaces on the project's home machine`.
 
 ### Task 3: the app's worktree picker
 
-**Depends on:** Task 2 (`_code_home`, `dev`). Your check, no per-task review.
+**Depends on:** Task 2 (`_code_home`, `dev`). Gets a per-task review: it routes an unsandboxed
+picker into remote execution.
 
 **Files:**
-- Modify: `dot_config/herdr-app/bin/executable_open-space` (after the `--pick` selection, L62)
+- Modify: `dot_config/herdr-app/bin/executable_open-space` (after `trap finish EXIT`, L80, and
+  before the `existing=` lookup, L82)
 - Test: `tests/herdr-app.test.sh`; `tests/fixtures/herdr-app/stubs/hc` if it needs `machine ls`
 
-- [ ] **Step 1: failing tests**, each in a `newworld`: with a file naming `otherbox` for the
+- [ ] **Step 1: failing tests**, each in a `newworld`. `newworld` keeps its checkouts under
+  `$world/repos`, outside the rule, so the routing cases make their own primary and linked
+  checkout under the scratch `$HOME/Code/Org/repo`. Every case that ends in a hand-over or a
+  refusal also asserts the picker's own tab is closed (`tab.close`). With a file naming `otherbox` for the
   picked checkout's repository, `--pick` runs no `space.new` and no `space.select` for a local
   space and the `hc` stub's log shows the `exec --on otherbox` hand-over; with no file, a
   detached checkout still makes its local space as today; with a file naming this machine, the
@@ -205,10 +232,10 @@ Tasks 3, 4 and 6 call what it creates.
   space and prints the `code-home:` line; with a home elsewhere and a detached checkout, no
   local space is made.
 - [ ] **Step 2:** `./tests/herdr-app.test.sh` fails on the new cases only.
-- [ ] **Step 3: implement.** After the selection, source `$HOME/.config/zsh/functions` and call
-  `_code_home <selection>`; on its error `die`; when the home is another machine, `dev` the
-  selection (it hands over) and exit with its status, the `finish` trap still closing the tab;
-  otherwise fall through to today's code.
+- [ ] **Step 3: implement.** Only under `--pick`, and only once the `finish` trap is installed:
+  source `$HOME/.config/zsh/functions` and call `_code_home "$repo"`; on its error `die`; when
+  the home is another machine, `dev "$repo"` (it hands over) and exit with its status, so the
+  trap closes the tab on success and on failure; otherwise fall through to today's code.
 - [ ] **Step 4:** `./tests/herdr-app.test.sh` passes. Commit:
   `Make the worktree picker follow the project's home`.
 
@@ -231,13 +258,14 @@ Tasks 3, 4 and 6 call what it creates.
   `~/Code` → no output; home elsewhere → `.hookSpecificOutput.hookEventName` is `SessionStart`,
   the context names `otherbox` and this machine and contains `do not edit or commit here` and
   `wt`; a linked checkout of that repository → the same; broken file → a context containing
-  `config.json` and `broken`; stdin empty, not JSON, no `jq` on the path, no functions file →
-  no output, exit 0.
+  `config.json` and `broken`; stdin empty, not JSON, no `jq` on the path, no `git` on the path, a directory
+  that is not a repository, no functions file → no output on stdout or stderr, exit 0.
 - [ ] **Step 2:** the new suite exits 2; `./tests/claude-settings.test.sh` fails on the two pins.
 - [ ] **Step 3: implement.** The hook opens with the exact pin line `tests/hook-path.test.sh`
   requires (copy it from `executable_memory-health.sh`), reads `.cwd`, runs
   `/bin/zsh -c 'source "$HOME/.config/zsh/functions" && _code_home "$1" && print -r -- "$_CODE_HOME" "$_CODE_THIS"' _ "$cwd"`,
-  and prints the JSON with `jq -cn`. Context text: `This project lives on <home>; this copy on
+  with stderr kept apart, and prints the JSON with `jq -cn`. Only `_code_home`'s status 2 is a
+  broken file; every other failure is silence. Context text: `This project lives on <home>; this copy on
   <this> is not the working copy. Do not edit or commit here. wt and dev run from here open on
   <home>, so open a line with wt as usual; if that hand-over fails, report it to Michael.`
   Settings entry: `/opt/homebrew/bin/bash $HOME/.claude/hooks/project-home.sh`, timeout 10.
@@ -267,7 +295,8 @@ exit 1 with one `wt-message: …` line otherwise. The message lands at
      the return address `<here>/t3`, and matches `^: [A-Za-z0-9 /.-]+$`.
   2. `report`: the notification contains `report` and the path, and no return address.
   3. two briefs: two different paths.
-  4. the calls happen in the order: listing, write, send.
+  4. the calls happen in the order: write, listing, send. With a listing that turns
+     `otherbox/t7` into a non-agent once the write has happened, nothing is sent and it exits 1.
   5. each sends nothing and exits 1: `HC_TERMINAL_ID` unset (for a brief: nothing written
      either), `HC_TERMINAL_ID='t3;x'`, recipient `otherbox/t8` (not an agent), recipient
      `otherbox/t9` (not listed), recipient without a machine part, kind `other`, a missing file,
@@ -299,7 +328,11 @@ per-task review.
 - [ ] **Step 3: write.**
   - Skill, Opening: one paragraph: `wt` opens the line on the project's home machine and prints
     the machine and the Claude terminal; the driver names both in its report.
-  - Skill, Briefing: one paragraph: a line on another machine is not in `ListAgents`; write the
+  - Skill, Briefing: the existing sentence "If `ListAgents` does not list it, tell Michael" is
+    replaced by two cases: a line `wt` opened on this machine that `ListAgents` does not list →
+    tell Michael, as today; a line `wt` reported on another machine → the remote route below.
+    Update the `wl-dispatch` row's terms if they quote the old sentence. Then one paragraph:
+    a line on another machine is not in `ListAgents`; write the
     brief to a file and run `wt-message <machine>/<terminal> brief <file>` (unsandboxed, after
     the sandboxed call has failed); the line reports back with `wt-message … report <file>`;
     when `wt-message` refuses, the sender tells Michael. A notification that starts with `:`
@@ -317,15 +350,17 @@ per-task review.
 ## After the tasks (controller)
 
 - [ ] `./tests/run.sh provisioning missing-subject run test-audit` pass.
-- [ ] Run it as its user: `command chezmoi --source <checkout> apply --dry-run --verbose` filtered
-  to the new targets (the template needs `op`, so a failure to read the note is expected and
-  recorded); in a scratch home, the lookup and both refusals by hand.
-- [ ] Live acceptance, unsandboxed, with the probe repository on hercules
-  (`~/Code/Scratch/wt-probe`) and a scratch `~/.config/code/config.json` only where the spec's
-  measurements need it: from fenrir, `wt probe2` opens on hercules and prints the terminal;
-  `wt-message` delivers a brief to that terminal; with hercules marked disconnected in a fake
-  listing, the refusal. Record the commands and what they showed in the ledger. Anything that
-  needs Michael goes in the final report.
+- [ ] Run it as its user, inside the sandbox and without `op`: the template through the suite's
+  substituted render; `command chezmoi --source <checkout> managed` lists the three new targets;
+  in a scratch home with the checkout's `functions`, the lookup, a local `wt` and both refusals
+  by hand. The real render of the note is Michael's, at apply.
+- [ ] Live, unsandboxed, within what Michael allowed for the probe: `wt-message` run from the
+  checkout delivers a brief to the probe's Claude terminal on hercules; record the command, the
+  file it wrote and the terminal's screen (`hc read`). The new `wt` and `dev` are not deployed
+  on either machine before the merge, so their live acceptance is Michael's, after both
+  applies, and goes in the final report as three separate steps with their expected output:
+  `wt` from fenrir for a project homed on hercules; `wt` from hercules for a project homed on
+  fenrir; and the refusal with the other machine really disconnected.
 - [ ] `change-facts origin/main...HEAD`; stop if the code figure passes 390 (half again over the
   spec's 260).
 - [ ] Set the spec's and this plan's `**Status:**`, then `./tests/run.sh --changed`.
