@@ -68,8 +68,10 @@ host-key check, and later tasks read the file it renders.
 - [ ] **Step 1: failing tests.** `project-homes-config.test.sh` renders the real template the way
   `tests/unifi-network-mcp.test.sh` L108-113 does: `sed` replaces
   `onepasswordRead "op://Private/Project homes/notes"` with `env "TV_NOTE"`, then
-  `command chezmoi execute-template --source "$SRC"`. Exit 2 when the template is missing. Cases,
-  with `fenrir` and `hercules` as the only real names (they are `known_hostnames`):
+  `command chezmoi execute-template --source <scratch>`, where the scratch source holds only a
+  `.chezmoidata/machines.toml` with `known_hostnames = ["alpha", "beta"]`, so no real machine
+  name is in a fixture and the suite does not follow the inventory. Exit 2 when the template is
+  missing. Cases, with `alpha` and `beta` as the known names:
   - a valid note renders JSON equal to the note under `jq -S`, and the output is pretty-printed
     (more than one line);
   - each of these fails the render (non-zero exit, empty output): not JSON; a JSON array; no
@@ -122,7 +124,8 @@ Tasks 3, 4 and 6 call what it creates.
 - `_code_home <dir>`: returns 0 and sets the globals `_CODE_KEY` (`Org/repo`), `_CODE_HOME` and
   `_CODE_THIS`; all three are empty when no rule applies (not a git repository or git missing,
   outside `~/Code`, no file), and it prints nothing then. Returns 2 after printing
-  `code-home: …` on stderr for a broken file or an empty machine name, and for nothing else.
+  `code-home: …` on stderr for a broken file, and 3 after printing it for an empty answer from
+  `scutil`; no other status. `wt`, `dev` and the picker stop on both.
 - `_code_handover <home> <rel-cwd> <script> [arg…]`: the two checks, then
   `hc exec --on <home> --cwd "$HOME/Code/<rel-cwd>" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic <script> <arg0> [arg…]`.
   Returns `hc`'s status; prints the remote output.
@@ -183,6 +186,8 @@ Tasks 3, 4 and 6 call what it creates.
   another branch (`feature/a` here, `feature-a` there) exits 1; a detached linked checkout
   here whose remote twin is on a branch exits 1 and opens no space there; a detached one on both
   sides reaches the remote `dev`, whose own `is detached` refusal comes back with exit 1;
+  without `--no-focus`, and with a local space open at the same path, the caller's `herdr-app`
+  log has `space.select` with the remote space's id (`otherbox/…`) and none for the local one;
   `--no-focus` suppresses the local `space.select`; a broken file refuses.
 - [ ] **Step 3:** `./tests/run.sh wt-functions` and `./tests/dev.test.sh` fail on the new
   sections only.
@@ -265,7 +270,10 @@ picker into remote execution.
   requires (copy it from `executable_memory-health.sh`), reads `.cwd`, runs
   `/bin/zsh -c 'source "$HOME/.config/zsh/functions" && _code_home "$1" && print -r -- "$_CODE_HOME" "$_CODE_THIS"' _ "$cwd"`,
   with stderr kept apart, and prints the JSON with `jq -cn`. Only `_code_home`'s status 2 is a
-  broken file; every other failure is silence. Context text: `This project lives on <home>; this copy on
+  broken file; status 3 (no machine name) and every other failure are silence. Step 1 gains
+  that case: a valid file and a `scutil` that answers nothing, reached by running the hook's
+  zsh line against a copy of `functions` whose `/usr/sbin/scutil` is replaced with `/usr/bin/true`
+  by `sed`, gives no output. Context text: `This project lives on <home>; this copy on
   <this> is not the working copy. Do not edit or commit here. wt and dev run from here open on
   <home>, so open a line with wt as usual; if that hand-over fails, report it to Michael.`
   Settings entry: `/opt/homebrew/bin/bash $HOME/.claude/hooks/project-home.sh`, timeout 10.
@@ -300,7 +308,10 @@ exit 1 with one `wt-message: …` line otherwise. The message lands at
   5. each sends nothing and exits 1: `HC_TERMINAL_ID` unset (for a brief: nothing written
      either), `HC_TERMINAL_ID='t3;x'`, recipient `otherbox/t8` (not an agent), recipient
      `otherbox/t9` (not listed), recipient without a machine part, kind `other`, a missing file,
-     an empty file, `file write` exiting 1.
+     an empty file, `file write` exiting 1. For the missing file, the empty file, the bad kind
+     and the bad recipient form, the fake records no `file write` either.
+  5b. a scratch `HOME` whose path holds a character outside the allowlist (`home+x`): the
+     expanded notification fails its check; exit 1 and no `send`.
   6. each notification from cases 1 and 2, run as `zsh -ic <notification>` in a scratch
      directory: exit 0, no output, no file created.
   7. a hostile `PATH` with fake `hc`, `jq` and `scutil` first: none of them runs.
@@ -341,9 +352,10 @@ per-task review.
   - `AGENTS.md`, one Rules bullet: the file, its 1Password source and `op-edit`, what `wt`,
     `dev` and the picker do, the dotfiles exempt, fixtures use invented names.
   - `README.md`, section `Moving a project to the other Mac`: one stop rule up front (stop at
-    the first step that fails; nothing below is safe to skip), then one command per block: edit
-    the note; apply on the Mac that loses the project; apply on the other; no line is opened in
-    between.
+    the first step that fails; nothing below is safe to skip), then one command per block. `op-edit` applies the file at once on the Mac it runs on, so the
+    first step is: on the Mac that loses the project, `op-edit ~/.config/code/config.json`.
+    Then `chezmoi apply` on the other Mac. No line is opened in between. An edit that moves
+    projects in both directions: the same two steps, from either Mac.
 - [ ] **Step 4:** `./tests/agent-instructions.test.sh` passes. Commit:
   `Document project homes for agents and for moving a project`.
 
@@ -365,4 +377,7 @@ per-task review.
   spec's 260).
 - [ ] Set the spec's and this plan's `**Status:**`, then `./tests/run.sh --changed`.
 - [ ] The final whole-branch review (`sp-architect`), then Codex's pre-merge review
-  (`--diff origin/main...feat/project-homes`), then the pull request.
+  (`--diff origin/main...feat/project-homes`), then the pull request. Its merge state is run
+  with `--hold "until Michael has created the 1Password note Project homes"`: a missing note
+  fails every `chezmoi apply`. The final report's first step for Michael is creating that note,
+  before the merge command; no agent calls `op` or asks for the note's contents.
