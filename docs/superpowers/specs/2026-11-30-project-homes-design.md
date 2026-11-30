@@ -63,6 +63,10 @@ without stepping in, and one easy place to change that choice when a project mov
   pastes text into a terminal on another machine and submits it.
 - `scutil --get ComputerName` prints `fenrir` and `hercules`. It is the name
   `.scripts/machine-check.sh` already uses. `$HOME` is `/Users/michael` on both.
+- Measured during the run, after sign-off: inside Claude Code's sandbox `scutil --get
+  ComputerName` answers `MacBook Pro`, because it cannot reach the configuration daemon.
+  `/bin/hostname -s` answers `fenrir` and `hercules` in and out of the sandbox, and equals the
+  computer name and `HostName` on both. The lookup therefore reads `/bin/hostname -s`.
 - `wt` is already in `sandbox.excludedCommands`, so the `hc` calls inside it need no new escape.
 
 ## Approaches
@@ -114,8 +118,8 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
   prints it and the caller stops. A broken entry for one project therefore never falls back to
   the default for that project, or for any other.
 - The home is the project's entry when the key is present, else `default_machine`.
-- This machine's name is `/usr/sbin/scutil --get ComputerName`, by its full path. An empty
-  answer is an error and the caller stops.
+- This machine's name is `/bin/hostname -s`, by its full path. An empty answer is an error and
+  the caller stops.
 - The lookup checks names by form, not against the known machines: only the validated render
   writes the file, and a name is checked against `hc machine ls` before anything is sent to it.
 
@@ -202,7 +206,7 @@ built.
   `wt-message`, and the line reports back with it.
 - **`wt-message <machine>/<terminal> brief|report <file>`** (`dot_local/bin`, zsh, pinned `hc`
   and `jq`). It holds the delivery rules in one place, where a suite can hold them:
-  1. For a brief it first builds the return address from this machine's name and
+  1. For a brief it first builds the return address from this machine's name (`/bin/hostname -s`) and
      `HC_TERMINAL_ID`, and stops when either is empty or not of the form `[a-z0-9][a-z0-9-]*`: a
      driver outside a Herdr terminal cannot be reported to.
   2. It copies the file with `hc file write --on <machine>` to

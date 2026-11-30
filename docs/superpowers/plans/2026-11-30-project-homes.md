@@ -21,10 +21,11 @@ Testing sections before any task.
 
 - This repository is public. Fixtures use invented names only: organisation `Org`, repositories
   `repo` and `other`, the second machine `otherbox`. No real project name anywhere.
-- This machine's name in a test is whatever `/usr/sbin/scutil --get ComputerName` prints; build
+- This machine's name, in the code and in a test, is whatever `/bin/hostname -s` prints
+  (`scutil --get ComputerName` answers `MacBook Pro` inside the sandbox); build
   each fixture file from it ("here") and `otherbox` ("elsewhere"). No override seam for the name.
 - `hc` is `$HOME/.local/bin/hc`, `herdr-app` is `$HOME/.local/bin/herdr-app`, `jq` is
-  `/usr/bin/jq`, `scutil` is `/usr/sbin/scutil`: full paths in the code, no environment override.
+  `/usr/bin/jq`, `hostname` is `/bin/hostname`: full paths in the code, no environment override.
   Suites place their fakes in the scratch `$HOME/.local/bin`.
 - The file is `$HOME/.config/code/config.json`, never through `XDG_CONFIG_HOME`.
 - Read `tests/AGENTS.md` before touching a suite. Execute suites (`./tests/x.test.sh`), never
@@ -125,7 +126,7 @@ Tasks 3, 4 and 6 call what it creates.
   `_CODE_THIS`; all three are empty when no rule applies (not a git repository or git missing,
   outside `~/Code`, no file), and it prints nothing then. Returns 2 after printing
   `code-home: …` on stderr for a broken file, and 3 after printing it for an empty answer from
-  `scutil`; no other status. `wt`, `dev` and the picker stop on both.
+  `hostname`; no other status. `wt`, `dev` and the picker stop on both.
 - `_code_handover <home> <rel-cwd> <script> [arg…]`: the two checks, then
   `hc exec --on <home> --cwd "$HOME/Code/<rel-cwd>" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic <script> <arg0> [arg…]`.
   Returns `hc`'s status; prints the remote output.
@@ -133,7 +134,7 @@ Tasks 3, 4 and 6 call what it creates.
   `_CODE_DEV_REMOTE`, that read only `"$@"`.
 
 - [ ] **Step 1: failing tests in `wt-functions.test.sh`, section `AA`.** Helpers:
-  - `homes <json>` writes `$HOME/.config/code/config.json`; `HERE=$(/usr/sbin/scutil --get ComputerName)`.
+  - `homes <json>` writes `$HOME/.config/code/config.json`; `HERE=$(/bin/hostname -s)`.
   - `hc_loop` installs a loopback `hc` at `$HOME/.local/bin/hc`: it appends its argv, one
     argument per line and a blank line after each call, to `$CLOG`; `machine ls` prints
     `$MOCK_HC_MACHINES` (default: `otherbox` connected) and exits `${MOCK_HC_LS_RC:-0}`; `exec`
@@ -141,7 +142,7 @@ Tasks 3, 4 and 6 call what it creates.
     with `HOME=$MOCK_REMOTE_HOME` and each `--env`. `remote_home` builds that second home: its
     own `Code/Org/repo`, `.config/zsh/functions` and `.config/herdr-app/bin/wt-app` linked to
     the source files, the suite's `open-space` stub, and a config naming the remote machine as
-    home (its `scutil` answer is this same machine, so its file says `HERE`).
+    home (its `hostname` answer is this same machine, so its file says `HERE`).
   - a `herdr-app` stub in `$HOME/.local/bin` answering `ls` from `$MOCK_APP_LS` and logging `do`.
   Cases:
   1. no file: `wt feature/a` behaves as section T (local checkout, `open-space` called), `$CLOG`
@@ -275,8 +276,8 @@ picker into remote execution.
   `/bin/zsh -c 'source "$HOME/.config/zsh/functions" && _code_home "$1" && print -r -- "$_CODE_HOME" "$_CODE_THIS"' _ "$cwd"`,
   with stderr kept apart, and prints the JSON with `jq -cn`. Only `_code_home`'s status 2 is a
   broken file; status 3 (no machine name) and every other failure are silence. Step 1 gains
-  that case: a valid file and a `scutil` that answers nothing: the scratch home's
-  `.config/zsh/functions` is a copy whose `/usr/sbin/scutil` is replaced with `/usr/bin/true` by
+  that case: a valid file and a `hostname` that answers nothing: the scratch home's
+  `.config/zsh/functions` is a copy whose `/bin/hostname` is replaced with `/usr/bin/true` by
   `sed`, and the hook itself is fired; exit 0, stdout and stderr empty. Context text: `This project lives on <home>; this copy on
   <this> is not the working copy. Do not edit or commit here. wt and dev run from here open on
   <home>, so open a line with wt as usual; if that hand-over fails, report it to Michael.`
@@ -307,7 +308,7 @@ exit 1 with one `wt-message: …` line otherwise. The message lands at
      the return address `<here>/t3`, and matches `^: [A-Za-z0-9 /.-]+$`.
   2. `report`: the notification contains `report` and the path, and no return address.
   3. two briefs: two different paths.
-  4. the calls happen in the order: write, listing, send. With a listing that turns
+  4. the calls happen in the order: write, get, send. With an answer that turns
      `otherbox/t7` into a non-agent once the write has happened, nothing is sent and it exits 1.
   5. each sends nothing and exits 1: `HC_TERMINAL_ID` unset (for a brief: nothing written
      either), `HC_TERMINAL_ID='t3;x'`, recipient `otherbox/t8` (not an agent), recipient
@@ -318,7 +319,7 @@ exit 1 with one `wt-message: …` line otherwise. The message lands at
      expanded notification fails its check; exit 1 and no `send`.
   6. each notification from cases 1 and 2, run as `zsh -ic <notification>` in a scratch
      directory: exit 0, no output, no file created.
-  7. a hostile `PATH` with fake `hc`, `jq` and `scutil` first: none of them runs.
+  7. a hostile `PATH` with fake `hc`, `jq` and `hostname` first: none of them runs.
 - [ ] **Step 2:** `./tests/wt-message.test.sh` exits 2.
 - [ ] **Step 3: implement**, in the spec's order (return address, write, build, check, agent
   check, send); `PATH` pinned at the top as `open-space` does; the recipient's path is built
