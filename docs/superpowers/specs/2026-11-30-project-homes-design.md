@@ -1,8 +1,8 @@
 # Project homes: every workspace and `wt` line opens on the project's machine
 
-**Status:** Approved
+**Status:** Implemented — the pull request from branch `feat/project-homes`
 
-**Size:** about 260 lines of non-test code: `dot_config/zsh/functions` about 130 (the lookup, the
+**Size:** about 260 lines of non-test code (355 as built, after the review fixes): `dot_config/zsh/functions` about 130 (the lookup, the
 hand-over in `wt` and `dev`), `open-space` about 10, the
 `wt-message` helper about 40, the SessionStart hook and its settings entry about 35, the template
 about 10, four checklist rows, the `wt-line` skill about 15, `AGENTS.md` and `README.md` about 15.

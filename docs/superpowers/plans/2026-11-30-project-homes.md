@@ -1,6 +1,6 @@
 # Project homes — Implementation Plan
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/project-homes` (run completed 2026-12-01; do not run again)
 
 > **For agentic workers:** run with the `plan-run` skill (subagent-driven). Steps use checkbox (`- [ ]`) syntax for tracking.
 
