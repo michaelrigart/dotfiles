@@ -1,0 +1,2 @@
+dot_claude/hooks/executable_project-home.sh	bash	own,guard
+dot_config/zsh/functions	zsh	guard
