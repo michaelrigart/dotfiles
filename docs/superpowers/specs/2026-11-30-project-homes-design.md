@@ -152,8 +152,10 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 - The command runs in the home machine's primary checkout. The remote script first requires
   the primary checkout git resolves from its working directory (`_wt_primary`) to be that
   directory, both resolved, and exits 1 otherwise. It asks git, not the file system: an empty
-  `.git` folder inside an enclosing repository is refused, a primary checkout whose `.git` is a
-  file is accepted, and `wt` never acts on another project. A start point is
+  `.git` folder inside an enclosing repository is refused, and `wt` never acts on another
+  project. A primary checkout made with `--separate-git-dir` is refused too (corrected during
+  the run): for it `_wt_primary` answers the git directory, on today's code as well, so a local
+  `wt` there already misplaces its checkout; accepting it remotely would repeat that. A start point is
   resolved there; with none, the branch starts from that checkout's HEAD.
 - The remote call always passes `--no-focus`: focus belongs to a screen. Unless the caller passed
   `--no-focus`, the caller then selects the new space on its own screen, finding it in

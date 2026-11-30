@@ -168,7 +168,7 @@ Tasks 3, 4 and 6 call what it creates.
       (`sha` before and after), the output names it and both machines.
   11. remote working directory holds an empty `.git` folder inside an enclosing repository: exit
       1, no branch made in the enclosing repository. A remote primary checkout made with
-      `--separate-git-dir`: accepted.
+      `--separate-git-dir`: refused, nothing created (`_wt_primary` answers its git directory).
   12. without `--no-focus` the `herdr-app` log has `space.select` with the remote space's id;
       with `--no-focus` it has none. The remote call always carries `--no-focus`.
   13. the remote `wt` failing (a start point that does not exist there): its message is shown,
