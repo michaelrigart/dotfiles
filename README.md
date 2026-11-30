@@ -143,6 +143,31 @@ mise install
 dotfiles-run machine-check --todo
 ```
 
+### Moving a project to the other Mac
+
+`~/.config/code/config.json` says which Mac each project under `~/Code` lives on; `wt` and `dev`
+open the line or space there, from either Mac. Its only source is the 1Password note `Project
+homes`. Stop at the first step that fails or prints an error; nothing below is safe to skip, and
+no line is opened between the two steps. Design:
+`docs/superpowers/specs/2026-11-30-project-homes-design.md`.
+
+1. On the Mac that loses the project, edit the note. `op-edit` saves it and applies the file at
+   once on this Mac. A note of the wrong shape fails that apply and leaves the old file in place:
+   run the command again and fix the note.
+
+   ```bash
+   op-edit ~/.config/code/config.json
+   ```
+
+2. On the other Mac, apply.
+
+   ```bash
+   chezmoi apply
+   ```
+
+Moving the project's content is yours: `git pull` in the new home's copy. The old copy stays where
+it is. An edit that moves projects in both directions is the same two steps, from either Mac.
+
 ---
 
 ## 🆕 Setting Up a New Machine
