@@ -214,7 +214,7 @@ Expected: `1` each.
 | `pr-triage` | plan-run | both existing terms stay unedited; add the term `Under a mandate it is a decision made without him` |
 | `q-parked` (new, `yes`, anchor `**A parked step.**`) | queue | a note of its own in state `waiting-on-michael`; the exact command, why it is needed, what waits on it, the pane; no secret, a credential by reference only; the line does not wait for it |
 | `mr-run-fields` (new, `yes`, anchor `**In a run under a mandate,**`) | merge-request | the instruction bullet, which names the fields only as "the two fields below": directly under the merge-state block; each decision and each parked step is also passed as a `--check`; a stacked PR keeps `--hold` and the checks are passed all the same; a parked command holds no secret |
-| `mr-run-template` (new, `yes`, anchor `**Decisions made without you:** none`) | merge-request | the fenced two-field template, one paragraph: `the decision, the option taken, how to reverse it`; `**Parked for you:** none`; `the exact command, why, what waits on it` |
+| `mr-run-template` (new, `yes`, anchor `**Decisions made without you:** none`) | merge-request | the fenced two-field template, one paragraph: `the decision, the option taken, how to reverse it, and the spec section that holds the rest`; `**Parked for you:** none`; `the exact command, why, what waits on it` |
 
 - [ ] **Step 2: Run the suite; the rows fail.** Run: `./tests/agent-instructions.test.sh | grep FAIL`
 
