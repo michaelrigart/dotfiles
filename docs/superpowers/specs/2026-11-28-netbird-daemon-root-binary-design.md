@@ -35,11 +35,11 @@ way on every machine.
 
 ## What was checked
 
-On fenrir, 2026-11-28, and in NetBird's source at v0.84.0 (the installed version) with
+On fenrir, 2026-11-28, and in NetBird's source at v0.84.0 with
 kardianos/service v1.3.0 (its `go.mod`):
 
 - The loaded job (`launchctl print system/netbird`) has `program = /opt/homebrew/bin/netbird`;
-  the link, `/opt/homebrew/bin` and `Cellar/netbird/0.84.0/bin/netbird` are Michael's. hercules
+  the link, `/opt/homebrew/bin` and `Cellar/netbird/<version>/bin/netbird` are Michael's. hercules
   was not inspected; its plist was installed the same way.
 - NetBird never sets kardianos' `Config.Executable`, so `service install` writes
   `os.Executable()`, the path it was started from, symlink unresolved. No flag or variable
@@ -52,8 +52,8 @@ kardianos/service v1.3.0 (its `go.mod`):
   install and does not update it on macOS. A copy outside Homebrew has no receipt either.
 - The CLI and the daemon do not compare versions: `netbird status` prints both, and `netbird up`
   degrades for an older daemon. Today's daemon already keeps running its old binary after a
-  `brew upgrade` until it restarts: fenrir's reports `daemonVersion` 0.83.1 beside `cliVersion`
-  0.84.0 in `netbird status --json`.
+  `brew upgrade` until it restarts: fenrir's reports an older `daemonVersion` beside the
+  `cliVersion` in `netbird status --json`.
 - Measured in a scratch directory: `install` replaces a symlink at its destination instead of
   following it; `install -d -m 755` resets the mode of an existing directory (so the script never
   runs it on one); `PlistBuddy Set`
