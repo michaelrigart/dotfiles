@@ -239,8 +239,10 @@ picker into remote execution.
 - [ ] **Step 2:** `./tests/herdr-app.test.sh` fails on the new cases only.
 - [ ] **Step 3: implement.** Only under `--pick`, and only once the `finish` trap is installed:
   source `$HOME/.config/zsh/functions` and call `_code_home "$repo"`; on its error `die`; when
-  the home is another machine, `dev "$repo"` (it hands over) and exit with its status, so the
-  trap closes the tab on success and on failure; otherwise fall through to today's code.
+  the home is another machine, `dev "$repo"`, with `--no-focus` in front when the picker got it
+  (it hands over), and exit with its status, so the trap closes the tab on success and on
+  failure; otherwise fall through to today's code. Step 1 gains: `--pick --no-focus` with a home
+  elsewhere never logs a `space.select` for the remote space's id.
 - [ ] **Step 4:** `./tests/herdr-app.test.sh` passes. Commit:
   `Make the worktree picker follow the project's home`.
 
@@ -271,9 +273,9 @@ picker into remote execution.
   `/bin/zsh -c 'source "$HOME/.config/zsh/functions" && _code_home "$1" && print -r -- "$_CODE_HOME" "$_CODE_THIS"' _ "$cwd"`,
   with stderr kept apart, and prints the JSON with `jq -cn`. Only `_code_home`'s status 2 is a
   broken file; status 3 (no machine name) and every other failure are silence. Step 1 gains
-  that case: a valid file and a `scutil` that answers nothing, reached by running the hook's
-  zsh line against a copy of `functions` whose `/usr/sbin/scutil` is replaced with `/usr/bin/true`
-  by `sed`, gives no output. Context text: `This project lives on <home>; this copy on
+  that case: a valid file and a `scutil` that answers nothing: the scratch home's
+  `.config/zsh/functions` is a copy whose `/usr/sbin/scutil` is replaced with `/usr/bin/true` by
+  `sed`, and the hook itself is fired; exit 0, stdout and stderr empty. Context text: `This project lives on <home>; this copy on
   <this> is not the working copy. Do not edit or commit here. wt and dev run from here open on
   <home>, so open a line with wt as usual; if that hand-over fails, report it to Michael.`
   Settings entry: `/opt/homebrew/bin/bash $HOME/.claude/hooks/project-home.sh`, timeout 10.
@@ -380,4 +382,6 @@ per-task review.
   (`--diff origin/main...feat/project-homes`), then the pull request. Its merge state is run
   with `--hold "until Michael has created the 1Password note Project homes"`: a missing note
   fails every `chezmoi apply`. The final report's first step for Michael is creating that note,
-  before the merge command; no agent calls `op` or asks for the note's contents.
+  before the merge command; no agent calls `op` or asks for the note's contents. Its last step,
+  after his acceptance checks, is the probe's removal on hercules: `wt-rm` for each probe line,
+  run in `~/Code/Scratch/wt-probe`, then deleting that folder.
