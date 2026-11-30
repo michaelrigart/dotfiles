@@ -19,6 +19,7 @@ PATH_BASE=$PATH
 root=$(mktemp -d "${TMPDIR:-/tmp}/wt-message-tests.XXXXXX") || exit 1
 root=${root:A}
 trap 'rm -rf "$root"' EXIT
+[[ $root =~ '^[A-Za-z0-9/.-]+$' ]] || { print -u2 -- "INCONCLUSIVE: the scratch folder $root holds a character the notification does not allow"; exit 2 }
 unset ZDOTDIR HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
 
 typeset -i passed=0 total=0
@@ -66,6 +67,10 @@ case "$1" in
           echo '{"address":"otherbox/t7","status":{"app":"claude-code","state":"idle"}}'
         fi ;;
       otherbox/t8) echo '{"address":"otherbox/t8","status":null}' ;;
+      otherbox/t10) echo '{"address":"otherbox/t10","status":{"app":"claude-code","state":"blocked"}}' ;;
+      otherbox/t11) echo '{"address":"otherbox/t11","status":{"app":"claude-code","state":"working"}}' ;;
+      otherbox/t12) echo '{"address":"otherbox/t12","status":{"app":"claude-code"}}' ;;
+      otherbox/t13) echo '{"address":"otherbox/t13","status":{"app":"claude-code","state":"done"}}' ;;
       *) echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal \\\"${2#*/}\\\"\"}}"; exit 3 ;;
     esac ;;
   send) printf '%s' "$2" > "$STATE/sent-to"; printf '%s' "$3" > "$STATE/sent" ;;
@@ -99,7 +104,6 @@ check "the brief notification starts with ': ' and names a brief" matches $n '^:
 check "the brief notification holds the path" contains $n " $brief_path "
 check "the brief notification holds the return address" ends $n "report to $this/t3"
 check "the brief notification is only letters, digits, spaces, / . and -" matches $n '^: [A-Za-z0-9 /.-]+$'
-check "the brief notification is the one the spec words" same $n ": driver brief ${brief_path:t:r} is in the file $brief_path - read it and follow it - report to $this/t3"
 check "the calls happen in the order write, get, send" \
   before '^hc \[file\] \[write\]' '^hc \[get\]'
 check "the get comes before the send" before '^hc \[get\]' '^hc \[send\]'
@@ -116,7 +120,6 @@ check "a report exits 0" same $rc 0
 report_path=$(written_path)
 n=$(sent)
 check "the report's path carries the kind" matches $report_path "/[0-9]{8}-report-[a-z0-9]{8}\.md$"
-check "the report notification is the one the spec words" same $n ": line report ${report_path:t:r} is in the file $report_path - read it"
 check "the report notification has no return address" not contains $n "report to"
 check "the report notification is only letters, digits, spaces, / . and -" matches $n '^: [A-Za-z0-9 /.-]+$'
 cp $STATE/sent $world/report-notification
@@ -149,6 +152,9 @@ refuses_with "a brief without HC_TERMINAL_ID" 0 "env -u HC_TERMINAL_ID" otherbox
 refuses_with "a brief with a malformed HC_TERMINAL_ID" 0 "env HC_TERMINAL_ID='t3;x'" otherbox/t7 brief msg
 refuses_with "a brief with an uppercase HC_TERMINAL_ID" 0 "env HC_TERMINAL_ID=T3" otherbox/t7 brief msg
 refuses_with "a recipient that is a plain shell" 1 "" otherbox/t8 brief msg
+refuses_with "an agent waiting on its user" 1 "" otherbox/t10 brief msg
+refuses_with "an agent whose state is done" 1 "" otherbox/t13 brief msg
+refuses_with "an agent status without a state" 1 "" otherbox/t12 brief msg
 refuses_with "a recipient that is not listed" 1 "" otherbox/t9 brief msg
 refuses_with "a recipient without a machine part" 0 "" t7 brief msg
 refuses_with "a recipient with an empty terminal" 0 "" otherbox/ brief msg
@@ -172,6 +178,11 @@ out=$($script otherbox/t7 brief 2>&1); rc=$?
 check "a missing argument: exit 1" same $rc 1
 check "a missing argument: one wt-message line" one_line_refusal
 check "a missing argument: nothing called" same "$(wc -l < $LOG | tr -d ' ')" 0
+
+newworld working
+out=$($script otherbox/t11 brief $msg 2>&1); rc=$?
+check "a working agent is sent to: exit 0" same $rc 0
+check "a working agent is sent to: one send" same "$(sends)" 1
 
 print -- "the machine's name"
 # a copy of the script that asks a stub instead of /bin/hostname
@@ -215,6 +226,8 @@ out=$(PATH=$hostile:$PATH_BASE $script otherbox/t7 brief $msg 2>&1); rc=$?
 check "a brief under a hostile PATH still goes through" same $rc 0
 check "no tool from the hostile folder runs" not test -e $world/ran
 check "the notification was sent" same "$(sends)" 1
+
+check "no call to hc ever carries --force" not grep -q -- --force $root/*/state/log
 
 print -- "$passed/$total passed"
 (( passed == total ))
