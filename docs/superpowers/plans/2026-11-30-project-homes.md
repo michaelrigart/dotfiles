@@ -241,8 +241,10 @@ picker into remote execution.
   source `$HOME/.config/zsh/functions` and call `_code_home "$repo"`; on its error `die`; when
   the home is another machine, `dev "$repo"`, with `--no-focus` in front when the picker got it
   (it hands over), and exit with its status, so the trap closes the tab on success and on
-  failure; otherwise fall through to today's code. Step 1 gains: `--pick --no-focus` with a home
-  elsewhere never logs a `space.select` for the remote space's id.
+  failure; otherwise fall through to today's code. Step 1 gains a pair run against a listing seeded with an `otherbox` space at the picked
+  checkout's path (id `otherbox/spR`) and an `hc` stub that answers `machine ls` with `otherbox`
+  connected and lets `exec` succeed: `--pick` hands over and logs `space.select` with
+  `otherbox/spR`; `--pick --no-focus` hands over and logs no `space.select` with that id.
 - [ ] **Step 4:** `./tests/herdr-app.test.sh` passes. Commit:
   `Make the worktree picker follow the project's home`.
 
