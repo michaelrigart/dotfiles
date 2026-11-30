@@ -1,0 +1,128 @@
+---
+name: autonomous-run
+description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.
+---
+
+# Autonomous runs
+
+From spec sign-off until the PR is written, Michael types nothing: decide, record and go on. Only an
+action that not merging cannot undo waits for him. A spec without a `## Mandate` section was signed
+before this switch, and every "Michael decides" text stands for it.
+
+## The interview
+
+- **Three messages.** Brainstorming for anything that gets a spec runs in three messages and
+  overrides the one-question-at-a-time flow of `superpowers:brainstorming`. First, draft the goal in
+  one or two sentences and a numbered done-when in which each item is checkable by a command, a test
+  or one look; Michael corrects it. Second, ask every remaining question once, in one batch, each
+  with a recommendation and what the other answer costs; always include which actions from the stops
+  list the run needs and whether the mandate may pre-authorise them, whether the run may add
+  dependencies and which, and which repositories and paths it may touch; a question recon can answer
+  is not asked. Third, present the whole spec in one message, opening with its mandate, and list the
+  decisions you expect to meet mid-run and how you will take each, so he overrules before signing.
+- **Sign-off.** Codex's spec review runs before Michael is asked to sign, and his sign-off in the
+  line's own pane is then the last thing he types until the PR. The line no longer suggests `/clear`
+  at sign-off; it still does in the final report.
+
+## Deciding without Michael
+
+From sign-off to the PR never ask Michael and never end a turn on a question, a menu or an offer
+("shall I...?"). A trade-off inside the spec is a ruling: decide it and record it under "Rulings".
+
+- **A decision that changes what gets built** (a design choice the spec left open, a finding that
+  would change the spec, a disagreement with the reviewer that a second round does not settle, a
+  size overrun that needs a split, a scope question) is decided for the option that best serves the
+  mandate's goal. Write it into the spec under `## Decisions made without you` (what came up, the
+  options, the one taken and why, and how to reverse it) and commit that; send the amended spec to a
+  `spec` checkpoint review, cold, before any code is built on the decision; list it at the top of
+  the PR. Michael overrules at merge, as a follow-up commit on the same PR.
+- **A decision never widens the mandate.** `May touch`, `Dependencies`, `Pre-authorised actions` and
+  the stops list are limits Michael signed, and no decision, review or child line moves them. The
+  `## Mandate` section is not edited after sign-off; `design-records` defines the signed version.
+  Work that needs a path, a repository, a dependency or an action outside it is parked as a scope
+  question, and the in-scope work continues.
+- **A small change** runs the same way from its brief. It has no mandate, so its brief gives it none
+  of a mandate's authority: no pre-authorised action and no dependency, and every stop is parked.
+  One that has outgrown the small-change limits is not restarted: it gets a spec, and with it the
+  interview.
+
+## Stops
+
+- **A stop** is an action that takes effect outside the branch at once and that not merging cannot
+  undo: deleting data, branches, tags or infrastructure; running a migration or a script against a
+  real database or against production; changing forge settings, tokens, accounts or 1Password
+  secrets; a message to another person (a comment in a client's tool, a mail, a chat message); a
+  force-push over history others have; a deploy to a device or an environment; anything that needs
+  his hands (a 1Password consent, `sudo`, a login). A dependency the mandate does not name is
+  treated the same way.
+- **Pre-authorised.** Where the signed mandate names an action with its exact command and target,
+  perform it, once, exactly as written. Never pre-authorisable: anything against production,
+  deleting data or infrastructure, secrets and tokens, forge settings, a message to a person.
+- **One executor, once.** Only the line whose own signed mandate names an action performs it; a
+  child line never does, and a child's mandate lists none. Before running it, commit a line under
+  `## Actions performed` in the spec (the action, "started", the time), and after it the outcome. A
+  line that finds "started" without an outcome, or cannot tell whether the action ran (an
+  interruption, a restart from the spec), does not run it again: it parks it.
+- **Parked.** Park any other stop alone: a queue note in state `waiting-on-michael` (the `queue`
+  skill) with the exact command, why it is needed and what waits on it; the same in the final report
+  and in the PR under `After merge` or `Check by hand`. The run continues with everything that does
+  not depend on it. A run in which everything left depends on parked steps ends there and says so.
+- **A parked command holds no secret.** Name a credential by reference (an `op://` path, a login
+  Michael performs, a prompt the command itself shows), never by value; only that form reaches the
+  queue, the report, `merge-state` and the PR.
+- **Everything that lives only in the branch never stops:** a design choice, a change to a guard, a
+  permission, a hook or a deny rule, a migration file, a new line with its own spec, plan and PR, a
+  push of the feature branch, opening the PR. Declare a change to a safety boundary to
+  `merge-state` with `--boundary`, so its PR reads `check first`.
+- **Confirming.** "Every agent confirms first" stands: in a run, parking is how a line confirms.
+  Guard bypasses stay Michael's, asked for in that conversation.
+
+## Child lines
+
+Open and brief the line as the `wt-line` skill says. A line may open a child with a spec of its own
+when the goal needs work the increments did not foresee (an increment of the same spec needs only
+its plan). The brief names the parent spec by repository, path and commit, on a branch pushed to
+origin. The child's spec carries two header lines and its own, narrower mandate.
+
+- **The signed commit.** The commit is the first commit on the parent's branch in which the spec's
+  `**Sign-off:**` line names Michael. A later commit, which may hold decisions made without him, is
+  never a child's authority.
+- **Check it yourself,** from git and not from the brief: the parent spec exists at that commit, has
+  a `## Mandate` section and a `**Sign-off:**` line naming Michael, the commit is on the parent's
+  branch at origin, and the spec's parent commit does not yet carry that sign-off.
+- **Widen nothing.** The child's `May touch` lies inside the parent's, its `Dependencies` are among
+  the parent's, and its `Pre-authorised actions` are `none`, always. It opens no child with a spec
+  of its own: a child that finds such work reports it to its parent, which opens that line or
+  records why not.
+- **Codex decides fit.** The child's `spec` checkpoint dispatch carries the parent's mandate
+  section, taken from the signed commit, inline, and the constraint: it serves that goal, stays
+  inside `May touch`, widens nothing. An approval is the delegated sign-off. Without it the child
+  does not start, and the parent records that as a decision. A delegated spec is listed under
+  "Decisions made without you" in the child's PR, so that PR is `check first`.
+
+```
+**Mandate:** <repository>:<parent spec path> at <40-character commit>
+**Sign-off:** delegated under that mandate; Codex spec review <nonce> approved its fit
+```
+
+## While the run waits
+
+- **CI.** After a push or once the PR is open, start and poll your own branch's CI yourself
+  (`gh pr checks`, `glab ci status`) on a background timer until it is green or has failed, for at
+  most an hour. Fix a failure in the run, with a fresh pre-merge review. Never hand Michael a "watch
+  the pipeline" step.
+- **A loop that does not converge.** `global.md` holds the trigger. Restart once yourself in a fresh
+  line from the spec (from the brief for a small change), with what the failed branch taught in the
+  restart's brief. If the restart does not converge either, the run ends without a PR: push the
+  branch, and the final report gives the round count, what recurs and what he could decide.
+- **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`) or
+  Codex is out of usage, park the review like a stop: finish what does not need it, push the branch
+  and end without a PR. A child whose spec review cannot run waits. Never use a guard bypass.
+- **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
+  and one line per milestone, without stopping. Send one notification when an unattended stretch
+  ends or is blocked, not one per step. Send it with `herdr notification show`.
+
+## The end of a run
+
+The run ends when the PR is open and its CI has finished, or without a PR: everything left is
+parked, a restart did not converge, or Codex cannot review. The final report follows `wt-line`.

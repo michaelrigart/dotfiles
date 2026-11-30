@@ -112,6 +112,9 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/skills/queue/
 .claude/skills/queue/*
 !.claude/skills/queue/SKILL.md
+!.claude/skills/autonomous-run/
+.claude/skills/autonomous-run/*
+!.claude/skills/autonomous-run/SKILL.md
 !.claude/skills/live-feedback/
 .claude/skills/live-feedback/*
 !.claude/skills/live-feedback/SKILL.md

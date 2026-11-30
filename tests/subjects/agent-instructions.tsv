@@ -10,6 +10,7 @@ dot_claude/agents/sp-architect.md	prose	-
 dot_claude/agents/sp-reviewer.md	prose	-
 dot_claude/agents/sp-standard.md	prose	-
 dot_claude/agents/web-researcher.md	prose	-
+dot_claude/skills/autonomous-run/SKILL.md	prose	own
 dot_claude/skills/cross-review/SKILL.md	prose	-
 dot_claude/skills/plan-run/SKILL.md	prose	own
 dot_claude/skills/queue/SKILL.md	prose	own
