@@ -52,7 +52,8 @@ new_codex() {
 }
 
 INSET="$(printf '\xe2\xa0\x80')"   # U+2800 Braille blank: the one-column inset closing a non-empty line
-runraw() { env -i HOME="$T/home" PINNED_PATH="$PINNED" CODEX_HOME="$CH" HERDR_USAGE_NOW="$NOW" "$@" "$SCRIPT" 2>"$T/stderr"; }
+SEG=""   # the script's one argument: `claude` or `codex` asks for that segment alone
+runraw() { env -i HOME="$T/home" PINNED_PATH="$PINNED" CODEX_HOME="$CH" HERDR_USAGE_NOW="$NOW" "$@" "$SCRIPT" ${SEG:+"$SEG"} 2>"$T/stderr"; }
 # The figures are asserted without the inset; the inset itself is pinned from runraw below.
 run() { runraw "$@" | LC_ALL=C sed "s/$INSET\$//"; }
 cl() { printf '%s' "$1" > "$T/tt.json"; run TAGTEAM_FIXTURE="$T/tt.json"; }
@@ -337,6 +338,10 @@ new_codex
 tc_line $((NOW - 60)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $((NOW - 60))
 is "Claude first, then Codex, joined by ' · '" "$(cl "$(plain)")" "acct 69% wk · codex 82% wk ⚠"
 is "stderr is empty on the happy path" "$(cat "$T/stderr")" ""
+SEG=claude; is "asked for claude, it prints that segment alone" "$(cl "$(plain)")" "acct 69% wk"
+SEG=codex; is "asked for codex, it prints that segment alone" "$(cl "$(plain)")" "codex 82% wk ⚠"
+SEG=other; is "asked for a segment it does not know, it prints none" "$(cl "$(plain)")" ""
+SEG=""
 new_codex
 tc_line $((NOW - 3 * 3600)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $((NOW - 3 * 3600))
 out="$(cl "$(status "$(usage_of null "$(win 69)")" 2400 null null)")"

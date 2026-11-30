@@ -1,8 +1,10 @@
 #!/bin/bash
 # Runs outside the sandbox (a herdr tab bar command), so it resolves nothing a sandboxed command
 # can write (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for the suites only.
+# One argument, `claude` or `codex`, prints that segment alone (the Herdr.app usage mod, which
+# shows Claude per machine); none prints the tab bar's line.
 PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
-exec /usr/bin/python3 -I - <<'PY'
+exec /usr/bin/python3 -I - "$@" <<'PY'
 from __future__ import annotations
 
 import json
@@ -293,8 +295,10 @@ def codex_segment(now: float) -> Optional[str]:
 
 def main() -> None:
     now = now_epoch()
+    builders = {"claude": claude_segment, "codex": codex_segment}
+    asked = sys.argv[1:]
     segments = []
-    for build in (claude_segment, codex_segment):
+    for build in ([builders[a] for a in asked[:1] if a in builders] if asked else builders.values()):
         try:
             segment = build(now)
         except Exception:
