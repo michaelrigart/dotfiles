@@ -16,6 +16,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TPL="$SRC/dot_config/code/private_config.json.tmpl"
 LIST="$SRC/.scripts/machine-checklist.tsv"
 [ -f "$TPL" ] || { echo "missing template: $TPL" >&2; exit 2; }
+[ -f "$LIST" ] || { echo "missing checklist: $LIST" >&2; exit 2; }
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi absent" >&2; exit 2; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/project-homes-config.XXXXXX")"
@@ -68,6 +69,8 @@ refuses "a JSON array" '["alpha"]'
 refuses "no default_machine" '{"projects":{"Org/repo":"beta"}}'
 refuses "no projects" '{"default_machine":"alpha"}'
 refuses "projects a string" '{"default_machine":"alpha","projects":"beta"}'
+refuses "projects an array" '{"default_machine":"alpha","projects":[]}'
+refuses "projects null" '{"default_machine":"alpha","projects":null}'
 refuses "an entry whose value is null" '{"default_machine":"alpha","projects":{"Org/repo":null}}'
 refuses "an entry whose value is a number" '{"default_machine":"alpha","projects":{"Org/repo":3}}'
 refuses "a third top-level key" '{"default_machine":"alpha","projects":{},"extra":"beta"}'
