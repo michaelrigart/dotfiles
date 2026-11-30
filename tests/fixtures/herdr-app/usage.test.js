@@ -50,27 +50,30 @@ is("each machine under its name, this one first, Codex once at the end", shown(s
 const remote = calls.filter((c) => c[2]?.on === "hercules");
 check("the other machine is asked for its Claude segment alone, once",
   remote.length === 1 && remote[0][1][remote[0][1].length - 1] === "claude", remote);
-check("it is asked through that machine's own home, with a short timeout",
-  remote[0][0] === "/bin/sh" && remote[0][1].some((a) => a.includes('"$HOME/.config/herdr/usage.sh"')) && remote[0][2].timeout <= 5000, remote[0]);
+check("it is asked through a shell that hands that machine's own usage.sh the segment, with a short timeout",
+  remote[0][0] === "/bin/sh" && remote[0][1].length === 4 && remote[0][1][0] === "-c"
+    && remote[0][1][1].endsWith('"$HOME/.config/herdr/usage.sh" "$@"') && remote[0][1][2] === "sh" && remote[0][2].timeout <= 5000, remote[0]);
 check("no call names this computer's home", calls.every((c) => !JSON.stringify(c).includes("/home")), calls);
 
 // --- a machine that does not answer -------------------------------------------------------------
-world.hercules.claude = "reject";
-await again(s);
-is("a machine that cannot be reached shows a dash, the rest stays", shown(s.u), "fenrir nx 42% 5h · hercules — · codex 100% wk ⚠");
-world.hercules.claude = "fail";
-await again(s);
-is("a machine whose script fails shows a dash", shown(s.u), "fenrir nx 42% 5h · hercules — · codex 100% wk ⚠");
-world.hercules.claude = "\n";
-await again(s);
-is("a machine with no figure (tagteam needs a login) shows a dash", shown(s.u), "fenrir nx 42% 5h · hercules — · codex 100% wk ⚠");
-world.hercules.claude = `claude 17% wk${INSET}\n`;
-await again(s);
-is("it shows again once it answers", shown(s.u), "fenrir nx 42% 5h · hercules claude 17% wk · codex 100% wk ⚠");
+// Each case starts from a shown figure, so one that kept it would fail.
+const DASHED = "fenrir nx 42% 5h · hercules — · codex 100% wk ⚠";
+for (const [what, answer] of [
+  ["a machine that cannot be reached shows a dash, the rest stays", "reject"],
+  ["a machine whose script fails shows a dash", "fail"],
+  ["a machine with no figure (tagteam needs a login) shows a dash", "\n"],
+]) {
+  world.hercules.claude = `claude 17% wk${INSET}\n`;
+  await again(s);
+  is(`${what}: it showed a figure before`, shown(s.u), "fenrir nx 42% 5h · hercules claude 17% wk · codex 100% wk ⚠");
+  world.hercules.claude = answer;
+  await again(s);
+  is(what, shown(s.u), DASHED);
+}
 
 world = { local: { claude: `nx 42% 5h${INSET}\n`, codex: `codex 100% wk ⚠${INSET}\n` }, hercules: { claude: "hang" } };
 s = await start();
-is("a machine still being waited for holds nothing back", shown(s.u), "fenrir nx 42% 5h · codex 100% wk ⚠");
+is("a machine not heard from yet shows a dash and holds nothing back", shown(s.u), DASHED);
 check("each answer redraws when it arrives, not when the last one does", s.cx.notified >= 2, s.cx.notified);
 
 // --- this computer keeps its last good value ----------------------------------------------------

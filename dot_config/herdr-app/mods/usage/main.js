@@ -33,7 +33,7 @@ export default class Usage extends View {
     this.host = ""; // this computer's name, as the other machines' names label theirs
     this.claude = "";
     this.codex = "";
-    this.remote = {}; // machine name -> its Claude segment
+    this.remote = {}; // machine name -> its Claude segment, a dash until it answers
     this.at = 0;
     cx.timer.every(TICK, (cx) => this.tick(cx));
     this.tick(cx);
@@ -48,7 +48,7 @@ export default class Usage extends View {
 
   refresh(cx) {
     const names = machines().map((m) => m.name).filter((name) => name !== null);
-    const remote = Object.fromEntries(names.map((name) => [name, this.remote[name] ?? ""]));
+    const remote = Object.fromEntries(names.map((name) => [name, this.remote[name] ?? DASH]));
     this.remote = remote;
     cx.spawn(async (cx) => {
       // Each answer shows when it arrives: a machine that is slow or away holds nothing back.
