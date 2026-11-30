@@ -68,6 +68,15 @@ without stepping in, and one easy place to change that choice when a project mov
   `/bin/hostname -s` answers `fenrir` and `hercules` in and out of the sandbox, and equals the
   computer name and `HostName` on both. The lookup therefore reads `/bin/hostname -s`.
 - `wt` is already in `sandbox.excludedCommands`, so the `hc` calls inside it need no new escape.
+- Measured during the run, 2026-12-01:
+  - `hc exec` exits with the remote program's status (3 for `exit 3`), 124 after its timeout,
+    and 1 when the working directory does not exist there.
+  - A hand-over's `--env WT_DELEGATED=1` does not reach the terminals of the space it opens: a
+    second probe line opened with it set, and neither its Claude nor its shell has the variable.
+  - `wt-message`, run from this checkout, delivered a brief to that probe line's Claude on
+    hercules: the file landed under `~/.local/state/wt-messages/`, and Claude read and followed
+    it. Herdr shows an agent the notification wrapped as `<hc from="fenrir/<terminal>">…</hc>`;
+    a plain shell receives the bare line.
 
 ## Approaches
 
