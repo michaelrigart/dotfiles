@@ -7,6 +7,7 @@
 #             $STUB_DIR/gone-<t> makes it answer as the real one does for a terminal it lacks
 #   ls        fails (exit 1) when $STUB_DIR/hc-ls-fail exists
 #   read <t>  $STUB_DIR/read-<t>
+#   machine ls   $STUB_DIR/hc-machines.json when it exists (what lists the machines connected), else {}
 #   keys, send   only logged; "hc-args" gives their arguments one by one, as they were split
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
@@ -26,5 +27,6 @@ case "$1" in
   read) [ ! -f "$STUB_DIR/read-$2" ] || cat "$STUB_DIR/read-$2" ;;
   keys|send)
     printf 'hc-args' >> "$STUB_LOG"; for a in "$@"; do printf ' [%s]' "$a" >> "$STUB_LOG"; done; echo >> "$STUB_LOG" ;;
+  machine) if [ "$2" = ls ] && [ -f "$STUB_DIR/hc-machines.json" ]; then cat "$STUB_DIR/hc-machines.json"; else echo '{}'; fi ;;
   *) echo '{}' ;;
 esac
