@@ -219,7 +219,10 @@ built.
   4. It checks the whole expanded notification: after the leading `:`, only letters, digits,
      spaces, `/`, `.` and `-`. Anything else, a malformed `HC_TERMINAL_ID` included, stops it
      before any send.
-  5. It checks that the recipient terminal's `app` is an agent, and stops when it is not.
+  5. It checks the recipient terminal with `hc get`: its `app` must be an agent and its state
+     `idle` or `working`. It stops otherwise. An agent waiting at a prompt (`blocked`) is
+     refused, because the Enter that follows a paste could answer its dialog; the script never
+     passes `--force` to `hc send`. (Added during the run, after the task review.)
   6. It sends the notification with `hc send`.
   Any stop prints why and exits 1; the sender then tells Michael.
 - **Why that shape.** Herdr cannot bind a send to an agent session: a terminal whose Claude has
