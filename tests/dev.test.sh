@@ -1559,7 +1559,7 @@ l_sent() { [[ "$(<$CLOG)" == *$'\nexec\n'* ]] && _pass "$1" || { OUT="$(<$CLOG)"
 AADEV="$(zsh -fc 'source "$1" && _code_script dev' _ "$FUNCS" 2>/dev/null)"
 l_expect() {   # <script> <arg>... — the two call records a hand-over leaves in $CLOG
   local script="$1"; shift
-  print -rl -- machine ls "" exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
+  print -rl -- machine ls --json "" exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
 }
 l_app() {   # <rel> — a local space and an otherbox space at <rel>
   export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$RH/Code/$1\",\"active\":false,\"tabs\":[]}]}"

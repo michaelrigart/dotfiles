@@ -638,7 +638,7 @@ check "...closing its own tab" tabclosed
 homeworld home-other-focus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick selects the space the home machine opened, on this screen" after_ok did 'space.select {"id":"otherbox/spR"}'
-check "...and no local space" not_did 'space.select {"id":"sp'
+check "...and no local space" count_is 0 'space.new'
 check "...and closes its own tab" tabclosed
 homeworld home-other-nofocus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo --no-focus; rc=$?

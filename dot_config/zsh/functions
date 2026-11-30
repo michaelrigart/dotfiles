@@ -306,7 +306,7 @@ _code_handover() {
     return 1
   fi
   [[ -x "$hc" ]] || { print -ru2 -- "$who, and $hc is missing; nothing was created."; return 1 }
-  if ! { listing="$("$hc" machine ls 2>/dev/null)" \
+  if ! { listing="$("$hc" machine ls --json 2>/dev/null)" \
          && print -r -- "$listing" | /usr/bin/jq -e --arg m "$home" \
               '.machines | any(.name == $m and .state == "connected")' >/dev/null 2>&1 }; then
     print -ru2 -- "$who, and hc does not list $home as connected; nothing was created."
