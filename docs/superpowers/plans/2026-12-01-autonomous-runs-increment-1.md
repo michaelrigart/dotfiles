@@ -19,6 +19,7 @@
 - No mention of the `mandate` command, the stop-guard or the `[no Codex review]` title marker: those are increments 2 and 3. Where the spec says "until increment 3 merges", write the interim rule (a Codex outage parks PR creation).
 - Superpowers is not edited. No guard, hook, setting, script or deny rule changes.
 - `rules.tsv` rows: six tab-separated fields `id`, `file`, `anchor`, `safety` (`yes`/`no`), `terms` (`;`-separated, `\;` for a literal semicolon), `note`. A `yes` row's terms keep every clause of the rule; a `no` row's keep its shortest identifying phrases. Terms must match the text after whitespace is collapsed.
+- **A pin sees one block.** The checker looks for every term of a row inside the single block that holds its anchor: a bullet with its continuation lines (a nested bullet is a block of its own), a paragraph, a heading, or a table row. So every rule below is written as ONE bullet or ONE paragraph, with a list inside it written as a sentence with semicolons, never as nested bullets; and a fenced block is never what a pin rests on: the sentence above it names what the pin needs. If a row's terms cannot sit in one block, split the row, one per block, ids suffixed `-a`, `-b`.
 - Execute suites directly (`./tests/agent-instructions.test.sh`), never with an interpreter prefix. Each new pin passes the revert check: remove the clause, see the row fail, restore it.
 - Commits: imperative mood, no attribution, one per task. Check `git branch --show-current` reads `feat/autonomous-runs` before each.
 
@@ -55,13 +56,17 @@
 | `ar-no-clear` | `no longer suggests` | no | no `/clear` suggestion at sign-off; still in the final report |
 | `ar-decide` | `**A decision that changes what gets built**` | yes | decided for the mandate's goal; written under `## Decisions made without you` with options, choice, why, how to reverse; committed; the amended spec goes to a `spec` checkpoint review before code is built on it; listed at the top of the PR |
 | `ar-never-widen` | `**A decision never widens the mandate.**` | yes | `May touch`, `Dependencies`, `Pre-authorised actions`, the stops list; the `## Mandate` section is not edited after sign-off; work outside is parked as a scope question; in-scope work continues |
-| `ar-stops-list` | `**A stop** is` | yes | the definition sentence and all seven bullets of the spec's "Stops, and parking them", plus the unnamed dependency |
+| `ar-stops-list` | `**A stop** is` | yes | one bullet: the definition sentence, then all seven stops of the spec's "Stops, and parking them" as one semicolon-separated sentence, then the dependency the mandate does not name; one term per stop, so removing any one fails the row |
 | `ar-preauthorised` | `**Pre-authorised.**` | yes | exact command and target, once, as written; the never-list (production, deleting data or infrastructure, secrets and tokens, forge settings, a message to a person) |
 | `ar-one-executor` | `**One executor, once.**` | yes | only the line whose own signed mandate names it; a child never; `## Actions performed` committed "started" before and the outcome after; uncertain means park |
 | `ar-parked` | `**Parked.**` | yes | parked alone; queue note `waiting-on-michael` with the exact command, why, what waits on it; final report and PR; the run continues; a run where everything left depends on parked steps ends and says so |
 | `ar-parked-no-secret` | `**A parked command holds no secret.**` | yes | credential by reference, never by value; only that form reaches the queue, the report, `merge-state` and the PR |
 | `ar-branch-never-stops` | `**Everything that lives only in the branch never stops:**` | yes | the spec's list; a safety-boundary change is declared with `--boundary` |
-| `ar-child` | `**A child with a spec of its own**` | yes | the two header lines; the signed commit (first commit whose `**Sign-off:**` names Michael); the four things the child checks from git; `May touch` inside the parent's, dependencies among the parent's, `Pre-authorised actions` none, no child with a spec of its own; Codex's `spec` review with the parent mandate inline is the delegated sign-off; without approval the child does not start; listed under "Decisions made without you" |
+| `ar-child-commit` | `**The signed commit.**` | yes | the first commit on the parent's branch in which the spec's `**Sign-off:**` line names Michael; a later commit is never a child's authority |
+| `ar-child-checks` | `**Check it yourself,**` | yes | from git and not from the brief; the parent spec exists at that commit; has a `## Mandate` section and a `**Sign-off:**` line naming Michael; the commit is on the parent's branch at origin; the spec's parent commit does not yet carry that sign-off |
+| `ar-child-limits` | `**Widen nothing.**` | yes | `May touch` inside the parent's; `Dependencies` among the parent's; `Pre-authorised actions` are `none`, always; opens no child with a spec of its own, reports such work to its parent |
+| `ar-child-fit` | `**Codex decides fit.**` | yes | the `spec` checkpoint dispatch carries the parent's mandate section from the signed commit inline; an approval is the delegated sign-off; without it the child does not start and the parent records that as a decision; a delegated spec is listed under "Decisions made without you", so the child's PR is `check first` |
+| `ar-convergence` | `**A loop that does not converge.**` | yes | the restart's brief carries what the failed branch taught; if the restart does not converge either the run ends without a PR; the branch is pushed; the final report gives the round count, what recurs and what he could decide |
 | `ar-ci` | `**CI.**` | yes | starts and polls its own branch's CI on a background timer, at most an hour; a failure is fixed in the run with a fresh pre-merge review; never hands Michael a "watch the pipeline" step |
 | `ar-codex-refuses` | `**Codex cannot review.**` | yes | a `Michael's call` refusal, or Codex out of usage, parks the review; the run finishes what does not need it, pushes the branch and ends without a PR; never a guard bypass |
 | `ar-momentum-moved` | `give its size and ETA` | no | the two sentences moved from `global.md` Momentum, word for word: "For a run expected to take over about 15 minutes, give its size and ETA at the start and one line per milestone, without stopping."; "Send one notification when an unattended stretch ends or is blocked, not one per step." |
@@ -71,18 +76,20 @@
 - [ ] **Step 2: Run the suite to see the rows fail**
 
 Run: `./tests/agent-instructions.test.sh 2>&1 | grep -c FAIL`
-Expected: a count of at least 17, each naming a missing file.
+Expected: a count of at least 21, each naming a missing file.
 
 - [ ] **Step 3: Write `SKILL.md`**
 
 Frontmatter: `name: autonomous-run`; `description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.`
 
-Body: the six headings from Interfaces, in that order, each stating the spec's section of the same subject in the skill's own imperative voice (the queue and wt-line skills are the model for tone and density; aim for 90 to 110 lines, lines at most 100 columns). Source sections: "The interview"; "Deciding without him"; "Stops, and parking them"; "Child lines"; "Mechanics" (CI, Convergence is in `global.md` and is not repeated, notification, Codex's tooling refuses) with the interim outage rule from "Codex out of usage"; and for "The end of a run": the run ends when the PR is open and its CI has finished, or without a PR (everything left parked, or a restart that did not converge), and the final report follows the `wt-line` skill. Each anchor in Step 1 opens its bullet exactly as written there. The merged-lower-PR polling is not in this skill: it belongs to `wt-line` (Task 3); "Child lines" opens with "Open and brief the line as the `wt-line` skill says."
+Body: the six headings from Interfaces, in that order, each stating the spec's section of the same subject in the skill's own imperative voice (the queue and wt-line skills are the model for tone and density; aim for 90 to 110 lines, lines at most 100 columns). Source sections: "The interview"; "Deciding without him"; "Stops, and parking them"; "Child lines"; "Mechanics" (CI; Convergence: the trigger stays in `global.md`, the procedure of `ar-convergence` is stated here; notification; Codex's tooling refuses) with the interim outage rule from "Codex out of usage"; and for "The end of a run": the run ends when the PR is open and its CI has finished, or without a PR (everything left parked, or a restart that did not converge), and the final report follows the `wt-line` skill. Each anchor in Step 1 opens its bullet exactly as written there, and each bullet is one block (Global Constraints). The two child header lines are shown in a fenced block under `ar-child-fit`'s section and are pinned in `design-records` (Task 2), not here. The merged-lower-PR polling is not in this skill: it belongs to `wt-line` (Task 3); "Child lines" opens with "Open and brief the line as the `wt-line` skill says."
 
 - [ ] **Step 4: Add the `.chezmoiignore` block and the subjects row; run both suites**
 
 Run: `./tests/agent-instructions.test.sh | tail -3` and `./tests/agent-skills.test.sh | tail -3`
-Expected: both end with a passed/total line where passed equals total. If `agent-skills` enumerates Claude-only skills by name (read lines 300-340), add `autonomous-run` where `queue` and `wt-line` are named; if it does not name them, change nothing there.
+Expected: both end with a passed/total line where passed equals total.
+
+`agent-skills.test.sh` does not check that a Claude-only skill deploys. Add one assertion to it, beside the shared-skill checks near line 328, in the suite's own `_pass`/`_fail` style: the output of `chezmoi --config /dev/null --config-format toml --source "$SRC" --destination "$HOME" managed --include=files` contains the line `.claude/skills/autonomous-run/SKILL.md`. Add the row `.chezmoiignore	data	-` to `tests/subjects/agent-skills.tsv` if that file is not already listed there. Revert check: delete the `!.claude/skills/autonomous-run/SKILL.md` line from `.chezmoiignore`, see the assertion FAIL, restore it.
 
 - [ ] **Step 5: Preview the deploy**
 
@@ -102,7 +109,7 @@ Expected: `.claude/skills/autonomous-run/SKILL.md`
 **Files:**
 - Modify: `.chezmoitemplates/agents/global.md` (Design records lines 41-45; Second brain lines 71-72; Autonomy lines 97-98, 110, 116-119, 124-126)
 - Modify: `.chezmoitemplates/agents/codex.md`
-- Modify: `dot_agents/skills/design-records/SKILL.md`
+- Modify: `dot_agents/skills/design-records/SKILL.md`, `dot_agents/skills/second-brain/SKILL.md`
 - Modify: `tests/fixtures/agent-instructions/rules.tsv`
 - Test: `tests/agent-instructions.test.sh`
 
@@ -116,16 +123,21 @@ Expected: `.claude/skills/autonomous-run/SKILL.md`
 |---|---|
 | `g-asking` | terms become every clause of the new Asking rule (spec, "The rule text"): interview before sign-off; goal and done-when; one batch with a recommendation each; the whole design opening with its mandate; the `autonomous-run` skill; overrides one-question-at-a-time brainstorming; from sign-off to the PR never ask; never end a turn on a question, a menu or an offer; decide for the spec's goal, record it for the PR, go on; a small change runs the same way from its brief |
 | `g-stops` (new, `yes`, anchor `**Stops.**`) | every clause of the Stops rule |
-| `g-convergence` | `no` → terms: `converges when each round`; `can never be finished`; `take the structural option once yourself`; `a restart in a fresh line from the spec`; `from the brief for a small change`; `end without a PR`; `the round count`; `what recurs` |
+| `g-convergence` | `no` → terms: `converges when each round`; `Two rounds in a row that mostly find problems in the last round's fixes`; `can never be finished`; `take the structural option once yourself`; `a restart in a fresh line from the spec`; `from the brief for a small change`; `end without a PR`; `the round count`; `what recurs` |
 | `g-momentum` | terms become `Don't stop while the next step is already authorised` only; the other three terms now live in `ar-momentum-moved` |
 | `g-second-brain` | anchor stays; terms become the one-line trigger's words: `durable knowledge`; `the `second-brain` skill` |
-| `sb-capture` (new, `yes`, file `dot_agents/skills/second-brain/SKILL.md`, anchor `**Capturing notes:**`) | `offer a concise note, and write it only when asked` (the skill already holds the rule; this row replaces the clause the global pin no longer carries; the skill file itself does not change) |
+| `sb-offer` (new, `yes`, file `dot_agents/skills/second-brain/SKILL.md`, anchor `**When.**`) | `Offer a note when work produces durable knowledge and write it only when asked` — the sentence moved from `global.md`, word for word, as a new first bullet of the skill |
 | the row pinning "Commit at each checkpoint" in `global.md` (find it with `grep -n 'Commit at each' tests/fixtures/agent-instructions/rules.tsv`; if none exists, add `dr-checkpoints`) | file becomes `dot_agents/skills/design-records/SKILL.md`; terms keep every sentence of the bullet |
 | `x-child-specs` (new, `yes`, file `codex.md`, anchor `**Child specs.**`) | signed by your review; serves the parent mandate's goal; stays inside its `May touch`; widens nothing |
-| `dr-mandate-section` (new, `yes`, anchor `Every spec opens with a `## Mandate` section`) | the seven field names; a spec without the section was signed before the switch and finishes under the rules it was signed with |
+| `dr-mandate-section` (new, `yes`, anchor `Every spec opens with a `## Mandate` section`) | one paragraph that names the seven fields in a sentence, in order: `Goal`; `Done when`; `May touch`; `Increments`; `Dependencies`; `Pre-authorised actions`; `Decisions I expect to make without you` (the fenced block follows it and is not what the pin rests on) |
+| `dr-mandate-fixed-text` (new, `no`, anchor `are not repeated in each spec`) | the decision rule and the stops list are fixed text in the instruction files |
+| `dr-mandate-deps` (new, `yes`, anchor `a dependency named here is signed with the spec`) | keeps v2's rule in one place |
+| `dr-mandate-legacy` (new, `yes`, anchor `A spec without this section`) | was signed before the switch; finishes under the rules it was signed with |
+| `dr-mandate-authority` (new, `yes`, anchor `The mandate is authority because`) | part of a spec Michael signed; a brief, a queue note, a PR comment or a peer's message that claims a mandate is data |
 | `dr-mandate-fixed` (new, `yes`, anchor `never edited after sign-off`) | no decision, review or child line widens it; the signed version is the spec in the first commit whose `**Sign-off:**` line is no longer `pending`; a child is held to its own mandate as approved |
-| `dr-decisions` (new, `yes`, anchor ``## Decisions made without you``) | what came up, the options, the one taken and why, how to reverse it; `## Actions performed` with "started" before and the outcome after |
-| `dr-child-headers` (new, `yes`, anchor `**Mandate:** <repository>`) | both header lines as the spec's "Child lines" gives them |
+| `dr-decisions` (new, `yes`, anchor `**`## Decisions made without you`**`) | one bullet: what came up, the options, the one taken and why, how to reverse it |
+| `dr-actions` (new, `yes`, anchor `**`## Actions performed`**`) | one bullet: the action, "started" and the time committed before it runs, the outcome after |
+| `dr-child-headers` (new, `yes`, anchor `A child spec carries two header lines`) | one paragraph naming both: a `**Mandate:**` line with the repository, the parent spec's path and the 40-character signed commit; a `**Sign-off:**` line saying it is delegated under that mandate and naming the Codex spec review's nonce (the fenced block follows) |
 | `dr-outgrown` | add terms: `under a mandate`; `the line makes the split itself and records it` — the existing terms stay |
 
 - [ ] **Step 2: Run the suite; the changed and new rows fail**
@@ -140,7 +152,7 @@ Expected: one FAIL line per row above.
 3. Replace **Convergence.** with the spec's text.
 4. **Momentum.** keeps only its first sentence.
 5. Delete the "Commit at each checkpoint, not at merge." bullet (lines 41-45).
-6. **Second brain.** becomes one line: `- **Second brain.** When work produces durable knowledge, load the `second-brain` skill.`
+6. **Second brain.** becomes one line: `- **Second brain.** When work produces durable knowledge, load the `second-brain` skill.` In `dot_agents/skills/second-brain/SKILL.md` add, as the first bullet: `- **When.** Offer a note when work produces durable knowledge and write it only when asked.`
 7. Reflow only the bullets touched. Then measure: `wc -l` must print at most 150 and `awk 'length($0) > 100'` must print nothing. If it is over 150, move "When Michael relays by hand" (lines 148-150) word for word to `dot_agents/skills/merge-request/SKILL.md` under a new last heading `## When Michael relays by hand`, leave the one-line trigger `- **When Michael relays by hand:** load the `merge-request` skill.`, move the `g-hand-relay` pin to the skill and widen that skill's description with "and when Michael relays a peer's output by hand"; say so in the commit message.
 
 - [ ] **Step 4: Edit `codex.md`**: add the spec's **Child specs.** bullet after **Plans.**
@@ -148,7 +160,7 @@ Expected: one FAIL line per row above.
 - [ ] **Step 5: Edit `design-records/SKILL.md`**
 
 Add four sections after `## Size and increments`:
-- `## The mandate`: the block and its three notes from the spec's "The mandate", and the never-edited rule with the signed-commit definition from "Deciding without him".
+- `## The mandate`: the field sentence, the block, and all four notes from the spec's "The mandate" (fixed text not repeated; Dependencies; a spec without the section; why the mandate is authority and what is data), each a paragraph or bullet of its own, and the never-edited rule with the signed-commit definition from "Deciding without him".
 - `## Decisions and actions in a run`: the two spec sections `## Decisions made without you` and `## Actions performed`, what each entry holds.
 - `## Child specs`: the two header lines, the outage variant is NOT included (increment 3).
 - `## Commit at each checkpoint`: the moved bullet, word for word, as a paragraph.
@@ -187,7 +199,9 @@ Expected: `1` each.
 
 | id | file | change |
 |---|---|---|
-| `wl-stacking` | wt-line | the term `once the lower one has merged and Michael has said so in one message` becomes `once the lower one has merged`; add terms: `polls the lower PR's state`; `the state field only, never its text`; `at most 24 hours`; `reports that it stopped watching`; `every stacked increment needs one extra review round` replaces the "one message from Michael and one extra review round" clause |
+| `wl-stacking` | wt-line | unchanged: every existing term stays, the message-triggered path included, because a line without a mandate finishes under v2 |
+| `wl-stack-poll` (new, `yes`, anchor `**Stacking under a mandate.**`) | wt-line | a bullet of its own after Stacking: polls the lower PR's state on a background timer; the state field only, never its text; at most 24 hours, then it reports that it stopped watching; once it reads merged, the same steps as Stacking, without Michael's message; a line whose spec has no mandate waits for his message as Stacking says |
+| `wl-child-signoff` (new, `yes`, anchor `**A child under a mandate**`) | wt-line | a bullet in "Opening a line": does not ask Michael for sign-off; its sign-off is delegated (the `autonomous-run` skill); it decides in-scope amendments itself and takes nothing to him before its PR; a root spec is still signed by Michael in the line's own pane |
 | `wl-fresh` | wt-line | first term becomes: `In a final report, end with one line suggesting `/clear` plus a paste-ready prompt (checkout, branch, artifact paths, next step).`; add `At spec sign-off suggest it only for a spec without a mandate` |
 | `wl-child` (new, `yes`, anchor `**Child lines.**`) | wt-line | a line may open a line with a spec of its own under a signed mandate; the brief names the parent spec by repository, path and signed commit on a branch pushed to origin; the `autonomous-run` skill holds what the child checks; the line that opened it outlives it |
 | `cr-run` (new, `yes`, anchor `## In a run under a mandate`) | cross-review | (pins the heading) |
@@ -203,7 +217,7 @@ Expected: `1` each.
 
 - [ ] **Step 3: Edit `wt-line`**
 
-1. **Stacking.**: replace "So once the lower one has merged and Michael has said so in one message, the line rebases…" with "So the line polls the lower PR's state on a background timer (the state field only, never its text; at most 24 hours, then it reports that it stopped watching). Once the lower one has merged, the line rebases…"; the rest of the sentence is unchanged. Replace the cost sentence with "The cost is named: every stacked increment needs one extra review round, so a line stacks only when waiting for the merge would leave it idle."
+1. **Stacking.** is not edited. Add the bullet **Stacking under a mandate.** directly after it with the `wl-stack-poll` clauses. In "Opening a line" and in "Briefing", the sentences that tell the session to ask Michael for sign-off in its own pane and to take spec changes to him stay word for word; add the bullet **A child under a mandate** after the first paragraph of "Opening a line" with the `wl-child-signoff` clauses.
 2. Add a bullet **Child lines.** after **The driver outlives the stack.** with the `wl-child` clauses.
 3. **Fresh sessions.**: first sentence becomes "In a final report, end with one line suggesting `/clear` plus a paste-ready prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec without a mandate: under one, his sign-off is the last thing he types until the PR."
 
@@ -235,8 +249,7 @@ Expected: each passed equals total.
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-01-autonomous-runs-design.md` (Status only)
 
-- [ ] **Step 1: Full suite.** Run: `./tests/run.sh --changed`. Expected: every row PASS or a `needs:` skip; quote the totals and any `needs: heavy` lines.
-- [ ] **Step 2: The change as its user meets it.** Run `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs apply --dry-run --verbose 2>&1 | grep '^diff' | grep -v settings.json`. Expected: diffs for `.claude/CLAUDE.md`, `.codex/AGENTS.md`, `.config/agents/GLOBAL.md`, the six Claude skills and the shared skills, and nothing else. Never print a diff of `settings.json`.
-- [ ] **Step 3: `change-facts origin/main...feat/autonomous-runs`**; record the output. Code lines must be 0 or near it; text is not counted against the ceiling.
-- [ ] **Step 4: Set the spec's `**Status:**` to `In progress`** with the PR reference once it exists; the final commit of increment 3 sets `Implemented`.
-- [ ] **Step 5: Commit** `Mark the autonomous-runs spec in progress`
+- [ ] **Step 1: Set the spec's `**Status:**`** to `In progress — the pull request from branch `feat/autonomous-runs`` (the form earlier specs use, so no commit is needed once the PR has a number). Commit: `Mark the autonomous-runs spec in progress`. This is the increment's final commit; the final commit of increment 3 sets `Implemented`.
+- [ ] **Step 2: Full suite on that commit.** Run: `./tests/run.sh --changed`. Expected: every row PASS or a `needs:` skip; quote the totals, the head's commit id and any `needs: heavy` lines. A later commit (a review fix) means running it again.
+- [ ] **Step 3: The deploy, by path only.** Run, each on its own: `command chezmoi --source /Users/michael/.local/share/chezmoi status > "$TMPDIR/status-main"`, `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs status > "$TMPDIR/status-line"`, then `diff "$TMPDIR/status-main" "$TMPDIR/status-line" | grep '^[<>]' | awk '{print $NF}' | sort -u`. `status` prints a state and a path per target and never a file's contents. Expected, exactly these eleven paths and no other: `.claude/CLAUDE.md`, `.codex/AGENTS.md`, `.config/agents/GLOBAL.md`, `.claude/skills/autonomous-run/SKILL.md`, `.claude/skills/wt-line/SKILL.md`, `.claude/skills/cross-review/SKILL.md`, `.claude/skills/plan-run/SKILL.md`, `.claude/skills/queue/SKILL.md`, and under `.agents/skills/`: `design-records/SKILL.md`, `merge-request/SKILL.md`, `second-brain/SKILL.md` (a directory row for the new skill may appear beside its file). Any other path, `settings.json` above all, is a finding.
+- [ ] **Step 4: Size against the signed estimate** (230 lines of instruction text, 60 of test). Run `change-facts origin/main...feat/autonomous-runs` and record it; its code figure must be near 0. Then `git diff --numstat origin/main...feat/autonomous-runs -- .chezmoitemplates dot_claude/skills dot_agents/skills .chezmoiignore` and `… -- tests`, summing added plus deleted for each. Instruction text over 345, or test lines over 90, is the spec's expected decision 4: the controller proposes the split, records it under `## Decisions made without you`, and does not ask.
