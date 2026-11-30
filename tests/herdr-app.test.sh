@@ -737,7 +737,7 @@ fi
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,rows-stubs}.js; do
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,rows-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -746,10 +746,10 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,rows-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,rows-stubs}.js $d/
   check "rows.js, phases.js and the usage mod import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js)"
-  for t in rows hidden; do
+  for t in rows hidden usage; do
     js_out=$($jsc -m $d/$t.test.js 2>&1); js_rc=$?
     print -r -- $js_out
     js_pass=$(print -r -- $js_out | grep -c '^  PASS:'); js_fail=$(print -r -- $js_out | grep -c '^  FAIL:')
@@ -757,7 +757,7 @@ if [[ -x $jsc ]]; then
     check "the $t test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   done
 else
-  skipped+=3; print -u2 -- "SKIP: no jsc here; the rows, phases and usage checks did not run"
+  skipped+=4; print -u2 -- "SKIP: no jsc here; the rows, phases and usage checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one

@@ -40,7 +40,13 @@ export const svg = (path) => builder("svg", [path]);
 export const spaces = () => [];
 export const panes = () => [];
 export const run = () => {};
-export const exec = async () => ({ code: 1, stdout: "", stderr: "" });
+// What exec answers and which machines Herdr lists, as a test sets them.
+let answer = async () => ({ code: 1, stdout: "", stderr: "" });
+export const exec = (...a) => answer(...a);
+export const setExec = (f) => { answer = f; };
+let listed = [{ name: null, layout: "ready" }];
+export const machines = () => listed;
+export const setMachines = (m) => { listed = m; };
 export const home = () => "/home";
 export const appHome = () => "/app";
 export const notify = () => {};
