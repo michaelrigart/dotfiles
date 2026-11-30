@@ -71,6 +71,7 @@ case "$1" in
       otherbox/t11) echo '{"address":"otherbox/t11","status":{"app":"claude-code","state":"working"}}' ;;
       otherbox/t12) echo '{"address":"otherbox/t12","status":{"app":"claude-code"}}' ;;
       otherbox/t13) echo '{"address":"otherbox/t13","status":{"app":"claude-code","state":"done"}}' ;;
+      otherbox/t14) echo '{"error":{"kind":"x"},"status":{"app":"claude-code","state":"idle"}}' ;;
       *) echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal \\\"${2#*/}\\\"\"}}"; exit 3 ;;
     esac ;;
   send) printf '%s' "$2" > "$STATE/sent-to"; printf '%s' "$3" > "$STATE/sent" ;;
@@ -120,6 +121,8 @@ check "a report exits 0" same $rc 0
 report_path=$(written_path)
 n=$(sent)
 check "the report's path carries the kind" matches $report_path "/[0-9]{8}-report-[a-z0-9]{8}\.md$"
+check "the report notification names a report" matches $n '^: line report '
+check "the report notification holds the path" contains $n " $report_path "
 check "the report notification has no return address" not contains $n "report to"
 check "the report notification is only letters, digits, spaces, / . and -" matches $n '^: [A-Za-z0-9 /.-]+$'
 cp $STATE/sent $world/report-notification
@@ -156,6 +159,7 @@ refuses_with "an agent waiting on its user" 1 "" otherbox/t10 brief msg
 refuses_with "an agent whose state is done" 1 "" otherbox/t13 brief msg
 refuses_with "an agent status without a state" 1 "" otherbox/t12 brief msg
 refuses_with "a recipient that is not listed" 1 "" otherbox/t9 brief msg
+refuses_with "an answer that carries an error and exits 0" 1 "" otherbox/t14 brief msg
 refuses_with "a recipient without a machine part" 0 "" t7 brief msg
 refuses_with "a recipient with an empty terminal" 0 "" otherbox/ brief msg
 refuses_with "a recipient with an empty machine" 0 "" /t7 brief msg
