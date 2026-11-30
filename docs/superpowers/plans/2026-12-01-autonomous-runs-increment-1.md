@@ -19,7 +19,7 @@
 - No mention of the `mandate` command, the stop-guard or the `[no Codex review]` title marker: those are increments 2 and 3. Where the spec says "until increment 3 merges", write the interim rule (a Codex outage parks PR creation).
 - Superpowers is not edited. No guard, hook, setting, script or deny rule changes.
 - `rules.tsv` rows: six tab-separated fields `id`, `file`, `anchor`, `safety` (`yes`/`no`), `terms` (`;`-separated, `\;` for a literal semicolon), `note`. A `yes` row's terms keep every clause of the rule; a `no` row's keep its shortest identifying phrases. Terms must match the text after whitespace is collapsed.
-- **A pin sees one block.** The checker looks for every term of a row inside the single block that holds its anchor: a bullet with its continuation lines (a nested bullet is a block of its own), a paragraph, a heading, or a table row. So every rule below is written as ONE bullet or ONE paragraph, with a list inside it written as a sentence with semicolons, never as nested bullets; and a fenced block is never what a pin rests on: the sentence above it names what the pin needs. If a row's terms cannot sit in one block, split the row, one per block, ids suffixed `-a`, `-b`.
+- **A pin sees one block.** The checker looks for every term of a row inside the single block that holds its anchor: a bullet with its continuation lines (a nested bullet is a block of its own), a paragraph, a heading, or a table row. So every rule below is written as ONE bullet or ONE paragraph, with a list inside it written as a sentence with semicolons, never as nested bullets; and a fenced example is pinned only where a row says so: the checker reads a `- ` bullet inside a fence as a block of its own and consecutive non-bullet lines inside a fence as one paragraph, so a template may be pinned bullet by bullet (the mandate's seven fields) or as one paragraph (the two PR fields). An anchor must occur in exactly one block of its file: never repeat a template's opening words in the prose around it. If a row's terms cannot sit in one block, split the row, one per block, ids suffixed `-a`, `-b`.
 - **Terms are case-sensitive substrings** (`awk index`) of the block after whitespace collapses. Copy each term from the sentence as it is written, capitals and punctuation included; an existing term that stays must still be found, so an existing pinned sentence is never edited in the middle: what is new follows it as a sentence of its own.
 - Execute suites directly (`./tests/agent-instructions.test.sh`), never with an interpreter prefix. Each new pin passes the revert check: remove the clause, see the row fail, restore it.
 - Commits: imperative mood, no attribution, one per task. Check `git branch --show-current` reads `feat/autonomous-runs` before each.
@@ -145,7 +145,7 @@ Expected: `.claude/skills/autonomous-run/SKILL.md`
 - [ ] **Step 2: Run the suite; the changed and new rows fail**
 
 Run: `./tests/agent-instructions.test.sh | grep FAIL`
-Expected: one FAIL line per row above.
+Expected: a FAIL line for each new row and for each changed row that gains a clause the tree does not hold yet (`g-asking`, `g-convergence`, `dr-outgrown`, the moved checkpoint row). `g-momentum` and `g-second-brain` only lose terms, so they pass before and after; their retained clause is proven by the revert check in Step 8, which also covers them.
 
 - [ ] **Step 3: Edit `global.md`**
 
@@ -179,7 +179,7 @@ Expected: passed equals total, including "global.md is at most 150 lines".
 Run: `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs cat ~/.claude/CLAUDE.md | grep -c 'Stops\.'` and the same for `~/.codex/AGENTS.md` with `Child specs`
 Expected: `1` each.
 
-- [ ] **Step 8: Revert check** on `g-stops` and `dr-mandate-fixed`.
+- [ ] **Step 8: Revert check** on `g-stops`, `dr-mandate-fixed`, `g-momentum` and `g-second-brain`.
 
 - [ ] **Step 9: Commit** `Add the interview, stops and mandate rules`
 
@@ -213,7 +213,8 @@ Expected: `1` each.
 | `pr-change-facts` | plan-run | existing terms stay; add `Under a mandate the controller makes the split itself and records it` |
 | `pr-triage` | plan-run | both existing terms stay unedited; add the term `Under a mandate it is a decision made without him` |
 | `q-parked` (new, `yes`, anchor `**A parked step.**`) | queue | a note of its own in state `waiting-on-michael`; the exact command, why it is needed, what waits on it, the pane; no secret, a credential by reference only; the line does not wait for it |
-| `mr-run-fields` (new, `yes`, anchor `**Decisions made without you:**`) | merge-request | both fields directly under the merge-state block; each decision and parked step also a `--check`; a stacked PR keeps `--hold` and the checks are passed all the same; a parked command holds no secret |
+| `mr-run-fields` (new, `yes`, anchor `**In a run under a mandate,**`) | merge-request | the instruction bullet, which names the fields only as "the two fields below": directly under the merge-state block; each decision and each parked step is also passed as a `--check`; a stacked PR keeps `--hold` and the checks are passed all the same; a parked command holds no secret |
+| `mr-run-template` (new, `yes`, anchor `**Decisions made without you:** none`) | merge-request | the fenced two-field template, one paragraph: `the decision, the option taken, how to reverse it`; `**Parked for you:** none`; `the exact command, why, what waits on it` |
 
 - [ ] **Step 2: Run the suite; the rows fail.** Run: `./tests/agent-instructions.test.sh | grep FAIL`
 
@@ -231,7 +232,7 @@ Do not touch the block from "Escalate to Michael when" to "That list is exhausti
 
 - [ ] **Step 6: Edit `queue`**: add the **A parked step.** bullet after **What a line does.**
 
-- [ ] **Step 7: Edit `merge-request`**: in "The merge state", after the bullet **`hold`**, add a bullet opening `**Decisions made without you:**` that shows the two-field block from the spec's "The PR" and states the `--check`, `--hold` and no-secret clauses. Do not change the description's trigger list beyond what Task 2 Step 3.7 may have added.
+- [ ] **Step 7: Edit `merge-request`**: in "The merge state", after the bullet **`hold`**, add a bullet opening `**In a run under a mandate,**` that states the `mr-run-fields` clauses and refers to "the two fields below" without spelling their names, followed by the fenced two-field block copied from the spec's "The PR". Do not change the description's trigger list beyond what Task 2 Step 3.7 may have added.
 
 - [ ] **Step 8: Run the three suites**
 
@@ -251,10 +252,10 @@ Expected: each passed equals total.
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-01-autonomous-runs-design.md` (Status; a decision, if Step 1 makes one)
 
-- [ ] **Step 1: Size against the signed estimate, before the final commit** (230 lines of instruction text, 60 of test). Run `change-facts origin/main...feat/autonomous-runs` and record it; its code figure must be near 0. Then `git diff --numstat origin/main...feat/autonomous-runs -- .chezmoitemplates dot_claude/skills dot_agents/skills .chezmoiignore` and the same with `-- tests`, summing added plus deleted for each. If instruction text is over 345 or test lines over 90, that is the spec's expected decision 4, and the controller carries it out now, without asking: it moves Task 3's commit to a further increment (revert it on this branch; the further increment is a line of its own, opened after this one's PR), writes the decision under `## Decisions made without you` in the spec with how to reverse it, commits, and sends the amended spec to a `spec` checkpoint review before going on. Within the limits, nothing is written.
+- [ ] **Step 1: Size against the signed estimate, before the final commit** (230 lines of instruction text, 60 of test). Run `change-facts origin/main...feat/autonomous-runs` and record it; its code figure must be near 0. Then `git diff --numstat origin/main...feat/autonomous-runs -- .chezmoitemplates dot_claude/skills dot_agents/skills .chezmoiignore` and the same with `-- tests`, summing added plus deleted for each, and record both sums. Instruction text over 345 or test lines over 90 stops this plan here: the rest of Task 4 does not run. That is the spec's expected decision 4, a spec change the controller designs then (which rules can land ahead of the switch without binding anything, so that the activation in `global.md` and every skill it relies on still merge together), writes under `## Decisions made without you`, has reviewed at a `spec` checkpoint, and follows with an amended plan that Codex reviews. This plan does not pre-design that split.
 - [ ] **Step 2: Set the spec's `**Status:**`** to `In progress — the pull request from branch `feat/autonomous-runs`` (the form earlier specs use, so no commit is needed once the PR has a number). Commit: `Mark the autonomous-runs spec in progress`. This is the increment's final commit; the final commit of increment 3 sets `Implemented`.
 - [ ] **Step 3: Full suite on that commit.** Run: `./tests/run.sh --changed`. Expected: every row PASS or a `needs:` skip; quote the totals, the head's commit id and any `needs: heavy` lines. A later commit (a review fix) means running it again.
-- [ ] **Step 4: What the merge changes, by path.** Run `git diff --name-only origin/main...feat/autonomous-runs | sort`. Expected, exactly this list and no other path (with Task 2's fallback taken, nothing is added: `merge-request` is already on it):
+- [ ] **Step 4: What the merge changes, by path.** Run `git diff --name-only origin/main...feat/autonomous-runs | sort`. Expected, exactly this list and no other path (with Task 2's fallback taken, nothing is added: `merge-request` is already on it; this step is reached only when Step 1 found the size within its limits):
 
   ```
   .chezmoiignore
