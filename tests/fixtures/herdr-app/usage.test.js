@@ -104,3 +104,8 @@ listed("hercules");
 world = { local: { claude: "nx 42% 5h\n", codex: "\n" }, hercules: { claude: "viu 17% wk\n" }, hostname: { code: 1, stdout: "", stderr: "" } };
 s = await start();
 is("without a name for this computer its figure still shows", shown(s.u), "nx 42% 5h · hercules viu 17% wk");
+
+listed("constructor");
+world = { local: { claude: "nx 42% 5h\n", codex: "\n" }, constructor: { claude: "hang" } };
+s = await start();
+is("a machine named like an object's own member is a machine like any other", shown(s.u), "fenrir nx 42% 5h · constructor —");

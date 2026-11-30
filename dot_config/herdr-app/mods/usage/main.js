@@ -33,7 +33,7 @@ export default class Usage extends View {
     this.host = ""; // this computer's name, as the other machines' names label theirs
     this.claude = "";
     this.codex = "";
-    this.remote = {}; // machine name -> its Claude segment, a dash until it answers
+    this.remote = new Map(); // machine name -> its Claude segment, a dash until it answers
     this.at = 0;
     cx.timer.every(TICK, (cx) => this.tick(cx));
     this.tick(cx);
@@ -48,7 +48,7 @@ export default class Usage extends View {
 
   refresh(cx) {
     const names = machines().map((m) => m.name).filter((name) => name !== null);
-    const remote = Object.fromEntries(names.map((name) => [name, this.remote[name] ?? DASH]));
+    const remote = new Map(names.map((name) => [name, this.remote.get(name) ?? DASH]));
     this.remote = remote;
     cx.spawn(async (cx) => {
       // Each answer shows when it arrives: a machine that is slow or away holds nothing back.
@@ -59,7 +59,7 @@ export default class Usage extends View {
         show(usage("claude", null), (text) => { if (text !== null) this.claude = text || DASH; }),
         show(usage("codex", null), (text) => { if (text !== null) this.codex = text; }),
         // Another machine that does not answer shows a dash: it may be away for hours.
-        ...names.map((name) => show(usage("claude", name), (text) => { remote[name] = text || DASH; })),
+        ...names.map((name) => show(usage("claude", name), (text) => { remote.set(name, text || DASH); })),
       ]);
     });
   }
@@ -68,7 +68,7 @@ export default class Usage extends View {
     const t = theme();
     const text = [
       this.claude && [this.host, this.claude].filter(Boolean).join(" "),
-      ...Object.entries(this.remote).map(([name, claude]) => claude && `${name} ${claude}`),
+      ...[...this.remote].map(([name, claude]) => `${name} ${claude}`),
       this.codex,
     ].filter(Boolean).join(" · ");
     return h_flex().size_full().px(14).items_center().justify_end()
