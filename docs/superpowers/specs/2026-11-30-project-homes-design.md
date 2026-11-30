@@ -77,6 +77,8 @@ without stepping in, and one easy place to change that choice when a project mov
     hercules: the file landed under `~/.local/state/wt-messages/`, and Claude read and followed
     it. Herdr shows an agent the notification wrapped as `<hc from="fenrir/<terminal>">…</hc>`;
     a plain shell receives the bare line.
+  - `--env WT_DELEGATED=1` does reach the remote `zsh -ic` (measured with a remote `print` of the
+    variable), so the disagreement refusal works across machines.
 
 ## Approaches
 
@@ -108,7 +110,10 @@ without stepping in, and one easy place to change that choice when a project mov
 `dot_config/code/private_config.json.tmpl` reads the note `op://Private/Project homes/notes`,
 parses it as JSON and writes it back pretty-printed, mode 600. The template fails the apply when
 the note is not one JSON object with exactly this shape: `default_machine` a string, `projects`
-an object whose values are all strings, and every machine named in `.known_hostnames`. A typing mistake therefore stops at the apply that
+an object whose values are all strings, and every machine named in `.known_hostnames`. Every key
+of `projects` must be `<name>` or `<Org>/<repo>`: one or two non-empty segments separated by one
+`/`, with no leading `/`, `~` or `.`; a path, a trailing slash or an empty key fails the render and
+the message names the key. A typing mistake therefore stops at the apply that
 follows the edit and never reaches `wt`. `op-edit ~/.config/code/config.json` finds the note
 through the existing `op://…/notes` scan.
 
@@ -172,8 +177,17 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 - On success it prints one line with the home machine, the checkout path and the address of the
   new Claude terminal (`<home>/<terminal>`), which a driver needs for the brief.
 - A non-zero exit, a timeout or a missing remote checkout is reported with the remote output and
-  returns 1. After a timeout the checkout may exist unprepared on the home machine; the message
-  gives the existing recovery, `wt-prepare <branch>` run there.
+  returns 1. Only a timeout (`hc exec` exit 124) may leave the checkout unprepared on the home
+  machine, and only then does the message give the existing recovery, `wt-prepare <branch>` run
+  there; any other status is reported as a failed hand-over with that status, and nothing more.
+- A `hc machine ls` that exits non-zero or prints no JSON is refused as `hc machine ls failed`,
+  followed by hc's own output (standard error included) and `nothing was created.`; only a
+  successful listing that lacks the home, or lists it in another state, is refused as not listed as
+  connected.
+- After the remote call returns, the caller reads `herdr-app ls` up to ten times, one second apart,
+  until the new space is listed with a Claude terminal (`dev` needs only the space); if the space is
+  listed without one it is used and `wt` says there is no Claude terminal in it, and if it never
+  appears `wt` says its space is not in `herdr-app ls`.
 - `hc`, `herdr-app` and `jq` are called by pinned paths (`$HOME/.local/bin/hc`,
   `$HOME/.local/bin/herdr-app`, `/usr/bin/jq`), with no environment override: `wt` runs outside
   the sandbox, and a repository's environment must not choose what it executes. The suites run
@@ -290,8 +304,7 @@ Rows in `.scripts/machine-checklist.tsv`, each with a verify:
   machine has (the hand-over happens, the old checkout is untouched, the notice names it), a symlinked `~/Code`, the notice held by `wt-prompt`, a missing remote path and a branch mismatch for `dev`
   exiting 1 without the picker, and the hand-over's exact argv against a fake `hc`, a remote
   directory with an empty `.git` inside an enclosing repository exiting 1 and a primary checkout
-  whose `.git` is a file accepted, including a branch
-  name with shell metacharacters. `dev` (and `dev-topology`'s subject map) likewise.
+  whose `.git` is a file refused, and a branch name with shell metacharacters handed over intact. `dev` (and `dev-topology`'s subject map) likewise.
 - `wt-message`, against a fake `hc`: the file lands under the unique path; the notification
   starts with `:` and carries the kind, that path and, for a brief, the return address (its
   wording is not pinned); a second message gets another id; a missing or malformed
@@ -304,7 +317,7 @@ Rows in `.scripts/machine-checklist.tsv`, each with a verify:
   space is made.
 - A suite for the hook: home copy silent, other copy warns and names the home, broken file warns.
 - `claude-settings` for the hook entry; `agent-instructions` if the skill is pinned there.
-- The template: rendered against a stub note in a suite, good and bad JSON, unknown machine.
+- The template: rendered against a stub note in a suite, good and bad JSON, unknown machine, a mistyped key.
 - Acceptance, live: from fenrir, `wt` in the probe repository opens on hercules and prints the
   terminal; from hercules, a repository whose home is fenrir opens on fenrir; with the peer
   disconnected, the refusal. Fixtures use invented names only.

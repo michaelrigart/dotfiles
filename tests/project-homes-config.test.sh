@@ -78,6 +78,22 @@ refuses "default_machine not a known machine" '{"default_machine":"otherbox","pr
 refuses "an entry naming an unknown machine" '{"default_machine":"alpha","projects":{"Org/repo":"otherbox"}}'
 refuses "default_machine not a string" '{"default_machine":1,"projects":{}}'
 
+echo "C2. a project key must be <name> or <Org>/<repo>"
+renders "Org/repo is a key" '{"default_machine":"alpha","projects":{"Org/repo":"beta"}}'
+renders "a single segment is a key" '{"default_machine":"alpha","projects":{"repo":"beta"}}'
+renders "a repository named like a dotfolder is a key" '{"default_machine":"alpha","projects":{"Org/.github":"beta"}}'
+refuses "a path under ~" '{"default_machine":"alpha","projects":{"~/Code/Org/repo":"beta"}}'
+refuses "an absolute path" '{"default_machine":"alpha","projects":{"/Users/x/Code/Org/repo":"beta"}}'
+refuses "a trailing slash" '{"default_machine":"alpha","projects":{"Org/repo/":"beta"}}'
+refuses "a single segment with a trailing slash" '{"default_machine":"alpha","projects":{"repo/":"beta"}}'
+refuses "three segments" '{"default_machine":"alpha","projects":{"Code/Org/repo":"beta"}}'
+refuses "an empty second segment" '{"default_machine":"alpha","projects":{"Org//repo":"beta"}}'
+refuses "an empty key" '{"default_machine":"alpha","projects":{"":"beta"}}'
+refuses "a key starting with a dot" '{"default_machine":"alpha","projects":{"./Org/repo":"beta"}}'
+refuses "one bad key among good ones" '{"default_machine":"alpha","projects":{"Org/repo":"beta","~/Code/Org/other":"alpha"}}'
+render '{"default_machine":"alpha","projects":{"~/Code/Org/repo":"beta"}}'
+if grep -q '~/Code/Org/repo' "$T/render.err"; then _pass "the refusal names the key"; else _fail "the refusal names the key" "$(head -c 200 "$T/render.err")"; fi
+
 echo "D. the widened verifies"
 row_verify() { awk -F'\t' -v id="$1" '$1 == id { print $5 }' "$LIST"; }
 mkdir -p "$T/home" "$T/bin" "$T/resp"

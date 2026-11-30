@@ -1510,6 +1510,7 @@ cat > "$LHOME/.local/bin/hc" <<'S'
 { for a in "$@"; do printf '%s\n' "$a"; done; echo; } >> "$CLOG"
 if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
   listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
+  [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
   printf '%s' "${MOCK_HC_MACHINES:-$listing}"
   exit "${MOCK_HC_LS_RC:-0}"
 fi
@@ -1534,11 +1535,19 @@ cat > "$LHOME/.local/bin/herdr-app" <<'S'
 #!/bin/bash
 printf '%s\n' "$*" >> "$ALOG"
 if [ "${1:-}" = ls ]; then
-  if [ -n "${MOCK_APP_LS:-}" ]; then printf '%s' "$MOCK_APP_LS"; else printf '{"spaces":[]}'; fi
+  n="$(grep -cx ls "$ALOG")"
+  if [ -n "${MOCK_APP_LS_FROM:-}" ] && [ "$n" -lt "$MOCK_APP_LS_FROM" ]; then printf '{"spaces":[]}'
+  elif [ -n "${MOCK_APP_LS:-}" ]; then printf '%s' "$MOCK_APP_LS"; else printf '{"spaces":[]}'; fi
 fi
 exit 0
 S
 chmod +x "$LHOME/.local/bin/hc" "$LHOME/.local/bin/herdr-app"
+# a sleep that returns at once and is logged: the wait for the new space is counted, never served
+LSLEEP="$LROOT/sleepbin"; export SLOG="$LROOT/sleep.log"
+mkdir -p "$LSLEEP"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SLOG"\n' > "$LSLEEP/sleep"
+chmod +x "$LSLEEP/sleep"
+: > "$SLOG"
 ln -s "$FUNCS" "$RH/.config/zsh/functions"
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$RH/.config/code/config.json"
 export LAYOUT_ARG="$LROOT/layout.arg" OS_ARG="$LROOT/os.arg" FZFLOG="$LROOT/fzf.log"
@@ -1550,8 +1559,8 @@ RR1=$(mkrepo "$RH/Code/Org/repo")
 
 # run_l <dev args...> — dev as the app would run it, HOME the local home
 run_l() {
-  : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"
-  OUT="$(HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
+  : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
+  OUT="$(PATH="$LSLEEP:$PATH" HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
 }
 lhomes() { print -r -- "$1" > "$LHOME/.config/code/config.json" }
 l_entry() { lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
@@ -1564,7 +1573,7 @@ l_expect() {   # <script> <arg>... — the two call records a hand-over leaves i
 l_app() {   # <rel> — a local space and an otherbox space at <rel>
   export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$RH/Code/$1\",\"active\":false,\"tabs\":[]}]}"
 }
-unset MOCK_APP_LS MOCK_HC_MACHINES MOCK_HC_LS_RC WT_DELEGATED
+unset MOCK_APP_LS MOCK_APP_LS_FROM MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR WT_DELEGATED
 [[ -n "$AADEV" ]] && _pass "L0 the dev remote script exists" || _fail "L0 the dev remote script exists"
 
 run_l Org/repo
@@ -1667,6 +1676,41 @@ eq "$(<$OS_ARG)" "" "L11 ... nothing opened"
 WT_DELEGATED=1 run_l Org/repo
 rc_is 1 "L12 WT_DELEGATED: dev refuses"
 has "chezmoi apply" "L12 ... telling to apply on both machines"
+
+# hc failing is not the home being absent
+MOCK_HC_LS_RC=1 MOCK_HC_LS_ERR='hc: cannot reach the local daemon' run_l Org/repo
+rc_is 1 "L13 hc machine ls fails: dev refuses"
+has "hc machine ls failed" "L13 ... as a failure of hc machine ls"
+hasnt "does not list" "L13 ... not as a machine that is not listed"
+has "hc: cannot reach the local daemon" "L13 ... with hc's own stderr"
+[[ "${OUT##*$'\n'}" == *"nothing was created." ]] && _pass "L13 ... ending nothing was created." || _fail "L13 ... ending nothing was created."
+eq "$(<$OS_ARG)" "" "L13 ... nothing opened"
+l_entry
+MOCK_HC_MACHINES='{"machines":[]}' run_l Org/repo
+has "does not list otherbox as connected" "L13 a listing without the home: it is not listed as connected"
+hasnt "machine ls failed" "L13 ... and hc did not fail"
+
+# the new space may reach this machine's app a moment late
+l_app Org/repo
+MOCK_APP_LS_FROM=3 run_l Org/repo
+rc_is 0 "L14 a space listed from the third listing: dev hands over"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L14 ... and selects it" || _fail "L14 ... and selects it"
+eq "$(grep -cx ls "$ALOG")" "3" "L14 ... after exactly three listings"
+eq "$(<$SLOG)" "1
+1" "L14 ... with a one-second wait between them"
+run_l Org/repo
+eq "$(grep -cx ls "$ALOG")" "1" "L14 a space that is already listed is read once"
+eq "$(<$SLOG)" "" "L14 ... without waiting"
+unset MOCK_APP_LS
+run_l Org/repo
+rc_is 0 "L14 a space that never appears: dev still succeeds"
+eq "$(grep -cx ls "$ALOG")" "10" "L14 ... after exactly ten listings"
+eq "$(wc -l < "$SLOG" | tr -d ' ')" "9" "L14 ... with nine waits between them"
+[[ "$(<$ALOG)" == *space.select* ]] && _fail "L14 ... and nothing is selected" || _pass "L14 ... and nothing is selected"
+l_app Org/repo
+run_l --no-focus Org/repo
+eq "$(grep -cx ls "$ALOG")" "0" "L14 --no-focus never looks for the space"
+eq "$(<$SLOG)" "" "L14 --no-focus never waits"
 
 rm -rf "$LROOT"
 

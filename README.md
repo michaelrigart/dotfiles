@@ -148,25 +148,44 @@ dotfiles-run machine-check --todo
 `~/.config/code/config.json` says which Mac each project under `~/Code` lives on; `wt` and `dev`
 open the line or space there, from either Mac. Its only source is the 1Password note `Project
 homes`. Stop at the first step that fails or prints an error; nothing below is safe to skip, and
-no line is opened between the two steps. Design:
+no line is opened between the two applies. Design:
 `docs/superpowers/specs/2026-11-30-project-homes-design.md`.
 
-1. On the Mac that loses the project, edit the note. `op-edit` saves it and applies the file at
-   once on this Mac. A note of the wrong shape fails that apply and leaves the old file in place:
-   run the command again and fix the note.
+1. On the Mac that loses the project, bring the checkout up to date. `op-edit` applies through the
+   `chezmoi` wrapper, which refuses unless `~/.local/share/chezmoi` is a clean `main` equal to
+   origin's.
+
+   ```bash
+   git -C ~/.local/share/chezmoi pull --ff-only
+   ```
+
+2. On the same Mac, edit the note. `op-edit` saves the note first, then applies the file. A note of
+   the wrong shape fails that apply and leaves the old file in place: run the command again and fix
+   the note. If it reports that the apply did not run, the note is already changed, so run
+   `chezmoi apply` on this Mac before anything on the other one.
 
    ```bash
    op-edit ~/.config/code/config.json
    ```
 
-2. On the other Mac, apply.
+3. On the other Mac, bring the checkout up to date.
+
+   ```bash
+   git -C ~/.local/share/chezmoi pull --ff-only
+   ```
+
+4. On the other Mac, apply.
 
    ```bash
    chezmoi apply
    ```
 
-Moving the project's content is yours: `git pull` in the new home's copy. The old copy stays where
-it is. An edit that moves projects in both directions is the same two steps, from either Mac.
+Between the two applies `wt` and `dev` refuse for that project on both Macs, and the refusal names
+the disagreement.
+
+Moving the project's content is yours: `git pull` in the new home's copy. If the project has no copy
+on its new home yet, clone it there first, or every hand-over fails. The old copy stays where it
+is. An edit that moves projects in both directions is the same steps, from either Mac.
 
 ---
 
