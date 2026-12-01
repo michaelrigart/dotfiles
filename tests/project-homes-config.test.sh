@@ -94,6 +94,9 @@ refuses "three segments" '{"default_machine":"alpha","projects":{"Code/Org/repo"
 refuses "an empty second segment" '{"default_machine":"alpha","projects":{"Org//repo":"beta"}}'
 refuses "an empty key" '{"default_machine":"alpha","projects":{"":"beta"}}'
 refuses "a key starting with a dot" '{"default_machine":"alpha","projects":{"./Org/repo":"beta"}}'
+refuses "a repository named .." '{"default_machine":"alpha","projects":{"Org/..":"beta"}}'
+refuses "a repository named ." '{"default_machine":"alpha","projects":{"Org/.":"beta"}}'
+renders "a repository named ..." '{"default_machine":"alpha","projects":{"Org/...":"beta"}}'
 refuses "one bad key among good ones" '{"default_machine":"alpha","projects":{"Org/repo":"beta","~/Code/Org/other":"alpha"}}'
 render '{"default_machine":"alpha","projects":{"~/Code/Org/repo":"beta"}}'
 if grep -q '~/Code/Org/repo' "$T/render.err"; then _pass "the refusal names the key"; else _fail "the refusal names the key" "$(head -c 200 "$T/render.err")"; fi

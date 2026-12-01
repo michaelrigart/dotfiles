@@ -12,8 +12,8 @@
 {{-   fail "Project homes note: projects must be an object" -}}
 {{- end -}}
 {{- range $project, $machine := $c.projects -}}
-{{-   if not (regexMatch "^[^/~.][^/]*(/[^/]+)?$" $project) -}}
-{{-     fail (printf "Project homes note: the key %q must be <name> or <Org>/<repo>, with no leading / ~ or ., no trailing / and no more than two segments" $project) -}}
+{{-   if not (regexMatch "^[^/~.][^/]*(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))?$" $project) -}}
+{{-     fail (printf "Project homes note: the key %q must be <name> or <Org>/<repo>, with no leading / ~ or ., no trailing /, no . or .. as the repository and no more than two segments" $project) -}}
 {{-   end -}}
 {{-   if or (ne (kindOf $machine) "string") (not (has $machine $.known_hostnames)) -}}
 {{-     fail (printf "Project homes note: %s must name one of %s" $project (join ", " $.known_hostnames)) -}}

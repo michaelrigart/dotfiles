@@ -5097,6 +5097,11 @@ arun "$OTHER" wt feature/a
 rc_is 1 "AA7 a broken entry of one project also stops another project that has none"
 has "code-home:" "AA7 ... with a code-home line"
 absent "$HOME/Code/Org/other-feature-a" "AA7 ... and it is not opened on the default machine"
+homes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo/\":\"otherbox\"}}"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 a key no checkout can have (a trailing slash): the file is broken, never the default machine"
+has "code-home:" "AA7 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA7 ... and nothing is opened here"
 
 # AA8 a call that was itself handed over means the two machines disagree
 aa_setup
@@ -5431,6 +5436,13 @@ has "is not the primary checkout git resolves here" "AA23 ... with the remote sc
 has "Code/Org/other" "AA23 ... naming the project the link leads to"
 absent "$MOCK_REMOTE_HOME/Code/Org/other-feature-a" "AA23 ... no checkout beside that project"
 eq "$(git -C "$MOCK_REMOTE_HOME/Code/Org/other" branch --list feature/a)" "" "AA23 ... and no branch in it"
+mkdir -p "$ROOTTMP/evil"
+print -r -- "#!/bin/sh" > "$ROOTTMP/evil/git"; print -r -- "touch '$ROOTTMP/evil-ran'; exit 1" >> "$ROOTTMP/evil/git"
+cp "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"; chmod +x "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"
+OUT="$(cd "$MOCK_REMOTE_HOME/Code/Org/repo" && HOME="$MOCK_REMOTE_HOME" PATH="$ROOTTMP/evil:$PATH" /bin/zsh -ic "$AAWT" wt Org/repo feature/a 2>&1)"; RC=$?
+rc_is 1 "AA23 the remote script with a hostile git and env first on PATH: still refused"
+has "Code/Org/other" "AA23 ... by its own check, which asked git on the fixed PATH"
+absent "$ROOTTMP/evil-ran" "AA23 ... and neither hostile tool ran"
 
 export HOME="$REAL_HOME"
 print -r -- ""

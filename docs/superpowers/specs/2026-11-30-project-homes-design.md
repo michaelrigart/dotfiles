@@ -130,7 +130,8 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
   prints an error and the caller stops.
 - Otherwise the whole document is checked first, in one `jq` expression: `default_machine` a
   string, `projects` an object, every value a string, every machine name of the form
-  `[a-z0-9][a-z0-9-]*`. A file that fails this, or cannot be parsed, is an error: the helper
+  `[a-z0-9][a-z0-9-]*`, every key `<name>` or `<Org>/<repo>` as the template requires (pre-merge
+  review, round 5: a key no checkout can have must not fall through to the default). A file that fails this, or cannot be parsed, is an error: the helper
   prints it and the caller stops. A broken entry for one project therefore never falls back to
   the default for that project, or for any other.
 - The home is the project's entry when the key is present, else `default_machine`.

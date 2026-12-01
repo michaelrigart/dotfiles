@@ -275,10 +275,11 @@ _code_home() {
   home="$(/usr/bin/jq -er --arg k "$key" '
     if type == "object" and (.default_machine | type == "string") and (.projects | type == "object")
        and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
+       and (.projects | keys | all(test("\\A[^/~.][^/]*(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))?\\z")))
     then (if .projects | has($k) then .projects[$k] else .default_machine end)
     else error("shape") end
   ' "$file" 2>/dev/null)" && [[ -n "$home" && "$home" != *$'\n'* ]] || {
-    print -ru2 -- "code-home: $file is broken: it must be {\"default_machine\": <name>, \"projects\": {\"Org/repo\": <name>}} with every name of lowercase letters, digits and dashes. Fix the 1Password note Project homes, then run chezmoi apply."
+    print -ru2 -- "code-home: $file is broken: it must be {\"default_machine\": <name>, \"projects\": {\"Org/repo\": <name>}} with every key <name> or <Org>/<repo> and every name of lowercase letters, digits and dashes. Fix the 1Password note Project homes, then run chezmoi apply."
     return 2
   }
   this="$(/bin/hostname -s 2>/dev/null)"
@@ -301,8 +302,8 @@ _code_home() {
 _code_script() {
   emulate -L zsh
   case "$1" in
-    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
-    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_wt_git -C "$p" symbolic-ref --quiet --short HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${b:-a detached HEAD} on this computer, not $4."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on $b on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
+    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet --short HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${b:-a detached HEAD} on this computer, not $4."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on $b on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
     *) return 1 ;;
   esac
 }

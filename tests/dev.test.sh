@@ -1754,6 +1754,13 @@ has "dev:" "L17 ... with a dev line"
 l_script Org/alias Org/other primary
 rc_is 1 "L17 the same link under the key of the project it leads to: exit 1"
 eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
+mkdir -p "$LROOT/revil"
+print -r -- "#!/bin/sh" > "$LROOT/revil/git"; print -r -- "touch '$LROOT/revil-ran'; exit 1" >> "$LROOT/revil/git"
+cp "$LROOT/revil/git" "$LROOT/revil/env"; chmod +x "$LROOT/revil/git" "$LROOT/revil/env"
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo Org/other primary 2>&1)"; RC=$?
+rc_is 1 "L17 the remote script with a hostile git and env first on PATH: the wrong key is still refused"
+has "$RR1" "L17 ... naming the repository git resolved on the fixed PATH"
+[[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and neither hostile tool ran" || _pass "L17 ... and neither hostile tool ran"
 
 # dev . asks git for the checkout on the fixed PATH: a git or env the repository puts first never runs
 mkdir -p "$LROOT/evil"
