@@ -165,7 +165,8 @@ parent's goal.
   branch, and the final report gives the round count, what recurs and what he could decide.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
   `codex-daemon ensure` does not start its daemon, a `collect` exits 4 or says `ambiguous: no turn
-  on record` (report it, never re-dispatch), park the review like a stop: finish what does not
+  on record` (report it, never re-dispatch), or exits 1 with `the reviewer turn failed`, park the
+  review like a stop: finish what does not
   need it, push the branch and end without a PR. With the PR already open (a fix after its CI, a
   stacked PR's fresh review) the run ends with the review parked: the report names the open PR and
   the review it is owed, and a stacked PR keeps its hold. A child whose spec review cannot run
@@ -187,6 +188,8 @@ parked, a restart did not converge, or Codex cannot review. If CI is still runni
 the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
 lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
-the run ends when that CI has finished or its hour is up. An offer (a second-brain note, a
+the run ends when that CI has finished or its hour is up. A run whose pre-merge `collect` exited 7
+does not end on its CI either: it ends when a retried round has approved and the title marker is
+off, or when its 24 hours are up, with `mandate end pr <url>` either way. An offer (a second-brain note, a
 follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
 `wt-line`. End the mandate first (The stop-guard).

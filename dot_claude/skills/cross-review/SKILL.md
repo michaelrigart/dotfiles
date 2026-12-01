@@ -240,7 +240,10 @@ commit, inline in the dispatch, and the constraint that the child serves that go
   every REST create. It stays closed while Codex's latest verdict on that same change is not an
   approval or another dispatch of it is pending: an outage never clears findings. `merge-state`
   then reads `check first` and names the ledger's reason. The way past it is never
-  `XREVIEW_GUARD=off`.
+  `XREVIEW_GUARD=off`. With the PR already open (a fix after its CI, a stacked PR's fresh review),
+  put the marker on its title instead (`gh pr edit <n> --title "[no Codex review] …"`, `glab mr
+  update <n> --title …`; on Azure hand Michael the command) and run `merge-state` again; a stacked
+  PR keeps its hold.
 - **When Codex is back.** Retry the pre-merge dispatch on a background timer, hourly, for at most 24
   hours. Findings of a round that runs are fixed as always. When a round approves the head, remove
   the title marker (`gh pr edit <n> --title …`, `glab mr update <n> --title …`; on Azure hand

@@ -304,9 +304,15 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErr
 
 ## Rulings to carry into the PR
 
+- With the PR already open when the outage is recorded (a fix after its CI, a stacked PR's fresh review), the line puts the marker on the open PR's title and refreshes `merge-state` instead of parking; the spec's section does not name that case, and the marker is what it adds everywhere else.
+- A run whose pre-merge collect exited 7 ends when a retried round has approved or its 24 hours are up, not on its CI, with `mandate end pr <url>` either way.
+- "Codex cannot review" names a `collect` that exits 1 with `the reviewer turn failed`, which the new sentences point at; it parked before as well, by the message's own "report this and stop".
+- The rule checks for a sliced round before the turn record, not fourth as Task 1 lists, so that a sliced round's refusal names slicing.
+- No code for the error file lying in `TMPDIR`: writing a usage-limit line into it in the moment between a failed turn and the rule's read gains only the creation-only opening with the marked title; spec entry 7 now says so.
+
 - No code for a task-review finding that deeply nested JSON in the error file or the targets file ends in a Python traceback: it still records nothing and exits 1, and no caller produces such a file (theoretical).
 
-- The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 300: the new section took the skill from 267 to 300 lines, and no clause is cut to make a number (the spec's line-budget rule).
+- The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 303: the new section took the skill from 267 to 303 lines, and no clause is cut to make a number (the spec's line-budget rule).
 
 - The guard checks the `--title` value it reads and not the shell's expansion of it; Michael decided this on 2026-12-01 (spec entry 7, Accepted limits).
 

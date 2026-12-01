@@ -916,7 +916,10 @@ that point himself (entry 7, Accepted limits), and the line went on from there:
        records nothing.
      - The rule defends against loss and damage, not against a writer. The turn records,
        the targets files and the ledgers all lie in one directory, `xreview`'s state under
-       `$XDG_STATE_HOME/xreview`. Whoever can put one dispatch's turn record in place of
+       `$XDG_STATE_HOME/xreview`; the error output of the wait is a private temporary file of
+       that collect, in `TMPDIR`. A process that writes a usage-limit line into that file in
+       the moment between a turn failing for another reason and the rule reading it gets the
+       creation-only opening and nothing more: the marked title, and no merge. Whoever can put one dispatch's turn record in place of
        another's, so that a collect waits on the other's turn, can as easily write an
        approving receipt, which opens more than an outage does. Nothing in a failed turn
        names the nonce it was dispatched under, so the turn record is the only link between

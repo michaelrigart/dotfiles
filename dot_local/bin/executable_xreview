@@ -151,7 +151,7 @@ is_safe_id() {
 }
 
 # A nonce is xr-<epoch>-<hex>. turns/ also holds <nonce>.targets, .shown, .shown.all, .slices,
-# .merged, .answer, .raw and .known files, which pass the id check and -f, so a dot is never part of a nonce.
+# .merged, .answered, .answer, .raw and .known files, which pass the id check and -f, so a dot is never part of a nonce.
 is_nonce() {
   case "$1" in
     *.*) return 1 ;;
