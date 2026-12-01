@@ -498,6 +498,20 @@ for c in "start docs/s.md" "end paused" "status"; do
 done
 is "M37 no mandate.json anywhere under the checkout" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
 
+d=$(mktemp -d "$ROOT/self.XXXXXX") || die "mktemp -d failed"
+need_dir "$d" "gitdir . checkout"
+d=$(cd -P "$d" && pwd -P) || die "cannot resolve $d"
+printf 'gitdir: .\n' >"$d/.git"
+printf 'project file, not a marker {' >"$d/mandate.json"
+for c in "start docs/s.md" "end paused" "status"; do
+  M "$d" $c
+  is "M37 a git directory that is the root itself [$c]: exit 1" "$RC" 1
+  is "M37 [$c]: the refusal" "$ERR" "mandate: not in a git checkout"
+  is "M37 [$c]: no stdout" "$OUT" ""
+done
+is "M37 the project file's bytes are unchanged" "$(cat "$d/mandate.json")" 'project file, not a marker {'
+is "M37 and nothing else was written" "$(ls -A "$d" | tr '\n' ' ')" ".git mandate.json "
+
 barerepo
 good_spec | commit_spec docs/s.md
 mkdir -p "$R/nest/docs"

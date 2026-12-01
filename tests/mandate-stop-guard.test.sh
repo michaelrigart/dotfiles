@@ -389,9 +389,12 @@ GD2="$ROOT/g2-rel.git"; mkdir -p "$GD2"; put_marker_in "$GD2" "$SPEC" s-line
 C=$(mkco_file g2 "gitdir: ../g2-rel.git")
 fire "$(stop "$C")"; blocked "G2  a relative gitdir line is taken against the checkout root: Stop blocked" "$SPEC"
 fire "$(ask "$C")"; denied "G2  AskUserQuestion denied" "$SPEC"
-GD2B="$ROOT/gd-of-x"; mkdir -p "$GD2B"; put_marker_in "$GD2B" "$SPEC" s-line
-C=$(mkco_file g2b "gitdir: ../gd-of-x")
-fire "$(stop "$C")"; blocked "G2  a relative gitdir line to a directory beside the checkout" "$SPEC"
+C=$(mkco_file g2b "gitdir: ."); put_marker_in "$C" "$SPEC" s-line
+for ev in stop ask; do
+  fire "$($ev "$C")"
+  if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then _pass "G2  a gitdir line naming the root itself is no checkout, so a marker at the root passes, silent ($ev)"
+  else _fail "G2  a gitdir line naming the root itself is no checkout, so a marker at the root passes, silent ($ev)" "rc=$RC out=$OUT err=$ERR"; fi
+done
 
 C=$(mkco_file g5 "gitdir: gd"); mkdir -p "$C/gd"; put_marker_in "$C/gd" "$SPEC" s-line
 for ev in stop ask; do

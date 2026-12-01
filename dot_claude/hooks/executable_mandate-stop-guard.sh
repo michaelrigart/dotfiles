@@ -55,7 +55,7 @@ if [ -n "$gitdir" ]; then
   gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P)
   case $gitdir in
     "${root%/}/.git") ;;
-    "${root%/}"/*) gitdir= ;;
+    "$root"|"${root%/}"/*) gitdir= ;;
   esac
 fi
 # END checkout rule
