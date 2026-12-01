@@ -372,7 +372,7 @@ barerepo
 good_spec | commit_spec docs/s.md
 REALGIT=$(command -v git)
 mkdir -p "$ROOT/gitwrap"
-printf '#!/bin/sh\nfor a; do\n  if [ "$a" = log ]; then\n    case ${WRAP_LOG:-fail} in empty) exit 0 ;; garbage) echo not-a-commit-id; exit 0 ;; long) echo %s; exit 0 ;; *) exit 1 ;; esac\n  fi\ndone\nexec "%s" "$@"\n' "$(printf 'a%.0s' $(seq 1 41))" "$REALGIT" >"$ROOT/gitwrap/git"
+printf '#!/bin/sh\nfor a; do\n  if [ "$a" = log ]; then\n    case ${WRAP_LOG:-fail} in empty) exit 0 ;; garbage) echo not-a-commit-id; exit 0 ;; long) echo %s; exit 0 ;; lazy) [ "${GIT_NO_LAZY_FETCH:-}" = 1 ] || exit 1 ;; *) exit 1 ;; esac\n  fi\ndone\nexec "%s" "$@"\n' "$(printf 'a%.0s' $(seq 1 41))" "$REALGIT" >"$ROOT/gitwrap/git"
 chmod 755 "$ROOT/gitwrap/git"
 MENV=(PATH="$ROOT/gitwrap:$PATH"); M "$R" start docs/s.md
 is "M46 a failed lookup of the spec's commit: exit 1" "$RC" 1
@@ -384,6 +384,9 @@ for w in empty garbage long; do
   has "M46 [$w]: refused as not committed" "$ERR" "docs/s.md is not committed"
   nomarker "M46 [$w]: no marker"
 done
+MENV=(PATH="$ROOT/gitwrap:$PATH" WRAP_LOG=lazy); M "$R" start docs/s.md
+is "M46 git is run with lazy fetching off (the lookup only answers then): exit 0" "$RC" 0
+M "$R" end paused
 M "$R" start docs/s.md
 is "M46 control: without the wrapper the same start succeeds" "$RC" 0
 

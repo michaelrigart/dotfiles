@@ -112,14 +112,15 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   ends on a wait. A background process or a recurring wake-up left running lets every turn end, so
   stop it when it is no longer needed. The guard grants nothing and is no safety control: never
   delete the marker or start a timer you do not need to get past it.
-- **`mandate end`.** End the mandate, from the same checkout, when the run ends (The end of a run),
-  before the final report: `mandate end pr <url>` with the PR open and its CI wait over, and for a
-  stacked line only after the retarget or when its watch expires; `mandate end no-pr <reason>` when
-  the run ends without a PR (it moves to a restart line, a restart did not converge, Codex cannot
-  review); `mandate end blocked
-  <reason>` when everything left is parked, a review owed on an open PR included; `mandate end
-  paused` when Michael says to halt, and `mandate start` on the same spec resumes it. `mandate
-  status` prints the state.
+- **`mandate end`.** End the mandate this run started or took over, from the same checkout, when the
+  run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
+  none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
+  <url>` with the PR open and its CI wait over, and for a stacked line only after the retarget or
+  when its watch expires; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
+  restart line, a restart did not converge, Codex cannot review); `mandate end blocked <reason>`
+  when everything left is parked, a review owed on an open PR included; `mandate end paused` when
+  Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the
+  state.
 
 ## Child lines
 
