@@ -363,16 +363,31 @@ is "M16 detail byte for byte" "$(field .outcome.detail)" "$reason"
 
 echo "== the marker stays out of git"
 WARN="mandate: .superpowers/mandate.json is not ignored by git here; add .superpowers/ to .gitignore"
-LINE=/.superpowers/mandate.json
+LINE='/.superpowers/mandate.json*'
 exfile() {
   local p; p=$(git -C "$1" rev-parse --git-path info/exclude)
   case $p in /*) printf '%s' "$p" ;; *) printf '%s/%s' "$1" "$p" ;; esac
 }
 exstate() { if [ -e "$1" ]; then cat "$1"; else echo ABSENT; fi; }
 exlines() { grep -cxF "$LINE" "$1" 2>/dev/null || true; }
-staged() { git -C "$1" add -A && git -C "$1" diff --cached --name-only; git -C "$1" reset -q; }
+STAGED=""
+staged() { # <dir>: STAGED holds the staged paths; non-zero when git add -A or the cached diff failed
+  local rc=0
+  git -C "$1" add -A >/dev/null 2>&1 || rc=1
+  STAGED=$(git -C "$1" diff --cached --name-only 2>/dev/null) || rc=1
+  git -C "$1" reset -q >/dev/null 2>&1
+  return $rc
+}
+SP=""
+sp_staged() { # <dir>: SP holds the staged .superpowers paths; non-zero when git failed
+  SP=""
+  staged "$1" || return 1
+  SP=$(printf '%s\n' "$STAGED" | { grep '^\.superpowers' || true; } | tr '\n' ' ')
+  return 0
+}
 nosuper() { # <label> <dir>
-  is "$1: git add -A stages no .superpowers path" "$(staged "$2" | grep -c '^\.superpowers' || true)" 0
+  if sp_staged "$2"; then is "$1: git add -A stages no .superpowers path" "$SP" ""
+  else _fail "$1: git add -A stages no .superpowers path" "git add -A or the cached diff failed"; fi
 }
 
 barerepo
@@ -417,7 +432,8 @@ for step in start end; do
   is "M22 $step with a comment-only .superpowers/.gitignore: exit 0" "$RC" 0
   is "M22 $step: no warning" "$ERR" ""
   is "M22 $step: left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
-  is "M22 $step: git add -A stages that file and not the marker" "$(staged "$R" | grep '^\.superpowers' | tr '\n' ' ')" ".superpowers/.gitignore "
+  if sp_staged "$R"; then is "M22 $step: git add -A stages that file and not the marker" "$SP" ".superpowers/.gitignore "
+  else _fail "M22 $step: git add -A stages that file and not the marker" "git add -A or the cached diff failed"; fi
 done
 [ ! -e "$R/.gitignore" ] && _pass "M22 no repository .gitignore written" || _fail "M22 no repository .gitignore written" present
 
@@ -435,17 +451,102 @@ else
   _fail "M23 a linked worktree" "git worktree add failed"
 fi
 
+START_LINE="mandate: git does not ignore .superpowers/mandate.json here and the exclusion cannot be added; no marker is written, the stop-guard holds nobody and this run relies on the rules"
+END_LINE="mandate: git does not ignore .superpowers/mandate.json here; the marker was removed instead of rewritten"
+REINCLUDE=$(printf '/.superpowers/*\n!/.superpowers/mandate.json\n')
+nothing_written() { # <label>
+  local n; n=$(ls -A "$R/.superpowers" 2>/dev/null | grep -c '^mandate\.json')
+  is "$1: no mandate.json* file under .superpowers" "$n" 0
+}
+
 barerepo
 good_spec | commit_spec docs/s.md
-EX=$(exfile "$R")
 rm -rf "$R/.git/info"; : >"$R/.git/info"
 M "$R" start docs/s.md
-is "M24 an exclude file that cannot be written: exit 0" "$RC" 0
-is "M24 the warning" "$ERR" "$WARN"
-is "M24 the marker is still written" "$(field .state)" active
+is "M24 an exclude file that cannot be written, start: exit 1" "$RC" 1
+is "M24 start: the one stderr line" "$ERR" "$START_LINE"
+is "M24 start: no stdout" "$OUT" ""
+[ ! -e "$R/.superpowers" ] && _pass "M24 start: .superpowers is not created" || _fail "M24 start: .superpowers is not created" present
+
+barerepo
+good_spec | commit_spec docs/s.md
+printf '%s\n' "$REINCLUDE" >"$R/.gitignore"
+M "$R" start docs/s.md
+is "M27 a .gitignore that re-includes the marker, start: exit 1" "$RC" 1
+is "M27 start: the one stderr line" "$ERR" "$START_LINE"
+[ ! -e "$R/.superpowers" ] && _pass "M27 start: .superpowers is not created" || _fail "M27 start: .superpowers is not created" present
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+snap=$(cat "$(MK)")
+printf '%s\n' "$REINCLUDE" >"$R/.gitignore"
+M "$R" start docs/s.md
+is "M27 start over an existing marker, protection failing: exit 1" "$RC" 1
+is "M27 the marker is left as it is" "$(cat "$(MK)")" "$snap"
+nothing_written_extra=$(ls -A "$R/.superpowers")
+is "M27 and nothing else is written" "$nothing_written_extra" mandate.json
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+printf '%s\n' "$REINCLUDE" >"$R/.gitignore"
+M "$R" end blocked x
+is "M28 end under a failing protection: exit 0" "$RC" 0
+is "M28 stdout" "$OUT" "mandate: ended blocked"
+is "M28 the one stderr line" "$ERR" "$END_LINE"
+[ ! -e "$(MK)" ] && _pass "M28 the marker is gone" || _fail "M28 the marker is gone" present
+M "$R" status
+is "M28 status afterwards: exit 0" "$RC" 0
+is "M28 status afterwards" "$OUT" none
+nosuper "M28" "$R"
 M "$R" end paused
-is "M24 end: exit 0" "$RC" 0
-is "M24 end: the warning" "$ERR" "$WARN"
+is "M28 end with no marker: exit 1" "$RC" 1
+has "M28 end with no marker: says so" "$ERR" "no mandate here"
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+touch "$R/.superpowers/mandate.json.abc123"
+nosuper "M29 a leftover temporary file" "$R"
+mkdir -p "$ROOT/fakebin"
+REALMKTEMP=$(command -v mktemp)
+printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s\\n" "$last" >>"%s/mktemp.log"\nexec "%s" "$@"\n' "$ROOT" "$REALMKTEMP" >"$ROOT/fakebin/mktemp"
+chmod 755 "$ROOT/fakebin/mktemp"
+: >"$ROOT/mktemp.log"
+SAVEPATH=$PATH; PATH="$ROOT/fakebin:$PATH"
+M "$R" end paused
+PATH=$SAVEPATH
+tmpl=$(basename -- "$(tail -n1 "$ROOT/mktemp.log")")
+is "M29 the script's temporary file template was seen" "$(wc -l <"$ROOT/mktemp.log" | tr -d ' ')" 1
+git -C "$R" check-ignore -q -- ".superpowers/${tmpl//XXXXXX/abc123}" \
+  && _pass "M29 the temporary name ($tmpl) is covered by the excluded pattern" \
+  || _fail "M29 the temporary name is covered by the excluded pattern" "$tmpl"
+
+echo "== a marker that is not a regular file"
+bounded() { # <dir> <args...>: M, killed after 5 s (RC 124)
+  local d=$1; shift
+  local envargs=(-u CLAUDE_CODE_SESSION_ID) pid i=0
+  [ "${SID+x}" ] && envargs=("CLAUDE_CODE_SESSION_ID=$SID")
+  ( cd "$d" && exec env "${envargs[@]}" bash "$CMD" "$@" ) >"$ROOT/out" 2>"$ROOT/err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
+  else wait "$pid"; RC=$?; fi
+  OUT=$(<"$ROOT/out"); ERR=$(<"$ROOT/err")
+}
+newrepo
+good_spec | commit_spec docs/s.md
+mkdir -p "$R/.superpowers"; mkfifo "$R/.superpowers/mandate.json"
+bounded "$R" status
+is "M30 status on a FIFO: exit 1 within 5 s" "$RC" 1
+is "M30 status on a FIFO" "$OUT" "corrupt $(MK)"
+bounded "$R" end paused
+is "M30 end on a FIFO: exit 0 within 5 s" "$RC" 0
+[ -f "$(MK)" ] && [ ! -p "$(MK)" ] && _pass "M30 the marker is now a regular file" || _fail "M30 the marker is now a regular file" "not a regular file"
+if [ -f "$(MK)" ]; then is "M30 and a valid ended marker" "$(jq -c '[.state, .outcome.kind]' "$(MK)" 2>/dev/null)" '["ended","paused"]'
+else _fail "M30 and a valid ended marker" "the marker is not a regular file"; fi
 
 echo "== a directory at the marker path"
 newrepo
