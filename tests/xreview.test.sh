@@ -3175,7 +3175,7 @@ sliced; approve_all "turn-$U3"
 echo 1 > "$P/rc.turn-$U3"
 out="$(RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
 is "SL4b a sliced round whose second slice fails on the usage limit ends as today, with no entry" \
-   "$rc/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(jq -rs --arg n "$nonce" 'map(select(.nonce == $n and .kind == "unavailable")) | length' "$MAIN_LEDGER")" "1/1/0"
+   "$rc/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(printf '%s' "$out" | grep -c 'no outage is recorded for .*: the round was sliced')/$(jq -rs --arg n "$nonce" 'map(select(.nonce == $n and .kind == "unavailable")) | length' "$MAIN_LEDGER")" "1/1/1/0"
 
 sliced; approve_all "turn-$U3"
 rm -f "$ROOT/held"

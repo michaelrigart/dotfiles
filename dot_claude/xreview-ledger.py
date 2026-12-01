@@ -682,6 +682,8 @@ def outage(repo, turns, nonce, err_file):
     if not re.match(r"\A[A-Za-z0-9_-]+\Z", nonce):
         raise Fail("the nonce is not a plain name")
     base = os.path.join(turns, nonce)
+    if os.path.lexists(base + ".slices") or os.path.lexists(base + ".merged"):
+        raise Fail("the round was sliced")
     record = slurp(base) or ""
     fields = record[:-1].split(" ")
     if not (record.count("\n") == 1 and record.endswith("\n") and len(fields) == 4
@@ -690,8 +692,6 @@ def outage(repo, turns, nonce, err_file):
     checkpoint = fields[2]
     if slurp(base + ".answered") != "{} {}\n".format(fields[0], fields[1]):
         raise Fail("the turn start was not answered with this turn's id")
-    if os.path.lexists(base + ".slices") or os.path.lexists(base + ".merged"):
-        raise Fail("the round was sliced")
     try:
         data = json.loads(slurp(base + ".targets") or "")
     except ValueError:
