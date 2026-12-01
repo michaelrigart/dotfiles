@@ -106,7 +106,11 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | the same again | exit 0, `present`; still one `unavailable` line for the nonce |
   | intact pre-merge dispatch whose target records `packet:"delta"` in both the targets file and the pending entry | exit 0, `appended` |
   | intact `spec` dispatch with `targets: []`, run from a second repository | `appended`, in that repository's ledger; `L show` there prints its nonce, `spec` and branch |
-  | intact `plan` dispatch with one full target | `appended` in the ledger of the repository it ran in |
+  | two repositories A and B (`history` twice, keeping each one's path and common directory): an intact pre-merge dispatch whose one target and pending entry are B's, with `outage` run from A (`L outage "$A" …`) | `appended`; B's ledger holds the `unavailable` line, and A has no ledger line for the nonce |
+  | A and B again: an intact `plan` dispatch whose one full target is B's, run from A | `appended`; A's ledger holds the line, and B's ledger file is unchanged (compare it before and after) |
+  | an intact pre-merge dispatch with two targets in one repository (destinations `main` and `other`), both `full` in the targets file and in the pending entry (built with `jq -nc` and `ok L append "$GC" …`, since `put` writes one target) | `appended` |
+  | that two-target dispatch on a fresh nonce, the second target alone `packet:"slices"` in the targets file | exit 1, no entry |
+  | the same, the second target alone `packet:"slices"` in the pending entry | exit 1, no entry |
   | error class `serverOverloaded`; no failed-turn line; an empty file; a missing file | exit 1, nothing on stderr, no entry |
   | `codexErrorInfo` an object (`{"usageLimitExceeded":{}}`); the class with a trailing space; text after the JSON object; the line twice | exit 1, no entry |
   | the turn record: missing; three fields; five fields; two lines; checkpoint `merge`; checkpoint differing from the targets file's | exit 1, stderr `no outage is recorded for <nonce>`, no entry (each) |
@@ -115,7 +119,9 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | `.targets`: missing; not JSON; a list; another nonce; a target with `packet:"slices"`; a target with no `packet`; targets of two repositories | exit 1, no entry |
   | pre-merge: `targets: []`; no pending entry of the nonce; the pending entry's target says `packet:"slices"`; the pending entry's checkpoint is `plan`; a receipt of the nonce on record; the pending line written a second time straight into the ledger file (`put` would answer `present`) | exit 1, no entry (each) |
   | `spec`: a pending entry of the nonce on record in the run repository | exit 1, no entry |
-  | `L append` with an entry that `append` takes as `pending` (the suite's `entry pending <nonce>`), its kind alone changed to `unavailable` | refused, exit 1; the ledger file is unchanged |
+  | `spec`: a receipt of the nonce on record in the run repository and no pending entry (the receipt appended with `ok L append "$GC" …`, checkpoint `spec`) | exit 1; the ledger file is unchanged |
+  | `L append "$GC"` with the suite's `entry pending <nonce> "$GC"` (the third argument, so its target names this history's repository, not section E's) | `appended`: the control |
+  | `L append "$GC"` with `entry pending <another nonce> "$GC"`, its kind alone changed to `unavailable` | refused, exit 1; the ledger file is unchanged |
 
   **Section "the creation-only opening" (`opening`, `gate`).** Entries go through `put` (pending, receipts; the sixth argument dates a dispatch) and `outage` for the outage:
 
