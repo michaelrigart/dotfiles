@@ -1,0 +1,2 @@
+dot_claude/hooks/executable_mandate-stop-guard.sh	bash	own,guard
+dot_local/bin/executable_mandate	bash	guard

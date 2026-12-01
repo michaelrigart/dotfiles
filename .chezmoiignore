@@ -98,6 +98,7 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/hooks/prompt-audit.sh
 !.claude/hooks/memory-health.sh
 !.claude/hooks/subagent-shell-context.sh
+!.claude/hooks/mandate-stop-guard.sh
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/cross-review/

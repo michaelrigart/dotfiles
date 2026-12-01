@@ -93,6 +93,35 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   a pre-authorised action was confirmed in the signed mandate, so it is performed, not parked. Guard
   bypasses stay Michael's, asked for in that conversation.
 
+## The stop-guard
+
+- **`mandate start <spec>`.** Run it from the line's checkout as the run's first command: once
+  Michael's sign-off is committed for a root spec, after the delegated approval for a child, and in
+  a session's first turn when it takes up a later increment, a restart or a run another session
+  began, after `/clear` too. It refuses a spec that is not committed, has no `## Mandate` section
+  or whose `**Sign-off:**` is `pending`. It writes its marker, `mandate.json`, in the checkout's
+  git directory and binds the session that ran it, by its session id, so run it yourself, never in
+  a subagent. If it reports that it has no session id, or that the spec lies outside this checkout
+  (a cross-repository change whose spec lives in the other repository), this run has no guard and
+  the rules above bind as before: say so in the final report. A refusal leaves a marker that is
+  already there as it was; `mandate status` shows it. A small change has no mandate and never runs
+  it.
+- **While it is active** a hook blocks the end of a turn and denies `AskUserQuestion`, each with the
+  reason to act on: decide and record, park a stop, go on. A turn may end while background work or
+  a scheduled wake-up is in flight, so start the background timer or the poll first when a turn
+  ends on a wait. A background process or a recurring wake-up left running lets every turn end, so
+  stop it when it is no longer needed. The guard grants nothing and is no safety control: never
+  delete the marker or start a timer you do not need to get past it.
+- **`mandate end`.** End the mandate this run started or took over, from the same checkout, when the
+  run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
+  none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
+  <url>` with the PR open and its CI wait over, and for a stacked line only after the retarget or
+  when its watch expires; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
+  restart line, a restart did not converge, Codex cannot review); `mandate end blocked <reason>`
+  when everything left is parked, a review owed on an open PR included; `mandate end paused` when
+  Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the
+  state.
+
 ## Child lines
 
 Open and brief the line as the `wt-line` skill says. A line may open a child with a spec of its own
@@ -155,4 +184,4 @@ lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the 
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
 the run ends when that CI has finished or its hour is up. An offer (a second-brain note, a
 follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
-`wt-line`.
+`wt-line`. End the mandate first (The stop-guard).

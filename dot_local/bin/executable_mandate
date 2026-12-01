@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# mandate start <spec> | end pr <url> | end no-pr <reason...> | end blocked <reason...>
+#         | end paused | status
+#
+# Starts and ends an autonomous run's mandate: one marker, mandate.json in the checkout's git
+# directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, entry 4 of
+# "Decisions made without you").
+# The checkout is found by the guard's own walk, not by git's discovery, and nothing is ever
+# written in the working tree. Both scripts take the checkout and its git directory from the
+# same lines, so a marker the guard honours is one `mandate end` can end. Only `start` runs git;
+# `end` and `status` need the walk and jq. `start` refuses a spec that is not committed, has no
+# ## Mandate section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end`
+# works whenever the git directory can be written, and it repairs a corrupt marker.
+set -uo pipefail
+
+usage() {
+  echo "usage: mandate start <spec> | end pr <url> | end no-pr <reason...> | end blocked <reason...> | end paused | status" >&2
+  exit 2
+}
+refuse() { printf 'mandate: %s\n' "$1" >&2; exit 1; }
+g() {
+  GIT_NO_LAZY_FETCH=1 git -C "$root" -c core.fsmonitor=false -c diff.autoRefreshIndex=false \
+    --literal-pathspecs "$@"
+}
+
+VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
+  and ([.spec, .commit, .started, .session_id] | all(type == "string"))
+  and (if .state == "ended" then (.ended | type == "string")
+         and (.outcome | type == "object" and (.kind | IN("pr", "no-pr", "blocked", "paused"))
+              and (.detail | type == "string"))
+       else true end)'
+
+cmd=${1:-}
+case $cmd in
+  start) [ "$#" -eq 2 ] && [ -n "$2" ] || usage ;;
+  status) [ "$#" -eq 1 ] || usage ;;
+  end)
+    [ "$#" -ge 2 ] || usage
+    kind=$2; shift 2
+    case $kind in
+      pr) [ "$#" -eq 1 ] || usage
+          case $1 in http://?*|https://?*) detail=$1 ;; *) usage ;; esac ;;
+      no-pr|blocked) detail="$*"
+          [ -n "${detail//[[:space:]]/}" ] || usage ;;
+      paused) [ "$#" -eq 0 ] || usage; detail="" ;;
+      *) usage ;;
+    esac ;;
+  *) usage ;;
+esac
+
+command -v jq >/dev/null 2>&1 || refuse "jq is not on PATH"
+dir=$PWD
+# BEGIN checkout rule
+gitdir=
+root=$(cd -P -- "$dir" 2>/dev/null && pwd -P && printf x)
+root=${root%$'\n'x}
+case $root in *[[:cntrl:]]*) root= ;; esac
+while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ ! -L "${root%/}/.git" ] && [ "$root" != / ]; do
+  root=${root%/*}
+  [ -n "$root" ] || root=/
+done
+if [ -z "$root" ]; then
+  :
+elif [ -d "${root%/}/.git" ]; then
+  gitdir=${root%/}/.git
+elif [ -f "${root%/}/.git" ]; then
+  gitline=
+  gitmore=
+  { IFS= read -r -n 4096 gitline; IFS= read -r -n 1 gitmore && gitline=; } 2>/dev/null <"${root%/}/.git"
+  gitline=${gitline%$'\r'}
+  case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
+  case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
+  [ -d "$gitdir" ] || gitdir=
+fi
+if [ -n "$gitdir" ]; then
+  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P && printf x)
+  gitdir=${gitdir%$'\n'x}
+  case $gitdir in *[[:cntrl:]]*) gitdir= ;; esac
+  case $gitdir in
+    "${root%/}/.git") ;;
+    "$root"|"${root%/}"/*) gitdir= ;;
+  esac
+  [ -n "$gitdir" ] && [ -f "$gitdir/HEAD" ] || gitdir=
+fi
+# END checkout rule
+[ -n "$gitdir" ] || refuse "not in a git checkout"
+marker=$gitdir/mandate.json
+
+marker_state() {
+  [ -e "$marker" ] || [ -L "$marker" ] || { echo none; return; }
+  [ -f "$marker" ] || { echo corrupt; return; }
+  jq -es "length == 1 and (.[0] | $VALID)" "$marker" >/dev/null 2>&1 || { echo corrupt; return; }
+  jq -r .state "$marker"
+}
+
+write_marker() {
+  local tmp
+  [ ! -d "$marker" ] && tmp=$(mktemp "$gitdir/mandate.json.XXXXXX" 2>/dev/null) \
+    || refuse "cannot write $marker"
+  printf '%s\n' "$1" >"$tmp" 2>/dev/null && mv "$tmp" "$marker" 2>/dev/null \
+    || { rm -f "$tmp"; refuse "cannot write $marker"; }
+}
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+case $cmd in
+  start)
+    case $2 in *[[:cntrl:]]*) refuse "the spec path holds a control character" ;; esac
+    for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
+    ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
+      && [ "$ggit" = "$gitdir" ] || refuse "not in a git checkout"
+    case $2 in /*) abs=$2 ;; *) abs=$PWD/$2 ;; esac
+    sdir=${abs%/*}; [ -n "$sdir" ] || sdir=/
+    sdir=$(cd -P -- "$sdir" 2>/dev/null && pwd -P && printf x) || refuse "$2 is not committed"
+    sdir=${sdir%$'\n'x}
+    full=${sdir%/}/${abs##*/}
+    case $full in
+      "$root"/*) rel=${full#"$root"/} ;;
+      *) refuse "$2 lies outside this checkout; a run whose spec lives in another repository has no stop-guard" ;;
+    esac
+
+    entry=$(g ls-tree -z HEAD -- "$rel" 2>/dev/null | tr -d '\0')
+    [ -n "$entry" ] && g diff --quiet -- "$rel" 2>/dev/null && g diff --cached --quiet -- "$rel" 2>/dev/null \
+      || refuse "$rel is not committed"
+    case ${entry%% *} in 100644|100755) ;; *) refuse "$rel is not a regular file" ;; esac
+
+    nul=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || refuse "$rel is not a text file"
+    [ "${nul//[[:space:]]/}" = 0 ] || refuse "$rel is not a text file"
+    blob=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C sed $'s/\r$//')
+    printf '%s\n' "$blob" | LC_ALL=C grep -Fxc -- '## Mandate' >/dev/null || refuse "$rel has no ## Mandate section"
+    line=$(printf '%s\n' "$blob" | LC_ALL=C awk '!seen && /^\*\*Sign-off:\*\*/ { print; seen = 1 }')
+    [ -n "$line" ] || refuse "$rel has no **Sign-off:** line"
+    signed=$(printf '%s' "${line#'**Sign-off:**'}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed 's/^[[:space:]]*//')
+    case $signed in ''|pending*) refuse "$rel is not signed" ;; esac
+
+    if [ "$(marker_state)" = active ]; then
+      jq -e --arg rel "$rel" '.spec == $rel' "$marker" >/dev/null 2>&1 \
+        || refuse "a mandate is active for $(jq -r .spec "$marker"); end it first"
+    fi
+
+    sid=${CLAUDE_CODE_SESSION_ID:-}
+    idre='^[0-9a-fA-F-]{8,64}$'
+    [[ $sid =~ $idre ]] || sid=""
+    cidre='^([0-9a-f]{40}|[0-9a-f]{64})$'
+    commit=$(g log -1 --no-show-signature --format=%H -- "$rel") && [[ $commit =~ $cidre ]] || refuse "$rel is not committed"
+    json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
+      '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
+      || refuse "cannot write $marker"
+    write_marker "$json"
+    if [ -n "$sid" ]; then
+      echo "mandate: active for $rel at $commit, holding session $sid"
+    else
+      echo "mandate: active for $rel at $commit, holding no session"
+      echo "mandate: no session id (CLAUDE_CODE_SESSION_ID); the stop-guard holds nobody and this run relies on the rules" >&2
+    fi
+    ;;
+  end)
+    case $(marker_state) in
+      none) refuse "no mandate here" ;;
+      ended) echo "mandate: already ended"; exit 0 ;;
+      corrupt) current='{"version":1,"state":"active","spec":"","commit":"","started":"","session_id":""}' ;;
+      active) current=$(cat "$marker") ;;
+    esac
+    json=$(printf '%s' "$current" | jq --arg ended "$(now)" --arg kind "$kind" --arg detail "$detail" \
+      '.state = "ended" | .ended = $ended | .outcome = {kind: $kind, detail: $detail}') \
+      || refuse "cannot write $marker"
+    write_marker "$json"
+    echo "mandate: ended $kind"
+    ;;
+  status)
+    case $(marker_state) in
+      none) echo none ;;
+      corrupt) echo "corrupt $marker"; exit 1 ;;
+      active) jq -r '"active \(.spec) since \(.started)"' "$marker" ;;
+      ended) jq -r '"ended \(.outcome.kind) \(.outcome.detail) at \(.ended)"' "$marker" ;;
+    esac
+    ;;
+esac

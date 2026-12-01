@@ -1,6 +1,8 @@
 # Autonomous runs: one interview, a signed mandate, no questions until the PR
 
-**Status:** In progress — the pull request from branch `feat/autonomous-runs` (increment 1)
+**Status:** In progress — increment 1 merged as PR #65 and was applied on 2026-12-01 (its
+`autonomous-run` skill was deployed at 08:54); increment 2 is the pull request from branch
+`feat/autonomous-runs-stop-guard`
 **Sign-off:** Michael, 2026-12-01, in the line's own pane: "It looks all correct, except" the
 targets, which he corrected (inside a run the target is zero), then "ok, go".
 **Review:** Codex's spec review ran six rounds (10, 5, 2, 0, 2 and 0 findings). It approved in
@@ -289,7 +291,10 @@ increment of the same spec needs only its plan, as today. A child with a spec of
 
 ### The stop-guard
 
-Increment 2. Two hook entries and one small command.
+Increment 2. Two hook entries and one small command. Amended by entries 3 and 4 under
+"Decisions made without you": the session is bound by its id and there is no token; and
+the marker lies in the checkout's git directory, not in `.superpowers/`. Entry 5 says what
+the two scripts defend against.
 
 - **`mandate`** (`~/.local/bin/mandate`), run by the line:
   - `mandate start <spec-path>`: refuses unless the spec is committed, has a `## Mandate` section
@@ -557,6 +562,8 @@ with it the interview.
   passes; a session whose transcript holds the token is bound, and one without it passes even
   when it reaches the hook first; `AskUserQuestion` is denied while active and
   passes otherwise; a corrupt marker passes and says so on stderr.
+  The binding rows follow entries 3 and 4 under "Decisions made without you": the session id in
+  the marker, and the marker in the git directory.
 - `tests/claude-settings.test.sh` and `tests/hook-path.test.sh`: the two entries render and
   point at a deployed script.
 - `tests/xreview-ledger.test.sh`: `decide` answers "unavailable" only for the latest full-range
@@ -664,6 +671,142 @@ Codex rejects a decision) was dropped there: the signed convergence rule already
      changes that take effect only once merged and applied still never stop.
    - *To reverse.* Delete that sentence in the `autonomous-run` skill's "Everything that lives
      only in the branch never stops".
+
+Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-runs-stop-guard`):
+
+3. **The stop-guard only reads the marker; `mandate start` binds the session by its id.**
+   - *What came up.* "The stop-guard" binds a session by a token in its transcript and says
+     that once a transcript matches, the guard writes the session id to the marker. The guard
+     is a hook, and hooks run outside the sandbox; the marker lies in the checkout, which
+     every sandboxed command can write. A hook that writes there follows a planted link
+     (`.superpowers` pointing anywhere) and puts a file outside the sandbox's write roots: the
+     kind of write the hooks were hardened against (spec 2026-10-16, sandbox write boundary).
+     Without that write the token alone would bind, and a token binds too much: any session
+     that reads a marker holding it, and a fork of the line's conversation, which inherits
+     the transcript under a new id. The spec chose the token because the documentation names
+     no way for a command to learn its session id. The plan's measurement found one: in the
+     scratch `claude -p` sessions of Claude Code 2.1.332, the Bash commands had
+     `CLAUDE_CODE_SESSION_ID`, equal to the `session_id` on that session's hook input. In an
+     interactive session (this line's own) a Bash command has the variable too; that it
+     equals the hook's `session_id` there was not measured.
+   - *Options.* (a) No token. `mandate start` writes `CLAUDE_CODE_SESSION_ID` to the marker,
+     and the guard, which never writes, holds exactly the session with that id. Where the
+     variable is absent, `mandate start` says so and writes a marker without an id, which
+     holds nobody: the run then relies on the rule text, as before this increment. A new
+     session takes the run over with `mandate start` on the same spec, which writes its own
+     id. (b) The token, with only its hash in the marker. (c) The binding kept in a state
+     directory outside the sandbox's write roots. (d) As signed.
+   - *Taken.* (a): no unsandboxed write, no search of the transcript, and exactly the session
+     that ran `mandate start` is held: not a second session, not a fork, not one that read the
+     marker. Its limit: the variable is not in the documentation, so a Claude Code release
+     may drop it; the guard then holds nobody, which is the failure Safety already accepts
+     ("it fails to hold one"), and `mandate start` reports it on every run.
+   - *To reverse.* In `mandate`, mint a random token, print it and store it in the marker with
+     no session id; in `mandate-stop-guard.sh`, compare the marker's `session_id` ahead of a
+     search of the input's `transcript_path` for that token, and write the id after the first
+     match.
+
+4. **The marker lies in the checkout's git directory, not in `.superpowers/`.**
+   - *What came up.* "The stop-guard" puts the marker at `.superpowers/mandate.json` and calls
+     it "execution state, already ignored by git". That holds in this repository, whose
+     `.gitignore` names `.superpowers/`, and not in general: the global ignore file does not
+     name it, and 23 checkouts under `~/Code` do not ignore it. Decision A2 applies runs in
+     every repository, so there a line's `git add -A` would commit an active marker, with its
+     session id, into a client's merge request. The final review found this after the code
+     was written. A first answer, built during the pre-merge review, had `mandate` add the
+     marker to the repository's local exclude file; two review rounds and a spec review kept
+     finding ways a file in the working tree can still be staged (its temporary file, a rule
+     that re-includes it, a tracked copy, a rule that changes after `start`). No rule makes a
+     working-tree file unstageable for good, so that answer was dropped.
+   - *Options.* (a) The marker is `mandate.json` in the checkout's own git directory: what
+     `git rev-parse --absolute-git-dir` prints, which for a linked worktree is its own
+     directory under `worktrees/`, so each checkout still has its own marker. Git never
+     stages what lies there, whatever the ignore rules say or become, and nothing in the
+     working tree is written. The guard, which runs no git, finds it by reading the
+     checkout's `.git` entry: a directory is the git directory, and a file names it on its
+     `gitdir:` line. `mandate` finds it by the same rule and not through git's own
+     discovery: it walks up from its directory to the first `.git` entry, reads the git
+     directory from that entry, and runs its git commands from that root with the inherited
+     git location variables dropped (`GIT_DIR`, `GIT_WORK_TREE` and the others `git rev-parse
+     --local-env-vars` lists), so no variable makes the command and the guard name different
+     directories for one checkout. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
+     ignore the marker; the guard then holds nobody in those repositories, and a rule that
+     changes later still exposes the file. (c) A `.superpowers/` line in the global ignore
+     file: outside this mandate's `May touch`, and a repository's own rules still outrank it.
+   - *Taken.* (a): run data cannot reach a commit by construction, the guard works in every
+     repository from the day it is applied, and `mandate` needs no rule about ignore files at
+     all. The guard reads one more thing a sandboxed command can write, the `gitdir:` line;
+     it only reads there, as it only reads the marker, and it still passes nothing on but the
+     `spec` of a marker of the exact shape. Removing a worktree removes its marker with it.
+     Its limit, accepted: "git never stages it" holds for a git directory in its usual place.
+     A checkout made with `--separate-git-dir` whose git directory was put inside another
+     repository's working tree has its marker in that tree, as it has every other file of
+     that git directory; `mandate` does not look for that layout.
+   - *To reverse.* In `mandate` and in `mandate-stop-guard.sh`, take the marker's path as
+     `<checkout root>/.superpowers/mandate.json` again, and decide then how it is kept out of
+     git.
+
+5. **What `mandate` and the guard defend against, and what they do not.**
+   - *What came up.* The pre-merge review did not converge. On the working-tree marker it
+     ran three rounds (5, 4 and 3 findings), the last two on the fixes before them; entry 4
+     was the structural answer. On the git-directory marker it ran nine more (4, 3, 2, 1, 2,
+     2, 1, 3 and 3 findings). Each fix was sound and tested, and each round then found the
+     next damaged or hand-made state of a checkout: a git directory inside its own tree, a
+     stale or two-line gitfile, a dangling `.git` link, a FIFO in the git directory, a file
+     name that ends in a newline. Nothing in the signed spec says how far that goes, and the
+     set of such states has no end. The driver's convergence check said the same.
+   - *Options.* (a) State the boundary once, and judge the code against it: what is supported
+     is what git and `wt` write, and for everything else only two properties are promised.
+     (b) Keep fixing each state as it is found. (c) Restart the increment from the spec in a
+     fresh line; the same review would meet the same unstated boundary.
+   - *Taken.* (a), in four parts.
+     **A supported checkout** is defined by what is on disk now, whoever wrote it: its `.git`
+     entry is a directory that holds `HEAD`, or a regular file that is exactly one `gitdir:`
+     line naming a directory that holds `HEAD` and lies outside the working tree (a linked
+     worktree, a separate git directory); neither its physical path nor its git
+     directory's holds a control character; git reads the repository without error; and no
+     other working tree names the same git directory (two that share one share its marker,
+     and are outside full support). Where `mandate start` or `mandate end` has to create
+     or replace the marker and cannot, for whatever reason (a git directory it may not write,
+     a directory at the marker's path), the command says so, exits non-zero and leaves what
+     is there as it was.
+     There, for a spec path without control characters, everything "The stop-guard" and
+     entries 3 and 4 promise holds in full. `start` judges the spec as committed: it compares
+     the working file with `HEAD` as git reports it, so a working copy hidden from git by an
+     index flag (`assume-unchanged`, `skip-worktree`) is not looked at, and the committed
+     text is what counts.
+     **What holds in every state,** supported or not: the guard only reads, never writes and
+     runs no git; it blocks or denies only for the session named by a valid active marker in
+     a directory that holds `HEAD`, and passes whenever it cannot judge; `mandate` writes
+     nothing but its marker, in such a directory; and `mandate start` keeps every refusal the
+     spec signs for its input (a spec that is not committed, has no `## Mandate` section or
+     is not signed), so no marker is written for such a spec anywhere.
+     **In any other checkout** (a `.git` entry or git directory of another shape, stale or
+     damaged; a checkout or spec path with a control character; a repository git itself
+     cannot read) nothing more is promised: `mandate` may refuse, the guard may hold nobody, and `mandate start`
+     may wait as long as git itself waits. A state that keeps the properties of the previous
+     paragraph is an accepted limit.
+     **Not defended against:** a process that can already write the checkout's git
+     directory. It can forge a marker and hold the session it names, which Safety already
+     accepts ("a forged marker gains an agent no permission, no bypass and no sign-off"), and
+     Esc, the harness's release and `mandate end` remain. This is the "it is not a safety
+     control" of "The stop-guard", made checkable.
+   - *To reverse.* This entry changes no code. To ask for more, name the state and the
+     property it must keep; it is then a finding like any other.
+
+Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
+"Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
+background Bash command and a background subagent each appear in `background_tasks`, and a
+`ScheduleWakeup` and a `CronCreate` wake-up each appear as an entry of `session_crons`. A
+resume keeps the session id; a token printed by a command was in the transcript when the hook
+ran and still after a compaction, which entry 3 no longer needs. A stop blocked on every
+attempt was released by the harness after nine hook runs. So the `Stop` hook ships, and no
+fallback of the mandate's expected decision 2 is taken. Two points could not be
+measured, because a headless session cannot show them, and they rest on the documentation:
+`AskUserQuestion` does not exist in `-p` mode, so its deny reason was not seen reaching the
+model (the PR lists one look for it under `Check by hand`); and `/clear` cannot be sent, so the
+design does not depend on it: `mandate start` in the new session binds it either way. An
+interactive session was not measured.
 
 Not decisions, recorded for the same reader:
 
