@@ -767,8 +767,9 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      directory's holds a control character; git reads the repository without error; and no
      other working tree names the same git directory (two that share one share its marker,
      and are outside full support). Where `mandate start` or `mandate end` has to create
-     or replace the marker, it needs the git directory to be writable: where it is not, the
-     command says so, exits non-zero and leaves the marker as it was.
+     or replace the marker and cannot, for whatever reason (a git directory it may not write,
+     a directory at the marker's path), the command says so, exits non-zero and leaves what
+     is there as it was.
      There, for a spec path without control characters, everything "The stop-guard" and
      entries 3 and 4 promise holds in full. `start` judges the spec as committed: it compares
      the working file with `HEAD` as git reports it, so a working copy hidden from git by an
