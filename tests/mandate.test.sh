@@ -181,12 +181,13 @@ is "M7 absolute path: exit 0" "$RC" 0
 is "M7 absolute: spec is root-relative" "$(field .spec)" docs/s.md
 
 M "$R" start docs/s.md
+set_marker "$(jq -c '.started = "2000-01-01T00:00:00Z"' "$(MK)")"
 before=$(field .started)
 SID=$UUID2; M "$R" start docs/s.md
 is "M8 start again: exit 0" "$RC" 0
 is "M8 still active" "$(field .state)" active
 is "M8 the new session is held" "$(field .session_id)" "$UUID2"
-[[ ! "$(field .started)" < "$before" ]] && _pass "M8 started is not earlier" || _fail "M8 started is not earlier" "$(field .started) < $before"
+[[ "$(field .started)" > "$before" ]] && _pass "M8 a restart takes a new start time" || _fail "M8 a restart takes a new start time" "$(field .started) vs $before"
 SID=$UUID
 
 good_spec | commit_spec docs/other.md

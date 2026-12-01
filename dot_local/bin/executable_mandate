@@ -119,10 +119,9 @@ case $cmd in
 
     nul=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || refuse "$rel is not a text file"
     [ "${nul//[[:space:]]/}" = 0 ] || refuse "$rel is not a text file"
-    blob=$(g show "HEAD:$rel" 2>/dev/null)
-    blob=$(sed $'s/\r$//' <<<"$blob")
-    grep -Fqx -- '## Mandate' <<<"$blob" || refuse "$rel has no ## Mandate section"
-    line=$(grep -m1 '^\*\*Sign-off:\*\*' <<<"$blob")
+    blob=$(g show "HEAD:$rel" 2>/dev/null | sed $'s/\r$//')
+    printf '%s\n' "$blob" | grep -Fxc -- '## Mandate' >/dev/null || refuse "$rel has no ## Mandate section"
+    line=$(printf '%s\n' "$blob" | awk '!seen && /^\*\*Sign-off:\*\*/ { print; seen = 1 }')
     [ -n "$line" ] || refuse "$rel has no **Sign-off:** line"
     signed=$(printf '%s' "${line#'**Sign-off:**'}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')
     case $signed in ''|pending*) refuse "$rel is not signed" ;; esac
