@@ -631,3 +631,54 @@ They sound good at the moment. Perhaps we change opinion once we start using it.
 - **A4.** A small change runs by the same rule from its brief, without the stop-guard.
 - **A5.** The driver's dependency call is confirmed.
 - **A6.** With Codex out at a spec or plan checkpoint, `sp-architect` stands in and the PR says so.
+
+## Decisions made without you
+
+Taken while building increment 1, on 2026-12-01, after the two final reviews. Each is in the rule
+text of this increment and can be reversed by deleting the sentence named.
+
+1. **A decision Codex still rejects ends the run without a PR.**
+   - *What came up.* The spec says a decision is "checked by Codex" and listed in the PR. It does
+     not say what happens when Codex's review keeps asking for changes on the decision itself.
+     The pre-merge gate then stays closed, the line may not ask, and the run has no end.
+   - *Options.* (a) End without a PR after one more round: push the branch, and the final report
+     names the disagreement and both positions. (b) Treat it as non-convergence, which costs a
+     full restart in a fresh line before the same end. (c) Open the PR without Codex's approval,
+     which needs the gate change you reserved for a Codex outage.
+   - *Taken.* (a). It reaches the same end as (b) without redoing the work, and it leaves the gate
+     alone. You then see the disagreement in the report and decide.
+   - *To reverse.* Delete the sentence in the `autonomous-run` skill's decision bullet and its
+     clause in "The end of a run"; the convergence rule then applies, as in (b).
+2. **A pre-authorised action belongs to one increment.**
+   - *What came up.* "One executor, once" names the line whose signed mandate lists the action,
+     but every increment's line works from that same mandate, and the `## Actions performed`
+     entry sits on one line's unmerged branch. Two increments built in parallel could each run it.
+   - *Options.* (a) The action belongs to the increment the mandate names for it, or to the first
+     increment's line when it names none; every other line parks it. (b) Add a required field to
+     the mandate. (c) Leave it to the lines.
+   - *Taken.* (a): it closes the double run without changing the mandate's shape.
+   - *To reverse.* Delete that sentence in the `autonomous-run` skill's "One executor, once".
+3. **Two things that looked branch-only are stops.**
+   - *What came up.* Your decision 3 says what lives only in the branch never stops, guard and
+     permission changes and a feature push included. Two cases take effect at once outside the
+     review: a push or a pipeline start that itself deploys to a device or an environment, and a
+     change that alters, in the checkout and at once, what the running agents may do (a trusted
+     repository's `.codex/config.toml`, a settings file an agent loads).
+   - *Options.* (a) Both are parked like any stop. (b) Keep them unstopped and rely on the PR.
+   - *Taken.* (a). Neither can be undone by not merging, which is your own definition of a stop;
+     the first is already on the stops list as "a deploy". Guard, hook and permission changes
+     that only take effect once merged and applied still never stop.
+   - *To reverse.* Delete the two exception sentences in the `autonomous-run` skill's "Everything
+     that lives only in the branch never stops".
+
+Not decisions, recorded for the same reader:
+
+- **Lines signed before the switch.** "Lines in flight" promised they finish under v2, but the
+  new Asking and Convergence texts replaced the old ones in `global.md`. The old texts are kept
+  word for word in the `design-records` skill for a spec without a mandate, and `global.md`
+  points there.
+- **Small changes** follow decision A4: the same rule from the brief. Because a small change has
+  no spec, its decisions are recorded in the PR itself, each passed to `merge-state` as a check.
+- **`global.md`'s line budget.** The spec's own text came to 149 lines. The sentence for lines
+  signed before the switch took it to 151, so the plan's named fallback was used: "When Michael
+  relays by hand" moved word for word to the `merge-request` skill, behind a one-line trigger.

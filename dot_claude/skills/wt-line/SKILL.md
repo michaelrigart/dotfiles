@@ -69,8 +69,8 @@ this skill before it starts.
 - **Child lines.** Under a mandate a line may open a line with a spec of its own: open and brief
   it as the sections above say, and the brief names the parent spec by repository, path and the
   signed commit, on a branch pushed to origin. The `autonomous-run` skill holds what the child
-  checks. The line that opened a child outlives it. If `wt` fails under a mandate, the parent
-  records that as a decision and goes on without the child.
+  checks. The line that opened a child outlives it. If `wt` fails, or the new session is not
+  listed, under a mandate, the parent records that as a decision and goes on without the child.
 
 ## Scout lines
 

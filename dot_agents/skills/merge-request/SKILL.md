@@ -122,7 +122,9 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
   passed all the same: `hold` outranks `check first`, and the run of `merge-state` after the fresh
   review and the retarget, without `--hold`, then reads `check first`. A parked command holds no
   secret: it names a credential by reference, never by value. A small change's decisions and
-  parked steps are listed the same way.
+  parked steps are each passed as a `--check` too. It has no spec, so its entry holds the decision,
+  the why and the reversal itself: the template's "the spec section that holds the rest" applies
+  only where there is a spec.
 
   ```
   **Decisions made without you:** none | a numbered list: the decision, the option taken, how to

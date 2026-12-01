@@ -204,7 +204,7 @@ to the next checkpoint. It drops the cached thread and the counter, and any pin 
 `xreview init`; the next dispatch then starts a fresh thread and points the Codex pane at it.
 Nobody starts a Codex session by hand for this.
 
-## In a run under a mandate
+## In a run
 
 "Michael decides" becomes "the line decides and records" in a run (under a mandate, or a small
 change from its brief), for a finding that would change the spec, a disagreement a second round does
