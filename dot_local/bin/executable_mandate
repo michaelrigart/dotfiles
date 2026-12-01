@@ -53,9 +53,10 @@ marker_state() {
 
 write_marker() {
   local tmp
-  mkdir -p "$root/.superpowers" && tmp=$(mktemp "$root/.superpowers/mandate.XXXXXX") \
+  mkdir -p "$root/.superpowers" 2>/dev/null && tmp=$(mktemp "$root/.superpowers/mandate.XXXXXX" 2>/dev/null) \
     || refuse "cannot write $marker"
-  jq . >"$tmp" && mv "$tmp" "$marker" || { rm -f "$tmp"; refuse "cannot write $marker"; }
+  printf '%s\n' "$1" >"$tmp" 2>/dev/null && mv "$tmp" "$marker" 2>/dev/null \
+    || { rm -f "$tmp"; refuse "cannot write $marker"; }
 }
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -88,9 +89,10 @@ case $cmd in
     idre='^[0-9a-fA-F-]{8,64}$'
     [[ $sid =~ $idre ]] || sid=""
     commit=$(g log -1 --format=%H -- "$rel")
-    jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
-      '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}' \
-      | write_marker
+    json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
+      '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
+      || refuse "cannot write $marker"
+    write_marker "$json"
     if [ -n "$sid" ]; then
       echo "mandate: active for $rel at $commit, holding session $sid"
     else
@@ -105,9 +107,10 @@ case $cmd in
       corrupt) current='{"version":1,"state":"active","spec":"","commit":"","started":"","session_id":""}' ;;
       active) current=$(cat "$marker") ;;
     esac
-    printf '%s' "$current" | jq --arg ended "$(now)" --arg kind "$kind" --arg detail "$detail" \
-      '.state = "ended" | .ended = $ended | .outcome = {kind: $kind, detail: $detail}' \
-      | write_marker
+    json=$(printf '%s' "$current" | jq --arg ended "$(now)" --arg kind "$kind" --arg detail "$detail" \
+      '.state = "ended" | .ended = $ended | .outcome = {kind: $kind, detail: $detail}') \
+      || refuse "cannot write $marker"
+    write_marker "$json"
     echo "mandate: ended $kind"
     ;;
   status)

@@ -177,6 +177,7 @@ echo "== end"
 newrepo
 good_spec | commit_spec docs/s.md
 M "$R" start docs/s.md
+kept=$(jq -c '[.spec, .commit, .started]' "$(MK)")
 M "$R" end pr https://example.com/pr/1
 is "M10 end pr: exit 0" "$RC" 0
 is "M10 stdout" "$OUT" "mandate: ended pr"
@@ -185,7 +186,7 @@ is "M10 outcome" "$(jq -c .outcome "$(MK)")" '{"kind":"pr","detail":"https://exa
 matches "M10 ended is UTC" "$(field .ended)" '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 is "M10 spec kept" "$(field .spec)" docs/s.md
 is "M10 commit kept" "$(field .commit)" "$(git -C "$R" log -1 --format=%H -- docs/s.md)"
-matches "M10 started kept" "$(field .started)" '^[0-9]{4}-'
+is "M10 spec, commit and started kept" "$(jq -c '[.spec, .commit, .started]' "$(MK)")" "$kept"
 is "M10 session_id kept" "$(field .session_id)" "$UUID"
 
 i=0
@@ -302,6 +303,37 @@ set_marker "not json"
 M "$R" start docs/s.md
 is "M15 start after corrupt: exit 0" "$RC" 0
 is "M15 start after corrupt: active" "$(field .state)" active
+
+echo "== the committed blob"
+newrepo
+printf '# T\n\n**Sign-off:** pending\n' | commit_spec s.md
+gitc update-index --assume-unchanged s.md
+good_spec >"$R/s.md"
+M "$R" start s.md
+is "M18 a working tree that differs from HEAD, hidden from git: exit 1" "$RC" 1
+has "M18 the committed blob is read" "$ERR" "has no ## Mandate section"
+nomarker "M18 no marker"
+
+echo "== a failed write"
+write_failed() {
+  is "$1: exit 1" "$RC" 1
+  is "$1: one stderr line" "$(printf '%s\n' "$ERR" | wc -l | tr -d ' ')" 1
+  matches "$1: it says cannot write" "$ERR" '^mandate: cannot write'
+  is "$1: no success line" "$OUT" ""
+}
+newrepo
+good_spec | commit_spec docs/s.md
+: >"$R/.superpowers"
+M "$R" start docs/s.md
+write_failed "M19 start with .superpowers a regular file"
+rm -f "$R/.superpowers"
+M "$R" start docs/s.md
+chmod 555 "$R/.superpowers"
+M "$R" end paused
+chmod 755 "$R/.superpowers"
+write_failed "M19 end with .superpowers read-only"
+M "$R" status
+is "M19 the marker is still active" "$OUT" "active docs/s.md since $(field .started)"
 
 echo "== quoting"
 newrepo
