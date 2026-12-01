@@ -762,9 +762,13 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      **A supported checkout** is defined by what is on disk now, whoever wrote it: its `.git`
      entry is a directory that holds `HEAD`, or a regular file that is exactly one `gitdir:`
      line naming a directory that holds `HEAD` and lies outside the working tree (a linked
-     worktree, a separate git directory); and neither its physical path nor its git
-     directory's holds a control character. There, everything "The stop-guard" and entries 3
-     and 4 promise holds in full.
+     worktree, a separate git directory); neither its physical path nor its git
+     directory's holds a control character; and git reads the repository without error.
+     There, for a spec path without control characters, everything "The stop-guard" and
+     entries 3 and 4 promise holds in full. `start` judges the spec as committed: it compares
+     the working file with `HEAD` as git reports it, so a working copy hidden from git by an
+     index flag (`assume-unchanged`, `skip-worktree`) is not looked at, and the committed
+     text is what counts.
      **What holds in every state,** supported or not: the guard only reads, never writes and
      runs no git; it blocks or denies only for the session named by a valid active marker in
      a directory that holds `HEAD`, and passes whenever it cannot judge; `mandate` writes
@@ -772,8 +776,8 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      spec signs for its input (a spec that is not committed, has no `## Mandate` section or
      is not signed), so no marker is written for such a spec anywhere.
      **In any other checkout** (a `.git` entry or git directory of another shape, stale or
-     damaged; a path with a control character; a repository git itself cannot read) nothing
-     more is promised: `mandate` may refuse, the guard may hold nobody, and `mandate start`
+     damaged; a checkout or spec path with a control character; a repository git itself
+     cannot read) nothing more is promised: `mandate` may refuse, the guard may hold nobody, and `mandate start`
      may wait as long as git itself waits. A state that keeps the properties of the previous
      paragraph is an accepted limit.
      **Not defended against:** a process that can already write the checkout's git
