@@ -844,7 +844,11 @@ Taken for increment 3, on 2026-12-01, by its restart line
         failures in the session transcripts from 2026-11-04 to 12-01; the 4 other failed
         turns there carry `serverOverloaded`. The message's wording is never read.
      2. *The turn record.* `turns/<nonce>` is one line of four fields (thread, turn,
-        checkpoint, branch) and its checkpoint is `spec`, `plan` or `pre-merge`.
+        checkpoint, branch) and its checkpoint is `spec`, `plan` or `pre-merge`. The turn's
+        id is the one `turn/start` answered at dispatch: neither `turns/<nonce>.<thread>.known`
+        nor `turns/<nonce>.known` exists. Dispatch removes that file only once it has put the
+        answered id in the record; while it stands, the id was found later, as the first turn
+        new on the thread, and that turn may be another dispatch's.
      3. *Not sliced.* Neither `turns/<nonce>.slices` nor `turns/<nonce>.merged` exists, and
         `turns/<nonce>.targets` is one JSON object that names this nonce and checkpoint,
         whose targets each record the packet `full` or `delta`, and whose targets name at
@@ -881,8 +885,8 @@ Taken for increment 3, on 2026-12-01, by its restart line
      `[no Codex review]`, and never with gh's `--editor`, whose editor session writes the
      title anew. No other command reads the field.
    - *Accepted limits.*
-     - A sliced round, a dispatch across repositories, and a refusal at dispatch time (no
-       turn started) record nothing. The transcripts hold no usage-limit refusal at
+     - A sliced round, a dispatch across repositories, a dispatch whose `turn/start` went
+       unanswered, and a refusal at dispatch time (no turn started) record nothing. The transcripts hold no usage-limit refusal at
        `turn/start`, so `dispatch` is not changed (your expected decision 3).
      - A `spec` or `plan` dispatch leaves no `pending` entry, so its `unavailable` entry
        rests on the turn's own files. It never opens the gate; it only lets `sp-architect`
@@ -895,6 +899,11 @@ Taken for increment 3, on 2026-12-01, by its restart line
        Nothing gates a later title edit, before this increment or after it. The marker makes
        the missing review visible when the PR is created; what keeps the change from landing
        is that every merge by an agent is still denied.
+     - Every condition but one refuses when its file is missing. The exception is the
+       `.known` file, which says by standing that the turn was found later: one that is lost
+       after a collect found the turn leaves a record that reads as dispatch's own. For that
+       to record a wrong outage, the dispatch's own turn must never have started and a later
+       turn on the same thread must have hit the usage limit.
      - The rule defends against loss and damage, not against a writer. The turn records,
        the targets files and the ledgers all lie in one directory, `xreview`'s state under
        `$XDG_STATE_HOME/xreview`. Whoever can put one dispatch's turn record in place of
