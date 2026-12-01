@@ -102,9 +102,10 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   or whose `**Sign-off:**` is `pending`. It writes its marker, `mandate.json`, in the checkout's
   git directory and binds the session that ran it, by its session id, so run it yourself, never in
   a subagent. If it reports that it has no session id, or that the spec lies outside this checkout
-  (a cross-repository change whose spec lives in the other repository), the guard holds nobody and
-  the rules above bind as before: say so in the final report. A small change has no mandate and
-  never runs it.
+  (a cross-repository change whose spec lives in the other repository), this run has no guard and
+  the rules above bind as before: say so in the final report. A refusal leaves a marker that is
+  already there as it was; `mandate status` shows it. A small change has no mandate and never runs
+  it.
 - **While it is active** a hook blocks the end of a turn and denies `AskUserQuestion`, each with the
   reason to act on: decide and record, park a stop, go on. A turn may end while background work or
   a scheduled wake-up is in flight, so start the background timer or the poll first when a turn

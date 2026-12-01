@@ -214,6 +214,11 @@ is "M10 commit kept" "$(field .commit)" "$(git -C "$R" log -1 --format=%H -- doc
 is "M10 spec, commit and started kept" "$(jq -c '[.spec, .commit, .started]' "$(MK)")" "$kept"
 is "M10 session_id kept" "$(field .session_id)" "$UUID"
 
+M "$R" start docs/s.md
+M "$R" end blocked "waiting for review"$'\n'
+is "M11 a reason is kept byte for byte, a final newline included" \
+  "$(jq -c .outcome.detail "$(MK)")" '"waiting for review\n"'
+
 i=0
 while IFS='|' read -r kind detail; do
   i=$((i + 1))

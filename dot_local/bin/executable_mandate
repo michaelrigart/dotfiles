@@ -18,7 +18,10 @@ usage() {
   exit 2
 }
 refuse() { printf 'mandate: %s\n' "$1" >&2; exit 1; }
-g() { git -C "$root" -c core.fsmonitor=false -c diff.autoRefreshIndex=false --literal-pathspecs "$@"; }
+g() {
+  GIT_NO_LAZY_FETCH=1 git -C "$root" -c core.fsmonitor=false -c diff.autoRefreshIndex=false \
+    --literal-pathspecs "$@"
+}
 
 VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
   and ([.spec, .commit, .started, .session_id] | all(type == "string"))
@@ -37,7 +40,7 @@ case $cmd in
     case $kind in
       pr) [ "$#" -eq 1 ] || usage
           case $1 in http://?*|https://?*) detail=$1 ;; *) usage ;; esac ;;
-      no-pr|blocked) detail=$(IFS=' '; printf '%s' "$*")
+      no-pr|blocked) detail="$*"
           [ -n "${detail//[[:space:]]/}" ] || usage ;;
       paused) [ "$#" -eq 0 ] || usage; detail="" ;;
       *) usage ;;
