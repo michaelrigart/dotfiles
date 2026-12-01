@@ -53,7 +53,7 @@ Every spec opens with a `## Mandate` section, directly under the header fields:
 
 ## Child specs
 
-A child spec carries two header lines and its own, narrower mandate: a `**Mandate:**` line naming the repository, the parent spec's path and the 40-character signed commit, and a `**Sign-off:**` line saying the spec is delegated under that mandate and naming the nonce of the Codex spec review that approved its fit.
+A child spec carries two header lines and its own, narrower mandate: a `**Mandate:**` line naming the repository, the parent spec's path and the 40-character signed commit, and a `**Sign-off:**` line saying the spec is delegated under that mandate and naming the nonce of the Codex spec review that approved its fit. Its `Pre-authorised actions` are `none`, and it opens no child with a spec of its own.
 
 ```
 **Mandate:** <repository>:<parent spec path> at <40-character commit>
@@ -62,7 +62,7 @@ A child spec carries two header lines and its own, narrower mandate: a `**Mandat
 
 ## Commit at each checkpoint
 
-**Commit at each checkpoint, not at merge.** Brainstorming notes are never committed. Commit the spec at sign-off, before the plan is written; commit the plan before execution starts; commit code in task-sized commits. While work or review is active, set `**Status:** In progress`, plus the MR reference. In the final pre-merge commit, set `**Status:** Implemented` and cite the MR. A merge SHA can be added later; it never needs its own MR.
+**Commit at each checkpoint, not at merge.** Brainstorming notes are never committed. Commit the spec at sign-off, before the plan is written; commit the plan before execution starts; commit code in task-sized commits. While work or review is active, set `**Status:** In progress`, plus the MR reference. In the final pre-merge commit, set `**Status:** Implemented` and cite the MR. A merge SHA can be added later; it never needs its own MR. For a spec with increments, `Implemented` is set by the last increment's final commit (Size and increments); earlier increments leave it `In progress`.
 
 ## Status
 

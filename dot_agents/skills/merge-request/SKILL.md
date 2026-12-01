@@ -121,7 +121,8 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
   `check first` and `Check by hand` names them. A stacked PR keeps its `--hold`, and the checks are
   passed all the same: `hold` outranks `check first`, and the run of `merge-state` after the fresh
   review and the retarget, without `--hold`, then reads `check first`. A parked command holds no
-  secret: it names a credential by reference, never by value.
+  secret: it names a credential by reference, never by value. A small change's decisions and
+  parked steps are listed the same way.
 
   ```
   **Decisions made without you:** none | a numbered list: the decision, the option taken, how to

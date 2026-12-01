@@ -27,6 +27,10 @@ The brief also tells the session to load this skill and names its role: it does 
 the spec or plan, and takes sign-off and spec changes to Michael in its own pane, not to the
 driver.
 
+**Under a mandate** the brief says instead that a spec change after sign-off is decided and recorded
+as the `autonomous-run` skill says and goes to a `spec` checkpoint review, not to Michael; a child's
+sign-off is delegated; only a spec without a `## Mandate` section takes spec changes to him.
+
 A scout's brief carries the scout rules in full, because the scout's own session does not load
 this skill before it starts.
 
@@ -65,7 +69,8 @@ this skill before it starts.
 - **Child lines.** Under a mandate a line may open a line with a spec of its own: open and brief
   it as the sections above say, and the brief names the parent spec by repository, path and the
   signed commit, on a branch pushed to origin. The `autonomous-run` skill holds what the child
-  checks. The line that opened a child outlives it.
+  checks. The line that opened a child outlives it. If `wt` fails under a mandate, the parent
+  records that as a decision and goes on without the child.
 
 ## Scout lines
 

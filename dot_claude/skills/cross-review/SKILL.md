@@ -206,15 +206,16 @@ Nobody starts a Codex session by hand for this.
 
 ## In a run under a mandate
 
-"Michael decides" becomes "the line decides and records" in a run under a mandate, for a finding
-that would change the spec, a disagreement a second round does not settle, a claim that cannot be
-verified and a loop that stops converging (the `autonomous-run` skill; `global.md`, Convergence).
-The escalation list above is unchanged outside a run.
+"Michael decides" becomes "the line decides and records" in a run (under a mandate, or a small
+change from its brief), for a finding that would change the spec, a disagreement a second round does
+not settle and a loop that stops converging (the `autonomous-run` skill). A claim it cannot verify
+goes back to the reviewer once, for its evidence; if that round does not settle it, it is a
+disagreement. The escalation list above is unchanged outside a run.
 
-A refusal marked `Michael's call: report this and stop.` parks the review in a run under a mandate:
-the line finishes what does not need it, pushes the branch and ends without a PR; the way past it
-is never `XREVIEW_GUARD=off`. Codex being out of usage parks it the same way, and a child whose
-spec review cannot run waits.
+A refusal marked `Michael's call: report this and stop.`, or a daemon `codex-daemon ensure` does not
+start, parks the review in such a run: the line finishes what does not need it, pushes the branch
+and ends without a PR; the way past it is never `XREVIEW_GUARD=off`. Codex being out of usage parks
+it the same way, and a child whose spec review cannot run waits.
 
 A child's spec review under a mandate carries the parent's mandate section, taken from the signed
 commit, inline in the dispatch, and the constraint that the child serves that goal, stays inside

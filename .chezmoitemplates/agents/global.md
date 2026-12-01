@@ -96,9 +96,9 @@ specs and merges; in between, the driver proceeds on its own.
   without a `## Mandate` section finishes under the rules it was signed with (the `design-records`
   skill).
 - **Stops.** Only an action that takes effect outside the branch at once and that not merging
-  cannot undo waits for Michael (the skill lists them), unless the signed mandate names it. Park
-  it alone, with its exact command, in the queue and the final report, and continue with
-  everything that does not depend on it.
+  cannot undo waits for Michael (the `autonomous-run` skill lists them), unless the signed
+  mandate names it. Park it alone, with its exact command, in the queue and the final report, and
+  continue with everything that does not depend on it.
 - **Execution** is subagent-driven; a small change is written by the line's own session. Move to
   the next task or plan in a series without asking.
 - **Sizing.** Size the process to the change, never the quality bar. A small change (a fix, config
@@ -113,7 +113,8 @@ specs and merges; in between, the driver proceeds on its own.
 - **Cross-review** runs at every checkpoint (spec sign-off, plan completion, pre-merge) unasked.
   Commits after the last pre-merge review need a new review before you report the work as done.
 - **Rulings.** Rule on review trade-offs that stay inside the approved spec, and record each one
-  under "Rulings" in the MR. Escalate only what would change the spec.
+  under "Rulings" in the MR. Escalate only what would change the spec, and in a run decide that
+  too (Asking).
 - **Fix now.** Fix in-scope findings on this branch. No follow-up MRs unless Michael asks.
 - **Convergence.** A loop converges when each round leaves less to fix. Two rounds in a row that
   mostly find problems in the last round's fixes, or a goal that can never be finished, mean it

@@ -1,14 +1,14 @@
 ---
 name: autonomous-run
-description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR, and before any work expected to take over about 15 minutes. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.
+description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR, before performing an action from the stops list, and before any work expected to take over about 15 minutes. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.
 ---
 
 # Autonomous runs
 
 From spec sign-off until the PR is written, Michael types nothing: decide, record and go on. Only an
 action that not merging cannot undo waits for him. A spec without a `## Mandate` section was signed
-before this switch and finishes under the rules it was signed with: nothing in this skill binds a
-line working from one, which asks Michael as before.
+before this switch and finishes under the rules it was signed with: nothing in this skill but
+Momentum binds a line working from one, which asks Michael as before.
 
 ## The interview
 
@@ -37,7 +37,8 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   mandate's goal. Write it into the spec under `## Decisions made without you` (what came up, the
   options, the one taken and why, and how to reverse it) and commit that; send the amended spec to a
   `spec` checkpoint review, cold, before any code is built on the decision; list it at the top of
-  the PR. Michael overrules at merge, as a follow-up commit on the same PR.
+  the PR. Michael overrules at merge, as a follow-up commit on the same PR. Before writing the
+  decision, close an open `xreview apply` window: it denies edits outside the files the review saw.
 - **A decision never widens the mandate.** `May touch`, `Dependencies`, `Pre-authorised actions` and
   the stops list are limits Michael signed, and no decision, review or child line moves them. The
   `## Mandate` section is not edited after sign-off; `design-records` defines the signed version.
@@ -112,16 +113,16 @@ origin. The child's spec carries two header lines and its own, narrower mandate.
 
 - **CI.** After a push or once the PR is open, start and poll your own branch's CI yourself
   (`gh pr checks`, `glab ci status`) on a background timer until it is green or has failed, for at
-  most an hour. Fix a failure in the run, with a fresh pre-merge review. Never hand Michael a "watch
-  the pipeline" step.
+  most an hour. Starting a pipeline that deploys is a stop. Fix a failure in the run, with a fresh
+  pre-merge review. Never hand Michael a "watch the pipeline" step.
 - **A loop that does not converge.** `global.md` holds the trigger. Restart once yourself in a fresh
   line from the spec (from the brief for a small change), with what the failed branch taught in the
   restart's brief. If the restart does not converge either, the run ends without a PR: push the
   branch, and the final report gives the round count, what recurs and what he could decide.
-- **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`) or
-  Codex is out of usage, park the review like a stop: finish what does not need it, push the branch
-  and end without a PR. A child whose spec review cannot run waits. A guard bypass is not the way
-  past it: that stays Michael's to ask for.
+- **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
+  `codex-daemon ensure` does not start its daemon, or Codex is out of usage, park the review like a
+  stop: finish what does not need it, push the branch and end without a PR. A child whose spec
+  review cannot run waits. A guard bypass is not the way past it: that stays Michael's to ask for.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
   ends or is blocked, not one per step. Send it with `herdr notification show`.
@@ -130,4 +131,6 @@ origin. The child's spec carries two header lines and its own, narrower mandate.
 
 The run ends when the PR is open and its CI has finished, or without a PR: everything left is
 parked, a restart did not converge, or Codex cannot review. If CI is still running after the hour,
-the run ends and the report says so. The final report follows `wt-line`.
+the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
+lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
+or when the 24-hour watch expires. The final report follows `wt-line`.
