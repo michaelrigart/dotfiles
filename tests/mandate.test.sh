@@ -22,7 +22,12 @@ has() { case $2 in *"$3"*) _pass "$1" ;; *) _fail "$1" "$2 (want it to contain: 
 hasnt() { case $2 in *"$3"*) _fail "$1" "$2 (must not contain: $3)" ;; *) _pass "$1" ;; esac; }
 matches() { if printf '%s' "$2" | grep -Eq "$3"; then _pass "$1"; else _fail "$1" "$2 (want match: $3)"; fi; }
 
-ROOT="$(cd -P "$(mktemp -d "${TMPDIR:-/tmp}/mandate.XXXXXX")" && pwd -P)"
+die() { echo "mandate.test.sh: $1" >&2; exit 2; }
+need_dir() { { [ -n "${1:-}" ] && [ -d "$1" ]; } || die "$2: empty or missing directory"; }
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mandate.XXXXXX") || die "mktemp -d failed"
+need_dir "$ROOT" "scratch root"
+ROOT=$(cd -P "$ROOT" && pwd -P) || die "cannot resolve the scratch root"
+need_dir "$ROOT" "scratch root"
 trap 'rm -rf "$ROOT"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$ROOT"
 UUID=3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f
@@ -33,6 +38,7 @@ SID=$UUID
 # (unset when $SID is unset). Sets OUT, ERR and RC.
 M() {
   local d=$1; shift
+  need_dir "$d" "M"
   local envargs=(-u CLAUDE_CODE_SESSION_ID)
   [ "${SID+x}" ] && envargs=("CLAUDE_CODE_SESSION_ID=$SID")
   ( cd "$d" && env "${envargs[@]}" bash "$CMD" "$@" ) >"$ROOT/out" 2>"$ROOT/err"
@@ -40,9 +46,11 @@ M() {
 }
 
 R=""
-gitc() { git -C "$R" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
+gitc() { need_dir "$R" "gitc"; git -C "$R" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
 barerepo() {
-  R=$(mktemp -d "$ROOT/r.XXXXXX"); R=$(cd -P "$R" && pwd -P)
+  R=$(mktemp -d "$ROOT/r.XXXXXX") || die "mktemp -d failed"
+  need_dir "$R" "barerepo"
+  R=$(cd -P "$R" && pwd -P) || die "cannot resolve $R"
   git -C "$R" init -q && gitc commit -q --allow-empty -m init
 }
 newrepo() {
@@ -53,13 +61,14 @@ newrepo() {
 good_spec() { printf '# T\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n\nbody\n'; }
 # commit_spec <path>: stdin becomes the file, committed
 commit_spec() {
+  need_dir "$R" "commit_spec"
   mkdir -p "$(dirname "$R/$1")"; cat >"$R/$1"
   gitc add -- "$1" && gitc commit -q -m "add $1"
 }
-MK() { printf '%s/.superpowers/mandate.json' "$R"; }
+MK() { need_dir "$R" "MK"; printf '%s/.superpowers/mandate.json' "$R"; }
 field() { jq -r "$1" "$(MK)"; }
 nomarker() { if [ ! -e "$(MK)" ]; then _pass "$1"; else _fail "$1" "a marker exists"; fi; }
-set_marker() { mkdir -p "$R/.superpowers"; printf '%s' "$1" >"$(MK)"; }
+set_marker() { need_dir "$R" "set_marker"; mkdir -p "$R/.superpowers"; printf '%s' "$1" >"$(MK)"; }
 
 echo "== start refusals"
 newrepo
@@ -354,39 +363,115 @@ is "M16 detail byte for byte" "$(field .outcome.detail)" "$reason"
 
 echo "== the marker stays out of git"
 WARN="mandate: .superpowers/mandate.json is not ignored by git here; add .superpowers/ to .gitignore"
+LINE=/.superpowers/mandate.json
+exfile() {
+  local p; p=$(git -C "$1" rev-parse --git-path info/exclude)
+  case $p in /*) printf '%s' "$p" ;; *) printf '%s/%s' "$1" "$p" ;; esac
+}
+exstate() { if [ -e "$1" ]; then cat "$1"; else echo ABSENT; fi; }
+exlines() { grep -cxF "$LINE" "$1" 2>/dev/null || true; }
+staged() { git -C "$1" add -A && git -C "$1" diff --cached --name-only; git -C "$1" reset -q; }
+nosuper() { # <label> <dir>
+  is "$1: git add -A stages no .superpowers path" "$(staged "$2" | grep -c '^\.superpowers' || true)" 0
+}
+
 barerepo
 good_spec | commit_spec docs/s.md
+EX=$(exfile "$R")
 M "$R" start docs/s.md
 is "M20 no ignore rule, start: exit 0" "$RC" 0
-is "M20 git status is empty" "$(git -C "$R" status --porcelain)" ""
-is "M20 .superpowers/.gitignore holds *" "$(cat "$R/.superpowers/.gitignore")" "*"
-is "M20 no warning" "$ERR" ""
-rm -f "$R/.superpowers/.gitignore"
+is "M20 start: no warning" "$ERR" ""
+nosuper "M20 start" "$R"
+[ ! -e "$R/.superpowers/.gitignore" ] && _pass "M20 start: no .superpowers/.gitignore" || _fail "M20 start: no .superpowers/.gitignore" present
+is "M20 start: the exclude file holds the line once" "$(exlines "$EX")" 1
 M "$R" end paused
-is "M20 no ignore rule, end: exit 0" "$RC" 0
-is "M20 end: git status is empty" "$(git -C "$R" status --porcelain)" ""
-is "M20 end: .superpowers/.gitignore holds *" "$(cat "$R/.superpowers/.gitignore")" "*"
+is "M20 end: exit 0" "$RC" 0
+nosuper "M20 end" "$R"
+[ ! -e "$R/.superpowers/.gitignore" ] && _pass "M20 end: no .superpowers/.gitignore" || _fail "M20 end: no .superpowers/.gitignore" present
+is "M20 end: the exclude file holds the line once" "$(exlines "$EX")" 1
+M "$R" start docs/s.md
+is "M20 second start: the exclude file holds the line once" "$(exlines "$EX")" 1
+nosuper "M20 second start" "$R"
+printf 'keep' >"$EX"; rm -f "$R/.superpowers/mandate.json"
+M "$R" start docs/s.md
+is "M20 an exclude file with no final newline: the line is on its own" "$(exlines "$EX")" 1
+is "M20 and the old text is kept" "$(head -n1 "$EX")" keep
 
 newrepo
 good_spec | commit_spec docs/s.md
+EX=$(exfile "$R"); before=$(exstate "$EX")
 M "$R" start docs/s.md
+M "$R" end paused
 is "M21 the repository ignores it: exit 0" "$RC" 0
+is "M21 the exclude file is unchanged" "$(exstate "$EX")" "$before"
 [ ! -e "$R/.superpowers/.gitignore" ] && _pass "M21 no .superpowers/.gitignore" || _fail "M21 no .superpowers/.gitignore" present
 is "M21 repository .gitignore untouched" "$(cat "$R/.gitignore")" ".superpowers/"
 
 barerepo
 good_spec | commit_spec docs/s.md
+EX=$(exfile "$R")
 mkdir -p "$R/.superpowers"
 printf '# nothing here\n' >"$R/.superpowers/.gitignore"
-M "$R" start docs/s.md
-is "M22 a .superpowers/.gitignore that does not cover it: exit 0" "$RC" 0
-is "M22 left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
-is "M22 one warning" "$ERR" "$WARN"
-M "$R" end paused
-is "M22 end: exit 0" "$RC" 0
-is "M22 end: warning" "$ERR" "$WARN"
-is "M22 end: left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
+for step in start end; do
+  if [ $step = start ]; then M "$R" start docs/s.md; else M "$R" end paused; fi
+  is "M22 $step with a comment-only .superpowers/.gitignore: exit 0" "$RC" 0
+  is "M22 $step: no warning" "$ERR" ""
+  is "M22 $step: left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
+  is "M22 $step: git add -A stages that file and not the marker" "$(staged "$R" | grep '^\.superpowers' | tr '\n' ' ')" ".superpowers/.gitignore "
+done
 [ ! -e "$R/.gitignore" ] && _pass "M22 no repository .gitignore written" || _fail "M22 no repository .gitignore written" present
+
+barerepo
+good_spec | commit_spec docs/s.md
+WT="$R-wt"
+if gitc worktree add -q "$WT" -b wt1 >/dev/null 2>&1; then
+  M "$WT" start docs/s.md
+  is "M23 a linked worktree, start: exit 0" "$RC" 0
+  is "M23 start: no warning" "$ERR" ""
+  nosuper "M23 start" "$WT"
+  M "$WT" end paused
+  nosuper "M23 end" "$WT"
+else
+  _fail "M23 a linked worktree" "git worktree add failed"
+fi
+
+barerepo
+good_spec | commit_spec docs/s.md
+EX=$(exfile "$R")
+rm -rf "$R/.git/info"; : >"$R/.git/info"
+M "$R" start docs/s.md
+is "M24 an exclude file that cannot be written: exit 0" "$RC" 0
+is "M24 the warning" "$ERR" "$WARN"
+is "M24 the marker is still written" "$(field .state)" active
+M "$R" end paused
+is "M24 end: exit 0" "$RC" 0
+is "M24 end: the warning" "$ERR" "$WARN"
+
+echo "== a directory at the marker path"
+newrepo
+good_spec | commit_spec docs/s.md
+mkdir -p "$R/.superpowers/mandate.json"
+M "$R" start docs/s.md
+write_failed "M25 start with a directory at the marker path"
+is "M25 start: no stray temporary file" "$(ls -A "$R/.superpowers")" mandate.json
+is "M25 start: the directory is empty" "$(ls -A "$R/.superpowers/mandate.json")" ""
+M "$R" end paused
+write_failed "M25 end with a directory at the marker path"
+is "M25 end: no stray temporary file" "$(ls -A "$R/.superpowers")" mandate.json
+is "M25 end: the directory is empty" "$(ls -A "$R/.superpowers/mandate.json")" ""
+
+echo "== a large spec"
+filler() { awk 'BEGIN { for (i = 0; i < 6000; i++) print "filler line number " i " xxxxxxxxxxxxxxxxxxxxxxxxxxx" }'; }
+newrepo
+{ good_spec; filler; } | commit_spec docs/big.md
+M "$R" start docs/big.md
+is "M26 a good spec with 300 KB after the match: exit 0" "$RC" 0
+is "M26 it is active" "$(field .state)" active
+newrepo
+{ printf '# T\n\n**Sign-off:** pending\n\n## Mandate\n\nbody\n'; filler; } | commit_spec docs/big.md
+M "$R" start docs/big.md
+is "M26 the same spec pending: exit 1" "$RC" 1
+has "M26 pending: is not signed" "$ERR" "is not signed"
 
 echo "== outside a repository"
 mkdir "$ROOT/norepo"

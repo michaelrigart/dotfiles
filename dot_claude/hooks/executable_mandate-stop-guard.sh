@@ -11,17 +11,17 @@
 # input or marker it cannot read, no checkout, another session), and one line on stderr for a
 # corrupt marker, so it fails open.
 # Bash 3.2 compatible. Runs outside the sandbox, so it only reads where a sandboxed command can
-# write (the marker, and `.git` entries to find the checkout root), runs only `cat` and `jq` from
+# write (the marker, and `.git` entries to find the checkout root), runs only `jq` from
 # the pinned PATH, and writes nothing (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for
 # the suites only.
 PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
 set -uo pipefail
 
-payload=$(cat) || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
+payload=$(jq -cs 'if length == 1 and (.[0] | type == "object") then .[0] else empty end' 2>/dev/null) || exit 0
+[ -n "$payload" ] || exit 0
 field() { printf '%s' "$payload" | jq -r "$1" 2>/dev/null; }
 
-printf '%s' "$payload" | jq -es 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1 || exit 0
 kind=$(field 'if .hook_event_name == "Stop" then "stop"
   elif .hook_event_name == "PreToolUse" and .tool_name == "AskUserQuestion" then "ask"
   else "" end')
@@ -44,9 +44,8 @@ VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
          and (.outcome | type == "object" and (.kind | IN("pr", "no-pr", "blocked", "paused"))
               and (.detail | type == "string"))
        else true end)'
-snap=$(cat "$marker" 2>/dev/null) || exit 0
-printf '%s' "$snap" | jq -es "length == 1 and (.[0] | $VALID)" >/dev/null 2>&1 \
-  || { echo "mandate-stop-guard: corrupt marker $marker; not holding" >&2; exit 0; }
+snap=$(jq -cs "if length == 1 and (.[0] | $VALID) then .[0] else empty end" "$marker" 2>/dev/null)
+[ -n "$snap" ] || { echo "mandate-stop-guard: corrupt marker $marker; not holding" >&2; exit 0; }
 printf '%s' "$snap" | jq -e '.state == "active"' >/dev/null 2>&1 || exit 0
 
 if [ "$kind" = stop ]; then

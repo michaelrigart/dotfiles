@@ -22,8 +22,10 @@ _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 
-ROOT="$(mktemp -d "${TMPDIR:-/tmp}/mandateguard.XXXXXX")" || { echo "mktemp failed" >&2; exit 2; }
-[ -n "$ROOT" ] || { echo "mktemp gave no directory" >&2; exit 2; }
+die() { echo "mandate-stop-guard.test.sh: $1" >&2; exit 2; }
+need_dir() { { [ -n "${1:-}" ] && [ -d "$1" ]; } || die "$2: empty or missing directory"; }
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mandateguard.XXXXXX") || die "mktemp -d failed"
+need_dir "$ROOT" "scratch root"
 trap 'rm -rf "$ROOT"' EXIT
 
 FIRE_ENV=()
@@ -35,6 +37,15 @@ OUT=""; ERR=""; RC=0
 fire() {
   printf '%s' "$1" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID -u PINNED_PATH \
     ${FIRE_ENV[@]+"${FIRE_ENV[@]}"} "$HOOK_BASH" "$HOOK" >"$ROOT/out" 2>"$ROOT/err"
+  RC=$?
+  OUT=$(cat "$ROOT/out"); ERR=$(cat "$ROOT/err")
+  FIRE_ENV=()
+}
+
+# fire_file <file>: the same, with the hook's input read from the file byte for byte.
+fire_file() {
+  env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID -u PINNED_PATH \
+    ${FIRE_ENV[@]+"${FIRE_ENV[@]}"} "$HOOK_BASH" "$HOOK" <"$1" >"$ROOT/out" 2>"$ROOT/err"
   RC=$?
   OUT=$(cat "$ROOT/out"); ERR=$(cat "$ROOT/err")
   FIRE_ENV=()
@@ -53,7 +64,7 @@ ask() {
 }
 
 # mkco <name>: a scratch checkout, echoed. put_marker <dir> <spec> <session>: an active marker.
-mkco() { mkdir -p "$ROOT/$1/.git" "$ROOT/$1/.superpowers" && printf '%s' "$ROOT/$1"; }
+mkco() { [ -n "${1:-}" ] || die "mkco: empty name"; mkdir -p "$ROOT/$1/.git" "$ROOT/$1/.superpowers" && printf '%s' "$ROOT/$1"; }
 put_marker() {
   jq -n --arg spec "$2" --arg sid "$3" '{version:1,state:"active",spec:$spec,commit:"c0ffee",
     started:"2026-12-01T09:00:00Z",session_id:$sid}' > "$1/.superpowers/mandate.json"
@@ -208,7 +219,7 @@ fire "$(stop /nonexistent-mandate-guard/x/y)"; passes "B16 a cwd that does not e
 pad() { printf '%*s' "$1" '' | tr ' ' x; }
 REPO="$ROOT/real"; mkdir -p "$REPO"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-G() { git -C "$REPO" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
+G() { need_dir "$REPO" "G"; git -C "$REPO" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
 G init -q
 LSPEC="d \"q\" $(pad 105)/$(pad 105)/$(pad 105).md"
 mkdir -p "$REPO/$(dirname "$LSPEC")"
@@ -216,7 +227,7 @@ printf '# x\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n' > "$REPO/$LSPE
 G add -A && G commit -qm spec
 A=11111111-1111-4111-8111-111111111111; B=22222222-2222-4222-8222-222222222222
 [ "${#LSPEC}" -ge 320 ] && _pass "B17 the spec path is ${#LSPEC} characters" || _fail "B17 the spec path is long" "${#LSPEC}"
-mandate() { ( cd "$REPO" && "$BASH" "$MANDATE" "$@" >/dev/null 2>&1 ); }
+mandate() { need_dir "$REPO" "mandate"; ( cd "$REPO" && "$BASH" "$MANDATE" "$@" >/dev/null 2>&1 ); }
 sid_in() { stop "$REPO" ".session_id = \"$1\""; }
 CLAUDE_CODE_SESSION_ID=$A mandate start "$LSPEC"
 fire "$(sid_in $A)"; blocked "B17 session A, started by the real command: blocked" "$LSPEC"
@@ -267,6 +278,21 @@ valid_of() { awk '/^VALID=/ { p = 1 } p { print } p && /^[[:space:]]*else true e
 v_hook=$(valid_of "$HOOK"); v_mandate=$(valid_of "$MANDATE")
 if [ -n "$v_hook" ] && [ "$v_hook" = "$v_mandate" ]; then _pass "B23 the valid-marker predicate is the mandate command's, text for text"
 else _fail "B23 the valid-marker predicate is the mandate command's, text for text" "hook: $v_hook"; fi
+
+C=$(mkco b24)
+printf '{"version":1,"state":"act\000ive","spec":"s","commit":"c","started":"t","session_id":"s-line"}\n' >"$C/.superpowers/mandate.json"
+for ev in stop ask; do
+  fire "$($ev "$C")"
+  if [ -z "$OUT" ] && [ "$RC" = 0 ] && [ "$ERR" = "mandate-stop-guard: corrupt marker $C/.superpowers/mandate.json; not holding" ]; then
+    _pass "B24 a NUL byte inside the marker's state passes with the corrupt line ($ev)"
+  else _fail "B24 a NUL byte inside the marker's state passes with the corrupt line ($ev)" "rc=$RC out=$OUT err=$ERR"; fi
+done
+C=$(mkco b25); put_marker "$C" "$SPEC" s-line
+printf '{"hook_event_name":"Stop","session_id":"s-li\000ne","cwd":"%s","stop_hook_active":false,"background_tasks":[],"session_crons":[]}' "$C" >"$ROOT/nul-stop.json"
+fire_file "$ROOT/nul-stop.json"; passes "B25 a NUL byte inside the hook input's session_id passes (Stop)"
+printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","session_id":"s-li\000ne","cwd":"%s"}' "$C" >"$ROOT/nul-ask.json"
+fire_file "$ROOT/nul-ask.json"; passes "B25 a NUL byte inside the hook input's session_id passes (AskUserQuestion)"
+fire "$(stop "$C")"; blocked "B25 control: the same input without the NUL byte is blocked" "$SPEC"
 
 echo
 echo "passed: $pass  failed: $fail"

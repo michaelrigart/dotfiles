@@ -53,7 +53,7 @@ marker_state() {
 
 write_marker() {
   local tmp
-  mkdir -p "$root/.superpowers" 2>/dev/null && tmp=$(mktemp "$root/.superpowers/mandate.XXXXXX" 2>/dev/null) \
+  mkdir -p "$root/.superpowers" 2>/dev/null && [ ! -d "$marker" ] && tmp=$(mktemp "$root/.superpowers/mandate.XXXXXX" 2>/dev/null) \
     || refuse "cannot write $marker"
   printf '%s\n' "$1" >"$tmp" 2>/dev/null && mv "$tmp" "$marker" 2>/dev/null \
     || { rm -f "$tmp"; refuse "cannot write $marker"; }
@@ -61,10 +61,17 @@ write_marker() {
 }
 
 keep_out_of_git() {
+  local ex line=/.superpowers/mandate.json
   ignored() { git -C "$root" check-ignore -q -- .superpowers/mandate.json 2>/dev/null; }
   ignored && return 0
-  [ -e "$root/.superpowers/.gitignore" ] || [ -L "$root/.superpowers/.gitignore" ] \
-    || printf '*\n' >"$root/.superpowers/.gitignore" 2>/dev/null
+  ex=$(git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)
+  if [ -n "$ex" ]; then
+    case $ex in /*) ;; *) ex=$root/$ex ;; esac
+    mkdir -p "$(dirname -- "$ex")" 2>/dev/null
+    grep -qxF -- "$line" "$ex" 2>/dev/null || {
+      { [ -s "$ex" ] && [ -n "$(tail -c1 "$ex")" ] && printf '\n'; printf '%s\n' "$line"; } >>"$ex"
+    } 2>/dev/null
+  fi
   ignored && return 0
   echo "mandate: .superpowers/mandate.json is not ignored by git here; add .superpowers/ to .gitignore" >&2
 }
@@ -84,8 +91,8 @@ case $cmd in
     case ${entry%% *} in 100644|100755) ;; *) refuse "$rel is not a regular file" ;; esac
 
     blob=$(g show "HEAD:$rel" 2>/dev/null)
-    printf '%s\n' "$blob" | grep -Fqx -- '## Mandate' || refuse "$rel has no ## Mandate section"
-    line=$(printf '%s\n' "$blob" | grep -m1 '^\*\*Sign-off:\*\*')
+    grep -Fqx -- '## Mandate' <<<"$blob" || refuse "$rel has no ## Mandate section"
+    line=$(grep -m1 '^\*\*Sign-off:\*\*' <<<"$blob")
     [ -n "$line" ] || refuse "$rel has no **Sign-off:** line"
     signed=$(printf '%s' "${line#'**Sign-off:**'}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')
     case $signed in ''|pending*) refuse "$rel is not signed" ;; esac
