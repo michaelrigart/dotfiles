@@ -101,8 +101,10 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   began, after `/clear` too. It refuses a spec that is not committed, has no `## Mandate` section
   or whose `**Sign-off:**` is `pending`. It writes its marker, `mandate.json`, in the checkout's
   git directory and binds the session that ran it, by its session id, so run it yourself, never in
-  a subagent. If it reports that it has no session id, the guard holds nobody and the rules above
-  bind as before: say so in the final report. A small change has no mandate and never runs it.
+  a subagent. If it reports that it has no session id, or that the spec lies outside this checkout
+  (a cross-repository change whose spec lives in the other repository), the guard holds nobody and
+  the rules above bind as before: say so in the final report. A small change has no mandate and
+  never runs it.
 - **While it is active** a hook blocks the end of a turn and denies `AskUserQuestion`, each with the
   reason to act on: decide and record, park a stop, go on. A turn may end while background work or
   a scheduled wake-up is in flight, so start the background timer or the poll first when a turn
@@ -112,7 +114,8 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
 - **`mandate end`.** End the mandate, from the same checkout, when the run ends (The end of a run),
   before the final report: `mandate end pr <url>` with the PR open and its CI wait over, and for a
   stacked line only after the retarget or when its watch expires; `mandate end no-pr <reason>` when
-  the run ends without a PR (a restart did not converge, Codex cannot review); `mandate end blocked
+  the run ends without a PR (it moves to a restart line, a restart did not converge, Codex cannot
+  review); `mandate end blocked
   <reason>` when everything left is parked, a review owed on an open PR included; `mandate end
   paused` when Michael says to halt, and `mandate start` on the same spec resumes it. `mandate
   status` prints the state.

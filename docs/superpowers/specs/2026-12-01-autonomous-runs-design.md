@@ -799,9 +799,9 @@ Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2
 background Bash command and a background subagent each appear in `background_tasks`, and a
 `ScheduleWakeup` and a `CronCreate` wake-up each appear as an entry of `session_crons`. A
 resume keeps the session id; a token printed by a command was in the transcript when the hook
-ran and still after a compaction, which decision 3 no longer needs. A stop blocked on every
+ran and still after a compaction, which entry 3 no longer needs. A stop blocked on every
 attempt was released by the harness after nine hook runs. So the `Stop` hook ships, and no
-fallback of decision 2 in the mandate is taken. Two points could not be
+fallback of the mandate's expected decision 2 is taken. Two points could not be
 measured, because a headless session cannot show them, and they rest on the documentation:
 `AskUserQuestion` does not exist in `-p` mode, so its deny reason was not seen reaching the
 model (the PR lists one look for it under `Check by hand`); and `/clear` cannot be sent, so the
