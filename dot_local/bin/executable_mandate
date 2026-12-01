@@ -136,7 +136,7 @@ case $cmd in
     idre='^[0-9a-fA-F-]{8,64}$'
     [[ $sid =~ $idre ]] || sid=""
     cidre='^([0-9a-f]{40}|[0-9a-f]{64})$'
-    commit=$(g log -1 --format=%H -- "$rel") && [[ $commit =~ $cidre ]] || refuse "$rel is not committed"
+    commit=$(g log -1 --no-show-signature --format=%H -- "$rel") && [[ $commit =~ $cidre ]] || refuse "$rel is not committed"
     json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
       '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
       || refuse "cannot write $marker"

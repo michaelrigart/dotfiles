@@ -34,7 +34,7 @@ need_dir "$ROOT" "scratch root"
 ROOT=$(cd -P "$ROOT" && pwd -P) || die "cannot resolve the scratch root"
 need_dir "$ROOT" "scratch root"
 trap 'chmod -R u+w "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
-unset $(git rev-parse --local-env-vars) GIT_CEILING_DIRECTORIES
+unset $(git rev-parse --local-env-vars) GIT_CEILING_DIRECTORIES GIT_DEFAULT_HASH
 d=$ROOT
 while [ "$d" != / ]; do
   [ ! -e "$d/.git" ] || die "the scratch root lies inside a checkout: $d"
