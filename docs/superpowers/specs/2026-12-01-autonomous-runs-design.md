@@ -667,36 +667,42 @@ Codex rejects a decision) was dropped there: the signed convergence rule already
 
 Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-runs-stop-guard`):
 
-3. **The stop-guard only reads the marker.**
+3. **The stop-guard only reads the marker, and the marker holds no token.**
    - *What came up.* "The stop-guard" says that once a session's transcript matches the token,
      the guard writes the session id to the marker. The guard is a hook, and hooks run outside
      the sandbox; the marker lies in the checkout, which every sandboxed command can write. A
      hook that writes there follows a planted link (`.superpowers` pointing anywhere) and puts
      a file outside the sandbox's write roots: the kind of write the hooks were hardened
-     against (spec 2026-10-16, sandbox write boundary).
-   - *Options.* (a) The guard never writes: on every run it searches the session's transcript
-     for the marker's token, and that match alone is the binding. A new session takes the run
-     over with `mandate start` on the same spec, which mints a new token, so the earlier
-     session no longer matches. (b) The guard keeps the binding in a state directory outside
-     the sandbox's write roots. (c) As signed.
+     against (spec 2026-10-16, sandbox write boundary). Without that write the binding is the
+     token alone, and a marker that held the token would bind any session that read the file.
+   - *Options.* (a) The guard never writes, and the marker holds only the SHA-256 of the token.
+     `mandate start` prints the token once and stores it nowhere. On every run the guard takes
+     the token-shaped strings from the session's transcript and holds the session when one of
+     them hashes to the marker's value. A new session takes the run over with `mandate start`
+     on the same spec, which mints a new token, so the earlier session no longer matches.
+     (b) The guard keeps the binding in a state directory outside the sandbox's write roots.
+     (c) As signed.
    - *Taken.* (a): no unsandboxed write, no second state file, and the property the sentence
-     was there for holds (a session that never saw the token is not held, whichever reaches a
-     hook first). Its costs: one fixed-string search of the transcript at each turn end and
-     each `AskUserQuestion`; and a second session that prints the marker into its own
-     transcript is held as well, until the run ends or `mandate start` runs again.
+     was there for holds: only a session whose transcript holds the output of `mandate start`
+     is held, whichever reaches a hook first, and reading the marker binds nobody. A second
+     session is held only if it prints the first one's transcript. Its cost: one search of the
+     transcript, and a hash per token found there, at each turn end and each
+     `AskUserQuestion`.
    - *To reverse.* In `mandate-stop-guard.sh`, compare a `session_id` field of the marker
      ahead of the search and write it after the first match.
 
 Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
 "Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
-background Bash command and a background subagent each appear in `background_tasks`, a
-`CronCreate` wake-up in `session_crons`. A resume keeps the session id, and the token is still
-in the transcript after a compaction. A stop blocked on every attempt was released by the
-harness after nine hook runs. So the `Stop` hook ships, and no fallback of decision 2 in the
-mandate is taken. Two points cannot be measured headless and rest on the documentation:
+background Bash command and a background subagent each appear in `background_tasks`, and a
+`ScheduleWakeup` and a `CronCreate` wake-up each appear as an entry of `session_crons`. A
+resume keeps the session id, and the token is still in the transcript after a compaction. A
+stop blocked on every attempt was released by the harness after nine hook runs. So the `Stop`
+hook ships, and no fallback of decision 2 in the mandate is taken. Two points could not be
+measured, because a headless session cannot show them, and they rest on the documentation:
 `AskUserQuestion` does not exist in `-p` mode, so its deny reason was not seen reaching the
 model (the PR lists one look for it under `Check by hand`); and `/clear` cannot be sent, so the
-design does not depend on it: `mandate start` in the new session binds it either way.
+design does not depend on it: `mandate start` in the new session binds it either way. An
+interactive session was not measured.
 
 Not decisions, recorded for the same reader:
 
