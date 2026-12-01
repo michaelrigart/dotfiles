@@ -766,7 +766,9 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      worktree, a separate git directory); neither its physical path nor its git
      directory's holds a control character; git reads the repository without error; and no
      other working tree names the same git directory (two that share one share its marker,
-     and are outside full support).
+     and are outside full support). `mandate start` and `mandate end` also need the git
+     directory to be writable: where it is not, the command says so, exits non-zero and
+     leaves the marker as it was.
      There, for a spec path without control characters, everything "The stop-guard" and
      entries 3 and 4 promise holds in full. `start` judges the spec as committed: it compares
      the working file with `HEAD` as git reports it, so a working copy hidden from git by an
