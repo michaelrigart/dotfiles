@@ -667,29 +667,38 @@ Codex rejects a decision) was dropped there: the signed convergence rule already
 
 Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-runs-stop-guard`):
 
-3. **The stop-guard only reads the marker, and the marker holds no token.**
+3. **The stop-guard only reads the marker; `mandate start` binds the session.**
    - *What came up.* "The stop-guard" says that once a session's transcript matches the token,
      the guard writes the session id to the marker. The guard is a hook, and hooks run outside
      the sandbox; the marker lies in the checkout, which every sandboxed command can write. A
      hook that writes there follows a planted link (`.superpowers` pointing anywhere) and puts
      a file outside the sandbox's write roots: the kind of write the hooks were hardened
      against (spec 2026-10-16, sandbox write boundary). Without that write the binding is the
-     token alone, and a marker that held the token would bind any session that read the file.
-   - *Options.* (a) The guard never writes, and the marker holds only the SHA-256 of the token.
-     `mandate start` prints the token once and stores it nowhere. On every run the guard takes
-     the token-shaped strings from the session's transcript and holds the session when one of
-     them hashes to the marker's value. A new session takes the run over with `mandate start`
-     on the same spec, which mints a new token, so the earlier session no longer matches.
+     token alone: a marker that held the token would bind any session that read the file,
+     and a fork of the line's conversation carries the token in its transcript.
+   - *Options.* (a) The guard never writes; `mandate start` does the binding, in two ways.
+     Claude Code gives a Bash command its session id in `CLAUDE_CODE_SESSION_ID` (measured
+     equal to the hook's `session_id`; the documentation does not name it), so `mandate start`
+     writes that id to the marker, and the guard then holds exactly the session with that id:
+     a fork of the conversation, which inherits the transcript under a new id, is not held.
+     Where the variable is absent, the marker holds no id and the signed token route applies,
+     with the marker holding only the SHA-256 of the token: `mandate start` prints the token
+     once and stores it nowhere, and the guard holds a session when a token-shaped string in
+     its transcript hashes to the marker's value, so reading the marker binds nobody. Either
+     way a new session takes the run over with `mandate start` on the same spec, which writes
+     its own id and a new token's hash, and the earlier session is no longer held.
      (b) The guard keeps the binding in a state directory outside the sandbox's write roots.
      (c) As signed.
    - *Taken.* (a): no unsandboxed write, no second state file, and the property the sentence
-     was there for holds: only a session whose transcript holds the output of `mandate start`
-     is held, whichever reaches a hook first, and reading the marker binds nobody. A second
-     session is held only if it prints the first one's transcript. Its cost: one search of the
-     transcript, and a hash per token found there, at each turn end and each
-     `AskUserQuestion`.
-   - *To reverse.* In `mandate-stop-guard.sh`, compare a `session_id` field of the marker
-     ahead of the search and write it after the first match.
+     was there for holds: only the session that ran `mandate start` is held, whichever reaches
+     a hook first. Its limits: the id rests on a variable the documentation does not promise,
+     which is why the token route stays; and on the token route alone a session that inherits
+     or prints the first one's transcript (a fork) is held too, until the run ends or
+     `mandate start` runs again. Its cost on that route: one search of the transcript, and a
+     hash per token found there, at each turn end and each `AskUserQuestion`.
+   - *To reverse.* In `mandate`, store the token itself in the marker and no session id; in
+     `mandate-stop-guard.sh`, compare the marker's `session_id` ahead of a plain search of the
+     transcript for that token, and write the id after the first match.
 
 Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
 "Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
