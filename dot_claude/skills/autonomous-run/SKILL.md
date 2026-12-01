@@ -1,25 +1,27 @@
 ---
 name: autonomous-run
-description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.
+description: Use before brainstorming anything that gets a spec, at spec sign-off, and before asking Michael anything or ending a turn between sign-off and the PR, and before any work expected to take over about 15 minutes. Covers the interview, deciding without Michael, stops and parking, child lines, waiting on CI, and how a run ends.
 ---
 
 # Autonomous runs
 
 From spec sign-off until the PR is written, Michael types nothing: decide, record and go on. Only an
 action that not merging cannot undo waits for him. A spec without a `## Mandate` section was signed
-before this switch, and every "Michael decides" text stands for it.
+before this switch and finishes under the rules it was signed with: nothing in this skill binds a
+line working from one, which asks Michael as before.
 
 ## The interview
 
 - **Three messages.** Brainstorming for anything that gets a spec runs in three messages and
   overrides the one-question-at-a-time flow of `superpowers:brainstorming`. First, draft the goal in
   one or two sentences and a numbered done-when in which each item is checkable by a command, a test
-  or one look; Michael corrects it. Second, ask every remaining question once, in one batch, each
-  with a recommendation and what the other answer costs; always include which actions from the stops
-  list the run needs and whether the mandate may pre-authorise them, whether the run may add
-  dependencies and which, and which repositories and paths it may touch; a question recon can answer
-  is not asked. Third, present the whole spec in one message, opening with its mandate, and list the
-  decisions you expect to meet mid-run and how you will take each, so he overrules before signing.
+  or one look; Michael corrects it. Second, ask every remaining question whose answer changes what
+  gets built, once, in one batch, each with a recommendation and what the other answer costs; always
+  include which actions from the stops list the run needs and whether the mandate may pre-authorise
+  them, whether the run may add dependencies and which, and which repositories and paths it may
+  touch; a question recon can answer is not asked. Third, present the whole spec in one message,
+  opening with its mandate, and list the decisions you expect to meet mid-run and how you will take
+  each, so he overrules before signing.
 - **Sign-off.** Codex's spec review runs before Michael is asked to sign, and his sign-off in the
   line's own pane is then the last thing he types until the PR. The line no longer suggests `/clear`
   at sign-off; it still does in the final report.
@@ -74,8 +76,9 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   permission, a hook or a deny rule, a migration file, a new line with its own spec, plan and PR, a
   push of the feature branch, opening the PR. Declare a change to a safety boundary to
   `merge-state` with `--boundary`, so its PR reads `check first`.
-- **Confirming.** "Every agent confirms first" stands: in a run, parking is how a line confirms.
-  Guard bypasses stay Michael's, asked for in that conversation.
+- **Confirming.** "Every agent confirms first" stands: in a run, parking is how a line confirms, and
+  a pre-authorised action was confirmed in the signed mandate, so it is performed, not parked. Guard
+  bypasses stay Michael's, asked for in that conversation.
 
 ## Child lines
 
@@ -117,7 +120,8 @@ origin. The child's spec carries two header lines and its own, narrower mandate.
   branch, and the final report gives the round count, what recurs and what he could decide.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`) or
   Codex is out of usage, park the review like a stop: finish what does not need it, push the branch
-  and end without a PR. A child whose spec review cannot run waits. Never use a guard bypass.
+  and end without a PR. A child whose spec review cannot run waits. A guard bypass is not the way
+  past it: that stays Michael's to ask for.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
   ends or is blocked, not one per step. Send it with `herdr notification show`.
@@ -125,4 +129,5 @@ origin. The child's spec carries two header lines and its own, narrower mandate.
 ## The end of a run
 
 The run ends when the PR is open and its CI has finished, or without a PR: everything left is
-parked, a restart did not converge, or Codex cannot review. The final report follows `wt-line`.
+parked, a restart did not converge, or Codex cannot review. If CI is still running after the hour,
+the run ends and the report says so. The final report follows `wt-line`.
