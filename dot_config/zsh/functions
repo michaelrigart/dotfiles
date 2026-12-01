@@ -154,7 +154,7 @@ dev() {
   local -a repos=( "$code"/*/.git(N:h) "$code"/*/*/.git(N:h) )
 
   if [[ "$arg" == "." || ( -n "$arg" && -d "$arg" ) ]]; then
-    repo="$(_wt_git -C "${arg:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" \
+    repo="$(_code_trusted _wt_git -C "${arg:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" \
       || { print -ru2 -- "dev: '${arg:-$PWD}' is not inside a git repo."; return 1 }
   elif [[ -n "$arg" && -e "$code/$arg/.git" ]]; then
     repo="$code/$arg"
@@ -179,6 +179,12 @@ dev() {
 
   repo="${repo:A}"
   [[ -n "$repo" && -e "$repo/.git" ]] || { print -ru2 -- "dev: no git repo resolved."; return 1 }
+
+  _code_home "$repo" || return 1
+  if [[ -n "$_CODE_HOME" && "$_CODE_HOME" != "$_CODE_THIS" ]]; then
+    _code_dev_handover "${#focus}" "$repo"
+    return $?
+  fi
 
   # The front end (spec 2026-11-15, section 1): a TUI pane (HERDR_ENV, HERDR_PANE_ID) gets the
   # TUI; anywhere else, plain terminals included, the app.
@@ -236,6 +242,215 @@ _wt_primary() {
   [[ "${f[2]}" == bare ]] && {
     print -ru2 -- "wt: repository is bare — there is no primary worktree to run from."; return 1 }
   print -r -- "${f[1]#worktree }"
+}
+
+# _code_trusted <command> [arg…] — run it with a fixed PATH. The lookup and the hand-over decide
+# where an unsandboxed wt runs, so the git they ask is never one the caller's PATH supplies.
+_code_trusted() {
+  emulate -L zsh
+  local -x PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+  "$@"
+}
+
+# _code_home <dir> — which machine <dir>'s project lives on, from ~/.config/code/config.json.
+# Sets _CODE_KEY (the primary checkout's path under ~/Code), _CODE_HOME and _CODE_THIS; all three
+# are empty, and nothing is printed, when no rule applies: no file, <dir> not in a git repository,
+# or its primary checkout outside ~/Code. Returns 0 when it answered, 2 after printing a
+# code-home: line for a file that is not the expected shape (a link that points at nothing is a
+# broken file, not an absent one, for a project the rule covers), 3 after printing one when this
+# computer's name cannot be read. A broken file never falls back to a default.
+_code_home() {
+  emulate -L zsh
+  typeset -g _CODE_KEY="" _CODE_HOME="" _CODE_THIS=""
+  local file="$HOME/.config/code/config.json" code="$HOME/Code" main key home this
+  [[ -e "$file" || -L "$file" || ( -d "${file:h}" && ! -x "${file:h}" ) ]] || return 0
+  main="$(builtin cd "$1" 2>/dev/null && _code_trusted _wt_primary 2>/dev/null)" || return 0
+  code="${code:A}"; main="${main:A}"
+  [[ "$main" == "$code"/* ]] || return 0
+  key="${main#$code/}"
+  [[ -e "$file" ]] || {
+    print -ru2 -- "code-home: $file is a broken link or its folder cannot be opened: nothing can be read there. Run chezmoi apply to render the file again."
+    return 2
+  }
+  home="$([[ -f "$file" ]] && /usr/bin/jq -er --arg k "$key" '
+    if type == "object" and keys == ["default_machine", "projects"] and (.default_machine | type == "string") and (.projects | type == "object")
+       and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
+       and (.projects | keys | all(test("\\A[^/~.][^/]*(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))?\\z")))
+    then (if .projects | has($k) then .projects[$k] else .default_machine end)
+    else error("shape") end
+  ' "$file" 2>/dev/null)" && [[ -n "$home" && "$home" != *$'\n'* ]] || {
+    print -ru2 -- "code-home: $file is broken: it must be {\"default_machine\": <name>, \"projects\": {\"Org/repo\": <name>}} with every key <name> or <Org>/<repo> and every name of lowercase letters, digits and dashes. Fix the 1Password note Project homes, then run chezmoi apply."
+    return 2
+  }
+  this="$(/bin/hostname -s 2>/dev/null)"
+  [[ -n "$this" ]] || {
+    print -ru2 -- "code-home: cannot read this computer's name (hostname -s printed nothing)."
+    return 3
+  }
+  _CODE_KEY="$key" _CODE_HOME="$home" _CODE_THIS="$this"
+}
+
+# _code_script <wt|dev> — the fixed script the home machine runs, as its first argument after
+# zsh -ic. It reads only its positional parameters, so nothing a caller passes is ever parsed as
+# shell. Both compare resolved paths with ~/Code/<name> as written, so a folder that is a link to
+# another project is refused. wt: "$1" is the project key, and the working directory must be the
+# primary checkout git resolves there (an empty .git folder inside an enclosing repository is not
+# one). dev: "$1" is the path under ~/Code, "$2" the
+# project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch as a full ref (a short name's spelling depends on the copy's other refs); the path
+# must be a checkout of its own, of the repository <key> names (its primary checkout is
+# ~/Code/<key>), on that branch or detached as here, or dev's own name matching and picker would run.
+_code_script() {
+  emulate -L zsh
+  case "$1" in
+    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
+    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    *) return 1 ;;
+  esac
+}
+
+# _code_handover <home> <rel-cwd> <script> <arg0> [arg…] — run <script> on <home> with arg0 and the
+# arguments as its positional parameters, in ~/Code/<rel-cwd> there. First the two checks: this call
+# was not itself handed over (WT_DELEGATED), and hc lists <home> as connected. A refusal prints a
+# line ending "nothing was created." and returns 1, with _CODE_SENT empty. Otherwise _CODE_SENT is
+# 1 and the status is hc's, whose output is shown. A listing that fails (hc exits non-zero or prints
+# no JSON) is refused as such, with hc's own output; only a listing that lacks <home>, or has it in
+# another state, is refused as "not listed as connected". Needs _CODE_KEY and _CODE_THIS from
+# _code_home.
+_code_handover() {
+  emulate -L zsh
+  local home="$1" rel="$2" script="$3" hc="$HOME/.local/bin/hc" listing errf err="" shown lrc why
+  local who="$4: $_CODE_KEY lives on $home and this computer is $_CODE_THIS"
+  shift 3
+  typeset -g _CODE_SENT=""
+  if [[ -n "${WT_DELEGATED-}" ]]; then
+    print -ru2 -- "$who, yet this call was already handed over, so the two machines disagree about where it lives. Run chezmoi apply on both; nothing was created."
+    return 1
+  fi
+  [[ -x "$hc" ]] || { print -ru2 -- "$who, and $hc is missing; nothing was created."; return 1 }
+  if errf="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/code-hc.XXXXXX" 2>/dev/null)"; then
+    listing="$("$hc" machine ls --json 2>"$errf")"; lrc=$?
+    err="$(<"$errf")"; /bin/rm -f -- "$errf"
+  else
+    listing="$("$hc" machine ls --json 2>&1)"; lrc=$?
+  fi
+  if (( lrc )) || [[ -z "$listing" ]] || ! print -r -- "$listing" | /usr/bin/jq -e '.machines | type == "array"' >/dev/null 2>&1; then
+    shown="$err"
+    [[ -n "$listing" ]] && shown+="${shown:+$'\n'}$listing"
+    shown="  ${shown:-(no output)}"
+    shown="${shown//$'\n'/$'\n'  }"
+    (( lrc )) && why="exit $lrc" || why="it printed no machine list"
+    print -ru2 -- "$who, and hc machine ls failed ($why):"$'\n'"$shown"$'\n'"nothing was created."
+    return 1
+  fi
+  if ! print -r -- "$listing" | /usr/bin/jq -e --arg m "$home" \
+         '.machines | any(.name == $m and .state == "connected")' >/dev/null 2>&1; then
+    print -ru2 -- "$who, and hc does not list $home as connected; nothing was created."
+    return 1
+  fi
+  _CODE_SENT=1
+  "$hc" exec --on "$home" --cwd "$HOME/Code${rel:+/$rel}" --timeout 600 --env WT_DELEGATED=1 \
+    -- /bin/zsh -ic "$script" "$@" </dev/null
+}
+
+# _code_space <home> <suffix> — id, folder and Claude terminal (empty when it has none), one per
+# line, of the first space on <home> whose folder is exactly $HOME/Code/<suffix> (the spec records
+# that $HOME is the same on both machines); nothing when there is none.
+_code_space() {
+  emulate -L zsh
+  "$HOME/.local/bin/herdr-app" ls 2>/dev/null | /usr/bin/jq -r --arg m "$1" --arg f "$HOME/Code/$2" '
+    first(.spaces[]? | select(.machine == $m and .folder == $f)) as $sp
+    | $sp.id, $sp.folder, (first($sp.tabs[]?.terminals[]? | select(.app == "claude-code") | .terminal) // "")
+  ' 2>/dev/null
+}
+
+# _code_pause — the one second between two listings; a test redefines it.
+_code_pause() {
+  /bin/sleep 1
+}
+
+# _code_space_wait <home> <suffix> <claude 0|1> — _code_space, read again every second, up to ten
+# listings, until the space is there (and, when <claude> is 1, reports a Claude terminal): the
+# remote space may reach this computer's app a moment after hc exec returns. After the tries it
+# prints what the last listing held: the space without a terminal, or nothing.
+_code_space_wait() {
+  emulate -L zsh
+  local out i
+  local -a sp
+  for (( i = 1; i <= 10; i++ )); do
+    out="$(_code_space "$1" "$2")"
+    sp=( "${(@f)out}" )
+    [[ -n "${sp[1]-}" ]] && { (( ! $3 )) || [[ -n "${sp[3]-}" ]] } && break
+    (( i < 10 )) && _code_pause
+  done
+  print -r -- "$out"
+}
+
+# _code_focus <space-id> — select the space on this computer's screen.
+_code_focus() {
+  emulate -L zsh
+  "$HOME/.local/bin/herdr-app" do space.select "$(/usr/bin/jq -cn --arg id "$1" '{id: $id}')" >/dev/null 2>&1 \
+    || print -ru2 -- "wt: could not select $1 on this screen."
+}
+
+# _code_wt_handover <nofocus 0|1> <branch> [start-point] — wt for a project homed on another machine
+# (_code_home has answered). It leaves the old copy alone, names it when this computer has the
+# line's checkout, hands the whole command over, waits up to ten seconds for the new space, then
+# selects it here unless nofocus is 1.
+_code_wt_handover() {
+  emulate -L zsh
+  local nofocus="$1" branch="$2" home="$_CODE_HOME" key="$_CODE_KEY" this="$_CODE_THIS"
+  local slug="${2//\//-}" main old rc
+  local -a sp
+  shift
+  typeset -g _WT_NOTICE=1
+  main="$(_code_trusted _wt_primary 2>/dev/null)" && old="${main:h}/${main:t}-$slug"
+  [[ -n "${old-}" && -d "$old" ]] && print -ru2 -- "wt: note: $old exists on this computer ($this), left from before $key moved to $home; it is not touched, and the line opens on $home."
+  _code_handover "$home" "$key" "$(_code_script wt)" wt "$key" "$@"; rc=$?
+  if (( rc )); then
+    if [[ -n "$_CODE_SENT" ]]; then
+      if (( rc == 124 || rc > 128 )); then
+        print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc); the checkout may exist there unprepared; on $home run: wt-prepare $(_wt_q "$branch")"
+      else
+        print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc)."
+      fi
+    fi
+    return 1
+  fi
+  sp=( "${(@f)$(_code_space_wait "$home" "$key-$slug" 1)}" )
+  if [[ -z "${sp[1]-}" ]]; then
+    print -r -- "wt: opened $key-$slug on $home; its space is not in herdr-app ls, so it was not selected here."
+    return 0
+  fi
+  (( nofocus )) || _code_focus "${sp[1]}"
+  local term="${sp[3]:+Claude terminal ${sp[3]}}"
+  print -r -- "wt: opened $key-$slug on $home at ${sp[2]}; ${term:-no Claude terminal in it}"
+}
+
+# _code_dev_handover <nofocus 0|1> <repo> — dev for a checkout whose project is homed on another
+# machine (_code_home has answered): the path under ~/Code, the project key, its kind and branch go
+# to the home machine, which checks them before it runs dev; then the new space is awaited (up to ten seconds)
+# and selected here unless nofocus is 1. Runs before dev takes any lock of its own on this
+# computer's copy.
+_code_dev_handover() {
+  emulate -L zsh
+  local nofocus="$1" repo="$2" home="$_CODE_HOME" code="$HOME/Code" rel kind=primary branch rc
+  local -a sp
+  code="${code:A}"
+  [[ "$repo" == "$code"/* ]] || {
+    print -ru2 -- "dev: $repo is outside ~/Code, so it cannot be opened on $home; nothing was created."; return 1 }
+  rel="${repo#$code/}"
+  if [[ -f "$repo/.git" ]]; then
+    branch="$(_code_trusted _wt_git -C "$repo" symbolic-ref --quiet HEAD 2>/dev/null)" && kind=branch || kind=detached
+  fi
+  _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" ${branch:+"$branch"}; rc=$?
+  if (( rc )); then
+    [[ -n "$_CODE_SENT" ]] && print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
+    return 1
+  fi
+  (( nofocus )) && return 0
+  sp=( "${(@f)$(_code_space_wait "$home" "$rel" 0)}" )
+  [[ -n "${sp[1]-}" ]] && { _code_focus "${sp[1]}"; return 0 }
+  print -r -- "dev: opened $rel on $home; its space is not in herdr-app ls, so it was not selected here."
 }
 
 # _wt_clean <worktree> — 0 clean, 1 dirty, 2 state unknown.
@@ -977,6 +1192,11 @@ wt() {
   [[ "${1-}" == --no-focus ]] && { focus=( --no-focus ); shift }
   [[ -n "${1:-}" ]] || { print -ru2 -- "usage: wt [--no-focus] <branch> [start-point]"; return 1; }
   _WT_NOTICE=
+  _code_home "$PWD" || return 1
+  if [[ -n "$_CODE_HOME" && "$_CODE_HOME" != "$_CODE_THIS" ]]; then
+    _code_wt_handover "${#focus}" "$@"
+    return $?
+  fi
   _wt_create_or_prepare "$@" || return 1
   dev "${focus[@]}" "$_WT_DEST"
 }

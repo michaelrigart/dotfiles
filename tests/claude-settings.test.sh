@@ -944,10 +944,13 @@ done
 jq_is '[.hooks[][]?.hooks[]? | select(has("onFailure"))] | length' 3 "no other hook sets onFailure"
 # The SessionStart hooks must survive alongside them — adding PreToolUse replaced the
 # whole hooks object once during development.
-jq_is '.hooks.SessionStart | length' 3 "all three SessionStart hooks present"
+jq_is '.hooks.SessionStart | length' 4 "all four SessionStart hooks present"
 jq_is '[.hooks.SessionStart[] | select(has("matcher") | not) | .hooks[]
         | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/memory-health.sh" and .timeout == 10)] | length' 1 \
       "the memory health hook: no matcher, timeout 10"
+jq_is '[.hooks.SessionStart[] | select(has("matcher") | not) | .hooks[]
+        | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/project-home.sh" and .timeout == 10)] | length' 1 \
+      "the project home hook: no matcher, timeout 10"
 jq_is "[.hooks.SessionStart[] | select(.matcher == \"*\") | .hooks[]
         | select(.command == \"/opt/homebrew/bin/bash '$HOME/.claude/hooks/herdr-agent-state.sh' session\" and .timeout == 10)] | length" 1 \
       "the herdr agent-state hook: absolute path, session arg, installer matcher and timeout"

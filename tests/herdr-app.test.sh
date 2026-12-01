@@ -591,6 +591,93 @@ newworld panecmd-pick-existing; rm $HOME/.config/herdr/codex-pane-command
 check "--pick of an existing space needs no pane command file" test $rc -eq 0
 check "...and closes its own tab" did 'tab.close {"id":"tb-r","confirmed":true}'
 
+# --pick follows the project's home (~/.config/code/config.json): dev hands the selection to the
+# machine the project lives on. The checkouts are under the scratch ~/Code/Org/repo, inside the
+# rule; the stub fzf picks the first row (the primary checkout), `lastrow` swaps in one that picks
+# the linked one. hc's `exec` is a stub that succeeds, and answers `machine ls` from a file.
+HERE=$(/bin/hostname -s)
+homeworld() { # <name> <config json|-> [detach]: a primary and a linked checkout under ~/Code/Org
+  newworld $1; mkdir -p $HOME/Code/Org $HOME/.config/code
+  local g=(git -c user.name=t -c user.email=t@t -c commit.gpgsign=false)
+  $g init -q --template= -b main $HOME/Code/Org/repo
+  $g -C $HOME/Code/Org/repo commit -q --allow-empty -m init
+  $g -C $HOME/Code/Org/repo worktree add -q -b feat $HOME/Code/Org/repo-feat
+  [[ ${3-} != detach ]] || $g -C $HOME/Code/Org/repo-feat checkout -q --detach
+  [[ $2 == - ]] || print -r -- $2 > $HOME/.config/code/config.json
+  print -r -- '{"machines":[{"name":"otherbox","state":"connected"}]}' > $STUB_DIR/hc-machines.json
+}
+lastrow() { rm $HOME/.local/bin/fzf; printf '#!/bin/sh\ntail -1\n' > $HOME/.local/bin/fzf; chmod +x $HOME/.local/bin/fzf }
+pick_in() { ( cd $1 && "$bin/open-space" --pick "${@:2}" ) >$world/out 2>&1 }
+remote_space() { # <id> <folder>: a space the app shows for a checkout that is open on otherbox
+  jq --arg id $1 --arg f $2 '.spaces += [{id: $id, name: $id, folder: $f, machine: "otherbox", active: false, tabs: []}]' $STUB_LS > $STUB_LS.new
+  mv $STUB_LS.new $STUB_LS
+}
+cfg_other='{"default_machine":"otherbox","projects":{}}'
+tabclosed() { did 'tab.close {"id":"tb-r","confirmed":true}' }
+after_ok() { (( rc == 0 )) && "$@" }  # the last run succeeded, and <command> holds
+count_is() { test "$(grep -c -- "$2" $LOG)" -eq $1 }
+
+homeworld home-other $cfg_other
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick with the home on another machine succeeds" test $rc -eq 0
+check "...hands the primary checkout to otherbox, as a path under ~/Code" did 'hc exec --on otherbox .* dev Org/repo Org/repo primary id='
+check "...makes no space here and selects none" test "$(grep -c 'space\.\(new\|select\)' $LOG)" -eq 0
+check "...and closes its own tab" tabclosed
+homeworld home-other-linked $cfg_other; lastrow
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick of a linked checkout hands over its path, project, kind and branch" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch refs/heads/feat id='
+check "...and closes its own tab" tabclosed
+homeworld home-other-entry '{"default_machine":"'$HERE'","projects":{"Org/repo":"otherbox"}}'
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick follows the project's own entry over the default" after_ok did 'hc exec --on otherbox'
+homeworld home-other-detached $cfg_other detach; lastrow
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick of a detached checkout with the home elsewhere makes no space here" after_ok not_did 'space.new'
+check "...and hands it over for the home machine to refuse or open" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo detached id='
+check "...closing its own tab" tabclosed
+homeworld home-other-focus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick selects the space the home machine opened, on this screen" after_ok did 'space.select {"id":"otherbox/spR"}'
+check "...and no local space" count_is 0 'space.new'
+check "...and closes its own tab" tabclosed
+homeworld home-other-nofocus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
+pick_in $HOME/Code/Org/repo --no-focus; rc=$?
+check "--pick --no-focus hands over" after_ok did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch refs/heads/feat id='
+check "...and does not select the remote space" not_did 'space.select {"id":"otherbox/spR"}'
+check "...closing its own tab" tabclosed
+homeworld home-other-down $cfg_other; rm $STUB_DIR/hc-machines.json
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick fails when the home machine is not connected" test $rc -ne 0
+check "...says so" grep -q otherbox $world/out
+check "...makes no space here and sends nothing" count_is 0 'space.new\|hc exec'
+check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
+
+homeworld home-none -
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick with no file makes the space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "...and sends nothing to hc" not_did 'hc exec'
+homeworld home-none-detached - detach; lastrow
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick of a detached checkout with no file still makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "...and closes its own tab" tabclosed
+homeworld home-here '{"default_machine":"'$HERE'","projects":{}}'
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick with this machine as the home makes the space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "...sends nothing to hc" not_did 'hc exec'
+check "...and closes its own tab" tabclosed
+homeworld home-here-detached '{"default_machine":"'$HERE'","projects":{}}' detach; lastrow
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick of a detached checkout whose home is this machine makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+homeworld home-broken '{"default_machine":"otherbox"'
+pick_in $HOME/Code/Org/repo; rc=$?
+check "--pick with a broken file exits non-zero" test $rc -ne 0
+check "...prints the code-home: line" grep -q '^code-home: ' $world/out
+check "...makes no space and sends nothing" count_is 0 'space.new\|hc exec'
+check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
+homeworld home-notpick $cfg_other
+"$bin/open-space" --no-focus $HOME/Code/Org/repo >/dev/null 2>&1; rc=$?
+check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+
 # --codex-cmd names the command itself, so the file is not needed then.
 newworld panecmd-given; rm $HOME/.config/herdr/codex-pane-command
 "$bin/open-space" --no-focus --codex-cmd 'codex resume x' $world/repos/fresh >/dev/null 2>&1; rc=$?

@@ -1,0 +1,57 @@
+#!/bin/zsh -f
+# wt-message <machine>/<terminal> brief|report <file> — carry a brief or a report to an agent
+# terminal on another machine. The file is copied to ~/.local/state/wt-messages/<id>.md on the
+# recipient's machine, and only a short notification is typed into the terminal: after its leading
+# `:` (the shell builtin that does nothing) it holds letters, digits, spaces, / . and - only, so a
+# shell that has replaced the agent runs nothing. The message's own text never travels through
+# `hc send`.
+#
+# It runs unsandboxed and types into other sessions, so zsh starts without startup files (-f: no
+# $ZDOTDIR/.zshenv) and its PATH is pinned before anything runs.
+PATH=$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+emulate -L zsh
+setopt err_exit no_unset pipe_fail
+zmodload zsh/datetime
+
+die() { print -ru2 -- "wt-message: $*"; exit 1 }
+hc() { $HOME/.local/bin/hc "$@" }
+
+name_form='^[a-z0-9][a-z0-9-]*$'
+text_form='^: [A-Za-z0-9 /.-]+$'
+
+(( $# == 3 )) || die "usage: wt-message <machine>/<terminal> brief|report <file>"
+recipient=$1 kind=$2 file=$3
+[[ $kind == (brief|report) ]] || die "the kind is brief or report, not $kind"
+[[ $recipient == */* && $recipient != */*/* ]] || die "the recipient is <machine>/<terminal>, not $recipient"
+machine=${recipient%%/*} terminal=${recipient#*/}
+[[ $machine =~ $name_form && $terminal =~ $name_form ]] || die "the recipient is <machine>/<terminal> of [a-z0-9-], not $recipient"
+[[ -f $file && -r $file && -s $file ]] || die "no message in $file"
+
+return_to=
+if [[ $kind == brief ]]; then
+  here=$(/bin/hostname -s 2>/dev/null) || here=
+  id_of_terminal=${HC_TERMINAL_ID-}
+  [[ $here =~ $name_form ]] || die "this machine's name is not of the form [a-z0-9-]: nobody can report back to it"
+  [[ $id_of_terminal =~ $name_form ]] || die "HC_TERMINAL_ID is not set or not of the form [a-z0-9-]: run this from a Herdr terminal"
+  return_to=$here/$id_of_terminal
+fi
+
+suffix=$(LC_ALL=C /usr/bin/tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | /usr/bin/head -c 8 || true)
+(( $#suffix == 8 )) || die "could not make a random id"
+id=$(strftime %Y%m%d $EPOCHSECONDS)-$kind-$suffix
+dest=$HOME/.local/state/wt-messages/$id.md
+
+hc file write --on $machine $dest <$file >/dev/null || die "could not write $dest on $machine"
+
+if [[ $kind == brief ]]; then
+  text=": driver brief $id is in the file $dest - read it and follow it - report to $return_to"
+else
+  text=": line report $id is in the file $dest - read it"
+fi
+[[ $text =~ $text_form ]] || die "the notification holds a character outside letters, digits, spaces, / . and -: nothing sent"
+
+state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
+/usr/bin/jq -e '(.error | not) and (.status.app == "claude-code") and (.status.state | . == "idle" or . == "working")' <<<$state >/dev/null 2>&1 \
+  || die "$recipient is not a Claude Code terminal at rest or at work: nothing sent"
+
+hc send $recipient $text >/dev/null || die "could not send to $recipient"

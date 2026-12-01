@@ -106,6 +106,12 @@ every agent: Claude Code and Codex both load it natively.
   codex`, when no review is active, then runs the `live-codex-daemon` canary.
 - `weekly-research` (spec 2026-11-21-weekly-research): its LaunchAgent loads at Michael's apply on
   `research_host`; running the job for real is his, never an agent's.
+- `~/.config/code/config.json` (`{"default_machine": "<m>", "projects": {"<Org>/<repo>": "<m>"}}`)
+  says which machine each project under `~/Code` lives on. chezmoi renders it from the 1Password
+  note `Project homes`; edit it with `op-edit ~/.config/code/config.json`, never by hand. On another
+  machine `wt`, `dev` and the app's picker hand over to the home with `hc exec`, and refuse naming
+  it, never falling back, when it is unreachable. The dotfiles have no home. Fixtures use `Org/repo`
+  and `otherbox`, never a real project.
 
 ## Layout
 

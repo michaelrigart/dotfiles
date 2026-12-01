@@ -10,6 +10,7 @@
 #   G  layout.sh       build: construction sequence, explicit IDs, trap
 #   J  tab-goto.sh     label resolution
 #   N  layout.sh       --make-tab: the lazy editor tab
+#   L  dev            a project homed on another machine is opened there (a loopback hc)
 #
 # herdr is stubbed on PATH and every invocation is logged, so tests can assert on
 # ordering and — for malformed workspaces — on the ABSENCE of mutation. Git is NOT
@@ -1491,5 +1492,298 @@ eq "$(<$LAYOUT_ARG)" "" "K7 a primary checkout: layout.sh is never invoked"
 HC_TERMINAL_ID=t9 MOCK_OS_RC=3 run_dev "'$WT'"
 rc_is 3 "K7 a linked checkout: dev returns open-space's status"
 eq "$(<$LAYOUT_ARG)" "" "K7 a linked checkout: layout.sh is never invoked"
+
+# --- L: a project homed on another machine --------------------------------------------------
+# $LHOME/.config/code/config.json names where each project lives. The pinned $HOME/.local/bin/hc
+# is a loopback fake: `exec` runs the argv after `--` here, in the cwd rewritten to a second home
+# ($RH) with HOME pointing at it, so the remote dev is the real code on a real checkout there.
+print -r -- "-- L: project homes"
+unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+HERE="$(/bin/hostname -s)"
+LROOT="$(mkd)"
+[[ -n "$LROOT" && -d "$LROOT" ]] || { print -ru2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
+LROOT="${LROOT:A}"
+LHOME="$LROOT/home"; RH="$LROOT/rhome"
+export CLOG="$LROOT/hc.log" ALOG="$LROOT/herdr-app.log" MOCK_REMOTE_HOME="$RH"
+trap 'rm -rf "$STUBS" "$XDGSTATE" "${ROOTTMP:-}" "$LROOT"' EXIT
+mkdir -p "$LHOME/.local/bin" "$LHOME/.config/code" "$RH/.config/zsh" "$RH/.config/code"
+cat > "$LHOME/.local/bin/hc" <<'S'
+#!/bin/bash
+{ for a in "$@"; do printf '%s\n' "$a"; done; echo; } >> "$CLOG"
+if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
+  listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
+  [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
+  printf '%s' "${MOCK_HC_MACHINES-$listing}"
+  exit "${MOCK_HC_LS_RC:-0}"
+fi
+if [ "${1:-}" = exec ]; then
+  shift; cwd=.; envs=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    case "$1" in
+      --on|--timeout) shift 2 ;;
+      --cwd) cwd="$2"; shift 2 ;;
+      --env) envs+=("$2"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  shift
+  cwd="${cwd/#$HOME/$MOCK_REMOTE_HOME}"
+  cd "$cwd" || exit 1
+  exec env -u HERDR_PANE_ID -u HERDR_ENV HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
+fi
+exit 2
+S
+cat > "$LHOME/.local/bin/herdr-app" <<'S'
+#!/bin/bash
+printf '%s\n' "$*" >> "$ALOG"
+if [ "${1:-}" = ls ]; then
+  n="$(grep -cx ls "$ALOG")"
+  if [ -n "${MOCK_APP_LS_FROM:-}" ] && [ "$n" -lt "$MOCK_APP_LS_FROM" ]; then printf '{"spaces":[]}'
+  elif [ -n "${MOCK_APP_LS:-}" ]; then printf '%s' "$MOCK_APP_LS"; else printf '{"spaces":[]}'; fi
+fi
+exit 0
+S
+chmod +x "$LHOME/.local/bin/hc" "$LHOME/.local/bin/herdr-app"
+# the wait for the new space is counted in $SLOG, never served: run_l redefines _code_pause
+export SLOG="$LROOT/sleep.log"
+: > "$SLOG"
+ln -s "$FUNCS" "$RH/.config/zsh/functions"
+print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$RH/.config/code/config.json"
+export LAYOUT_ARG="$LROOT/layout.arg" OS_ARG="$LROOT/os.arg" FZFLOG="$LROOT/fzf.log"
+: > "$CLOG"; : > "$ALOG"; : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"
+
+LR1=$(mkrepo "$LHOME/Code/Org/repo")
+LR2=$(mkrepo "$LHOME/Code/Org/other")
+RR1=$(mkrepo "$RH/Code/Org/repo")
+
+# run_l <dev args...> — dev as the app would run it, HOME the local home
+run_l() {
+  : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
+  OUT="$(HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; _code_pause() { print -r -- 1 >> "$SLOG" }; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
+}
+lhomes() { print -r -- "$1" > "$LHOME/.config/code/config.json" }
+l_entry() { lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
+l_sent() { [[ "$(<$CLOG)" == *$'\nexec\n'* ]] && _pass "$1" || { OUT="$(<$CLOG)"; _fail "$1" } }
+AADEV="$(zsh -fc 'source "$1" && _code_script dev' _ "$FUNCS" 2>/dev/null)"
+l_expect() {   # <script> <arg>... — the two call records a hand-over leaves in $CLOG
+  local script="$1"; shift
+  print -rl -- machine ls --json "" exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
+}
+l_app() {   # <rel> — a local space and an otherbox space at <rel>
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]}]}"
+}
+unset MOCK_APP_LS MOCK_APP_LS_FROM MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR WT_DELEGATED
+[[ -n "$AADEV" ]] && _pass "L0 the dev remote script exists" || _fail "L0 the dev remote script exists"
+
+run_l Org/repo
+rc_is 0 "L1 no file: dev opens locally"
+eq "$(<$OS_ARG)" "$LR1" "L1 no file: open-space gets the checkout"
+eq "$(<$CLOG)" "" "L1 no file: hc is never called"
+
+lhomes "{\"default_machine\":\"$HERE\",\"projects\":{}}"
+run_l Org/repo
+rc_is 0 "L1 this machine is home: dev opens locally"
+eq "$(<$OS_ARG)" "$LR1" "L1 this machine is home: open-space gets the checkout"
+eq "$(<$CLOG)" "" "L1 this machine is home: hc is never called"
+
+l_entry
+l_app Org/repo
+run_l Org/repo
+rc_is 0 "L2 entry elsewhere: dev hands over"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary)" "L2 hc gets the path relative to ~/Code, and the kind"
+eq "$(<$OS_ARG)" "--no-focus
+$RR1" "L2 only the remote open-space runs, with --no-focus"
+eq "$(<$LAYOUT_ARG)" "" "L2 layout.sh is never invoked"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L2 the remote space is selected on this screen" || _fail "L2 the remote space is selected on this screen"
+[[ "$(<$ALOG)" == *'"id":"sp9"'* ]] && _fail "L2 the local space is not selected" || _pass "L2 the local space is not selected"
+
+run_l --no-focus Org/repo
+rc_is 0 "L3 --no-focus: dev hands over"
+[[ "$(<$ALOG)" == *space.select* ]] && _fail "L3 --no-focus: nothing is selected here" || _pass "L3 --no-focus: nothing is selected here"
+eq "$(<$OS_ARG)" "--no-focus
+$RR1" "L3 --no-focus: the remote call still carries it"
+
+# a path that does not exist on the home machine never reaches the picker
+lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\",\"Org/other\":\"otherbox\"}}"
+MOCK_FZF_SELECT=Org/repo run_l Org/other
+rc_is 1 "L4 a path missing on the home machine: dev exits 1"
+eq "$(<$FZFLOG)" "" "L4 ... and the picker never runs"
+eq "$(<$OS_ARG)" "" "L4 ... nor a space"
+has "dev:" "L4 ... with a dev line"
+l_entry
+
+# linked checkouts: the twin must be on the same branch
+git -C "$LR1" worktree add -q -b feature/a "$LHOME/Code/Org/repo-feature-a" 2>/dev/null
+git -C "$RR1" worktree add -q -b feature-a "$RH/Code/Org/repo-feature-a" 2>/dev/null
+run_l Org/repo-feature-a
+rc_is 1 "L5 the twin is on feature-a, the caller's on feature/a: exit 1"
+eq "$(<$OS_ARG)" "" "L5 ... no space is opened there"
+l_sent "L5: the home machine was asked"
+eq "$(<$FZFLOG)" "" "L5 ... and the picker never runs"
+has "dev:" "L5 ... with a dev line"
+
+git -C "$LR1" worktree add -q -b feature-b "$LHOME/Code/Org/repo-feature-b" 2>/dev/null
+git -C "$RR1" worktree add -q -b feature-b "$RH/Code/Org/repo-feature-b" 2>/dev/null
+run_l Org/repo-feature-b
+rc_is 0 "L6 a linked checkout whose twin is on the same branch: handed over"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/feature-b)" "L6 hc gets the kind and the branch"
+eq "$(<$OS_ARG)" "--no-focus
+$RH/Code/Org/repo-feature-b" "L6 the remote opens it"
+[[ "$(git -C "$LR1" worktree list --porcelain)" == *"locked"* ]] && _fail "L6 the caller applied no Herdr lock to its own copy" || _pass "L6 the caller applied no Herdr lock to its own copy"
+git -C "$LR1" tag feature-b
+run_l Org/repo-feature-b
+rc_is 0 "L6 a tag of the same name on this copy alone: still handed over and opened"
+eq "$(<$OS_ARG)" "--no-focus
+$RH/Code/Org/repo-feature-b" "L6 ... the remote opens it"
+git -C "$LR1" tag -d feature-b >/dev/null
+
+git -C "$LR1" worktree add -q --detach "$LHOME/Code/Org/repo-det" 2>/dev/null
+run_l Org/repo-det
+rc_is 1 "L7 a detached checkout here whose twin does not exist there: exit 1"
+eq "$(<$OS_ARG)" "" "L7 ... no space is opened there"
+l_sent "L7: the home machine was asked"
+
+git -C "$RR1" worktree add -q -b det "$RH/Code/Org/repo-det" 2>/dev/null
+run_l Org/repo-det
+rc_is 1 "L8 detached here, on a branch there: exit 1"
+eq "$(<$OS_ARG)" "" "L8 ... no space is opened there"
+l_sent "L8: the home machine was asked"
+eq "$(<$LAYOUT_ARG)" "" "L8 ... and no layout either"
+
+git -C "$RR1" worktree remove --force "$RH/Code/Org/repo-det" 2>/dev/null
+git -C "$RR1" worktree add -q --detach "$RH/Code/Org/repo-det" 2>/dev/null
+run_l Org/repo-det
+rc_is 1 "L9 detached on both sides: the remote dev refuses it"
+has "is detached" "L9 ... with its own message"
+eq "$(<$OS_ARG)" "" "L9 ... and opens nothing"
+l_sent "L9: the home machine was asked"
+
+# a broken file refuses
+lhomes '{"default_machine":"otherbox","projects":{"Org/repo":null}}'
+run_l Org/repo
+rc_is 1 "L10 a broken file: dev refuses"
+has "code-home:" "L10 ... with a code-home line"
+eq "$(<$CLOG)" "" "L10 ... nothing sent"
+eq "$(<$OS_ARG)" "" "L10 ... nothing opened"
+
+# the home machine must be connected
+l_entry
+MOCK_HC_MACHINES='{"machines":[]}' run_l Org/repo
+rc_is 1 "L11 the home is not connected: dev refuses"
+has "otherbox" "L11 ... naming it"
+has "nothing was created." "L11 ... and that nothing was created"
+eq "$(<$OS_ARG)" "" "L11 ... nothing opened"
+
+MOCK_HC_MACHINES='{"machines":[{"name":"otherbox","state":"disconnected"}]}' run_l Org/repo
+rc_is 1 "L11 the home is listed but disconnected: dev refuses"
+eq "$(<$OS_ARG)" "" "L11 ... nothing opened"
+
+WT_DELEGATED=1 run_l Org/repo
+rc_is 1 "L12 WT_DELEGATED: dev refuses"
+has "chezmoi apply" "L12 ... telling to apply on both machines"
+
+# hc failing is not the home being absent
+MOCK_HC_LS_RC=1 MOCK_HC_LS_ERR='hc: cannot reach the local daemon' run_l Org/repo
+rc_is 1 "L13 hc machine ls fails: dev refuses"
+has "hc machine ls failed" "L13 ... as a failure of hc machine ls"
+hasnt "does not list" "L13 ... not as a machine that is not listed"
+has "hc: cannot reach the local daemon" "L13 ... with hc's own stderr"
+[[ "${OUT##*$'\n'}" == *"nothing was created." ]] && _pass "L13 ... ending nothing was created." || _fail "L13 ... ending nothing was created."
+eq "$(<$OS_ARG)" "" "L13 ... nothing opened"
+l_entry
+MOCK_HC_MACHINES='{"machines":[]}' run_l Org/repo
+has "does not list otherbox as connected" "L13 a listing without the home: it is not listed as connected"
+hasnt "machine ls failed" "L13 ... and hc did not fail"
+
+# the new space may reach this machine's app a moment late
+l_app Org/repo
+MOCK_APP_LS_FROM=3 run_l Org/repo
+rc_is 0 "L14 a space listed from the third listing: dev hands over"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L14 ... and selects it" || _fail "L14 ... and selects it"
+eq "$(grep -cx ls "$ALOG")" "3" "L14 ... after exactly three listings"
+eq "$(<$SLOG)" "1
+1" "L14 ... with a one-second wait between them"
+run_l Org/repo
+eq "$(grep -cx ls "$ALOG")" "1" "L14 a space that is already listed is read once"
+eq "$(<$SLOG)" "" "L14 ... without waiting"
+unset MOCK_APP_LS
+run_l Org/repo
+rc_is 0 "L14 a space that never appears: dev still succeeds"
+eq "$(grep -cx ls "$ALOG")" "10" "L14 ... after exactly ten listings"
+eq "$(wc -l < "$SLOG" | tr -d ' ')" "9" "L14 ... with nine waits between them"
+[[ "$(<$ALOG)" == *space.select* ]] && _fail "L14 ... and nothing is selected" || _pass "L14 ... and nothing is selected"
+has "dev: opened Org/repo on otherbox; its space is not in herdr-app ls, so it was not selected here." "L14 ... and says where it opened"
+l_app Org/repo
+run_l --no-focus Org/repo
+eq "$(grep -cx ls "$ALOG")" "0" "L14 --no-focus never looks for the space"
+eq "$(<$SLOG)" "" "L14 --no-focus never waits"
+
+# a path that is a linked checkout of another repository there never opens, even on the same branch
+# (dev's own wt-managed check already refuses it, so this pins the outcome, not the key check)
+RO=$(mkrepo "$RH/Code/Org/other")
+git -C "$LR1" worktree add -q -b xb "$LHOME/Code/Org/repo-x" 2>/dev/null
+git -C "$RO" worktree add -q -b xb "$RH/Code/Org/repo-x" 2>/dev/null
+run_l Org/repo-x
+rc_is 1 "L15 the twin is a worktree of another repository, on the same branch: exit 1"
+eq "$(<$OS_ARG)" "" "L15 ... no space is opened there"
+l_sent "L15: the home machine was asked"
+has "dev:" "L15 ... with a dev line"
+eq "$(<$FZFLOG)" "" "L15 ... and the picker never runs"
+
+# the remote script on its own, as hc exec runs it (HOME the home machine's): the primary checkout git
+# resolves for the path must be ~/Code/<key>. Handed over by dev the key is always the caller's own,
+# and dev's wt-managed check already refuses a linked checkout named after another repository, so
+# this is the one place a wrong key is observable.
+l_script() {   # <rel> <key> <kind> [branch] — the dev remote script on the home machine
+  : > "$OS_ARG"
+  OUT="$(cd "$RH/Code" && HOME="$RH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
+}
+l_script Org/repo-feature-b Org/repo branch refs/heads/feature-b
+rc_is 0 "L16 the remote script, key of the checkout's own repository: opens it"
+eq "$(<$OS_ARG)" "--no-focus
+$RH/Code/Org/repo-feature-b" "L16 ... the remote opens the checkout"
+l_script Org/repo-feature-b Org/other branch refs/heads/feature-b
+rc_is 1 "L16 the same checkout, the key of another repository: exit 1"
+eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
+has "dev:" "L16 ... with a dev line"
+has "$RR1" "L16 ... naming the repository it belongs to"
+has "$RH/Code/Org/other" "L16 ... and the repository the key names"
+l_script Org/repo Org/other primary
+rc_is 1 "L16 a primary checkout under the key of another repository: exit 1"
+eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
+
+# a folder there that is a link to another project is not that project, under its own name or the other's
+ln -s other "$RH/Code/Org/alias"
+l_script Org/alias Org/alias primary
+rc_is 1 "L17 a folder that links to another project, under its own name: exit 1"
+eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
+has "dev:" "L17 ... with a dev line"
+l_script Org/alias Org/other primary
+rc_is 1 "L17 the same link under the key of the project it leads to: exit 1"
+eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
+mkdir -p "$LROOT/revil"
+print -r -- "#!/bin/sh" > "$LROOT/revil/git"; print -r -- "touch '$LROOT/revil-ran'; exit 1" >> "$LROOT/revil/git"
+cp "$LROOT/revil/git" "$LROOT/revil/env"; chmod +x "$LROOT/revil/git" "$LROOT/revil/env"
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo Org/other primary 2>&1)"; RC=$?
+rc_is 1 "L17 the remote script with a hostile git and env first on PATH: the wrong key is still refused"
+has "$RR1" "L17 ... naming the repository git resolved on the fixed PATH"
+[[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and neither hostile tool ran" || _pass "L17 ... and neither hostile tool ran"
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/other-branch 2>&1)"; RC=$?
+rc_is 1 "L17 the same hostile PATH, the right key and another branch: refused"
+has "is on feature-b" "L17 ... naming the branch git read on the fixed PATH"
+[[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and still neither hostile tool ran" || _pass "L17 ... and still neither hostile tool ran"
+
+# dev . asks git for the checkout on the fixed PATH: a git or env the repository puts first never runs
+mkdir -p "$LROOT/evil"
+print -r -- "#!/bin/sh" > "$LROOT/evil/git"; print -r -- "touch '$LROOT/evil-ran'; exit 1" >> "$LROOT/evil/git"
+cp "$LROOT/evil/git" "$LROOT/evil/env"; chmod +x "$LROOT/evil/git" "$LROOT/evil/env"
+l_entry
+: > "$CLOG"
+OUT="$(cd "$LR1" && HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
+rc_is 1 "L18 dev . with a hostile git and env first on PATH, the home not listed: refused"
+has "does not list otherbox" "L18 ... by the hand-over, so the checkout and its home were found"
+[[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and neither hostile tool ran" || _pass "L18 ... and neither hostile tool ran"
+
+rm -rf "$LROOT"
 
 finish

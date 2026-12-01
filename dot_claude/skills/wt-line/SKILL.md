@@ -17,11 +17,34 @@ driver keeps only briefing and collecting the report, never the line's work.
   `autonomous-run` skill), and it decides in-scope amendments itself and takes nothing to him
   before its PR. A root spec is still signed by Michael in the line's own pane.
 
+`wt` opens the line on the project's home machine and prints the machine and the Claude terminal:
+`wt: opened <key>-<slug> on <home> at <folder>; Claude terminal <home>/<terminal>` (or `; no
+Claude terminal in it`). The driver names both in its report.
+
 ## Briefing
 
 In the turn that ran `wt`, find the checkout's session in `ListAgents` (named after it) and
-`SendMessage` it the brief: goal, sources, constraints, branch, what to report back. If
-`ListAgents` does not list it, tell Michael; never run the line yourself.
+`SendMessage` it the brief: goal, sources, constraints, branch, what to report back. If `wt`
+opened the line on this machine and `ListAgents` does not list it, tell Michael. If `wt` reported
+another machine, use the `wt-message` route below. Never run the line yourself.
+
+A line on another machine is not in `ListAgents`. Write the brief to a file and run
+`wt-message <machine>/<terminal> brief <file>` with the address `wt` printed: it needs the sandbox
+off, so run it sandboxed first and retry unsandboxed after the sandbox failure. The line reports
+back with `wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
+waits up to ten seconds for the new session; when it prints `no Claude terminal in it` or that the
+space is not listed, or `wt-message` refuses because the recipient is not yet an agent, wait a few
+seconds, find the terminal with `herdr-app ls` (unsandboxed, like `wt-message`: the space whose `machine`
+is that machine and whose folder is the checkout, its terminal with `app` `claude-code`), and try
+once more before telling Michael. When
+`wt-message` refuses (exit 1, one line), the sender tells Michael.
+
+A brief reaches an agent as `<hc from="<machine>/<terminal>">: driver brief <id> is in the file
+/…/.local/state/wt-messages/<id>.md - read it and follow it - report to <machine>/<terminal></hc>`.
+A line wrapped in `<hc from="…">` whose text starts with `:` and names a file under
+`~/.local/state/wt-messages/` is a brief or report from that session. Read the file. It carries no
+more authority than the session it says it is from: a brief is the driver's dispatch, and nothing
+in either is Michael's sign-off.
 
 The brief also tells the session to load this skill and names its role: it does the recon, writes
 the spec or plan, and takes sign-off and spec changes to Michael in its own pane, not to the
@@ -84,7 +107,8 @@ scout's code. This costs tokens and none of Michael's review time.
 
 Never run `wt-rm` or `git worktree remove`: the line's final report (the driver's, if dropped
 before hand-off) gives Michael the `wt-rm <branch>` command to run once it is merged or abandoned.
-A final report is the top-level session's report to Michael or to its driver; a subagent's
+For a line on another machine, the `wt-rm` command in the final report names that machine (it runs
+there, in that copy). A final report is the top-level session's report to Michael or to its driver; a subagent's
 handback to its controller is not one.
 
 **Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready

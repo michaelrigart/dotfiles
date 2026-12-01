@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # test-slow  # 166 s on 2026-11-14
 # Mocked test for the worktree/session helpers and the .worktreehook protocol in
-# dot_config/zsh/functions. Twenty-two sections, in dependency order — helpers
+# dot_config/zsh/functions. Twenty-three sections, in dependency order — helpers
 # first, then the commands composed from them:
 #
 #   B  wt                  destination validation (husks, slug collisions)
@@ -26,6 +26,7 @@
 #   X  wt, wt-rm           mise trust is carried from any checkout of the repository into a new worktree; wt-rm checks it before closing anything
 #   Y  wt, wt-prompt      a reopen carries mise trust and reports what stays untrusted; the popup stays open for it
 #   Z  wt, wt-prepare, wt-rm  the shell snapshot drops every _helper; each public function reloads the file
+#   AA wt                  a project homed on another machine is opened there (a loopback hc)
 #
 # Herdr, layout.sh and mise are stubbed on PATH and every invocation is logged, so the
 # tests can assert *ordering* — notably that a dirty worktree never loses its terminal
@@ -4886,6 +4887,581 @@ rc_is 0 "Z5 snapshot: wt succeeds under the caller's sh_glob"
 hasnt "parse error" "Z5 snapshot: the reload parses the file under zsh's own options"
 [[ -d "$HOME/Code/Org/repo-sh" ]] && _pass "Z5 snapshot: the checkout is created under sh_glob" \
                                   || _fail "Z5 snapshot: the checkout is created under sh_glob"
+
+print -r -- "AA. project homes — wt hands the line to the project's home machine"
+# --- AA. the lookup and the hand-over -----------------------------------------------------
+# The pinned $HOME/.local/bin/hc and herdr-app are fakes written into each scratch $HOME. The
+# hc fake is a loopback: `exec` runs the argv after `--` on this computer, in the cwd rewritten
+# to a second home ($MOCK_REMOTE_HOME, the "remote" one) with HOME pointing at it, so the remote
+# wt is the real code on a real checkout there. Its own config names this machine as home.
+HERE="$(/bin/hostname -s)"
+AAWT="$(zsh -fc 'source "$1" && _code_script wt' _ "$FUNCS" 2>/dev/null)"
+
+aa_write_fakes() {
+  mkdir -p "$HOME/.local/bin"
+  cat > "$HOME/.local/bin/hc" <<'STUB'
+#!/bin/bash
+{ for a in "$@"; do printf '%s\n' "$a"; done; echo; } >> "$CLOG"
+if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
+  listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
+  [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
+  printf '%s' "${MOCK_HC_MACHINES-$listing}"
+  exit "${MOCK_HC_LS_RC:-0}"
+fi
+if [ "${1:-}" = exec ]; then
+  shift; cwd=.; envs=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    case "$1" in
+      --on|--timeout) shift 2 ;;
+      --cwd) cwd="$2"; shift 2 ;;
+      --env) envs+=("$2"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  shift
+  cwd="${cwd/#$HOME/$MOCK_REMOTE_HOME}"
+  cd "$cwd" || exit 1
+  env -u HERDR_PANE_ID -u HERDR_ENV HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
+  rc=$?
+  [ -n "${MOCK_HC_EXEC_AFTER_RC:-}" ] && { echo "timed out"; exit "$MOCK_HC_EXEC_AFTER_RC"; }
+  exit "$rc"
+fi
+exit 2
+STUB
+  cat > "$HOME/.local/bin/herdr-app" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$ALOG"
+if [ "${1:-}" = ls ]; then
+  n="$(grep -cx ls "$ALOG")"
+  if [ -n "${MOCK_APP_LS_FROM:-}" ] && [ "$n" -lt "$MOCK_APP_LS_FROM" ]; then
+    if [ -n "${MOCK_APP_LS_EARLY:-}" ]; then printf '%s' "$MOCK_APP_LS_EARLY"; else printf '{"spaces":[]}'; fi
+  elif [ -n "${MOCK_APP_LS:-}" ]; then printf '%s' "$MOCK_APP_LS"; else printf '{"spaces":[]}'; fi
+fi
+exit "${MOCK_APP_RC:-0}"
+STUB
+  chmod +x "$HOME/.local/bin/hc" "$HOME/.local/bin/herdr-app"
+}
+aa_remote() {   # the second home: its own Code/Org/repo, the functions, wt-app and open-space
+  local rh="$MOCK_REMOTE_HOME"
+  mkdir -p "$rh/Code/Org" "$rh/.config/zsh" "$rh/.config/herdr-app/bin" "$rh/.config/code"
+  git init -q -b main "$rh/Code/Org/repo" && git -C "$rh/Code/Org/repo" commit -q --allow-empty -m init
+  ln -sf "$FUNCS" "$rh/.config/zsh/functions"
+  ln -sf "${FUNCS:h:h:h}/dot_config/herdr-app/bin/executable_wt-app" "$rh/.config/herdr-app/bin/wt-app"
+  ln -sf "$STUBS/open-space" "$rh/.config/herdr-app/bin/open-space"
+  print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$rh/.config/code/config.json"
+}
+aa_setup() {
+  setup
+  export CLOG="$ROOTTMP/hc.log" ALOG="$ROOTTMP/herdr-app.log" MOCK_REMOTE_HOME="$ROOTTMP/rhome"
+  unset MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR MOCK_HC_EXEC_AFTER_RC MOCK_APP_LS MOCK_APP_LS_FROM MOCK_APP_LS_EARLY MOCK_APP_RC WT_DELEGATED
+  : > "$CLOG"; : > "$ALOG"
+  aa_write_fakes
+  aa_remote
+}
+homes() { mkdir -p "$HOME/.config/code"; print -r -- "$1" > "$HOME/.config/code/config.json" }
+home_entry() { homes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
+aa_app() {   # <rel> [terminals-json] — a local space and an otherbox space, both at <rel>
+  local rel="$1" terms="${2-}"
+  [[ -n "$terms" ]] || terms='[{"terminal":"otherbox/t7","app":"claude-code"},{"terminal":"otherbox/t8","app":null}]'
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tl\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"t1\",\"app\":\"claude-code\"}]}]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tr\",\"name\":\"agents\",\"terminals\":$terms}]}]}"
+}
+# the wait for a new space is counted in $SLOG, never served: _code_pause is redefined after the
+# functions are sourced, so no case here depends on a sleep on PATH
+_aa_with_pause() { _code_pause() { print -r -- 1 >> "$SLOG" }; "$@" }
+arun() { HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$1" _aa_with_pause "${@:2}" }
+aa_expect() {   # <cwd> <script> <arg>... — the two call records a hand-over leaves in $CLOG
+  local cwd="$1" script="$2"; shift 2
+  print -rl -- machine ls --json "" exec --on otherbox --cwd "$cwd" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
+}
+absent() { [[ -e "$1" ]] && _fail "$2" || _pass "$2" }
+present() { [[ -e "$1" ]] && _pass "$2" || _fail "$2" }
+clog_has() { [[ "$(<$CLOG)" == *"$1"* ]] && _pass "$2" || { OUT="$(<$CLOG)"; _fail "$2" } }
+clog_hasnt() { [[ "$(<$CLOG)" == *"$1"* ]] && { OUT="$(<$CLOG)"; _fail "$2" } || _pass "$2" }
+alog_has() { [[ "$(<$ALOG)" == *"$1"* ]] && _pass "$2" || { OUT="$(<$ALOG)"; _fail "$2" } }
+alog_n() { grep -cx "$1" "$ALOG" | tr -d ' ' }   # how many herdr-app calls were exactly "$1"
+alog_hasnt() { [[ "$(<$ALOG)" == *"$1"* ]] && { OUT="$(<$ALOG)"; _fail "$2" } || _pass "$2" }
+
+[[ -n "$AAWT" ]] && _pass "AA0 the wt remote script exists" || _fail "AA0 the wt remote script exists"
+
+# AA1 no file: wt is today's local wt
+aa_setup
+arun "$REPO" wt feature/a
+rc_is 0 "AA1 no file: wt succeeds"
+present "$HOME/Code/Org/repo-feature-a" "AA1 no file: the checkout is made here"
+eq "$(<$OLOG)" "$HOME/Code/Org/repo-feature-a" "AA1 no file: open-space opens it here"
+eq "$(<$CLOG)" "" "AA1 no file: hc is never called"
+
+# AA2 this machine is home, by default and by entry
+aa_setup
+homes "{\"default_machine\":\"$HERE\",\"projects\":{}}"
+arun "$REPO" wt feature/a
+rc_is 0 "AA2 default here: wt succeeds"
+present "$HOME/Code/Org/repo-feature-a" "AA2 default here: the checkout is made here"
+eq "$(<$CLOG)" "" "AA2 default here: hc is never called"
+homes "{\"default_machine\":\"otherbox\",\"projects\":{\"Org/repo\":\"$HERE\"}}"
+arun "$REPO" wt feature/b
+rc_is 0 "AA2 entry here beats a default elsewhere: wt succeeds"
+present "$HOME/Code/Org/repo-feature-b" "AA2 entry here beats a default elsewhere: the checkout is made here"
+eq "$(<$CLOG)" "" "AA2 entry here beats a default elsewhere: hc is never called"
+
+# AA3 a repository outside ~/Code is outside every rule, even with a file that would hand it over
+aa_setup
+home_entry
+OUTSIDE="$ROOTTMP/outside/repo"
+git init -q -b main "$OUTSIDE" && git -C "$OUTSIDE" commit -q --allow-empty -m init
+arun "$OUTSIDE" wt feature/a
+rc_is 0 "AA3 outside ~/Code: wt succeeds"
+present "$ROOTTMP/outside/repo-feature-a" "AA3 outside ~/Code: the checkout is made here"
+eq "$(<$CLOG)" "" "AA3 outside ~/Code: hc is never called"
+run "$ROOTTMP" _code_home "$ROOTTMP"
+rc_is 0 "AA3 outside any repository: the lookup applies no rule"
+eq "$OUT" "" "AA3 ... and prints nothing"
+
+# AA4 the project lives elsewhere: handed over, exact argv, the line opens there
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+arun "$REPO" wt feature/a
+rc_is 0 "AA4 entry elsewhere: wt succeeds"
+absent "$HOME/Code/Org/repo-feature-a" "AA4 no checkout is made here"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA4 the checkout is made on the home machine"
+eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/a)" "AA4 hc is asked machine ls, then handed the exact exec"
+eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA4 the remote call carries --no-focus and no space opens here"
+has "opened" "AA4 the output says it opened the line"
+has "otherbox" "AA4 ... names the machine"
+has "otherbox/t7" "AA4 ... and the Claude terminal"
+hasnt "otherbox/t8" "AA4 ... and not a terminal that is no agent"
+eq "$(alog_n ls)" "1" "AA4 a space that is already listed is read once"
+eq "$(<$SLOG)" "" "AA4 ... without waiting"
+
+aa_app Org/repo-feature-b '[{"terminal":"otherbox/t8","app":null}]'
+arun "$REPO" wt feature/b
+rc_is 0 "AA4b no agent terminal: wt succeeds"
+has "no Claude terminal" "AA4b ... and says there is none"
+
+# AA5 the default decides when the project has no entry
+aa_setup
+homes '{"default_machine":"otherbox","projects":{}}'
+aa_app Org/repo-feature-a
+arun "$REPO" wt feature/a
+rc_is 0 "AA5 default elsewhere, no entry: wt succeeds"
+absent "$HOME/Code/Org/repo-feature-a" "AA5 ... no checkout here"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA5 ... the checkout is on the home machine"
+
+# AA6 arguments travel as arguments
+aa_setup
+home_entry
+BAD='we ird;$(touch x)'
+arun "$REPO" wt "$BAD" 'ma in'
+rc_is 1 "AA6 a branch with a space and a start point with a space: the remote git refuses both"
+[[ $'\n'"$(<$CLOG)"$'\n' == *$'\n'"$BAD"$'\n'"ma in"$'\n'* ]] \
+  && _pass "AA6 both reach hc as single arguments, unchanged" || { OUT="$(<$CLOG)"; _fail "AA6 both reach hc as single arguments, unchanged" }
+absent "$REPO/x" "AA6 nothing was run in the caller's repository"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo/x" "AA6 nothing was run in the remote repository"
+absent "$PWD/x" "AA6 nothing was run in the working directory"
+META='m;$(touch;x);q"u'\''o'
+arun "$REPO" wt "$META"
+rc_is 0 "AA6 a legal branch full of shell syntax: wt succeeds"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-$META" "AA6 ... the checkout is made, named after it"
+eq "$(git -C "$MOCK_REMOTE_HOME/Code/Org/repo" branch --list --format='%(refname:short)' "$META")" "$META" "AA6 ... on the branch spelled exactly so"
+
+# AA7 a broken file is an error for every project and creates nothing
+aa_setup
+typeset -a BROKEN
+BROKEN=(
+  'not json'
+  '[]'
+  '{"default_machine":"otherbox"}'
+  '{"default_machine":"otherbox","projects":"Org/repo"}'
+  '{"default_machine":"otherbox","projects":{"Org/repo":null}}'
+  '{"default_machine":"otherbox","projects":{"Org/other":3}}'
+  '{"default_machine":"Bad Name","projects":{}}'
+  '{"default_machine":"otherbox","projects":{"Org/repo":"bad\nname"}}'
+  '{"default_machine":7,"projects":{}}'
+)
+n=0
+for b in $BROKEN; do
+  n=$((n + 1))
+  homes "$b"
+  arun "$REPO" wt feature/a
+  rc_is 1 "AA7.$n a broken file refuses"
+  has "code-home:" "AA7.$n ... with a code-home line"
+  absent "$HOME/Code/Org/repo-feature-a" "AA7.$n ... no checkout here"
+  absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA7.$n ... none there"
+  eq "$(<$CLOG)" "" "AA7.$n ... nothing sent"
+done
+OTHER="$HOME/Code/Org/other"
+git init -q -b main "$OTHER" && git -C "$OTHER" commit -q --allow-empty -m init
+homes '{"default_machine":"otherbox","projects":{"Org/repo":3}}'
+arun "$OTHER" wt feature/a
+rc_is 1 "AA7 a broken entry of one project also stops another project that has none"
+has "code-home:" "AA7 ... with a code-home line"
+absent "$HOME/Code/Org/other-feature-a" "AA7 ... and it is not opened on the default machine"
+homes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo/\":\"otherbox\"}}"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 a key no checkout can have (a trailing slash): the file is broken, never the default machine"
+has "code-home:" "AA7 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA7 ... and nothing is opened here"
+homes "{\"default_machine\":\"$HERE\",\"projects\":{},\"Org/repo\":\"otherbox\"}"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 an entry beside projects instead of inside it: the file is broken, never the default machine"
+has "code-home:" "AA7 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA7 ... and nothing is opened here"
+rm -f "$HOME/.config/code/config.json"; mkfifo "$HOME/.config/code/config.json"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 a named pipe where the file should be: refused at once, never read"
+has "code-home:" "AA7 ... with a code-home line"
+rm -f "$HOME/.config/code/config.json"
+
+# AA8 a call that was itself handed over means the two machines disagree
+aa_setup
+home_entry
+WT_DELEGATED=1 arun "$REPO" wt feature/a
+rc_is 1 "AA8 WT_DELEGATED: refused"
+has "otherbox" "AA8 ... names the home"
+has "$HERE" "AA8 ... and this machine"
+has "chezmoi apply" "AA8 ... and says to apply on both"
+has "nothing was created." "AA8 ... and that nothing was created"
+absent "$HOME/Code/Org/repo-feature-a" "AA8 ... and nothing was"
+clog_hasnt "exec" "AA8 ... nor sent"
+
+# AA9 the home machine must be connected
+aa_setup
+home_entry
+nothing_made() {
+  absent "$HOME/Code/Org/repo-feature-a" "$1 ... no checkout here"
+  absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "$1 ... none there"
+}
+MOCK_HC_MACHINES='{"machines":[{"name":"thirdbox","state":"connected"}]}' arun "$REPO" wt feature/a
+rc_is 1 "AA9a home absent from machine ls: refused"
+has "otherbox" "AA9a ... names the home"
+has "nothing was created." "AA9a ... says nothing was created"
+has "does not list otherbox as connected" "AA9a ... that hc does not list it as connected"
+hasnt "machine ls failed" "AA9a ... and not that hc failed"
+nothing_made AA9a
+clog_hasnt "exec" "AA9a ... nothing sent"
+MOCK_HC_MACHINES='{"machines":[{"name":"otherbox","state":"disconnected"}]}' arun "$REPO" wt feature/a
+rc_is 1 "AA9b home disconnected: refused"
+has "otherbox" "AA9b ... names the home"
+has "does not list otherbox as connected" "AA9b ... that hc does not list it as connected"
+hasnt "machine ls failed" "AA9b ... and not that hc failed"
+nothing_made AA9b
+clog_hasnt "exec" "AA9b ... nothing sent"
+MOCK_HC_LS_RC=1 MOCK_HC_LS_ERR='hc: cannot reach the local daemon' arun "$REPO" wt feature/a
+rc_is 1 "AA9c machine ls exits 1 although it lists the home as connected: refused"
+has "otherbox" "AA9c ... names the home"
+has "hc machine ls failed" "AA9c ... as a failure of hc machine ls"
+hasnt "does not list" "AA9c ... not as a machine that is not listed"
+has "hc: cannot reach the local daemon" "AA9c ... with hc's own stderr"
+[[ "${OUT##*$'\n'}" == *"nothing was created." ]] && _pass "AA9c ... and it still ends nothing was created." || _fail "AA9c ... and it still ends nothing was created."
+nothing_made AA9c
+clog_hasnt "exec" "AA9c ... nothing sent"
+MOCK_HC_MACHINES='no json at all' arun "$REPO" wt feature/a
+rc_is 1 "AA9d machine ls prints no JSON: refused"
+has "hc machine ls failed" "AA9d ... as a failure of hc machine ls"
+hasnt "does not list" "AA9d ... not as a machine that is not listed"
+has "no json at all" "AA9d ... with what hc printed"
+has "nothing was created." "AA9d ... and that nothing was created"
+nothing_made AA9d
+MOCK_HC_MACHINES='{"error":{"kind":"x"}}' arun "$REPO" wt feature/a
+rc_is 1 "AA9d machine ls answers JSON that is no machine list: refused"
+has "hc machine ls failed" "AA9d ... as a failure of hc machine ls"
+has '"kind":"x"' "AA9d ... with what hc printed"
+hasnt "does not list" "AA9d ... not as a machine that is not listed"
+nothing_made AA9d
+MOCK_HC_LS_RC=1 MOCK_HC_MACHINES='' MOCK_HC_LS_ERR='hc: not logged in' arun "$REPO" wt feature/a
+rc_is 1 "AA9d machine ls fails and prints nothing else: refused"
+has "hc: not logged in" "AA9d ... with hc's stderr"
+has "hc machine ls failed" "AA9d ... as a failure of hc machine ls"
+MOCK_HC_LS_RC=1 MOCK_HC_MACHINES='' MOCK_HC_LS_ERR='hc: not logged in' TMPDIR="$ROOTTMP/no-such-dir" arun "$REPO" wt feature/a
+rc_is 1 "AA9d the same with no scratch folder to keep stderr in: refused"
+has "hc: not logged in" "AA9d ... still with hc's own words"
+rm -f "$HOME/.local/bin/hc"
+arun "$REPO" wt feature/a
+rc_is 1 "AA9e no hc at all: refused"
+has "otherbox" "AA9e ... names the home"
+has "nothing was created." "AA9e ... says nothing was created"
+nothing_made AA9e
+
+aa_setup
+home_entry
+MOCK_HC_LS_ERR='hc: update available' arun "$REPO" wt feature/a
+rc_is 0 "AA9f a successful listing with a warning on stderr is still a listing"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA9f ... and the hand-over goes ahead"
+
+# AA10 a line that only the old copy has: the hand-over happens, the old checkout is untouched
+aa_setup
+arun "$REPO" wt feature/a
+OLD="$HOME/Code/Org/repo-feature-a"
+before="$(sha "$OLD")"; : > "$OLD/precious"
+home_entry
+aa_app Org/repo-feature-a
+arun "$REPO" wt feature/a
+rc_is 0 "AA10 the old checkout does not stop the hand-over"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA10 the line is made on the home machine"
+eq "$(sha "$OLD")" "$before" "AA10 the old checkout is where it was"
+present "$OLD/precious" "AA10 ... with its files"
+has "$OLD" "AA10 the notice names the old checkout"
+has "$HERE" "AA10 ... this machine"
+has "otherbox" "AA10 ... and the home"
+
+# AA11 the remote working directory must be the primary checkout git sees
+aa_setup
+home_entry
+rm -rf "$MOCK_REMOTE_HOME/Code/Org/repo"
+git init -q -b main "$MOCK_REMOTE_HOME" && git -C "$MOCK_REMOTE_HOME" commit -q --allow-empty -m enclosing
+mkdir -p "$MOCK_REMOTE_HOME/Code/Org/repo/.git"
+arun "$REPO" wt feature/a
+rc_is 1 "AA11 an empty .git folder inside an enclosing repository: refused"
+has "wt:" "AA11 ... by a wt line"
+hasnt "wt-prepare" "AA11 ... with no advice to prepare a checkout that was never made"
+eq "$(git -C "$MOCK_REMOTE_HOME" branch --list 'feature/a')" "" "AA11 ... no branch in the enclosing repository"
+eq "$(git -C "$MOCK_REMOTE_HOME" worktree list | wc -l | tr -d ' ')" "1" "AA11 ... no worktree either"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA11 ... no checkout"
+rm -rf "$MOCK_REMOTE_HOME/.git" "$MOCK_REMOTE_HOME/Code/Org/repo"
+git init -q -b main --separate-git-dir "$ROOTTMP/sep.git" "$MOCK_REMOTE_HOME/Code/Org/repo"
+git -C "$MOCK_REMOTE_HOME/Code/Org/repo" commit -q --allow-empty -m init
+[[ -f "$MOCK_REMOTE_HOME/Code/Org/repo/.git" ]] && _pass "AA11 control: the remote primary's .git is a file" || _fail "AA11 control: the remote primary's .git is a file"
+eq "$(git -C "$MOCK_REMOTE_HOME/Code/Org/repo" worktree list --porcelain | sed -n 1p)" "worktree $ROOTTMP/sep.git" "AA11 control: git lists such a primary by its git directory, which wt cannot work from"
+arun "$REPO" wt feature/a
+rc_is 1 "AA11 a primary checkout made with --separate-git-dir: refused, as git does not resolve it to its own directory"
+has "is not the primary checkout git resolves here" "AA11 ... with the remote script's own line"
+hasnt "wt-prepare" "AA11 ... and no advice to prepare a checkout that was never made"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA11 ... no checkout"
+absent "$ROOTTMP/sep.git-feature-a" "AA11 ... and none beside the git directory"
+
+# AA12 focus belongs to the caller's screen
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+arun "$REPO" wt feature/a
+rc_is 0 "AA12 wt succeeds"
+alog_has 'do space.select {"id":"otherbox/sp1"}' "AA12 the remote space is selected on this screen"
+alog_hasnt '"id":"sp9"' "AA12 ... and the local space at the same path is not"
+eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA12 the remote call carries --no-focus"
+: > "$ALOG"; : > "$OLOG"; : > "$CLOG"
+aa_app Org/repo-feature-b
+arun "$REPO" wt --no-focus feature/b
+rc_is 0 "AA12 --no-focus: wt succeeds"
+alog_hasnt "space.select" "AA12 --no-focus: nothing is selected here"
+has "Claude terminal otherbox/t7" "AA12 --no-focus: the Claude terminal is still printed"
+eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-b" "AA12 --no-focus: the remote call carries --no-focus too"
+eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/b)" "AA12 --no-focus is not passed on: the script adds it"
+
+# AA13 the remote wt failing is a failure of the hand-over, not a refusal
+aa_setup
+home_entry
+arun "$REPO" wt feature/a no-such-start
+rc_is 1 "AA13 the remote wt fails on a start point that does not exist there: wt returns 1"
+has "no-such-start" "AA13 the remote message is shown"
+has "otherbox" "AA13 ... and the home is named"
+hasnt "nothing was created" "AA13 ... and it does not claim nothing was created"
+has "hand-over to otherbox failed (hc exec exit 1)" "AA13 ... and says the hand-over failed with its status"
+hasnt "wt-prepare" "AA13 ... and gives no recovery: the remote wt printed its own"
+
+# AA13b a timeout may leave the checkout
+aa_setup
+home_entry
+MOCK_HC_EXEC_AFTER_RC=124 arun "$REPO" wt feature/a
+rc_is 1 "AA13b a timeout: wt returns 1"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA13b control: the checkout exists there"
+has "timed out" "AA13b the hc output is shown"
+has "otherbox" "AA13b ... the home is named"
+has "wt-prepare feature/a" "AA13b ... with the command to run there"
+hasnt "nothing was created" "AA13b ... and it does not claim nothing was created"
+has "exit 124" "AA13b ... naming the status"
+aa_setup
+home_entry
+MOCK_HC_EXEC_AFTER_RC=137 arun "$REPO" wt feature/a
+rc_is 1 "AA13b a remote shell ended by a signal: wt returns 1"
+has "wt-prepare feature/a" "AA13b ... with the command to run there too"
+has "exit 137" "AA13b ... naming the status"
+
+# AA13c any other status is a plain failure
+aa_setup
+home_entry
+MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt feature/a
+rc_is 1 "AA13c an exit status of 3: wt returns 1"
+has "timed out" "AA13c the hc output is shown"
+has "hand-over to otherbox failed (hc exec exit 3)" "AA13c ... and the status is named"
+hasnt "wt-prepare" "AA13c ... with no recovery line"
+hasnt "nothing was created" "AA13c ... and no claim that nothing was created"
+
+# AA14 the popup holds what a hand-over printed
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HERDR_PANE_ID= HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
+rc_is 0 "AA14 wt-prompt after a hand-over succeeds"
+has "Press Enter to close." "AA14 ... and waits for Enter"
+aa_setup
+OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HERDR_PANE_ID= HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
+hasnt "Press Enter to close." "AA14 control: a clean local run does not wait"
+
+# AA15 a symlinked ~/Code
+aa_setup
+mv "$HOME/Code" "$HOME/realcode" && ln -s realcode "$HOME/Code"
+home_entry
+aa_app Org/repo-feature-a
+arun "$HOME/Code/Org/repo" wt feature/a
+rc_is 0 "AA15 ~/Code behind a symlink: an entry elsewhere still hands over"
+absent "$HOME/realcode/Org/repo-feature-a" "AA15 ... and nothing is made here"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA15 ... the line is on the home machine"
+
+# AA16 the agent's shell snapshot lacks every _helper
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 runsnap "$REPO" wt feature/a
+rc_is 0 "AA16 snapshot: wt hands over"
+hasnt "command not found" "AA16 snapshot: no helper is reported missing"
+clog_has "exec" "AA16 snapshot: hc was handed the command"
+absent "$HOME/Code/Org/repo-feature-a" "AA16 snapshot: nothing is made here"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA16 snapshot: the line is on the home machine"
+
+# AA17 a machine name that cannot be read stops the lookup (the copy reads no name)
+aa_setup
+home_entry
+NONAME="$ROOTTMP/functions-noname"
+sed 's#/bin/hostname -s#/usr/bin/true#' "$FUNCS" > "$NONAME"
+[[ "$(grep -c '/usr/bin/true' "$NONAME")" -ge 1 ]] && _pass "AA17 control: the copy reads no name" || _fail "AA17 control: the copy reads no name"
+OUT="$(cd "$REPO" && source "$NONAME" && _code_home "$REPO" 2>&1)"; RC=$?
+rc_is 3 "AA17 the lookup returns 3 for an empty machine name"
+has "code-home:" "AA17 ... with a code-home line"
+OUT="$(cd "$REPO" && source "$NONAME" && wt feature/a 2>&1)"; RC=$?
+rc_is 1 "AA17 wt stops on it"
+absent "$HOME/Code/Org/repo-feature-a" "AA17 ... creating nothing"
+eq "$(<$CLOG)" "" "AA17 ... and sending nothing"
+
+# AA18 the new space may reach this machine's app a moment after hc exec returns
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+MOCK_APP_LS_FROM=3 arun "$REPO" wt feature/a
+rc_is 0 "AA18 a space listed from the third listing: wt succeeds"
+has "otherbox/t7" "AA18 ... and prints its Claude terminal"
+eq "$(alog_n ls)" "3" "AA18 ... after exactly three listings"
+eq "$(<$SLOG)" $'1\n1' "AA18 ... with a one-second wait between them"
+alog_has 'do space.select {"id":"otherbox/sp1"}' "AA18 ... and the space is selected"
+
+aa_setup
+home_entry
+aa_app Org/repo-feature-a '[{"terminal":"otherbox/t8","app":null}]'
+export MOCK_APP_LS_EARLY="$MOCK_APP_LS"
+aa_app Org/repo-feature-a
+MOCK_APP_LS_FROM=4 arun "$REPO" wt feature/a
+rc_is 0 "AA18b a terminal that is no agent yet: wt succeeds"
+has "otherbox/t7" "AA18b ... and waits until the Claude terminal is reported"
+eq "$(alog_n ls)" "4" "AA18b ... after exactly four listings"
+eq "$(<$SLOG)" $'1\n1\n1' "AA18b ... with a wait between them"
+
+aa_setup
+home_entry
+aa_app Org/repo-feature-a '[{"terminal":"otherbox/t8","app":null}]'
+arun "$REPO" wt feature/a
+rc_is 0 "AA18c a space that never gets a Claude terminal: wt succeeds"
+has "no Claude terminal in it" "AA18c ... and says so"
+eq "$(alog_n ls)" "10" "AA18c ... after exactly ten listings"
+eq "$(wc -l < "$SLOG" | tr -d ' ')" "9" "AA18c ... with nine waits between them"
+alog_has 'do space.select {"id":"otherbox/sp1"}' "AA18c ... and the space is selected"
+
+aa_setup
+home_entry
+arun "$REPO" wt feature/a
+rc_is 0 "AA18d a space that never appears: wt succeeds"
+has "its space is not in herdr-app ls" "AA18d ... and says it is not listed"
+eq "$(alog_n ls)" "10" "AA18d ... after exactly ten listings"
+eq "$(sort -u "$SLOG")" "1" "AA18d ... each wait one second"
+alog_hasnt "space.select" "AA18d ... and nothing is selected"
+
+# AA19 the lookup reads $HOME/.config/code/config.json and never follows XDG_CONFIG_HOME
+aa_setup
+AAXDG="$ROOTTMP/xdg"
+mkdir -p "$AAXDG/code" "$HOME/.config"
+print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" > "$AAXDG/code/config.json"
+absent "$HOME/.config/code/config.json" "AA19 control: no file under \$HOME/.config/code"
+XDG_CONFIG_HOME="$AAXDG" arun "$REPO" wt feature/a
+rc_is 0 "AA19 a file that only XDG_CONFIG_HOME offers: wt succeeds"
+present "$HOME/Code/Org/repo-feature-a" "AA19 ... the checkout is made here"
+eq "$(<$CLOG)" "" "AA19 ... and hc is never called"
+
+# AA20 the space is found by its exact folder under ~/Code, never by the tail of a folder
+aa_setup
+home_entry
+aa_arch='{"id":"otherbox/spA","name":"archive","machine":"otherbox","folder":"/Users/x/Archive/Org/repo-feature-a","active":false,"tabs":[{"id":"ta","name":"agents","terminals":[{"terminal":"otherbox/tA","app":"claude-code"}]}]}'
+aa_app Org/repo-feature-a
+export MOCK_APP_LS="$(/usr/bin/jq -c --argjson a "$aa_arch" '.spaces = [$a] + .spaces' <<<"$MOCK_APP_LS")"
+arun "$REPO" wt feature/a
+rc_is 0 "AA20 an archived space with the same tail is listed first: wt succeeds"
+has "otherbox/t7" "AA20 ... the Claude terminal of the exact folder is printed"
+hasnt "otherbox/tA" "AA20 ... and the archived space's is not"
+alog_has 'do space.select {"id":"otherbox/sp1"}' "AA20 ... the exact space is selected"
+alog_hasnt 'otherbox/spA' "AA20 ... and the archived one is not"
+export MOCK_APP_LS="{\"spaces\":[$aa_arch]}"
+: > "$ALOG"
+arun "$REPO" wt feature/a
+rc_is 0 "AA20 only the archived space is listed: wt succeeds"
+has "its space is not in herdr-app ls" "AA20 ... and says its space is not listed"
+hasnt "otherbox/tA" "AA20 ... printing no terminal"
+alog_hasnt "space.select" "AA20 ... and selecting nothing"
+
+# AA21 a dangling symlink where the file should be is a broken file, not "no rule"
+aa_setup
+mkdir -p "$HOME/.config/code"
+ln -s "$HOME/.config/code/missing.json" "$HOME/.config/code/config.json"
+arun "$REPO" wt feature/a
+rc_is 1 "AA21 a dangling symlink for the file: wt refuses"
+has "code-home:" "AA21 ... with a code-home line"
+has "is a broken link" "AA21 ... saying the file is a broken link"
+absent "$HOME/Code/Org/repo-feature-a" "AA21 ... no checkout here"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA21 ... none there"
+eq "$(<$CLOG)" "" "AA21 ... and hc is never called"
+run "$REPO" _code_home "$REPO"
+rc_is 2 "AA21 the lookup returns 2"
+git init -q -b main "$ROOTTMP/outside/repo"; git -C "$ROOTTMP/outside/repo" commit -q --allow-empty -m init
+run "$ROOTTMP/outside/repo" _code_home "$ROOTTMP/outside/repo"
+rc_is 0 "AA21 a repository outside ~/Code is outside the rule, dangling link or not"
+eq "$OUT" "" "AA21 ... and the lookup prints nothing for it"
+rm -f "$HOME/.config/code/config.json"; home_entry; chmod 000 "$HOME/.config/code"
+arun "$REPO" wt feature/a
+rc_is 1 "AA21 the file's folder cannot be opened: refused, never opened here as if there were no file"
+has "code-home:" "AA21 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA21 ... and nothing is made here"
+chmod 700 "$HOME/.config/code"
+
+# AA22 the lookup finds git on a fixed PATH: a git the repository puts first never runs
+aa_setup
+home_entry
+mkdir -p "$ROOTTMP/evil"
+print -r -- '#!/bin/sh' > "$ROOTTMP/evil/git"; print -r -- "touch '$ROOTTMP/evil-ran'; exit 1" >> "$ROOTTMP/evil/git"
+cp "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"; chmod +x "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"
+OUT="$(cd "$REPO" && source "$FUNCS" && PATH="$ROOTTMP/evil:$PATH" && _code_home "$REPO" && print -r -- "$_CODE_KEY $_CODE_HOME" 2>&1)"; RC=$?
+rc_is 0 "AA22 the lookup answers with a hostile git and env first on PATH"
+eq "$OUT" "Org/repo otherbox" "AA22 ... with the right key and home"
+absent "$ROOTTMP/evil-ran" "AA22 ... and neither hostile tool ran"
+OUT="$(cd "$REPO" && source "$FUNCS" && _code_home "$REPO" && export MOCK_HC_MACHINES='{"machines":[]}' && PATH="$ROOTTMP/evil:$PATH" && _code_wt_handover 1 feature/a 2>&1)"; RC=$?
+rc_is 1 "AA22 wt's hand-over with the home not listed: refused"
+has "does not list otherbox" "AA22 ... after its own git call"
+absent "$ROOTTMP/evil-ran" "AA22 ... which asked git on the fixed PATH too"
+
+# AA23 on the home machine the project folder is a link to another project: refused, nothing made
+aa_setup
+home_entry
+mv "$MOCK_REMOTE_HOME/Code/Org/repo" "$MOCK_REMOTE_HOME/Code/Org/other"
+ln -s other "$MOCK_REMOTE_HOME/Code/Org/repo"
+arun "$REPO" wt feature/a
+rc_is 1 "AA23 the home machine's project folder links to another project: refused"
+has "is not the primary checkout git resolves here" "AA23 ... with the remote script's own line"
+has "Code/Org/other" "AA23 ... naming the project the link leads to"
+absent "$MOCK_REMOTE_HOME/Code/Org/other-feature-a" "AA23 ... no checkout beside that project"
+eq "$(git -C "$MOCK_REMOTE_HOME/Code/Org/other" branch --list feature/a)" "" "AA23 ... and no branch in it"
+mkdir -p "$ROOTTMP/evil"
+print -r -- "#!/bin/sh" > "$ROOTTMP/evil/git"; print -r -- "touch '$ROOTTMP/evil-ran'; exit 1" >> "$ROOTTMP/evil/git"
+cp "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"; chmod +x "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"
+OUT="$(cd "$MOCK_REMOTE_HOME/Code/Org/repo" && HOME="$MOCK_REMOTE_HOME" PATH="$ROOTTMP/evil:$PATH" /bin/zsh -ic "$AAWT" wt Org/repo feature/a 2>&1)"; RC=$?
+rc_is 1 "AA23 the remote script with a hostile git and env first on PATH: still refused"
+has "Code/Org/other" "AA23 ... by its own check, which asked git on the fixed PATH"
+absent "$ROOTTMP/evil-ran" "AA23 ... and neither hostile tool ran"
 
 export HOME="$REAL_HOME"
 print -r -- ""

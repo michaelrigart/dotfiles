@@ -79,6 +79,19 @@ finish() {
 }
 trap finish EXIT
 
+# A project homed on another machine is opened there: dev hands the checkout over and selects
+# its space here (not under --no-focus), and the trap closes this tab once that worked. A refusal
+# keeps the tab open, with its message on screen.
+if [[ -n $pick ]]; then
+  source "$HOME/.config/zsh/functions" || { pick=; die "cannot read $HOME/.config/zsh/functions" }
+  _code_home "$repo" || { pick=; die "cannot tell which machine ${repo:t} lives on" }
+  if [[ -n $_CODE_HOME && $_CODE_HOME != $_CODE_THIS ]]; then
+    rc=0; dev ${nofocus:+--no-focus} "$repo" || rc=$?
+    (( rc == 0 )) || { pick=; exit $rc }
+    exit 0
+  fi
+fi
+
 existing=$(app ls | jq -r --arg f "$repo" 'first(.spaces[] | select(.folder == $f and .machine == null) | .id) // empty')
 if [[ -n $existing ]]; then
   [[ -n $nofocus ]] || app do space.select "$(jq -nc --arg id "$existing" '{id: $id}')" >/dev/null
