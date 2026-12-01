@@ -59,7 +59,8 @@ elif [ -d "${root%/}/.git" ]; then
   gitdir=${root%/}/.git
 elif [ -f "${root%/}/.git" ]; then
   gitline=
-  IFS= read -r gitline 2>/dev/null <"${root%/}/.git"
+  gitmore=
+  { IFS= read -r -n 4096 gitline; IFS= read -r -n 1 gitmore && gitline=; } 2>/dev/null <"${root%/}/.git"
   gitline=${gitline%$'\r'}
   case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
   case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
@@ -110,6 +111,7 @@ case $cmd in
     case ${entry%% *} in 100644|100755) ;; *) refuse "$rel is not a regular file" ;; esac
 
     blob=$(g show "HEAD:$rel" 2>/dev/null)
+    blob=$(sed $'s/\r$//' <<<"$blob")
     grep -Fqx -- '## Mandate' <<<"$blob" || refuse "$rel has no ## Mandate section"
     line=$(grep -m1 '^\*\*Sign-off:\*\*' <<<"$blob")
     [ -n "$line" ] || refuse "$rel has no **Sign-off:** line"

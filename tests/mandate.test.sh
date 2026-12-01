@@ -612,6 +612,65 @@ else
   _fail "M42 a linked worktree" "git worktree add failed"
 fi
 
+R=$(mktemp -d "$ROOT/r.XXXXXX") || die "mktemp -d failed"
+need_dir "$R" "gitfile shapes"
+R=$(cd -P "$R" && pwd -P) || die "cannot resolve $R"
+SEP="$R-git"
+git init -q --separate-git-dir "$SEP" "$R" && gitc commit -q --allow-empty -m init || die "git init --separate-git-dir failed"
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+[ "$RC" = 0 ] || die "the fixture start failed: $ERR"
+shape=(
+  "LF|gitdir: $SEP"$'\n'
+  "CR LF|gitdir: $SEP"$'\r\n'
+  "no final newline|gitdir: $SEP"
+)
+for sh in "${shape[@]}"; do
+  printf '%s' "${sh#*|}" >"$R/.git"
+  M "$R" status
+  is "M43 a gitfile that is exactly one line, $(printf '%s' "${sh%%|*}"): status finds the marker" "$OUT" "active docs/s.md since $(jq -r .started "$SEP/mandate.json")"
+done
+bad_shape=(
+  "a garbage second line|gitdir: $SEP"$'\ngarbage\n'
+  "a garbage second line with no final newline|gitdir: $SEP"$'\ngarbage'
+  "an empty second line|gitdir: $SEP"$'\n\n'
+  "a CR LF first line and a garbage second line|gitdir: $SEP"$'\r\ngarbage\n'
+)
+marker_bytes=$(cat "$SEP/mandate.json")
+for sh in "${bad_shape[@]}"; do
+  printf '%s' "${sh#*|}" >"$R/.git"
+  for c in "status" "end paused"; do
+    M "$R" $c
+    is "M43 a gitfile with ${sh%%|*} [$c]: exit 1" "$RC" 1
+    is "M43 [$c]: not in a git checkout" "$ERR" "mandate: not in a git checkout"
+  done
+  is "M43 [${sh%%|*}]: the marker's bytes are unchanged" "$(cat "$SEP/mandate.json")" "$marker_bytes"
+done
+
+echo "== a spec committed with CR LF line endings"
+crlf_spec() { # <sign-off line> : every line ends CR LF
+  printf '# T\r\n\r\n%s\r\n\r\n## Mandate\r\n\r\nbody\r\n' "$1"
+}
+barerepo
+[ -z "$(git -C "$R" config --get core.autocrlf)" ] || die "the fixture repository converts line endings"
+crlf_spec '**Sign-off:** Michael, 2026-12-01' | commit_spec docs/crlf.md
+is "M44 the committed blob holds carriage returns" "$(git -C "$R" show HEAD:docs/crlf.md | grep -c $'\r')" 7
+M "$R" start docs/crlf.md
+is "M44 a signed spec with CR LF line endings: exit 0" "$RC" 0
+is "M44 it is active" "$(field .state)" active
+barerepo
+crlf_spec '**Sign-off:** pending' | commit_spec docs/crlf.md
+is "M44 the committed blob holds carriage returns (pending)" "$(git -C "$R" show HEAD:docs/crlf.md | grep -c $'\r')" 7
+M "$R" start docs/crlf.md
+is "M44 pending with CR LF: exit 1" "$RC" 1
+has "M44 pending with CR LF: is not signed" "$ERR" "is not signed"
+barerepo
+crlf_spec '**Sign-off:**' | commit_spec docs/crlf.md
+M "$R" start docs/crlf.md
+is "M44 an empty sign-off with CR LF: exit 1" "$RC" 1
+has "M44 an empty sign-off with CR LF: is not signed" "$ERR" "is not signed"
+nomarker "M44 no marker"
+
 bad_checkout() { # <label> <.git content>: a directory whose .git file holds the content, byte for byte
   local d c
   d=$(mktemp -d "$ROOT/bad.XXXXXX") || die "mktemp -d failed"

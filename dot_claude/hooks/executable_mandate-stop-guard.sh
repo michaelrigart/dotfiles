@@ -46,7 +46,8 @@ elif [ -d "${root%/}/.git" ]; then
   gitdir=${root%/}/.git
 elif [ -f "${root%/}/.git" ]; then
   gitline=
-  IFS= read -r gitline 2>/dev/null <"${root%/}/.git"
+  gitmore=
+  { IFS= read -r -n 4096 gitline; IFS= read -r -n 1 gitmore && gitline=; } 2>/dev/null <"${root%/}/.git"
   gitline=${gitline%$'\r'}
   case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
   case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac

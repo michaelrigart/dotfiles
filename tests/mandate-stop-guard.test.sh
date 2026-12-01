@@ -436,6 +436,33 @@ C=$(mkco_file g8 $'gitdir: '"$GD8"$'\r\n')
 fire "$(stop "$C")"; blocked "G8  a gitdir line ending in CR LF: Stop blocked" "$SPEC"
 fire "$(ask "$C")"; denied "G8  AskUserQuestion denied" "$SPEC"
 
+GD9="$ROOT/g9-gd"; mkdir -p "$GD9"; put_marker_in "$GD9" "$SPEC" s-line
+n=0
+while IFS='|' read -r label body; do
+  n=$((n + 1))
+  case $n in
+    1) content=$'gitdir: '"$GD9"$'\ngarbage\n' ;;
+    2) content=$'gitdir: '"$GD9"$'\n\n' ;;
+    3) content=$'gitdir: '"$GD9"$'\ngarbage' ;;
+    4) content=$'gitdir: '"$GD9"$'\r\ngarbage\n' ;;
+    5) content=$'gitdir: '"$GD9"$'\r\n\r\n' ;;
+  esac
+  C=$(mkco_file "g9-$n" "$content")
+  silent_both "G9  a gitfile with $label is not the shape git writes, so its marker passes" "$C"
+done <<'EOF'
+a garbage second line|
+an empty second line|
+a garbage second line with no final newline|
+a CR LF first line and a garbage second line|
+a CR LF first line and an empty second line|
+EOF
+n=0
+for content in $'gitdir: '"$GD9"$'\n' $'gitdir: '"$GD9"$'\r\n' $'gitdir: '"$GD9"; do
+  n=$((n + 1))
+  C=$(mkco_file "g9ok-$n" "$content")
+  fire "$(stop "$C")"; blocked "G9  a gitfile that is exactly one line (shape $n: LF, CR LF, no final newline): Stop blocked" "$SPEC"
+done
+
 GD3="$ROOT/g3-decoy"; mkdir -p "$GD3"; put_marker_in "$GD3" "$SPEC" s-line
 : >"$ROOT/g3-afile"
 n=0
