@@ -127,6 +127,22 @@ verify() { # verify <id> <machine> <known names>: sets RC; logs are reset first
 }
 asked() { tr '\n' ' ' < "$T/ssh.log" | sed 's/ $//'; }
 
+vh() { mkdir -p "$T/home/.config/code"; rm -f "$T/home/.config/code/config.json"; [ -z "$1" ] || printf '%s\n' "$1" > "$T/home/.config/code/config.json"; verify project-homes alpha "alpha beta"; }
+vh '{"default_machine":"alpha","projects":{"Org/repo":"beta"}}'
+check "project-homes passes a well-formed file" "0" "$RC"
+vh '{"default_machine":"","projects":{}}'
+check "project-homes fails an empty machine name" "1" "$RC"
+vh '{"default_machine":"alpha","projects":{"Org/repo/":"beta"}}'
+check "project-homes fails a key no checkout can have" "1" "$RC"
+vh '{"default_machine":"alpha","projects":{},"Org/repo":"beta"}'
+check "project-homes fails an entry beside projects" "1" "$RC"
+vh ""
+check "project-homes fails without the file" "1" "$RC"
+mkfifo "$T/home/.config/code/config.json"
+verify project-homes alpha "alpha beta"
+check "project-homes fails a named pipe at once" "1" "$RC"
+rm -f "$T/home/.config/code/config.json"
+
 for id in peer-host-key herdr-machine; do
   if [ -n "$(row_verify "$id")" ]; then _pass "$id has a verify"; else _fail "$id has a verify" "row missing or empty"; fi
 done

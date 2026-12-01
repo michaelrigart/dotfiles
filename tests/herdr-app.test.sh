@@ -625,7 +625,7 @@ check "...makes no space here and selects none" test "$(grep -c 'space\.\(new\|s
 check "...and closes its own tab" tabclosed
 homeworld home-other-linked $cfg_other; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a linked checkout hands over its path, project, kind and branch" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch feat id='
+check "--pick of a linked checkout hands over its path, project, kind and branch" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch refs/heads/feat id='
 check "...and closes its own tab" tabclosed
 homeworld home-other-entry '{"default_machine":"'$HERE'","projects":{"Org/repo":"otherbox"}}'
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -642,7 +642,7 @@ check "...and no local space" count_is 0 'space.new'
 check "...and closes its own tab" tabclosed
 homeworld home-other-nofocus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo --no-focus; rc=$?
-check "--pick --no-focus hands over" after_ok did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch feat id='
+check "--pick --no-focus hands over" after_ok did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch refs/heads/feat id='
 check "...and does not select the remote space" not_did 'space.select {"id":"otherbox/spR"}'
 check "...closing its own tab" tabclosed
 homeworld home-other-down $cfg_other; rm $STUB_DIR/hc-machines.json
