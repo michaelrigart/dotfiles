@@ -38,8 +38,9 @@ finding of a task review, re-review or final review as it arrives, before any fi
 without code is a ledger line, `Ruling: no code — <finding> — <theoretical|style>: <why>`, and
 reaches the final report's rulings with the others. Every finding that gets code enters the fix loop
 in its round, whatever its severity; nothing else does. A spec-compliance gap is never triaged: fix
-it, or take it to Michael as a spec change. The reviewer's prompt never carries the triage: it
-reports everything, and you triage. Hand the final review your no-code rulings with the other ledger
+it, or take it to Michael as a spec change. Under a mandate it is a decision made without him
+(the `autonomous-run` skill). The reviewer's prompt never carries the triage: it reports
+everything, and you triage. Hand the final review your no-code rulings with the other ledger
 lines; one it reopens by naming a real caller gets code. A finding you ruled on that Codex raises
 later is a Codex finding, handled by the `cross-review` skill.
 
@@ -69,7 +70,8 @@ unsandboxed or live suite) goes in the final report as his step.
 
 Run `change-facts <base>...<head>` and record its output in the ledger. For a spec with a
 `**Size:**` line, a code figure over the ceiling, or half again over the increment's estimate in
-the spec, stops the run: the proposed split goes to Michael, because it changes the spec. An
+the spec, stops the run: the proposed split goes to Michael, because it changes the spec. Under a
+mandate the controller makes the split itself and records it (the `autonomous-run` skill). An
 increment whose signed spec records that it cannot be split is not stopped by the ceiling, only by
 its estimate. A spec without one predates v2 and is never split retroactively.
 

@@ -5,6 +5,8 @@ description: Use when work produces durable knowledge (setup steps, decisions, i
 
 # Second brain
 
+- **When.** Offer a note when work produces durable knowledge and write it only when asked; the
+  `second-brain` skill holds the conventions.
 - **Vault:** the Obsidian vault "MSB" lives at
   `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB`. Its own `AGENTS.md`
   defines its structure and conventions.

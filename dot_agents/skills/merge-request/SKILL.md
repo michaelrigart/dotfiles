@@ -1,6 +1,6 @@
 ---
 name: merge-request
-description: Use before opening any merge request, pull request or issue, with gh, glab or az, and when writing its title or body; before reading issues, comments or reviews from a forge; and before adding or bumping a dependency, or committing a fix for a bug that already merged to the default branch. Covers finding and filling the repository's template, rendering the text, assigning Michael, the no-attribution rule, reading forge text by author, the dependency rule, the merge state, the bug trailer and the Checks line.
+description: Use before opening any merge request, pull request or issue, with gh, glab or az, and when writing its title or body; before reading issues, comments or reviews from a forge; and before adding or bumping a dependency, or committing a fix for a bug that already merged to the default branch, and when Michael relays a peer's output by hand. Covers finding and filling the repository's template, rendering the text, assigning Michael, the no-attribution rule, reading forge text by author, the dependency rule, the merge state, the bug trailer and the Checks line.
 ---
 
 # Merge requests
@@ -115,6 +115,22 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
   `check first` and `Check by hand` says why. Never write `safe to merge` yourself.
 - **`hold`** means do not merge yet, with the reason: stacked on an open PR, waiting for his
   manual test, waiting for another repository's MR.
+- **In a run under a mandate,** write the two fields below directly under the merge-state block:
+  what was decided without Michael, and what is parked for him, each `none` when empty. Pass each
+  decision and each parked step to `merge-state` as a `--check` as well, so that the state reads
+  `check first` and `Check by hand` names them. A stacked PR keeps its `--hold`, and the checks are
+  passed all the same: `hold` outranks `check first`, and the run of `merge-state` after the fresh
+  review and the retarget, without `--hold`, then reads `check first`. A parked command holds no
+  secret: it names a credential by reference, never by value. A small change's decisions and
+  parked steps are each passed as a `--check` too. It has no spec, so its entry holds the decision,
+  the why and the reversal itself: the template's "the spec section that holds the rest" applies
+  only where there is a spec.
+
+  ```
+  **Decisions made without you:** none | a numbered list: the decision, the option taken, how to
+    reverse it, and the spec section that holds the rest
+  **Parked for you:** none | a numbered list: the exact command, why, what waits on it
+  ```
 - **What it is.** The state is `merge-state`'s summary of measured and declared facts. It is not
   a gate and not an approval: it gates nothing, nothing merges because of it and it grants no
   merge right. Who merges is unchanged: Michael does, and an agent only where he asks for it in
@@ -156,3 +172,7 @@ Each repository's `AGENTS.md` carries one line:
   safety-boundary change and never a small one: it gets a short spec in that repository that
   states the evidence (what the suite covers, that the forge requires CI), and Michael signs it.
   Declaring `weak` in writing is a small change.
+
+## When Michael relays by hand
+
+Evaluate the input, then report your conclusion, any remaining disagreement, the practical consequences and a recommendation, and stop. Reply without tags unless he asks for a relay-ready handoff, which Claude Code wraps in `<from-claude-code>`.

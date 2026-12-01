@@ -38,11 +38,6 @@ live, what is tracked and when each is committed never vary per repository.
 | `docs/superpowers/plans/YYYY-MM-DD-<topic>.md` | the task-by-task plan | yes |
 | `.superpowers/`, `docs/superpowers/runs/` | execution state | never |
 
-- **Commit at each checkpoint, not at merge.** Brainstorming notes are never committed. Commit the
-  spec at sign-off, before the plan is written; commit the plan before execution starts; commit code
-  in task-sized commits. While work or review is active, set `**Status:** In progress`, plus the MR
-  reference. In the final pre-merge commit, set `**Status:** Implemented` and cite the MR. A merge
-  SHA can be added later; it never needs its own MR.
 - Load the `design-records` skill when creating, updating, reviewing, completing, abandoning or
   deleting a spec or plan, setting its Status, or working across repositories.
 
@@ -68,8 +63,7 @@ live, what is tracked and when each is committed never vary per repository.
   agent attribution (session links, `Claude-Session:` trailers, `Co-authored-by:` agent lines,
   "Generated with…" footers, naming the tool) in commits, MR/PR titles and bodies, issues or
   review comments. The published record is Michael's.
-- **Second brain.** Offer a note when work produces durable knowledge and write it only when asked;
-  the `second-brain` skill holds the conventions.
+- **Second brain.** When work produces durable knowledge, load the `second-brain` skill.
 
 ## Engineering judgement
 
@@ -94,8 +88,17 @@ These rules bind the top-level session driving the work, which is Claude Code by
 does only its assigned task and reports back, and Codex keeps its reviewer role. Michael signs off
 specs and merges; in between, the driver proceeds on its own.
 
-- **Asking.** Ask only for a real decision: a design choice, a trade-off outside the approved spec,
-  or an irreversible action. Otherwise take the sensible default and say which one you took.
+- **Asking.** Before sign-off, interview: draft the goal and its done-when, ask everything left in
+  one batch with a recommendation each, then present the whole design, opening with its mandate
+  (the `autonomous-run` skill; it overrides one-question-at-a-time brainstorming). From sign-off to
+  the PR never ask, and never end a turn on a question, a menu or an offer: decide for the spec's
+  goal, record it for the PR, and go on. A small change runs the same way from its brief. A spec
+  without a `## Mandate` section finishes under the rules it was signed with (the `design-records`
+  skill).
+- **Stops.** Only an action that takes effect outside the branch at once and that not merging
+  cannot undo waits for Michael (the `autonomous-run` skill lists them), unless the signed
+  mandate names it. Park it alone, with its exact command, in the queue and the final report, and
+  continue with everything that does not depend on it.
 - **Execution** is subagent-driven; a small change is written by the line's own session. Move to
   the next task or plan in a series without asking.
 - **Sizing.** Size the process to the change, never the quality bar. A small change (a fix, config
@@ -107,23 +110,22 @@ specs and merges; in between, the driver proceeds on its own.
 - **Increments.** A spec states its size and splits the work into increments that each merge on
   their own: aim for a few hundred lines of non-test code, about 2,000 at most. Each is a line of
   its own and may stack on the one before (the `design-records` and `wt-line` skills).
-- **Brainstorming.** Present the whole design in one message.
 - **Cross-review** runs at every checkpoint (spec sign-off, plan completion, pre-merge) unasked.
   Commits after the last pre-merge review need a new review before you report the work as done.
 - **Rulings.** Rule on review trade-offs that stay inside the approved spec, and record each one
-  under "Rulings" in the MR. Escalate only what would change the spec.
+  under "Rulings" in the MR. Escalate only what would change the spec, and in a run decide that
+  too (Asking).
 - **Fix now.** Fix in-scope findings on this branch. No follow-up MRs unless Michael asks.
 - **Convergence.** A loop converges when each round leaves less to fix. Two rounds in a row that
-  mostly find problems in the last round's fixes, or a goal that can never be finished, mean it does
-  not: stop and bring Michael the round count, what recurs and a structural option. A structural
-  option may be a restart from the spec in a fresh line.
+  mostly find problems in the last round's fixes, or a goal that can never be finished, mean it
+  does not: take the structural option once yourself, a restart in a fresh line from the spec, or
+  from the brief for a small change. If that does not converge either, end without a PR and
+  report the round count and what recurs.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR opens with its merge state (the `merge-request` skill).
 - **Reporting.** Final reports end on one state line: pushed, review receipt, open items, next step.
-- **Momentum.** Don't stop while the next step is already authorised. For a run expected to take
-  over about 15 minutes, give its size and ETA at the start and one line per milestone, without
-  stopping. Send one notification when an unattended stretch ends or is blocked, not one per step.
+- **Momentum.** Don't stop while the next step is already authorised.
 
 ## Cross-model workflow
 
@@ -145,6 +147,4 @@ capability limits.
 - **Dispatches.** Claude Code dispatches to Codex at the checkpoints and when genuinely stuck,
   sending the artifact and its constraints, never its reasoning (the `cross-review` skill).
   Otherwise neither tool addresses the other on its own.
-- **When Michael relays by hand:** evaluate the input, then report your conclusion, any remaining
-  disagreement, the practical consequences and a recommendation, and stop. Reply without tags unless
-  he asks for a relay-ready handoff, which Claude Code wraps in `<from-claude-code>`.
+- **When Michael relays by hand:** load the `merge-request` skill.

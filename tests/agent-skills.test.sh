@@ -324,6 +324,7 @@ mkdir -p "$shared/dot_claude/skills"
 cp "$SRC/.chezmoiignore" "$shared/.chezmoiignore"
 cp -R "$SRC/dot_agents" "$shared/dot_agents"
 cp "$SRC"/dot_claude/skills/symlink_* "$shared/dot_claude/skills/"
+cp -R "$SRC/dot_claude/skills/autonomous-run" "$shared/dot_claude/skills/"
 if managed=$(chezmoi --config "$T/empty.toml" --source "$shared" managed 2>"$T/managed.err"); then
   for name in merge-request second-brain design-records; do
     for path in ".agents/skills/$name/SKILL.md" ".claude/skills/$name"; do
@@ -334,6 +335,9 @@ if managed=$(chezmoi --config "$T/empty.toml" --source "$shared" managed 2>"$T/m
     if [ "$link" = "../../.agents/skills/$name" ]; then _pass "symlink_$name points at ../../.agents/skills/$name"
     else _fail "symlink_$name points at ../../.agents/skills/$name" "holds: $link"; fi
   done
+  if printf '%s\n' "$managed" | grep -qxF ".claude/skills/autonomous-run/SKILL.md"; then
+    _pass "managed lists .claude/skills/autonomous-run/SKILL.md"
+  else _fail "managed lists .claude/skills/autonomous-run/SKILL.md" "absent from chezmoi managed"; fi
 else _fail "chezmoi managed runs" "$(head -n 2 "$T/managed.err")"; fi
 
 # --- ~/.claude/projects -----------------------------------------------------------
