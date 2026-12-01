@@ -7,10 +7,13 @@
 # arrays: the harness wakes the line by itself.
 #
 # It NEVER writes, creates or deletes a file, and never runs git. It grants nothing and never
-# asks, and it is no safety control: it exits 0 and prints nothing on every error (no jq, input
-# or marker it cannot read, no checkout, another session), so it fails open.
-# Bash 3.2 compatible. Runs outside the sandbox, so it resolves nothing a sandboxed command can
-# write (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for the suites only.
+# asks, and it is no safety control: it exits 0 and prints nothing on stdout on every error (no jq,
+# input or marker it cannot read, no checkout, another session), and one line on stderr for a
+# corrupt marker, so it fails open.
+# Bash 3.2 compatible. Runs outside the sandbox, so it only reads where a sandboxed command can
+# write (the marker, and `.git` entries to find the checkout root), runs only `cat` and `jq` from
+# the pinned PATH, and writes nothing (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for
+# the suites only.
 PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
 set -uo pipefail
 

@@ -92,6 +92,8 @@ C=$(mkco b1); fire "$(stop "$C")"; passes "B1  Stop with no marker passes"
 C=$(mkco b2); put_marker "$C" "$SPEC" s-line
 fire "$(stop "$C")"; blocked "B2  Stop on an active marker, the marker's session: blocked with the reason" "$SPEC"
 
+fire "$(stop "$C" '.stop_hook_active = true')"; blocked "B2  stop_hook_active true: still blocked, the guard keeps no counter" "$SPEC"
+
 QSPEC='docs/a "q" \ it'"'"'s.md'
 C=$(mkco b3); put_marker "$C" "$QSPEC" s-line
 fire "$(stop "$C")"; blocked "B3  a spec with quotes, a backslash and an apostrophe reaches the reason byte for byte" "$QSPEC"

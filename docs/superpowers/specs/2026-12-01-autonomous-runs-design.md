@@ -1,6 +1,7 @@
 # Autonomous runs: one interview, a signed mandate, no questions until the PR
 
-**Status:** In progress — the pull request from branch `feat/autonomous-runs` (increment 1)
+**Status:** In progress — increment 1 merged as PR #65; increment 2 is the pull request from
+branch `feat/autonomous-runs-stop-guard`
 **Sign-off:** Michael, 2026-12-01, in the line's own pane: "It looks all correct, except" the
 targets, which he corrected (inside a run the target is zero), then "ok, go".
 **Review:** Codex's spec review ran six rounds (10, 5, 2, 0, 2 and 0 findings). It approved in

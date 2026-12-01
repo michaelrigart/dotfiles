@@ -41,9 +41,14 @@ M() {
 
 R=""
 gitc() { git -C "$R" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
-newrepo() {
+barerepo() {
   R=$(mktemp -d "$ROOT/r.XXXXXX"); R=$(cd -P "$R" && pwd -P)
   git -C "$R" init -q && gitc commit -q --allow-empty -m init
+}
+newrepo() {
+  barerepo
+  printf '.superpowers/\n' >"$R/.gitignore"
+  gitc add -- .gitignore && gitc commit -q -m ignore
 }
 good_spec() { printf '# T\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n\nbody\n'; }
 # commit_spec <path>: stdin becomes the file, committed
@@ -346,6 +351,42 @@ reason='a "b" \ c'"'"'s'
 M "$R" end no-pr "$reason"
 is "M16 end: exit 0" "$RC" 0
 is "M16 detail byte for byte" "$(field .outcome.detail)" "$reason"
+
+echo "== the marker stays out of git"
+WARN="mandate: .superpowers/mandate.json is not ignored by git here; add .superpowers/ to .gitignore"
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+is "M20 no ignore rule, start: exit 0" "$RC" 0
+is "M20 git status is empty" "$(git -C "$R" status --porcelain)" ""
+is "M20 .superpowers/.gitignore holds *" "$(cat "$R/.superpowers/.gitignore")" "*"
+is "M20 no warning" "$ERR" ""
+rm -f "$R/.superpowers/.gitignore"
+M "$R" end paused
+is "M20 no ignore rule, end: exit 0" "$RC" 0
+is "M20 end: git status is empty" "$(git -C "$R" status --porcelain)" ""
+is "M20 end: .superpowers/.gitignore holds *" "$(cat "$R/.superpowers/.gitignore")" "*"
+
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+is "M21 the repository ignores it: exit 0" "$RC" 0
+[ ! -e "$R/.superpowers/.gitignore" ] && _pass "M21 no .superpowers/.gitignore" || _fail "M21 no .superpowers/.gitignore" present
+is "M21 repository .gitignore untouched" "$(cat "$R/.gitignore")" ".superpowers/"
+
+barerepo
+good_spec | commit_spec docs/s.md
+mkdir -p "$R/.superpowers"
+printf '# nothing here\n' >"$R/.superpowers/.gitignore"
+M "$R" start docs/s.md
+is "M22 a .superpowers/.gitignore that does not cover it: exit 0" "$RC" 0
+is "M22 left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
+is "M22 one warning" "$ERR" "$WARN"
+M "$R" end paused
+is "M22 end: exit 0" "$RC" 0
+is "M22 end: warning" "$ERR" "$WARN"
+is "M22 end: left byte for byte" "$(cat "$R/.superpowers/.gitignore")" "# nothing here"
+[ ! -e "$R/.gitignore" ] && _pass "M22 no repository .gitignore written" || _fail "M22 no repository .gitignore written" present
 
 echo "== outside a repository"
 mkdir "$ROOT/norepo"

@@ -57,6 +57,16 @@ write_marker() {
     || refuse "cannot write $marker"
   printf '%s\n' "$1" >"$tmp" 2>/dev/null && mv "$tmp" "$marker" 2>/dev/null \
     || { rm -f "$tmp"; refuse "cannot write $marker"; }
+  keep_out_of_git
+}
+
+keep_out_of_git() {
+  ignored() { git -C "$root" check-ignore -q -- .superpowers/mandate.json 2>/dev/null; }
+  ignored && return 0
+  [ -e "$root/.superpowers/.gitignore" ] || [ -L "$root/.superpowers/.gitignore" ] \
+    || printf '*\n' >"$root/.superpowers/.gitignore" 2>/dev/null
+  ignored && return 0
+  echo "mandate: .superpowers/mandate.json is not ignored by git here; add .superpowers/ to .gitignore" >&2
 }
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
