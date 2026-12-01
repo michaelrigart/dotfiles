@@ -244,21 +244,27 @@ _wt_primary() {
   print -r -- "${f[1]#worktree }"
 }
 
+# _code_trusted <command> [arg…] — run it with a fixed PATH. The lookup and the hand-over decide
+# where an unsandboxed wt runs, so the git they ask is never one the caller's PATH supplies.
+_code_trusted() {
+  emulate -L zsh
+  local -x PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+  "$@"
+}
+
 # _code_home <dir> — which machine <dir>'s project lives on, from ~/.config/code/config.json.
 # Sets _CODE_KEY (the primary checkout's path under ~/Code), _CODE_HOME and _CODE_THIS; all three
 # are empty, and nothing is printed, when no rule applies: no file, <dir> not in a git repository,
 # or its primary checkout outside ~/Code. Returns 0 when it answered, 2 after printing a
 # code-home: line for a file that is not the expected shape (a link that points at nothing is a
 # broken file, not an absent one, for a project the rule covers), 3 after printing one when this
-# computer's name cannot be read. A broken file never falls back to a default. git is found on a
-# fixed PATH here, because the answer decides where an unsandboxed wt runs.
+# computer's name cannot be read. A broken file never falls back to a default.
 _code_home() {
   emulate -L zsh
   typeset -g _CODE_KEY="" _CODE_HOME="" _CODE_THIS=""
   local file="$HOME/.config/code/config.json" code="$HOME/Code" main key home this
   [[ -e "$file" || -L "$file" ]] || return 0
-  local -x PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
-  main="$(builtin cd "$1" 2>/dev/null && _wt_primary 2>/dev/null)" || return 0
+  main="$(builtin cd "$1" 2>/dev/null && _code_trusted _wt_primary 2>/dev/null)" || return 0
   code="${code:A}"; main="${main:A}"
   [[ "$main" == "$code"/* ]] || return 0
   key="${main#$code/}"
@@ -266,14 +272,15 @@ _code_home() {
     print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
     return 2
   }
-  /usr/bin/jq -e '
-    type == "object" and (.default_machine | type == "string") and (.projects | type == "object")
-    and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
-  ' "$file" >/dev/null 2>&1 || {
+  home="$(/usr/bin/jq -er --arg k "$key" '
+    if type == "object" and (.default_machine | type == "string") and (.projects | type == "object")
+       and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
+    then (if .projects | has($k) then .projects[$k] else .default_machine end)
+    else error("shape") end
+  ' "$file" 2>/dev/null)" && [[ -n "$home" && "$home" != *$'\n'* ]] || {
     print -ru2 -- "code-home: $file is broken: it must be {\"default_machine\": <name>, \"projects\": {\"Org/repo\": <name>}} with every name of lowercase letters, digits and dashes. Fix the 1Password note Project homes, then run chezmoi apply."
     return 2
   }
-  home="$(/usr/bin/jq -r --arg k "$key" 'if .projects | has($k) then .projects[$k] else .default_machine end' "$file")" || return 2
   this="$(/bin/hostname -s 2>/dev/null)"
   [[ -n "$this" ]] || {
     print -ru2 -- "code-home: cannot read this computer's name (hostname -s printed nothing)."
@@ -393,7 +400,7 @@ _code_wt_handover() {
   local -a sp
   shift
   typeset -g _WT_NOTICE=1
-  main="$(_wt_primary 2>/dev/null)" && old="${main:h}/${main:t}-$slug"
+  main="$(_code_trusted _wt_primary 2>/dev/null)" && old="${main:h}/${main:t}-$slug"
   [[ -n "${old-}" && -d "$old" ]] && print -ru2 -- "wt: note: $old exists on this computer ($this), left from before $key moved to $home; it is not touched, and the line opens on $home."
   _code_handover "$home" "$key" "$(_code_script wt)" wt "$@"; rc=$?
   if (( rc )); then
@@ -430,7 +437,7 @@ _code_dev_handover() {
     print -ru2 -- "dev: $repo is outside ~/Code, so it cannot be opened on $home; nothing was created."; return 1 }
   rel="${repo#$code/}"
   if [[ -f "$repo/.git" ]]; then
-    branch="$(_wt_git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null)" && kind=branch || kind=detached
+    branch="$(_code_trusted _wt_git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null)" && kind=branch || kind=detached
   fi
   _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" ${branch:+"$branch"}; rc=$?
   if (( rc )); then

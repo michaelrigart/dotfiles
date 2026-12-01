@@ -5415,6 +5415,10 @@ OUT="$(cd "$REPO" && source "$FUNCS" && PATH="$ROOTTMP/evil:$PATH" && _code_home
 rc_is 0 "AA22 the lookup answers with a hostile git and env first on PATH"
 eq "$OUT" "Org/repo otherbox" "AA22 ... with the right key and home"
 absent "$ROOTTMP/evil-ran" "AA22 ... and neither hostile tool ran"
+OUT="$(cd "$REPO" && source "$FUNCS" && _code_home "$REPO" && export MOCK_HC_MACHINES='{"machines":[]}' && PATH="$ROOTTMP/evil:$PATH" && _code_wt_handover 1 feature/a 2>&1)"; RC=$?
+rc_is 1 "AA22 wt's hand-over with the home not listed: refused"
+has "does not list otherbox" "AA22 ... after its own git call"
+absent "$ROOTTMP/evil-ran" "AA22 ... which asked git on the fixed PATH too"
 
 export HOME="$REAL_HOME"
 print -r -- ""

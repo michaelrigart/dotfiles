@@ -136,8 +136,9 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
 - The home is the project's entry when the key is present, else `default_machine`.
 - This machine's name is `/bin/hostname -s`, by its full path. An empty answer is an error and
   the caller stops.
-- The lookup finds `git` on a fixed `PATH` (`/usr/bin` first), not the caller's, because its
-  answer decides where an unsandboxed `wt` runs. A dangling link is reported only for a project
+- The lookup and the hand-over find `git` on a fixed `PATH` (`/usr/bin` first), not the
+  caller's, because the answer decides where an unsandboxed `wt` runs. The file is read once:
+  one `jq` call checks its shape and yields the home. A dangling link is reported only for a project
   the rule covers: a repository outside `~/Code`, the dotfiles included, is still left alone.
 - The lookup checks names by form, not against the known machines: only the validated render
   writes the file, and a name is checked against `hc machine ls` before anything is sent to it.
@@ -304,7 +305,7 @@ Rows in `.scripts/machine-checklist.tsv`, each with a verify:
   fixes the order; an edit that moves projects in both directions has no safe order, so no line
   is opened between its two applies. Detecting the state would cost a remote call on every
   local `wt`; not built.
-- **tagteam.** Nothing here touches panes, logins or the core on hercules; the hand-over opens a
+- **Existing sessions on hercules.** Nothing here touches panes, logins or the core on hercules; the hand-over opens a
   space the way a local `wt` does.
 
 ## Testing

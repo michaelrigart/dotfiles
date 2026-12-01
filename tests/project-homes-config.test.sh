@@ -37,7 +37,10 @@ sed 's#onepasswordRead "op://Private/Project homes/notes"#env "TV_NOTE"#' "$TPL"
 echo "A. template"
 check "reads exactly the Project homes note" '1' "$(grep -c 'onepasswordRead "op://Private/Project homes/notes"' "$TPL")"
 check "no other 1Password reference" '1' "$(grep -c 'onepasswordRead' "$TPL")"
-if grep -q 'onepasswordRead' "$T/tpl"; then _fail "the test copy never calls 1Password" "still has onepasswordRead"; else _pass "the test copy never calls 1Password"; fi
+if grep -q 'onepasswordRead' "$T/tpl"; then
+  echo "INCONCLUSIVE: the test copy still calls onepasswordRead; nothing is rendered" >&2; exit 2
+fi
+_pass "the test copy never calls 1Password"
 
 OUT=""; RC=0
 render() { # render <note>: sets OUT and RC
