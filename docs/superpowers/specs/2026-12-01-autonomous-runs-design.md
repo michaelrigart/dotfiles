@@ -809,7 +809,9 @@ design does not depend on it: `mandate start` in the new session binds it either
 interactive session was not measured.
 
 Taken for increment 3, on 2026-12-01, by its restart line
-(`feat/autonomous-runs-codex-outage-2`), before any code:
+(`feat/autonomous-runs-codex-outage-2`), before any code. Codex checked entry 7 at a `spec`
+review, which approved in its fourth round (4, 1, 1 and 0 findings, `xr-1796145209-62bdd0aa`);
+the findings are folded in:
 
 6. **Increment 3 was restarted once from the spec** (your expected decision 5).
    - *What came up.* Its first line (`feat/autonomous-runs-codex-outage`, pushed, head
