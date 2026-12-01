@@ -292,7 +292,8 @@ increment of the same spec needs only its plan, as today. A child with a spec of
 
 Increment 2. Two hook entries and one small command. Amended by entries 3 and 4 under
 "Decisions made without you": the session is bound by its id and there is no token; and
-the marker lies in the checkout's git directory, not in `.superpowers/`.
+the marker lies in the checkout's git directory, not in `.superpowers/`. Entry 5 says what
+the two scripts defend against.
 
 - **`mandate`** (`~/.local/bin/mandate`), run by the line:
   - `mandate start <spec-path>`: refuses unless the spec is committed, has a `## Mandate` section
@@ -743,6 +744,37 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
    - *To reverse.* In `mandate` and in `mandate-stop-guard.sh`, take the marker's path as
      `<checkout root>/.superpowers/mandate.json` again, and decide then how it is kept out of
      git.
+
+5. **What `mandate` and the guard defend against, and what they do not.**
+   - *What came up.* The pre-merge review did not converge. On the working-tree marker it
+     ran three rounds (5, 4 and 3 findings), the last two on the fixes before them; entry 4
+     was the structural answer. On the git-directory marker it ran nine more (4, 3, 2, 1, 2,
+     2, 1, 3 and 3 findings). Each fix was sound and tested, and each round then found the
+     next damaged or hand-made state of a checkout: a git directory inside its own tree, a
+     stale or two-line gitfile, a dangling `.git` link, a FIFO in the git directory, a file
+     name that ends in a newline. Nothing in the signed spec says how far that goes, and the
+     set of such states has no end. The driver's convergence check said the same.
+   - *Options.* (a) State the boundary once, and judge the code against it: what is supported
+     is what git and `wt` write, and for everything else only two properties are promised.
+     (b) Keep fixing each state as it is found. (c) Restart the increment from the spec in a
+     fresh line; the same review would meet the same unstated boundary.
+   - *Taken.* (a). **Supported:** a checkout whose `.git` is a directory, a linked worktree
+     (a one-line gitfile naming a directory that holds `HEAD`), and a separate git directory
+     outside the checkout; a spec that is a regular committed file; paths without control
+     characters. **For every other state** (damaged, stale, hand-made or planted metadata;
+     unusual names; a repository git itself cannot read), two properties and no more: the
+     guard holds at most the session named by a valid active marker in a directory that
+     holds `HEAD`, and otherwise passes; and `mandate` writes nothing except its marker in
+     such a directory, after its checks have passed. A state that keeps both is an accepted
+     limit, whatever else it does: `mandate` may refuse there, the guard may hold nobody, and
+     `mandate start` may wait as long as git itself waits. **Not defended against:** a
+     process that can already write the checkout's git directory. It can forge a marker and
+     hold the session it names, which Safety already accepts ("a forged marker gains an agent
+     no permission, no bypass and no sign-off"), and Esc, the harness's release and `mandate
+     end` remain. This is the "it is not a safety control" of "The stop-guard", made
+     checkable.
+   - *To reverse.* This entry changes no code. To ask for more, name the state and the
+     property it must keep; it is then a finding like any other.
 
 Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
 "Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
