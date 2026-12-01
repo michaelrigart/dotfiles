@@ -165,12 +165,17 @@ parent's goal.
   branch, and the final report gives the round count, what recurs and what he could decide.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
   `codex-daemon ensure` does not start its daemon, a `collect` exits 4 or says `ambiguous: no turn
-  on record` (report it, never re-dispatch), or Codex is out of usage, park the review like a stop:
-  finish what does not need it, push the branch and end without a PR. With the PR already open
-  (a fix after its CI, a stacked PR's fresh review) the run ends with the review parked: the
-  report names the open PR and the review it is owed, and a stacked PR keeps its hold. A child
-  whose spec review cannot run waits. A guard bypass is not the way past it: that stays Michael's
-  to ask for.
+  on record` (report it, never re-dispatch), park the review like a stop: finish what does not
+  need it, push the branch and end without a PR. With the PR already open (a fix after its CI, a
+  stacked PR's fresh review) the run ends with the review parked: the report names the open PR and
+  the review it is owed, and a stacked PR keeps its hold. A child whose spec review cannot run
+  waits. A guard bypass is not the way past it: that stays Michael's to ask for.
+- **Codex out of usage.** When `xreview collect` exits 7 it has recorded the outage, and the review
+  is not parked. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run
+  goes on. At pre-merge Claude's review stands in, the PR opens marked `[no Codex review]`, and the
+  pre-merge dispatch is retried; the run then ends once a retried round has approved or its 24
+  hours are up. The `cross-review` skill's "Codex out of usage" holds the steps for both. A usage
+  limit that `collect` does not record (exit 1) parks the review like any other failed turn.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
   ends or is blocked, not one per step. Send it with `herdr notification show`.

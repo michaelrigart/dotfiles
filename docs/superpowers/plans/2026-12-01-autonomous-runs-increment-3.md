@@ -16,7 +16,7 @@
 
 ## Global Constraints
 
-- **Files this increment may change:** `dot_claude/xreview-ledger.py`, `dot_claude/xreview-guard.py`, `dot_local/bin/executable_xreview`, `dot_claude/skills/cross-review/SKILL.md`, `dot_agents/skills/merge-request/SKILL.md`, one bullet and one new bullet of `dot_claude/skills/autonomous-run/SKILL.md` (Task 4 says why), `tests/xreview-ledger.test.sh`, `tests/xreview-guard.test.sh`, `tests/xreview.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`, the spec and this plan. Nothing else: not `xreview-rpc`, not `merge-state`, not `xreview-guard.sh`, not a setting, a hook or a deny rule.
+- **Files this increment may change:** `dot_claude/xreview-ledger.py`, `dot_claude/xreview-guard.py`, `dot_local/bin/executable_xreview`, `dot_claude/skills/cross-review/SKILL.md`, `dot_agents/skills/merge-request/SKILL.md`, one bullet and one new bullet of `dot_claude/skills/autonomous-run/SKILL.md` (Task 4 says why), `tests/xreview-ledger.test.sh`, `tests/xreview-guard.test.sh`, `tests/xreview.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`, the line cap in `tests/xreview-skill.test.sh` (Rulings), the spec and this plan. Nothing else: not `xreview-rpc`, not `merge-state`, not `xreview-guard.sh`, not a setting, a hook or a deny rule.
 - **Fail closed to today's behaviour.** No input gets a repair path. A condition of the rule that does not hold records nothing; `collect` then ends with today's `die`. Do not add a check outside `outage` and `decide`.
 - **`allow` stays `false` for an outage.** Every caller that reads only `allow` (each merge form, each REST create, `merge-state`) is not touched.
 - A field that is missing or of another type is a refusal, never read for truthiness.
@@ -303,6 +303,8 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErr
 - [ ] **Step 6:** On the approved head, with no further commit: `merge-state main <head> … --boundary "the pre-merge gate: a creation-only opening on a recorded Codex outage"`, each decision as a `--check`, then the PR against `main`, ready for review, assigned to Michael. The PR is `check first`.
 
 ## Rulings to carry into the PR
+
+- The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 300: the new section took the skill from 267 to 300 lines, and no clause is cut to make a number (the spec's line-budget rule).
 
 - The guard checks the `--title` value it reads and not the shell's expansion of it; Michael decided this on 2026-12-01 (spec entry 7, Accepted limits).
 
