@@ -148,6 +148,7 @@ is "M6 state" "$(field .state)" active
 is "M6 version" "$(field .version)" 1
 is "M6 spec" "$(field .spec)" docs/s.md
 is "M6 commit" "$(field .commit)" "$commit"
+matches "M6 the marker's commit is 40 hex" "$(field .commit)" '^[0-9a-f]{40}$'
 matches "M6 started is UTC ISO-8601" "$(field .started)" '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 is "M6 no temporary file left" "$(ls -A "$R/.git" | grep '^mandate')" mandate.json
 
@@ -344,6 +345,35 @@ M "$R" start s.md
 is "M18 a signed working copy over a pending commit: exit 1" "$RC" 1
 has "M18 the committed sign-off is read" "$ERR" "is not signed"
 nomarker "M18 no marker for the pending commit"
+
+echo "== the spec path reaches git byte for byte, and its commit must be found"
+barerepo
+good_spec | commit_spec spec.md
+NLNAME=$'spec.md\n'
+printf '# T\n\n**Sign-off:** pending\n\n## Mandate\n' >"$R/$NLNAME"
+gitc add -- "$NLNAME" && gitc commit -q -m "add a file named spec.md and a newline" || die "cannot commit the newline-named file"
+[ "$(git -C "$R" ls-tree --name-only -z HEAD | tr '\0' '|')" = "spec.md|spec.md
+|" ] || die "the fixture does not hold both spec.md and spec.md plus a newline"
+M "$R" start "$NLNAME"
+is "M45 start on a name with a trailing newline, whose sign-off is pending: exit 1" "$RC" 1
+has "M45 it is refused as not signed" "$ERR" "is not signed"
+nomarker "M45 no marker"
+M "$R" start spec.md
+is "M45 start spec.md still succeeds: exit 0" "$RC" 0
+is "M45 and records spec.md" "$(field .spec)" spec.md
+
+barerepo
+good_spec | commit_spec docs/s.md
+REALGIT=$(command -v git)
+mkdir -p "$ROOT/gitwrap"
+printf '#!/bin/sh\nfor a; do [ "$a" = log ] && exit 1; done\nexec "%s" "$@"\n' "$REALGIT" >"$ROOT/gitwrap/git"
+chmod 755 "$ROOT/gitwrap/git"
+MENV=(PATH="$ROOT/gitwrap:$PATH"); M "$R" start docs/s.md
+is "M46 a failed lookup of the spec's commit: exit 1" "$RC" 1
+has "M46 it is refused as not committed" "$ERR" "docs/s.md is not committed"
+nomarker "M46 no marker"
+M "$R" start docs/s.md
+is "M46 control: without the wrapper the same start succeeds" "$RC" 0
 
 echo "== a failed write"
 write_failed() {

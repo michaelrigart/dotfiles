@@ -101,8 +101,10 @@ case $cmd in
     ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
       && [ "$ggit" = "$gitdir" ] || refuse "not in a git checkout"
     case $2 in /*) abs=$2 ;; *) abs=$PWD/$2 ;; esac
-    sdir=$(cd -P -- "$(dirname -- "$abs")" 2>/dev/null && pwd -P) || refuse "$2 is not committed"
-    full=$sdir/$(basename -- "$abs")
+    sdir=${abs%/*}; [ -n "$sdir" ] || sdir=/
+    sdir=$(cd -P -- "$sdir" 2>/dev/null && pwd -P && printf x) || refuse "$2 is not committed"
+    sdir=${sdir%$'\n'x}
+    full=${sdir%/}/${abs##*/}
     case $full in "$root"/*) rel=${full#"$root"/} ;; *) refuse "$2 is not committed" ;; esac
 
     entry=$(g ls-tree -z HEAD -- "$rel" 2>/dev/null | tr -d '\0')
@@ -126,7 +128,7 @@ case $cmd in
     sid=${CLAUDE_CODE_SESSION_ID:-}
     idre='^[0-9a-fA-F-]{8,64}$'
     [[ $sid =~ $idre ]] || sid=""
-    commit=$(g log -1 --format=%H -- "$rel")
+    commit=$(g log -1 --format=%H -- "$rel") && [[ $commit =~ ^[0-9a-f]{40}$ ]] || refuse "$rel is not committed"
     json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
       '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
       || refuse "cannot write $marker"
