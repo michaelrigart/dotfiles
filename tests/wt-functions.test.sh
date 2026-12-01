@@ -5173,6 +5173,9 @@ MOCK_HC_LS_RC=1 MOCK_HC_MACHINES='' MOCK_HC_LS_ERR='hc: not logged in' arun "$RE
 rc_is 1 "AA9d machine ls fails and prints nothing else: refused"
 has "hc: not logged in" "AA9d ... with hc's stderr"
 has "hc machine ls failed" "AA9d ... as a failure of hc machine ls"
+MOCK_HC_LS_RC=1 MOCK_HC_MACHINES='' MOCK_HC_LS_ERR='hc: not logged in' TMPDIR="$ROOTTMP/no-such-dir" arun "$REPO" wt feature/a
+rc_is 1 "AA9d the same with no scratch folder to keep stderr in: refused"
+has "hc: not logged in" "AA9d ... still with hc's own words"
 rm -f "$HOME/.local/bin/hc"
 arun "$REPO" wt feature/a
 rc_is 1 "AA9e no hc at all: refused"
@@ -5419,6 +5422,12 @@ git init -q -b main "$ROOTTMP/outside/repo"; git -C "$ROOTTMP/outside/repo" comm
 run "$ROOTTMP/outside/repo" _code_home "$ROOTTMP/outside/repo"
 rc_is 0 "AA21 a repository outside ~/Code is outside the rule, dangling link or not"
 eq "$OUT" "" "AA21 ... and the lookup prints nothing for it"
+rm -f "$HOME/.config/code/config.json"; home_entry; chmod 000 "$HOME/.config/code"
+arun "$REPO" wt feature/a
+rc_is 1 "AA21 the file's folder cannot be opened: refused, never opened here as if there were no file"
+has "code-home:" "AA21 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA21 ... and nothing is made here"
+chmod 700 "$HOME/.config/code"
 
 # AA22 the lookup finds git on a fixed PATH: a git the repository puts first never runs
 aa_setup

@@ -263,13 +263,13 @@ _code_home() {
   emulate -L zsh
   typeset -g _CODE_KEY="" _CODE_HOME="" _CODE_THIS=""
   local file="$HOME/.config/code/config.json" code="$HOME/Code" main key home this
-  [[ -e "$file" || -L "$file" ]] || return 0
+  [[ -e "$file" || -L "$file" || ( -d "${file:h}" && ! -x "${file:h}" ) ]] || return 0
   main="$(builtin cd "$1" 2>/dev/null && _code_trusted _wt_primary 2>/dev/null)" || return 0
   code="${code:A}"; main="${main:A}"
   [[ "$main" == "$code"/* ]] || return 0
   key="${main#$code/}"
   [[ -e "$file" ]] || {
-    print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
+    print -ru2 -- "code-home: $file is a broken link or its folder cannot be opened: nothing can be read there. Run chezmoi apply to render the file again."
     return 2
   }
   home="$([[ -f "$file" ]] && /usr/bin/jq -er --arg k "$key" '
@@ -331,7 +331,7 @@ _code_handover() {
     listing="$("$hc" machine ls --json 2>"$errf")"; lrc=$?
     err="$(<"$errf")"; /bin/rm -f -- "$errf"
   else
-    listing="$("$hc" machine ls --json 2>/dev/null)"; lrc=$?
+    listing="$("$hc" machine ls --json 2>&1)"; lrc=$?
   fi
   if (( lrc )) || [[ -z "$listing" ]] || ! print -r -- "$listing" | /usr/bin/jq -e '.machines | type == "array"' >/dev/null 2>&1; then
     shown="$err"

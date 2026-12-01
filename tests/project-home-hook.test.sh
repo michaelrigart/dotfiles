@@ -62,14 +62,13 @@ silent() { # silent <label>: no stdout, no stderr, exit 0
   if [ -z "$OUT" ] && [ -z "$ERR" ] && [ "$RC" = 0 ]; then _pass "$1"
   else _fail "$1" "rc=$RC stdout=[$OUT] stderr=[$ERR]"; fi
 }
-# nobin <name>: a directory of links to every executable of the system directories but <name>
-nobin() {
-  local d="$ROOT/no-$1" p t
+# only <tool>...: a directory holding links to just these tools, found in the system directories
+only() {
+  local d="$ROOT/only-$#" p t
   mkdir -p "$d"
-  for p in /usr/bin /bin /usr/sbin /sbin /opt/homebrew/bin; do
-    for t in "$p"/*; do
-      [ -x "$t" ] && [ ! -d "$t" ] || continue
-      [ "${t##*/}" = "$1" ] || [ -e "$d/${t##*/}" ] || ln -s "$t" "$d/${t##*/}"
+  for t in "$@"; do
+    for p in /usr/bin /bin /usr/sbin /sbin /opt/homebrew/bin; do
+      [ -x "$p/$t" ] && { ln -sf "$p/$t" "$d/$t"; break; }
     done
   done
   printf '%s' "$d"
@@ -124,8 +123,8 @@ run "$H" "" ; silent "empty stdin"
 run "$H" "not json at all"; silent "stdin that is not JSON"
 run "$H" '[1,2]'; silent "stdin that is JSON without a cwd"
 run "$H" '{"cwd":"/nonexistent/dir"}'; silent "a cwd that does not exist"
-fire "$REPO" "$(nobin jq)"; silent "no jq on the path"
-fire "$REPO" "$(nobin git)"; has "no git on the hook's path: the lookup finds git on its own fixed PATH and still warns" "$(ctx)" "otherbox"
+fire "$REPO" "$(only)"; silent "no jq on the path"
+fire "$REPO" "$(only jq cat sed head)"; has "no git on the hook's path: the lookup finds git on its own fixed PATH and still warns" "$(ctx)" "otherbox"
 H2="$ROOT/home2"; mkdir -p "$H2/.config/code"
 cp "$H/.config/code/config.json" "$H2/.config/code/config.json"
 run "$H2" "$(payload "$REPO")"; silent "no functions file"
