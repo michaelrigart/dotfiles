@@ -720,10 +720,12 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      stages what lies there, whatever the ignore rules say or become, and nothing in the
      working tree is written. The guard, which runs no git, finds it by reading the
      checkout's `.git` entry: a directory is the git directory, and a file names it on its
-     `gitdir:` line. `mandate` resolves it from the same `.git` entry: it drops the git
-     location variables it inherits (`GIT_DIR`, `GIT_WORK_TREE` and the others `git rev-parse
-     --local-env-vars` lists) before it asks git, so the command and the guard never name
-     different directories for one checkout. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
+     `gitdir:` line. `mandate` finds it by the same rule and not through git's own
+     discovery: it walks up from its directory to the first `.git` entry, reads the git
+     directory from that entry, and runs its git commands from that root with the inherited
+     git location variables dropped (`GIT_DIR`, `GIT_WORK_TREE` and the others `git rev-parse
+     --local-env-vars` lists), so no variable makes the command and the guard name different
+     directories for one checkout. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
      ignore the marker; the guard then holds nobody in those repositories, and a rule that
      changes later still exposes the file. (c) A `.superpowers/` line in the global ignore
      file: outside this mandate's `May touch`, and a repository's own rules still outrank it.
