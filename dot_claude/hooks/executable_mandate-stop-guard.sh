@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Stop and PreToolUse (AskUserQuestion) hook: holds a line with an active mandate to its run
-# (spec 2026-12-01-autonomous-runs-design, "The stop-guard", decision 4). The marker lies in the
-# checkout's git directory (mandate.json); the hook reads the checkout's `.git` entry and the
-# marker and writes nothing. It reads the marker `mandate start` writes and, only for the session
-# the marker names, blocks a Stop (decision: block) or denies AskUserQuestion with the reason to
-# act on. A Stop passes while background_tasks and session_crons are not both empty arrays: the
-# harness wakes the line by itself.
+# (spec 2026-12-01-autonomous-runs-design, "The stop-guard" and entry 4 of "Decisions made without
+# you"). The marker lies in the checkout's git directory (mandate.json); the hook reads the
+# checkout's `.git` entry and the marker and writes nothing. It reads the marker `mandate start`
+# writes and, only for the session the marker names, blocks a Stop (decision: block) or denies
+# AskUserQuestion with the reason to act on. A Stop passes while background_tasks and session_crons
+# are not both empty arrays: the harness wakes the line by itself.
 # Both scripts take the checkout and its git directory from the same lines, so a marker the guard
 # honours is one `mandate end` can end.
 #

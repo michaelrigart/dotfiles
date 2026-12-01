@@ -3,7 +3,8 @@
 #         | end paused | status
 #
 # Starts and ends an autonomous run's mandate: one marker, mandate.json in the checkout's git
-# directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, decision 4).
+# directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, entry 4 of
+# "Decisions made without you").
 # The checkout is found by the guard's own walk, not by git's discovery, and nothing is ever
 # written in the working tree. Both scripts take the checkout and its git directory from the
 # same lines, so a marker the guard honours is one `mandate end` can end. Only `start` runs git;
@@ -17,7 +18,7 @@ usage() {
   exit 2
 }
 refuse() { printf 'mandate: %s\n' "$1" >&2; exit 1; }
-g() { git -C "$root" -c core.fsmonitor=false --literal-pathspecs "$@"; }
+g() { git -C "$root" -c core.fsmonitor=false -c diff.autoRefreshIndex=false --literal-pathspecs "$@"; }
 
 VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
   and ([.spec, .commit, .started, .session_id] | all(type == "string"))
@@ -110,7 +111,10 @@ case $cmd in
     sdir=$(cd -P -- "$sdir" 2>/dev/null && pwd -P && printf x) || refuse "$2 is not committed"
     sdir=${sdir%$'\n'x}
     full=${sdir%/}/${abs##*/}
-    case $full in "$root"/*) rel=${full#"$root"/} ;; *) refuse "$2 is not committed" ;; esac
+    case $full in
+      "$root"/*) rel=${full#"$root"/} ;;
+      *) refuse "$2 lies outside this checkout; a run whose spec lives in another repository has no stop-guard" ;;
+    esac
 
     entry=$(g ls-tree -z HEAD -- "$rel" 2>/dev/null | tr -d '\0')
     [ -n "$entry" ] && g diff --quiet -- "$rel" 2>/dev/null && g diff --cached --quiet -- "$rel" 2>/dev/null \
@@ -119,11 +123,11 @@ case $cmd in
 
     nul=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || refuse "$rel is not a text file"
     [ "${nul//[[:space:]]/}" = 0 ] || refuse "$rel is not a text file"
-    blob=$(g show "HEAD:$rel" 2>/dev/null | sed $'s/\r$//')
-    printf '%s\n' "$blob" | grep -Fxc -- '## Mandate' >/dev/null || refuse "$rel has no ## Mandate section"
-    line=$(printf '%s\n' "$blob" | awk '!seen && /^\*\*Sign-off:\*\*/ { print; seen = 1 }')
+    blob=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C sed $'s/\r$//')
+    printf '%s\n' "$blob" | LC_ALL=C grep -Fxc -- '## Mandate' >/dev/null || refuse "$rel has no ## Mandate section"
+    line=$(printf '%s\n' "$blob" | LC_ALL=C awk '!seen && /^\*\*Sign-off:\*\*/ { print; seen = 1 }')
     [ -n "$line" ] || refuse "$rel has no **Sign-off:** line"
-    signed=$(printf '%s' "${line#'**Sign-off:**'}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')
+    signed=$(printf '%s' "${line#'**Sign-off:**'}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed 's/^[[:space:]]*//')
     case $signed in ''|pending*) refuse "$rel is not signed" ;; esac
 
     if [ "$(marker_state)" = active ]; then

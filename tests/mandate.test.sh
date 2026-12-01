@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for dot_local/bin/executable_mandate, the command that starts and ends an autonomous
 # run's mandate marker (<git directory>/mandate.json; spec 2026-12-01-autonomous-runs-design,
-# "The stop-guard" and decision 4; plan 2026-12-01-autonomous-runs-increment-2, Task 1).
+# "The stop-guard" and entry 4 of "Decisions made without you"; plan
+# 2026-12-01-autonomous-runs-increment-2, Task 1).
 #
 # Bugs caught: a start on a spec that is not committed, not signed or has no mandate section;
 # a session bound from anything but a well-formed CLAUDE_CODE_SESSION_ID; an `end` that a corrupt
@@ -439,6 +440,60 @@ if git init -q --object-format=sha256 "$R" >/dev/null 2>&1; then
 else
   echo "  SKIP: M50 this git cannot create a SHA-256 repository"
 fi
+
+echo "== start writes nothing but its marker, and reads any bytes"
+idx_state() { printf '%s %s\n' "$(stat -f '%i %m' "$1")" "$(shasum "$1" | cut -d' ' -f1)"; }
+barerepo
+good_spec | commit_spec docs/s.md
+touch -t 202001010000 "$R/docs/s.md"
+IDX="$R/.git/index"
+before=$(idx_state "$IDX")
+M "$R" start docs/s.md
+is "M51 a committed spec with a stale stat, start: exit 0" "$RC" 0
+is "M51 the index's inode, mtime and checksum are unchanged" "$(idx_state "$IDX")" "$before"
+M "$R" end paused
+printf 'more\n' >>"$R/docs/s.md"
+M "$R" start docs/s.md
+is "M51 a modified spec is still refused: exit 1" "$RC" 1
+has "M51 as not committed" "$ERR" "docs/s.md is not committed"
+barerepo
+good_spec | commit_spec docs/s.md
+WT="$R-idxwt"
+if gitc worktree add -q "$WT" -b wtidx >/dev/null 2>&1; then
+  WTG="$R/.git/worktrees/$(basename "$WT")"
+  [ -f "$WTG/index" ] || die "the linked worktree has no index at $WTG/index"
+  touch -t 202001010000 "$WT/docs/s.md"
+  before=$(idx_state "$WTG/index")
+  M "$WT" start docs/s.md
+  is "M51 in a linked worktree, start: exit 0" "$RC" 0
+  is "M51 the worktree's index is unchanged" "$(idx_state "$WTG/index")" "$before"
+else
+  _fail "M51 a linked worktree" "git worktree add failed"
+fi
+
+bytes_case() { # <label> <expected exit> <expected stderr fragment> <printf format>
+  barerepo
+  printf "$4" | commit_spec docs/s.md
+  MENV=(LC_ALL=en_US.UTF-8); M "$R" start docs/s.md
+  is "M52 $1: exit $2" "$RC" "$2"
+  case $3 in "") is "M52 $1: no stderr" "$ERR" "" ;; *) has "M52 $1: $3" "$ERR" "$3" ;; esac
+  hasnt "M52 $1: no sed: line" "$ERR" "sed:"
+}
+bytes_case "a Latin-1 byte in the sign-off line" 0 "" '# T\n\n**Sign-off:** Mich\353l, 2026-12-01\n\n## Mandate\n'
+bytes_case "a 0xff byte in the title" 0 "" '# T\377\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n'
+bytes_case "a 0xff byte in the title and a pending sign-off" 1 "is not signed" '# T\377\n\n**Sign-off:** pending\n\n## Mandate\n'
+
+barerepo
+R1=$R
+good_spec | commit_spec docs/s.md
+barerepo
+R2=$R
+good_spec | commit_spec docs/s.md
+R=$R1
+M "$R1" start "$R2/docs/s.md"
+is "M53 a spec in another repository: exit 1" "$RC" 1
+is "M53 its own refusal" "$ERR" "mandate: $R2/docs/s.md lies outside this checkout; a run whose spec lives in another repository has no stop-guard"
+[ ! -e "$R1/.git/mandate.json" ] && [ ! -e "$R2/.git/mandate.json" ] && _pass "M53 no marker in either repository" || _fail "M53 no marker in either repository" present
 
 echo "== a failed write"
 write_failed() {
