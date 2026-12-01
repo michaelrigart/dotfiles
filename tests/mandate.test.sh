@@ -336,6 +336,14 @@ M "$R" start s.md
 is "M18 a working tree that differs from HEAD, hidden from git: exit 1" "$RC" 1
 has "M18 the committed blob is read" "$ERR" "has no ## Mandate section"
 nomarker "M18 no marker"
+barerepo
+printf '# T\n\n**Sign-off:** pending\n\n## Mandate\n' | commit_spec s.md
+gitc update-index --assume-unchanged s.md
+good_spec >"$R/s.md"
+M "$R" start s.md
+is "M18 a signed working copy over a pending commit: exit 1" "$RC" 1
+has "M18 the committed sign-off is read" "$ERR" "is not signed"
+nomarker "M18 no marker for the pending commit"
 
 echo "== a failed write"
 write_failed() {
