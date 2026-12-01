@@ -577,8 +577,8 @@ fi
 # A regrowth guard, as in tests/agent-instructions.test.sh: the skill is read in full every time
 # it loads, so a rule added back past the cap has to take another out or raise the number here.
 lines=$(wc -l < "$SKILL" | tr -d ' ')
-if [ "$lines" -le 303 ]; then _pass "the skill is at most 303 lines ($lines)"
-else _fail "the skill is at most 303 lines" "$lines"; fi
+if [ "$lines" -le 304 ]; then _pass "the skill is at most 304 lines ($lines)"
+else _fail "the skill is at most 304 lines" "$lines"; fi
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

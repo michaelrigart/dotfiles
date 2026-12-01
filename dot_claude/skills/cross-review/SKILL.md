@@ -230,20 +230,21 @@ commit, inline in the dispatch, and the constraint that the child serves that go
 - **The entry.** `xreview collect` exits 7 when the reviewer turn failed on Codex's usage limit and
   it has recorded that: an `unavailable` entry for the nonce in the ledger. Only `xreview` writes
   one, and only from Codex's own error: never bring an outage about, and never write an entry by
-  hand. It records only a plain dispatch: one repository, not sliced, a turn that `turn/start`
-  answered. Anything else exits 1 like every failed turn, and the review is parked as "In a run"
-  says. What follows applies in a run (under a mandate, or a small change from its brief).
+  hand. It records only a plain dispatch: at most one repository (none for a dispatch with no
+  diff), not sliced, a turn that `turn/start` answered. Anything else exits 1 like every failed
+  turn, and the review is parked as "In a run" says. What follows applies in a run (under a
+  mandate, or a small change from its brief).
 - **Pre-merge.** The `sp-architect` whole-range review stands in and is declared to `merge-state`.
   For 24 hours from the dispatch the gate lets `gh pr create`, `glab mr create` and `az repos pr
   create` through for exactly that change and destination, only with a literal `--title` that
   starts with `[no Codex review]`, and never with gh's `--editor`. It still denies every merge and
   every REST create. It stays closed while Codex's latest verdict on that same change is not an
-  approval or another dispatch of it is pending: an outage never clears findings. `merge-state`
-  then reads `check first` and names the ledger's reason. The way past it is never
-  `XREVIEW_GUARD=off`. With the PR already open (a fix after its CI, a stacked PR's fresh review),
-  put the marker on its title instead (`gh pr edit <n> --title "[no Codex review] …"`, `glab mr
-  update <n> --title …`; on Azure hand Michael the command) and run `merge-state` again; a stacked
-  PR keeps its hold.
+  approval or another dispatch of it is pending: an outage never clears findings, and the review
+  is then parked as "In a run" says. `merge-state` then reads `check first` and names the ledger's
+  reason. The way past it is never `XREVIEW_GUARD=off`. With the PR already open (a fix after its
+  CI, a stacked PR's fresh review), put the marker on its title instead (`gh pr edit <n> --title
+  "[no Codex review] …"`, `glab mr update <n> --title …`; on Azure hand Michael the command) and
+  run `merge-state` again; a stacked PR keeps its hold.
 - **When Codex is back.** Retry the pre-merge dispatch on a background timer, hourly, for at most 24
   hours. Findings of a round that runs are fixed as always. When a round approves the head, remove
   the title marker (`gh pr edit <n> --title …`, `glab mr update <n> --title …`; on Azure hand

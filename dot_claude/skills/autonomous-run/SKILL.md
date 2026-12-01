@@ -115,8 +115,9 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
 - **`mandate end`.** End the mandate this run started or took over, from the same checkout, when the
   run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
   none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
-  <url>` with the PR open and its CI wait over, and for a stacked line only after the retarget or
-  when its watch expires; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
+  <url>` with the PR open and its CI wait over, for a stacked line only after the retarget or
+  when its watch expires, and after a pre-merge outage only once a retried round has approved or
+  its 24 hours are up; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
   restart line, a restart did not converge, Codex cannot review); `mandate end blocked <reason>`
   when everything left is parked, a review owed on an open PR included; `mandate end paused` when
   Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the
@@ -175,8 +176,11 @@ parent's goal.
   is not parked. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run
   goes on. At pre-merge Claude's review stands in, the PR opens marked `[no Codex review]`, and the
   pre-merge dispatch is retried; the run then ends once a retried round has approved or its 24
-  hours are up. The `cross-review` skill's "Codex out of usage" holds the steps for both. A usage
-  limit that `collect` does not record (exit 1) parks the review like any other failed turn.
+  hours are up. Exit 7 records the outage; it does not promise the creation: where the gate still
+  denies the marked PR (Codex's earlier findings on that change stand, another dispatch of it is
+  pending), the review is parked as "Codex cannot review" says and the run ends without a PR. The
+  `cross-review` skill's "Codex out of usage" holds the steps for both. A usage limit that
+  `collect` does not record (exit 1) parks the review like any other failed turn.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
   ends or is blocked, not one per step. Send it with `herdr notification show`.
@@ -190,6 +194,6 @@ lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the 
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
 the run ends when that CI has finished or its hour is up. A run whose pre-merge `collect` exited 7
 does not end on its CI either: it ends when a retried round has approved and the title marker is
-off, or when its 24 hours are up, with `mandate end pr <url>` either way. An offer (a second-brain note, a
+off, or when its 24 hours are up. An offer (a second-brain note, a
 follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
 `wt-line`. End the mandate first (The stop-guard).

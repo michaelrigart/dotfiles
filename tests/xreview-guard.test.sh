@@ -1639,7 +1639,7 @@ obranch() {
   git -C "$W" switch -q -c "$1" main && printf '%s\n' "$1" > "$W/$1.txt" && git -C "$W" add "$1.txt" \
     && git -C "$W" commit -q -m "$1" && git -C "$W" switch -q main && publish "$1"
 }
-for b in ob1 ob25 obch obmv obnone obap obrest obrestap; do ok obranch "$b"; done
+for b in ob1 ob25 obch obmv obnone obrest obrestap; do ok obranch "$b"; done
 GHC='gh pr create --head ob1 --base main'; GLC='glab mr create --source-branch ob1 --target-branch main'
 APPROVED='gh pr create --head feature --base main'
 REBASED="$(git -C "$W" rev-parse refs/remotes/origin/feature)"
@@ -1649,8 +1649,8 @@ mergeall() {
 }
 
 is "AA1 an approved change: a marked title, no title, and --editor all allow" \
-   "$(decision "$W" "$APPROVED --title '$MK x'") $(decision "$W" "$APPROVED --title x") $(decision "$W" "$APPROVED") $(decision "$W" "$APPROVED --editor")" \
-   "allow allow allow allow"
+   "$(decision "$W" "$APPROVED --title '$MK x'") $(decision "$W" "$APPROVED --title x") $(decision "$W" "$APPROVED") $(decision "$W" "$APPROVED --editor") $(decision "$W" "$APPROVED --title '$MK x' --editor")" \
+   "allow allow allow allow allow"
 is "AA1b the approved merges allow too" "$(mergeall)" "allow|allow|allow"
 ok outage "$W" origin/main...feature
 ok outage "$W" origin/main...ob1
@@ -1704,9 +1704,6 @@ is "AA9c nor does one once the branch head moved after the dispatch" \
 is "AA10 no entry at all: denied with today's reason, and no marker advice" \
    "$(decision "$W" "${GHC/ob1/obnone} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'no full-range pre-merge review of this change is on record')/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'only with a literal --title')" \
    "deny/1/0"
-ok review "$W" origin/main...obap approve
-is "AA11 an approved change never reads the title, or --editor" \
-   "$(decision "$W" "${GHC/ob1/obap} --title '$MK x'") $(decision "$W" "${GHC/ob1/obap}") $(decision "$W" "${GHC/ob1/obap} --title '$MK x' --editor")" "allow allow allow"
 
 AZB=feat2
 ok git -C "$AZ" switch -q -c "$AZB" develop; printf 'three\n' >> "$AZ/a.txt"; ok git -C "$AZ" commit -q -am "edit a again"; ok git -C "$AZ" switch -q feat

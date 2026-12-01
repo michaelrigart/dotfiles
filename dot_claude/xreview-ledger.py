@@ -438,7 +438,10 @@ def legacy_file(repo):
 def read_entries(path, skipped=None):
     """The JSON objects on record in path, one per line. A damaged line is skipped, as jq's
     fromjson? skips it; when skipped is a list, the number of every line that is no JSON
-    object goes into it. Raises OSError when the file cannot be read."""
+    object goes into it, one that holds NaN or Infinity included (Python reads those, JSON has
+    none). Raises OSError when the file cannot be read."""
+    def constant(name):
+        raise ValueError(name)
     entries = []
     with open(path, "rb") as fh:
         for number, line in enumerate(fh, 1):
@@ -448,8 +451,13 @@ def read_entries(path, skipped=None):
                 entry = None
             if isinstance(entry, dict):
                 entries.append(entry)
-            elif skipped is not None:
-                skipped.append(number)
+            if skipped is not None:
+                try:
+                    strict = json.loads(line.decode("utf-8"), parse_constant=constant)
+                except ValueError:
+                    strict = None
+                if not isinstance(strict, dict):
+                    skipped.append(number)
     return entries
 
 

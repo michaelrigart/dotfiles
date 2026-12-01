@@ -312,7 +312,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErr
 
 - No code for a task-review finding that deeply nested JSON in the error file or the targets file ends in a Python traceback: it still records nothing and exits 1, and no caller produces such a file (theoretical).
 
-- The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 303: the new section took the skill from 267 to 303 lines, and no clause is cut to make a number (the spec's line-budget rule).
+- The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 304: the new section took the skill from 267 to 304 lines, and no clause is cut to make a number (the spec's line-budget rule).
 
 - The guard checks the `--title` value it reads and not the shell's expansion of it; Michael decided this on 2026-12-01 (spec entry 7, Accepted limits).
 
