@@ -94,7 +94,7 @@ turn() {
 limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "%s", "additionalDetails": null}\n' "${2:-usageLimitExceeded}" > "$1"; }
 ```
 
-  A target for these rows is `GT` with `packet:"full"` added (`GTF="$(printf '%s' "$GT" | jq -c '. + {packet:"full"}')"`); pending entries for the `outage` rows are appended with that target through `put <nonce> pending "" pre-merge "$GTF"`.
+  **Every history is isolated.** The suite's `G` has moved on since `GT` was taken and holds earlier reviews, so neither is reused. Add `history <name>`: it makes a fresh repository with `mkrepo "$ROOT/<name>"`, a `feature` branch with one edit (`variant`, `commit`), switches back to `main`, and sets `G` to it, `GC` to its common directory and `GTF` to `L normalize "$G" main...feature` with `packet:"full"` added (`jq -c '. + {packet:"full"}'`), so `put`, `gate` and `opening` work on it unchanged. Each row below that says "a fresh history" calls it with a new name; pending entries are appended with `put <nonce> pending "" pre-merge "$GTF"`. In the first section every row uses a fresh nonce in one history (a refused row leaves a pending entry that no later row of that section reads, since `outage` reads by nonce); in the second section every row is a fresh history.
 
   **Section "the outage rule" (`L outage "$G" <turns> <nonce> <err>`).** Each row starts from a fresh nonce with the intact fixture (pending entry, `turn`, `limit`) and changes one thing:
 
@@ -102,6 +102,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   |---|---|
   | intact pre-merge dispatch | exit 0, `appended`; the ledger line is exactly the interface's keys, `checkpoint` `pre-merge`, `branch` `feature`, `error_class` `usageLimitExceeded`, `unavailable_at` in the time format, no `targets` key |
   | the same again | exit 0, `present`; still one `unavailable` line for the nonce |
+  | intact pre-merge dispatch whose target records `packet:"delta"` in both the targets file and the pending entry | exit 0, `appended` |
   | intact `spec` dispatch with `targets: []`, run from a second repository | `appended`, in that repository's ledger; `L show` there prints its nonce, `spec` and branch |
   | intact `plan` dispatch with one full target | `appended` in the ledger of the repository it ran in |
   | error class `serverOverloaded`; no failed-turn line; an empty file; a missing file | exit 1, nothing on stderr, no entry |
@@ -110,9 +111,9 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | `.answered`: missing; another turn id; another thread | exit 1, no entry |
   | `.slices` exists; `.merged` exists | exit 1, no entry |
   | `.targets`: missing; not JSON; a list; another nonce; a target with `packet:"slices"`; a target with no `packet`; targets of two repositories | exit 1, no entry |
-  | pre-merge: `targets: []`; no pending entry of the nonce; the pending entry's target says `packet:"slices"`; the pending entry's checkpoint is `plan`; a receipt of the nonce on record | exit 1, no entry |
+  | pre-merge: `targets: []`; no pending entry of the nonce; the pending entry's target says `packet:"slices"`; the pending entry's checkpoint is `plan`; a receipt of the nonce on record; the pending line written a second time straight into the ledger file (`put` would answer `present`) | exit 1, no entry (each) |
   | `spec`: a pending entry of the nonce on record in the run repository | exit 1, no entry |
-  | `L append` with an entry of kind `unavailable` | refused, exit 1 |
+  | `L append` with an entry that `append` takes as `pending` (the suite's `entry pending <nonce>`), its kind alone changed to `unavailable` | refused, exit 1; the ledger file is unchanged |
 
   **Section "the creation-only opening" (`opening`, `gate`).** Entries go through `put` (pending, receipts; the sixth argument dates a dispatch) and `outage` for the outage:
 
@@ -123,11 +124,13 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | dispatched 1 hour in the future | `false/null` |
   | an earlier receipt `changes` on the same change, then the outage | `false/null`; the reason names that receipt |
   | an earlier receipt `approve`, then the outage | `false/<nonce>` |
+  | an earlier receipt whose verdict is `maybe`, and one with no verdict, then the outage | `false/null` (each) |
   | an older dispatch of the same change still pending beside the outage | `false/null`; the reason names the pending nonce |
   | two dispatches of the change, each with its own outage | `false/<the later nonce>` |
   | the outage, then a newer pending dispatch | `false/null` (the latest state is pending) |
   | the outage, then a newer receipt `approve` | `true/null` |
   | the outage open, then one unreadable line appended to the ledger file (`printf '{"v":2,\n'`) | `false/null`; the reason says a line of the ledger cannot be read |
+  | the outage open, then a line that is JSON but no object (`null`, and `[]`) | `false/null` (each) |
   | an approving receipt with that same unreadable line in the file | `true/null`: an approval is judged as today |
   | the branch gets another commit after the outage (another fingerprint) | `false/null`; "no full-range pre-merge review of this change is on record" |
   | another destination; a pending entry whose target is partial (`full:false`) with an outage | `false/null` |
@@ -138,7 +141,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 
 - [ ] **Step 3: Implement.**
   - Constants: `OUTAGE_CLASS = "usageLimitExceeded"`, `OUTAGE_HOURS = 24`, `CHECKPOINTS = ("spec", "plan", "pre-merge")`, `PLAIN_PACKETS = ("full", "delta")`, `FAILED_TURN = "xreview-rpc: reviewer turn failed: "`.
-  - `read_entries(path, skipped=None)`: when `skipped` is a list, append the line number of every line that is not a JSON object. Behaviour without it is unchanged.
+  - `read_entries(path, skipped=None)`: when `skipped` is a list, append the line number of every line that is not a JSON object: one that does not parse, and one that parses to anything else (`null`, a list). Behaviour without it is unchanged.
   - `append` keeps its validation (kinds `pending` and `receipt` only) and hands the write to a new `write(common, entry)`, which is today's body from `path = ledger_file(common)` on. `outage` calls `write` directly.
   - `is_outage(entry)`: `v == 2`, `kind == "unavailable"`, `nonce` a non-empty string, `error_class == OUTAGE_CLASS`.
   - `usage_limit(err_file)`: True only when the file reads as UTF-8, exactly one of its lines starts with `FAILED_TURN`, and the rest of that line is one JSON value (`json.loads`) that is a dict whose `codexErrorInfo == OUTAGE_CLASS`. Any error reading or parsing is False.
@@ -183,6 +186,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | `az repos pr create` on the suite's Azure fixture, the outage recorded for exactly its change and destination, `--title "[no Codex review] Add x"` | allow |
   | each of the three with a title that lacks the marker, has it later (`Add x [no Codex review]`), or in another case (`[No Codex Review] x`) | deny; the reason names `[no Codex review]` |
   | each with no title; gh with `--fill` and no title | deny, same reason |
+  | the marker unquoted with its spaces escaped (`--title [no\ Codex\ review]\ Add\ x`): the shell would read the brackets as a pattern | deny, same reason; the same title in single quotes is allowed |
   | `--title "$T"`; `--title "[no Codex review] $(x)"`; `--title` twice | deny |
   | the marked `gh pr create` with `--editor`, and with `-e` | deny; the reason names `--editor` |
   | `gh pr merge 7 --merge --match-head-commit <head>`; `glab mr merge 7 --sha <head> --auto-merge=false`; `git merge feature` on main, each spelt as the suite's passing case | deny, the reason holds `not an approval` |
@@ -196,6 +200,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 - [ ] **Step 3: Implement.**
   - `NO_CODEX = "[no Codex review]"` and one message, `NEEDS_MARKER`: creation passes during the outage only with a literal `--title` that starts with the marker and without gh's `--editor`; the `cross-review` skill's "Codex out of usage" holds the steps.
   - `check(...)` takes one more keyword argument, `title=None`: a function returning the literal title or `None`, or raising `Deny`. After `if d["allow"]: return`: when `title is not None` and `d.get("unavailable")` is a non-empty string, call it; return when the result is a string starting with `NO_CODEX`; otherwise the denial's text gets `NEEDS_MARKER` appended. The title is read only on this path.
+  - **The marker must be written inside quotes.** The guard's words have lost their quoting, and an unquoted `[no Codex review]` is a shell pattern that a matching file name replaces. `main` puts the command text into the shape (`shape["text"] = cmd`, after `parse_plain`), and a helper `marked(shape, title)` is True only when `title` is a string starting with `NO_CODEX` and the text holds the marker directly after a quote character (`'"' + NO_CODEX` or `"'" + NO_CODEX`). `check` receives the result through the `title` function: each judge's function returns the title only when `marked` holds, else `None`. This refuses the unquoted spelling; a command built to evade it is the limit spec entry 7 already names (nothing gates a later title edit).
   - `judge_create_cli` passes a function that, for gh, raises `Deny` (naming `--editor`, with `NEEDS_MARKER`) when `flag_on` holds for `-e` or `--editor`, and returns `one(flags, ("-t", "--title"), "--title")`. `judge_az` passes `lambda: az_one(opts, ("--title",), "--title")` (az's `-t` is the target branch).
   - `judge_create_gitlab_api`, `judge_create_github_api`, the merge judges and `judge_git_merge` are not touched.
 
@@ -249,7 +254,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 **Why `autonomous-run` is touched.** The spec's table gives increment 3 the `cross-review` and `merge-request` skills. Increment 1 wrote the interim rule into `autonomous-run` as well: its "Codex cannot review" bullet lists "or Codex is out of usage". Left there it contradicts this increment. The file is inside the mandate's `May touch`; it is recorded under Rulings in the PR.
 
 - [ ] **Step 1: Change the pins first** in `rules.tsv` (they fail until the text follows). A row's terms sit in one block; terms are case-sensitive substrings after whitespace collapses; a `yes` row keeps every clause.
-  - `ar-codex-refuses`: replace the terms `or Codex is out of usage` and the ones on either side of it by one term that spans the new join, ``(report it, never re-dispatch), park the review like a stop``; every other term stays.
+  - `ar-codex-refuses`: replace exactly two terms, `or Codex is out of usage` and `park the review like a stop`, by one term that spans the new join, ``(report it, never re-dispatch), park the review like a stop``. Every other term stays, `Michael's call: report this and stop.` included. Putting the outage clause back then fails the row.
   - `cr-run-refusal`: replace the term `Codex being out of usage parks it the same way, and a child whose spec review cannot run waits.` with `A child whose spec review cannot run waits.`
   - New rows, each directly after the row it belongs with, each `yes`, its terms covering every clause of its block below: `ar-codex-out` (`autonomous-run`, anchor `**Codex out of usage.**`), `cr-out-entry`, `cr-out-premerge`, `cr-out-back`, `cr-out-checkpoint` (`cross-review`), `mr-no-codex-title` (`merge-request`).
 
@@ -257,7 +262,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 
 - [ ] **Step 3: `autonomous-run`.** In "While the run waits", the bullet **Codex cannot review.**: delete `, or Codex is out of usage` (re-wrap, change no other word). Add one bullet directly after it:
 
-  > - **Codex out of usage.** When `xreview collect` exits 7 it has recorded the outage, and the review is not parked: Claude's review stands in, the PR opens marked `[no Codex review]`, and the dispatch is retried; the run then ends once a retried round has approved or its 24 hours are up. The `cross-review` skill's "Codex out of usage" holds the steps. A usage limit that `collect` does not record (exit 1) parks the review like any other failed turn.
+  > - **Codex out of usage.** When `xreview collect` exits 7 it has recorded the outage, and the review is not parked. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run goes on. At pre-merge Claude's review stands in, the PR opens marked `[no Codex review]`, and the pre-merge dispatch is retried; the run then ends once a retried round has approved or its 24 hours are up. The `cross-review` skill's "Codex out of usage" holds the steps for both. A usage limit that `collect` does not record (exit 1) parks the review like any other failed turn.
 
 - [ ] **Step 4: `cross-review`.** In "In a run", replace the sentence `Codex being out of usage parks it the same way, and a child whose spec review cannot run waits.` with `A child whose spec review cannot run waits. A Codex outage that collect has recorded (exit 7) does not park it: Codex out of usage, below.` In "Dispatching", after the paragraph on exit 3, add: `**Exit 7 — Codex is out of usage,** and the ledger says so: see Codex out of usage.` Add a section after "In a run", each bullet one block:
 
