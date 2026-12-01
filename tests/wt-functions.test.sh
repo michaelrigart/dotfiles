@@ -5400,6 +5400,21 @@ absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA21 ... none there"
 eq "$(<$CLOG)" "" "AA21 ... and hc is never called"
 run "$REPO" _code_home "$REPO"
 rc_is 2 "AA21 the lookup returns 2"
+git init -q -b main "$ROOTTMP/outside/repo"; git -C "$ROOTTMP/outside/repo" commit -q --allow-empty -m init
+run "$ROOTTMP/outside/repo" _code_home "$ROOTTMP/outside/repo"
+rc_is 0 "AA21 a repository outside ~/Code is outside the rule, dangling link or not"
+eq "$OUT" "" "AA21 ... and the lookup prints nothing for it"
+
+# AA22 the lookup finds git on a fixed PATH: a git the repository puts first never runs
+aa_setup
+home_entry
+mkdir -p "$ROOTTMP/evil"
+print -r -- '#!/bin/sh' > "$ROOTTMP/evil/git"; print -r -- "touch '$ROOTTMP/evil-ran'; exit 1" >> "$ROOTTMP/evil/git"
+cp "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"; chmod +x "$ROOTTMP/evil/git" "$ROOTTMP/evil/env"
+OUT="$(cd "$REPO" && source "$FUNCS" && PATH="$ROOTTMP/evil:$PATH" && _code_home "$REPO" && print -r -- "$_CODE_KEY $_CODE_HOME" 2>&1)"; RC=$?
+rc_is 0 "AA22 the lookup answers with a hostile git and env first on PATH"
+eq "$OUT" "Org/repo otherbox" "AA22 ... with the right key and home"
+absent "$ROOTTMP/evil-ran" "AA22 ... and neither hostile tool ran"
 
 export HOME="$REAL_HOME"
 print -r -- ""

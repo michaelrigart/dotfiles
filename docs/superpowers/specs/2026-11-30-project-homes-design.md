@@ -2,7 +2,7 @@
 
 **Status:** Implemented — the pull request from branch `feat/project-homes`
 
-**Size:** about 260 lines of non-test code (355 as built, after the review fixes): `dot_config/zsh/functions` about 130 (the lookup, the
+**Size:** about 260 lines of non-test code (about 370 as built, after the review fixes): `dot_config/zsh/functions` about 130 (the lookup, the
 hand-over in `wt` and `dev`), `open-space` about 10, the
 `wt-message` helper about 40, the SessionStart hook and its settings entry about 35, the template
 about 10, four checklist rows, the `wt-line` skill about 15, `AGENTS.md` and `README.md` about 15.
@@ -136,6 +136,9 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
 - The home is the project's entry when the key is present, else `default_machine`.
 - This machine's name is `/bin/hostname -s`, by its full path. An empty answer is an error and
   the caller stops.
+- The lookup finds `git` on a fixed `PATH` (`/usr/bin` first), not the caller's, because its
+  answer decides where an unsandboxed `wt` runs. A dangling link is reported only for a project
+  the rule covers: a repository outside `~/Code`, the dotfiles included, is still left alone.
 - The lookup checks names by form, not against the known machines: only the validated render
   writes the file, and a name is checked against `hc machine ls` before anything is sent to it.
 
@@ -176,7 +179,8 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 - The remote call always passes `--no-focus`: focus belongs to a screen. Unless the caller passed
   `--no-focus`, the caller then selects the new space on its own screen, finding it in
   `herdr-app ls` by machine and exact folder, `$HOME/Code/<key>-<slug>` (`$HOME` is the same on both
-  machines; a peer whose `~/Code` is a symlink therefore yields "its space is not in `herdr-app ls`").
+  machines; a peer whose `~/Code` is a symlink therefore yields "its space is not in `herdr-app ls`";
+  measured 2026-12-01: `~/Code` is a plain folder on both).
 - On success it prints one line with the home machine, the checkout path and the address of the
   new Claude terminal (`<home>/<terminal>`), which a driver needs for the brief.
 - A non-zero exit, a timeout or a missing remote checkout is reported with the remote output and

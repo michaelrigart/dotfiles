@@ -249,21 +249,23 @@ _wt_primary() {
 # are empty, and nothing is printed, when no rule applies: no file, <dir> not in a git repository,
 # or its primary checkout outside ~/Code. Returns 0 when it answered, 2 after printing a
 # code-home: line for a file that is not the expected shape (a link that points at nothing is a
-# broken file, not an absent one), 3 after printing one when this
-# computer's name cannot be read. A broken file never falls back to a default.
+# broken file, not an absent one, for a project the rule covers), 3 after printing one when this
+# computer's name cannot be read. A broken file never falls back to a default. git is found on a
+# fixed PATH here, because the answer decides where an unsandboxed wt runs.
 _code_home() {
   emulate -L zsh
   typeset -g _CODE_KEY="" _CODE_HOME="" _CODE_THIS=""
   local file="$HOME/.config/code/config.json" code="$HOME/Code" main key home this
-  if [[ ! -e "$file" ]]; then
-    [[ -L "$file" ]] || return 0
-    print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
-    return 2
-  fi
+  [[ -e "$file" || -L "$file" ]] || return 0
+  local -x PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
   main="$(builtin cd "$1" 2>/dev/null && _wt_primary 2>/dev/null)" || return 0
   code="${code:A}"; main="${main:A}"
   [[ "$main" == "$code"/* ]] || return 0
   key="${main#$code/}"
+  [[ -e "$file" ]] || {
+    print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
+    return 2
+  }
   /usr/bin/jq -e '
     type == "object" and (.default_machine | type == "string") and (.projects | type == "object")
     and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
@@ -352,7 +354,9 @@ _code_space() {
 }
 
 # _code_pause — the one second between two listings; a test redefines it.
-_code_pause() { /bin/sleep 1 }
+_code_pause() {
+  /bin/sleep 1
+}
 
 # _code_space_wait <home> <suffix> <claude 0|1> — _code_space, read again every second, up to ten
 # listings, until the space is there (and, when <claude> is 1, reports a Claude terminal): the

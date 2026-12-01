@@ -6,8 +6,8 @@
 #
 #   - a project whose home is another machine: one line of context saying so;
 #   - a config file that is not the expected shape: one line of context quoting the problem;
-#   - everything else (home here, no file, a directory outside ~/Code or a repository, no jq, git
-#     or functions file, an unreadable computer name): nothing.
+#   - everything else (home here, no file, a directory outside ~/Code or a repository, no jq or
+#     functions file, an unreadable computer name): nothing.
 #
 # Read-only. Fails open and silent on every error: stdout and stderr stay empty and it exits 0, so
 # a broken hook costs the warning, never the session.

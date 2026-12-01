@@ -1500,7 +1500,9 @@ eq "$(<$LAYOUT_ARG)" "" "K7 a linked checkout: layout.sh is never invoked"
 print -r -- "-- L: project homes"
 unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
 HERE="$(/bin/hostname -s)"
-LROOT="$(mkd)"; LROOT="${LROOT:A}"
+LROOT="$(mkd)"
+[[ -n "$LROOT" && -d "$LROOT" ]] || { print -ru2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
+LROOT="${LROOT:A}"
 LHOME="$LROOT/home"; RH="$LROOT/rhome"
 export CLOG="$LROOT/hc.log" ALOG="$LROOT/herdr-app.log" MOCK_REMOTE_HOME="$RH"
 trap 'rm -rf "$STUBS" "$XDGSTATE" "${ROOTTMP:-}" "$LROOT"' EXIT
