@@ -290,7 +290,9 @@ increment of the same spec needs only its plan, as today. A child with a spec of
 
 ### The stop-guard
 
-Increment 2. Two hook entries and one small command.
+Increment 2. Two hook entries and one small command. Amended by entries 3 and 4 under
+"Decisions made without you": the session is bound by its id and there is no token; and
+`mandate` makes git ignore the marker where it is not ignored already.
 
 - **`mandate`** (`~/.local/bin/mandate`), run by the line:
   - `mandate start <spec-path>`: refuses unless the spec is committed, has a `## Mandate` section
@@ -700,13 +702,41 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      search of the input's `transcript_path` for that token, and write the id after the first
      match.
 
+4. **`mandate` makes git ignore its marker, in the repository's local exclude file.**
+   - *What came up.* "The stop-guard" calls `.superpowers/mandate.json` "execution state,
+     already ignored by git". That holds in this repository, whose `.gitignore` names
+     `.superpowers/`, and not in general: the global ignore file does not name it, and 23
+     checkouts under `~/Code` do not ignore it. Decision A2 applies runs in every repository,
+     so there a line's `git add -A` would commit an active marker, with its session id, into
+     a client's merge request. The final review found this after the code was written.
+   - *Options.* (a) Before it writes anything, `mandate` asks git whether the marker is
+     ignored; where it is not, it appends the one line `/.superpowers/mandate.json` to the
+     repository's local exclude file (`git rev-parse --git-path info/exclude`, which linked
+     worktrees share) and asks again. Where the marker still is not ignored, `start` refuses
+     and writes nothing, and `end` removes the marker instead of rewriting it, so `end`
+     always works and run data is never written where git can see it. (b) `start` refuses
+     wherever the marker is not ignored and names the fix; the guard then holds nobody in
+     those repositories until each ignores `.superpowers/`. (c) A `.superpowers/` line in the
+     global ignore file: `dot_config/git` is outside this mandate's `May touch`. (d) The
+     marker inside the git directory: the hook would have to follow a worktree's `gitdir:`
+     pointer.
+   - *Taken.* (a): the guard works in every repository from the day it is applied, and no
+     tracked file and no file of yours changes. Its cost: `mandate` writes one line outside
+     the working tree, into a file git keeps local and never pushes. The first version of it
+     was built during the pre-merge review, before this entry was written and checked; the
+     PR says so.
+   - *To reverse.* Delete the append in `mandate`'s `protect`; it then behaves as (b). The
+     line it left in an exclude file is harmless and can stay. (c) remains open to you as a
+     one-line change in another PR, and makes the append a no-op.
+
 Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
 "Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
 background Bash command and a background subagent each appear in `background_tasks`, and a
 `ScheduleWakeup` and a `CronCreate` wake-up each appear as an entry of `session_crons`. A
 resume keeps the session id; a token printed by a command was in the transcript when the hook
 ran and still after a compaction, which decision 3 no longer needs. A stop blocked on every
-attempt was released by the harness after nine hook runs. So the `Stop` hook ships, and no fallback of decision 2 in the mandate is taken. Two points could not be
+attempt was released by the harness after nine hook runs. So the `Stop` hook ships, and no
+fallback of decision 2 in the mandate is taken. Two points could not be
 measured, because a headless session cannot show them, and they rest on the documentation:
 `AskUserQuestion` does not exist in `-p` mode, so its deny reason was not seen reaching the
 model (the PR lists one look for it under `Check by hand`); and `/clear` cannot be sent, so the
