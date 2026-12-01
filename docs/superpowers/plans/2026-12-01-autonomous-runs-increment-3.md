@@ -94,7 +94,7 @@ turn() {
 limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "%s", "additionalDetails": null}\n' "${2:-usageLimitExceeded}" > "$1"; }
 ```
 
-  **Every history is isolated.** The suite's `G` has moved on since `GT` was taken and holds earlier reviews, so neither is reused. Add `history <name>`: it makes a fresh repository with `mkrepo "$ROOT/<name>"`, a `feature` branch with one edit (`variant`, `commit`), switches back to `main`, and sets `G` to it, `GC` to its common directory and `GTF` to `L normalize "$G" main...feature` with `packet:"full"` added (`jq -c '. + {packet:"full"}'`), so `put`, `gate` and `opening` work on it unchanged. Each row below that says "a fresh history" calls it with a new name; pending entries are appended with `put <nonce> pending "" pre-merge "$GTF"`. In the first section every row uses a fresh nonce in one history (a refused row leaves a pending entry that no later row of that section reads, since `outage` reads by nonce); in the second section every row is a fresh history.
+  **Every history is isolated.** The suite's `G` has moved on since `GT` was taken and holds earlier reviews, so neither is reused. Add `history <name>`: it makes a fresh repository with `mkrepo "$ROOT/<name>"`, a `feature` branch with one edit (`variant`, `commit`), switches back to `main`, and sets `G` to it, `GC` to its common directory, and both `GTF` and `GT` (the target `put` defaults to) to `L normalize "$G" main...feature` with `packet:"full"` added (`jq -c '. + {packet:"full"}'`), so `put`, `gate` and `opening` work on it unchanged. Every fixture write in the two sections goes through `ok() { "$@" >/dev/null || _fail "fixture: $*" refused; }` (`ok put r1 pending`, `ok L outage …`), so a row can never pass because its fixture was refused. Each row below that says "a fresh history" calls it with a new name; pending entries are appended with `put <nonce> pending "" pre-merge "$GTF"`. In the first section every row uses a fresh nonce in one history (a refused row leaves a pending entry that no later row of that section reads, since `outage` reads by nonce); in the second section every row is a fresh history.
 
   **Section "the outage rule" (`L outage "$G" <turns> <nonce> <err>`).** Each row starts from a fresh nonce with the intact fixture (pending entry, `turn`, `limit`) and changes one thing:
 
@@ -124,7 +124,10 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | dispatched 1 hour in the future | `false/null` |
   | an earlier receipt `changes` on the same change, then the outage | `false/null`; the reason names that receipt |
   | an earlier receipt `approve`, then the outage | `false/<nonce>` |
-  | an earlier receipt whose verdict is `maybe`, and one with no verdict, then the outage | `false/null` (each) |
+  | an earlier receipt whose verdict is `maybe`, then the outage | `false/null` |
+  | an earlier receipt with no `verdict` key (`put` always writes one, so this receipt is built with `jq -nc` as `put` builds it, `del(.verdict)`, and appended with `ok L append "$GC" …`; `L show "$G"` must hold it), then the outage | `false/null` |
+  | two earlier reviews of the change, `changes` then `approve`, then the outage | `false/<nonce>`: the later receipt counts |
+  | two earlier reviews of the change, `approve` then `changes`, then the outage | `false/null` |
   | an older dispatch of the same change still pending beside the outage | `false/null`; the reason names the pending nonce |
   | two dispatches of the change, each with its own outage | `false/<the later nonce>` |
   | the outage, then a newer pending dispatch | `false/null` (the latest state is pending) |
@@ -181,12 +184,15 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | Command | Expect |
   |---|---|
   | `gh pr create --head feature --base main --title "[no Codex review] Add x" --body b` | allow |
-  | `gh pr new …` the same; `-t` for `--title`; `--title="[no Codex review] Add x"` | allow |
+  | `gh pr new …` the same; `-t` for `--title`; the title in single quotes | allow |
+  | `--title="[no Codex review] Add x"` (the `=` form) | deny, the reason names `[no Codex review]`: on the outage path the title is a quoted word of its own |
   | `glab mr create --source-branch feature --target-branch main --title "[no Codex review] Add x" --description d`, and the same with `--draft` | allow |
   | `az repos pr create` on the suite's Azure fixture, the outage recorded for exactly its change and destination, `--title "[no Codex review] Add x"` | allow |
   | each of the three with a title that lacks the marker, has it later (`Add x [no Codex review]`), or in another case (`[No Codex Review] x`) | deny; the reason names `[no Codex review]` |
   | each with no title; gh with `--fill` and no title | deny, same reason |
-  | the marker unquoted with its spaces escaped (`--title [no\ Codex\ review]\ Add\ x`): the shell would read the brackets as a pattern | deny, same reason; the same title in single quotes is allowed |
+  | the marker unquoted with its spaces escaped (`--title [no\ Codex\ review]\ Add\ x`): the shell would read the brackets as a pattern | deny, same reason |
+  | that unquoted title, with `--body "[no Codex review] b"` before it, and with `--body '--title "[no Codex review] Add x"'` before it | deny, same reason (each): a quoted marker elsewhere in the command proves nothing |
+  | a quoted title that holds an escaped quote (`--title "[no Codex review] say \"x\""`) | deny, same reason |
   | `--title "$T"`; `--title "[no Codex review] $(x)"`; `--title` twice | deny |
   | the marked `gh pr create` with `--editor`, and with `-e` | deny; the reason names `--editor` |
   | `gh pr merge 7 --merge --match-head-commit <head>`; `glab mr merge 7 --sha <head> --auto-merge=false`; `git merge feature` on main, each spelt as the suite's passing case | deny, the reason holds `not an approval` |
@@ -200,7 +206,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 - [ ] **Step 3: Implement.**
   - `NO_CODEX = "[no Codex review]"` and one message, `NEEDS_MARKER`: creation passes during the outage only with a literal `--title` that starts with the marker and without gh's `--editor`; the `cross-review` skill's "Codex out of usage" holds the steps.
   - `check(...)` takes one more keyword argument, `title=None`: a function returning the literal title or `None`, or raising `Deny`. After `if d["allow"]: return`: when `title is not None` and `d.get("unavailable")` is a non-empty string, call it; return when the result is a string starting with `NO_CODEX`; otherwise the denial's text gets `NEEDS_MARKER` appended. The title is read only on this path.
-  - **The marker must be written inside quotes.** The guard's words have lost their quoting, and an unquoted `[no Codex review]` is a shell pattern that a matching file name replaces. `main` puts the command text into the shape (`shape["text"] = cmd`, after `parse_plain`), and a helper `marked(shape, title)` is True only when `title` is a string starting with `NO_CODEX` and the text holds the marker directly after a quote character (`'"' + NO_CODEX` or `"'" + NO_CODEX`). `check` receives the result through the `title` function: each judge's function returns the title only when `marked` holds, else `None`. This refuses the unquoted spelling; a command built to evade it is the limit spec entry 7 already names (nothing gates a later title edit).
+  - **The title is a quoted word of its own.** The guard's words have lost their quoting, and an unquoted `[no Codex review]` is a shell pattern that a matching file name replaces. The check is made on the title argument itself, never on the command's text as a whole. `main` adds the command's words with their quotes kept to the shape: `shape["raw"]`, from a helper `raw_words(cmd)` that reads `lex(cmd)[0]` as `tokenize` does (the same `strip_redirections`, whitespace, `whitespace_split`, `commenters` and `punctuation_chars`) but with `posix=False`, in which a word that starts with a quote keeps both quotes and ends at the closing one; any error gives `[]`. A helper `marked(shape, names, title)` is True only when `title` is a string that starts with `NO_CODEX`, and exactly one index `i` of `shape["raw"]` has `raw[i]` in `names` (`("-t", "--title")` for gh and glab, `("--title",)` for az), and `raw[i + 1]` is `q + title + q` for `q` either `"` or `'`: the whole title, between one pair of quotes, exactly as the parsed argument reads. So the `=` form, a title with an escaped quote, an unquoted title and a marker quoted anywhere else are all refused on this path. Each judge's `title` function returns the title only when `marked` holds, else `None`.
   - `judge_create_cli` passes a function that, for gh, raises `Deny` (naming `--editor`, with `NEEDS_MARKER`) when `flag_on` holds for `-e` or `--editor`, and returns `one(flags, ("-t", "--title"), "--title")`. `judge_az` passes `lambda: az_one(opts, ("--title",), "--title")` (az's `-t` is the target branch).
   - `judge_create_gitlab_api`, `judge_create_github_api`, the merge judges and `judge_git_merge` are not touched.
 
