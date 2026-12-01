@@ -846,12 +846,13 @@ Taken for increment 3, on 2026-12-01, by its restart line
      2. *The turn record.* `turns/<nonce>` is one line of four fields (thread, turn,
         checkpoint, branch) and its checkpoint is `spec`, `plan` or `pre-merge`.
      3. *Not sliced.* Neither `turns/<nonce>.slices` nor `turns/<nonce>.merged` exists, and
-        `turns/<nonce>.targets` is one JSON object that names this nonce and checkpoint and
-        whose targets each record the packet `full` or `delta`. A sliced round never records
+        `turns/<nonce>.targets` is one JSON object that names this nonce and checkpoint,
+        whose targets each record the packet `full` or `delta`, and whose targets name at
+        most one repository (none, for a dispatch with no diff). A sliced round never records
         an outage: the answers of its earlier slices reach the ledger only when the round
         ends, so the ledger cannot know that none of them held findings.
-     4. *The ledger.* For a `pre-merge` dispatch: the targets name exactly one repository,
-        and its ledger holds exactly one `pending` entry of this nonce, with the checkpoint
+     4. *The ledger.* For a `pre-merge` dispatch: the targets name one repository, and its
+        ledger holds exactly one `pending` entry of this nonce, with the checkpoint
         `pre-merge` and the packet `full` or `delta` on every target, and no receipt of the
         nonce. For a `spec` or `plan` dispatch: the ledger is that of the repository `xreview`
         runs in, where `xreview receipts` reads, and it holds no `pending` entry and no
@@ -863,7 +864,10 @@ Taken for increment 3, on 2026-12-01, by its restart line
      entry of the same nonce, which `xreview` wrote at dispatch. Nothing is rebuilt at collect,
      and no second copy exists that could differ from the first.
    - *The gate.* `decide` gains one field, `unavailable`: the nonce when the creation-only
-     opening applies, else `null`. It applies when the latest full-range `pre-merge` state of
+     opening applies, else `null`. It applies only when every line of the ledger file reads
+     as a JSON object: for an approval a damaged line is skipped, as today, but for an outage
+     it may be the receipt that held findings, so one such line keeps creation closed. Then
+     it applies when the latest full-range `pre-merge` state of
      exactly this change and destination is a `pending` entry that has an `unavailable` entry;
      that dispatch is at most 24 hours old and not in the future; no other dispatch of the
      change is pending without an `unavailable` entry of its own; and the latest receipt of
@@ -874,7 +878,8 @@ Taken for increment 3, on 2026-12-01, by its restart line
      reads only `allow` (each merge form, each REST create, `merge-state`) is untouched.
    - *The guard.* `gh pr create`, `glab mr create` and `az repos pr create` pass on that
      field when the command's literal `--title` value (`-t` too, for gh and glab) starts with
-     `[no Codex review]`. No other command reads the field.
+     `[no Codex review]`, and never with gh's `--editor`, whose editor session writes the
+     title anew. No other command reads the field.
    - *Accepted limits.*
      - A sliced round, a dispatch across repositories, and a refusal at dispatch time (no
        turn started) record nothing. The transcripts hold no usage-limit refusal at
@@ -890,8 +895,14 @@ Taken for increment 3, on 2026-12-01, by its restart line
        Nothing gates a later title edit, before this increment or after it. The marker makes
        the missing review visible when the PR is created; what keeps the change from landing
        is that every merge by an agent is still denied.
-     - Whoever can write the ledger can already write an approval, which opens more than an
-       outage does. That is the gate's limit today, and this increment does not move it.
+     - The rule defends against loss and damage, not against a writer. The turn records,
+       the targets files and the ledgers all lie in one directory, `xreview`'s state under
+       `$XDG_STATE_HOME/xreview`. Whoever can put one dispatch's turn record in place of
+       another's, so that a collect waits on the other's turn, can as easily write an
+       approving receipt, which opens more than an outage does. Nothing in a failed turn
+       names the nonce it was dispatched under, so the turn record is the only link between
+       the two, as it is for every receipt today. That is the gate's limit today, and this
+       increment does not move it.
    - *To reverse.* Each narrowing is one condition: to record sliced or multi-repository
      outages, extend `outage`; to count the 24 hours from the entry, compare `unavailable_at`
      in `decide`; to keep the targets in the entry, copy them from the `pending` entry there.
