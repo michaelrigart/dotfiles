@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# Tests for dot_local/bin/executable_mandate, the command that starts and ends an autonomous
+# run's mandate marker (.superpowers/mandate.json; spec 2026-12-01-autonomous-runs-design,
+# "The stop-guard"; plan 2026-12-01-autonomous-runs-increment-2, Task 1).
+#
+# Bugs caught: a start on a spec that is not committed, not signed or has no mandate section;
+# a session bound from anything but a well-formed CLAUDE_CODE_SESSION_ID; an `end` that a corrupt
+# marker can refuse; a path or reason with quotes that reaches the marker as invalid JSON.
+#
+#   ./tests/mandate.test.sh   (sandboxed is fine)
+set -uo pipefail
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+CMD="$SRC/dot_local/bin/executable_mandate"
+[ -f "$CMD" ] || { echo "missing script under test: $CMD" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "missing tool: jq" >&2; exit 2; }
+command -v git >/dev/null 2>&1 || { echo "missing tool: git" >&2; exit 2; }
+pass=0; fail=0
+_pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
+_fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
+is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2 (want: $3)"; fi; }
+has() { case $2 in *"$3"*) _pass "$1" ;; *) _fail "$1" "$2 (want it to contain: $3)" ;; esac; }
+hasnt() { case $2 in *"$3"*) _fail "$1" "$2 (must not contain: $3)" ;; *) _pass "$1" ;; esac; }
+matches() { if printf '%s' "$2" | grep -Eq "$3"; then _pass "$1"; else _fail "$1" "$2 (want match: $3)"; fi; }
+
+ROOT="$(cd -P "$(mktemp -d "${TMPDIR:-/tmp}/mandate.XXXXXX")" && pwd -P)"
+trap 'rm -rf "$ROOT"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$ROOT"
+UUID=3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f
+UUID2=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+SID=$UUID
+
+# M <dir> <args...>: the command in <dir>, with CLAUDE_CODE_SESSION_ID exactly as $SID says
+# (unset when $SID is unset). Sets OUT, ERR and RC.
+M() {
+  local d=$1; shift
+  local envargs=(-u CLAUDE_CODE_SESSION_ID)
+  [ "${SID+x}" ] && envargs=("CLAUDE_CODE_SESSION_ID=$SID")
+  ( cd "$d" && env "${envargs[@]}" bash "$CMD" "$@" ) >"$ROOT/out" 2>"$ROOT/err"
+  RC=$?; OUT=$(<"$ROOT/out"); ERR=$(<"$ROOT/err")
+}
+
+R=""
+gitc() { git -C "$R" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
+newrepo() {
+  R=$(mktemp -d "$ROOT/r.XXXXXX"); R=$(cd -P "$R" && pwd -P)
+  git -C "$R" init -q && gitc commit -q --allow-empty -m init
+}
+good_spec() { printf '# T\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n\nbody\n'; }
+# commit_spec <path>: stdin becomes the file, committed
+commit_spec() {
+  mkdir -p "$(dirname "$R/$1")"; cat >"$R/$1"
+  gitc add -- "$1" && gitc commit -q -m "add $1"
+}
+MK() { printf '%s/.superpowers/mandate.json' "$R"; }
+field() { jq -r "$1" "$(MK)"; }
+nomarker() { if [ ! -e "$(MK)" ]; then _pass "$1"; else _fail "$1" "a marker exists"; fi; }
+set_marker() { mkdir -p "$R/.superpowers"; printf '%s' "$1" >"$(MK)"; }
+
+echo "== start refusals"
+newrepo
+good_spec >"$R/s.md"
+M "$R" start s.md
+is "M1 an untracked spec: exit 1" "$RC" 1
+has "M1 says is not committed" "$ERR" "is not committed"
+has "M1 the refusal starts mandate: " "$ERR" "mandate: "
+nomarker "M1 no marker"
+
+newrepo
+good_spec >"$R/real.md"
+ln -s real.md "$R/link.md"; gitc add -- link.md && gitc commit -q -m link
+M "$R" start link.md
+is "M1a a committed symlink: exit 1" "$RC" 1
+has "M1a says is not a regular file" "$ERR" "is not a regular file"
+nomarker "M1a no marker"
+
+newrepo
+good_spec | commit_spec s.md
+echo "more" >>"$R/s.md"
+M "$R" start s.md
+is "M2 an unstaged change: exit 1" "$RC" 1
+has "M2 unstaged: is not committed" "$ERR" "is not committed"
+gitc add -- s.md
+M "$R" start s.md
+is "M2 a staged change: exit 1" "$RC" 1
+has "M2 staged: is not committed" "$ERR" "is not committed"
+nomarker "M2 no marker"
+
+newrepo
+{ good_spec | grep -v '^## Mandate'; printf '\n### Mandate\n'; } | commit_spec h3.md
+{ good_spec | grep -v '^## Mandate'; printf '\n## Mandate notes\n'; } | commit_spec notes.md
+for f in h3.md notes.md; do
+  M "$R" start "$f"
+  is "M3 $f: exit 1" "$RC" 1
+  has "M3 $f: has no ## Mandate section" "$ERR" "has no ## Mandate section"
+done
+nomarker "M3 no marker"
+
+newrepo
+printf '# T\n\n## Mandate\n\nbody\n' | commit_spec nosign.md
+M "$R" start nosign.md
+is "M4 no sign-off line: exit 1" "$RC" 1
+has "M4 has no **Sign-off:** line" "$ERR" 'has no **Sign-off:** line'
+nomarker "M4 no marker"
+
+newrepo
+i=0
+for line in '**Sign-off:** pending' '**Sign-off:**   Pending until review' '**Sign-off:**' '**Sign-off:** PENDING'; do
+  i=$((i + 1))
+  printf '# T\n\n%s\n\n## Mandate\n' "$line" | commit_spec "p$i.md"
+  M "$R" start "p$i.md"
+  is "M5 [$line]: exit 1" "$RC" 1
+  has "M5 [$line]: is not signed" "$ERR" "is not signed"
+done
+nomarker "M5 no marker"
+
+echo "== start"
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+is "M6 a good spec: exit 0" "$RC" 0
+commit=$(git -C "$R" log -1 --format=%H -- docs/s.md)
+is "M6 stdout" "$OUT" "mandate: active for docs/s.md at $commit, holding session $UUID"
+matches "M6 the commit is 40 hex" "$commit" '^[0-9a-f]{40}$'
+is "M6 exactly the keys" "$(jq -c 'keys' "$(MK)")" '["commit","session_id","spec","started","state","version"]'
+is "M6 session_id" "$(field .session_id)" "$UUID"
+is "M6 state" "$(field .state)" active
+is "M6 version" "$(field .version)" 1
+is "M6 spec" "$(field .spec)" docs/s.md
+is "M6 commit" "$(field .commit)" "$commit"
+matches "M6 started is UTC ISO-8601" "$(field .started)" '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+is "M6 no temporary file left" "$(ls -A "$R/.superpowers")" mandate.json
+
+for v in unset empty bad; do
+  case $v in unset) unset SID ;; empty) SID= ;; bad) SID="not an id!" ;; esac
+  M "$R" start docs/s.md
+  is "M6a [$v] exit 0" "$RC" 0
+  is "M6a [$v] session_id is empty" "$(field .session_id)" ""
+  matches "M6a [$v] stdout ends holding no session" "$OUT" ', holding no session$'
+  has "M6a [$v] stderr says the guard holds nobody" "$ERR" "the stop-guard holds nobody"
+  is "M6a [$v] state still active" "$(field .state)" active
+done
+for v in abc1234 "$(printf 'a%.0s' $(seq 1 65))" "3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5g"; do
+  SID=$v; M "$R" start docs/s.md
+  is "M6a [${v:0:12}…] session_id is empty" "$(field .session_id)" ""
+done
+SID=$UUID
+
+newrepo
+good_spec | commit_spec docs/s.md
+mkdir -p "$R/sub/deep"
+M "$R/sub/deep" start ../../docs/s.md
+is "M7 relative from a subdirectory: exit 0" "$RC" 0
+is "M7 the marker is in the root" "$(field .spec)" docs/s.md
+[ ! -e "$R/sub/deep/.superpowers" ] && _pass "M7 nothing in the subdirectory" || _fail "M7 nothing in the subdirectory" present
+rm -f "$(MK)"
+M "$R/sub" start "$R/docs/s.md"
+is "M7 absolute path: exit 0" "$RC" 0
+is "M7 absolute: spec is root-relative" "$(field .spec)" docs/s.md
+
+M "$R" start docs/s.md
+before=$(field .started)
+SID=$UUID2; M "$R" start docs/s.md
+is "M8 start again: exit 0" "$RC" 0
+is "M8 still active" "$(field .state)" active
+is "M8 the new session is held" "$(field .session_id)" "$UUID2"
+[[ ! "$(field .started)" < "$before" ]] && _pass "M8 started is not earlier" || _fail "M8 started is not earlier" "$(field .started) < $before"
+SID=$UUID
+
+good_spec | commit_spec docs/other.md
+snap=$(cat "$(MK)")
+M "$R" start docs/other.md
+is "M9 a second spec while one is active: exit 1" "$RC" 1
+has "M9 names the active spec" "$ERR" "a mandate is active for docs/s.md"
+is "M9 marker unchanged" "$(cat "$(MK)")" "$snap"
+
+echo "== end"
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+M "$R" end pr https://example.com/pr/1
+is "M10 end pr: exit 0" "$RC" 0
+is "M10 stdout" "$OUT" "mandate: ended pr"
+is "M10 state" "$(field .state)" ended
+is "M10 outcome" "$(jq -c .outcome "$(MK)")" '{"kind":"pr","detail":"https://example.com/pr/1"}'
+matches "M10 ended is UTC" "$(field .ended)" '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+is "M10 spec kept" "$(field .spec)" docs/s.md
+is "M10 commit kept" "$(field .commit)" "$(git -C "$R" log -1 --format=%H -- docs/s.md)"
+matches "M10 started kept" "$(field .started)" '^[0-9]{4}-'
+is "M10 session_id kept" "$(field .session_id)" "$UUID"
+
+i=0
+while IFS='|' read -r kind detail; do
+  i=$((i + 1))
+  M "$R" start docs/s.md
+  if [ "$kind" = paused ]; then M "$R" end paused; else M "$R" end "$kind" $detail; fi
+  is "M11 $kind: exit 0" "$RC" 0
+  is "M11 $kind: stdout" "$OUT" "mandate: ended $kind"
+  is "M11 $kind: kind" "$(field .outcome.kind)" "$kind"
+  is "M11 $kind: detail" "$(field .outcome.detail)" "$detail"
+done <<'EOF'
+no-pr|the restart did not converge
+blocked|all left is parked
+paused|
+EOF
+
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+snap=$(cat "$(MK)")
+usage_case() {
+  local label=$1; shift
+  M "$R" "$@"
+  is "M12 $label: exit 2" "$RC" 2
+  has "M12 $label: usage line" "$ERR" "usage"
+  is "M12 $label: marker unchanged" "$(cat "$(MK)")" "$snap"
+}
+usage_case "end pr without url" end pr
+usage_case "end pr ftp" end pr ftp://x
+usage_case "end pr with two words" end pr https://example.com extra
+usage_case "end no-pr without reason" end no-pr
+usage_case "end no-pr with a blank reason" end no-pr ""
+usage_case "end paused extra" end paused extra
+usage_case "end alone" end
+usage_case "end bogus" end bogus x
+usage_case "no arguments"
+usage_case "start without path" start
+usage_case "start a b" start a b
+usage_case "status extra" status extra
+usage_case "unknown command" frob
+
+newrepo
+M "$R" end paused
+is "M13 no marker: exit 1" "$RC" 1
+has "M13 no marker: says so" "$ERR" "no mandate here"
+nomarker "M13 no marker is written"
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+M "$R" end paused
+is "M13 first end: exit 0" "$RC" 0
+snap=$(cat "$(MK)")
+M "$R" end paused
+is "M13 second end: exit 0" "$RC" 0
+is "M13 second end: already ended" "$OUT" "mandate: already ended"
+M "$R" end blocked other reason
+is "M13 end of another kind: already ended" "$OUT" "mandate: already ended"
+is "M13 first outcome kept, file unchanged" "$(cat "$(MK)")" "$snap"
+is "M13 first outcome kept" "$(field .outcome.kind)" paused
+
+echo "== a corrupt marker"
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+valid_active=$(cat "$(MK)")
+cases=(
+  "not json"
+  '{"state":"active"}'
+  "$(printf '%s' "$valid_active" | jq -c '.version = 2')"
+  '{"version":1,"state":"ended","spec":"s","commit":"c","started":"t","session_id":""}'
+  '{"version":1,"state":"ended","spec":"s","commit":"c","started":"t","session_id":"","ended":"t","outcome":{"kind":"bogus","detail":""}}'
+  "$(printf '%s' "$valid_active" | jq -c '.session_id = 7')"
+  ''
+)
+n=0
+for body in "${cases[@]}"; do
+  n=$((n + 1))
+  set_marker "$body"
+  M "$R" status
+  is "M14.$n status: exit 1" "$RC" 1
+  is "M14.$n status: corrupt <path>" "$OUT" "corrupt $(MK)"
+  M "$R" end blocked x
+  is "M14.$n end: exit 0" "$RC" 0
+  is "M14.$n end: stdout" "$OUT" "mandate: ended blocked"
+  is "M14.$n marker is a valid ended one" \
+    "$(jq -c '[.version, .state, .outcome, .spec, .commit, .started, .session_id, (.ended | type)]' "$(MK)")" \
+    '[1,"ended",{"kind":"blocked","detail":"x"},"","","","","string"]'
+  M "$R" status
+  is "M14.$n status afterwards: exit 0" "$RC" 0
+  matches "M14.$n status afterwards" "$OUT" '^ended blocked x at [0-9]{4}-'
+done
+
+echo "== status and restart"
+newrepo
+good_spec | commit_spec docs/s.md
+M "$R" status
+is "M15 none: exit 0" "$RC" 0
+is "M15 none" "$OUT" none
+M "$R" start docs/s.md
+M "$R" status
+is "M15 active: exit 0" "$RC" 0
+is "M15 active" "$OUT" "active docs/s.md since $(field .started)"
+M "$R" end paused
+M "$R" status
+is "M15 ended paused: exit 0" "$RC" 0
+is "M15 ended paused" "$OUT" "ended paused  at $(field .ended)"
+M "$R" start docs/s.md
+is "M15 start after ended: exit 0" "$RC" 0
+is "M15 start after ended: active" "$(field .state)" active
+M "$R" end no-pr "reason one"
+M "$R" status
+is "M15 ended no-pr" "$OUT" "ended no-pr reason one at $(field .ended)"
+set_marker "not json"
+M "$R" start docs/s.md
+is "M15 start after corrupt: exit 0" "$RC" 0
+is "M15 start after corrupt: active" "$(field .state)" active
+
+echo "== quoting"
+newrepo
+good_spec | commit_spec "docs/a \"quoted\" dir/it's spec.md"
+M "$R" start "docs/a \"quoted\" dir/it's spec.md"
+is "M16 quoted path: exit 0" "$RC" 0
+jq -e . "$(MK)" >/dev/null 2>&1 && _pass "M16 the marker parses" || _fail "M16 the marker parses" "not JSON"
+is "M16 spec byte for byte" "$(field .spec)" "docs/a \"quoted\" dir/it's spec.md"
+reason='a "b" \ c'"'"'s'
+M "$R" end no-pr "$reason"
+is "M16 end: exit 0" "$RC" 0
+is "M16 detail byte for byte" "$(field .outcome.detail)" "$reason"
+
+echo "== outside a repository"
+mkdir "$ROOT/norepo"
+M "$ROOT/norepo" start spec.md
+is "M17 start: exit 1" "$RC" 1
+has "M17 start: refusal line" "$ERR" "mandate: "
+is "M17 no file written" "$(ls -A "$ROOT/norepo")" ""
+M "$ROOT/norepo" end paused
+is "M17 end: exit 1" "$RC" 1
+M "$ROOT/norepo" status
+is "M17 status: exit 1" "$RC" 1
+is "M17 still no file written" "$(ls -A "$ROOT/norepo")" ""
+
+printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
