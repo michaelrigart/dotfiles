@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this repository the `plan-run` skill overrides both.
 
-**Status:** Not executed yet. Codex's plan review first ran four rounds (9, 4, 2 and 2 findings; `xr-1796145406-22fd8f33`, `xr-1796145588-ea25c63f`, `xr-1796145703-422b0b95`, `xr-1796145821-a7a9790d`) and did not converge on one item of Task 2: how the guard knows that the `[no Codex review]` title reaches the forge as written when the shell can read its brackets as a pattern. Michael decided that item on 2026-12-01: the guard checks only the `--title` value it reads, and the pattern case is an accepted limit (spec entry 7, Accepted limits). Task 2 below follows that decision.
+**Status:** Completed: executed on branch `feat/autonomous-runs-codex-outage-2` on 2026-12-01. Do not run it again. Codex approved it in the third round of a second review (4, 2 and 0 findings, `xr-1796152054-c9d8a6e3`). Its plan review first ran four rounds (9, 4, 2 and 2 findings; `xr-1796145406-22fd8f33`, `xr-1796145588-ea25c63f`, `xr-1796145703-422b0b95`, `xr-1796145821-a7a9790d`) and did not converge on one item of Task 2: how the guard knows that the `[no Codex review]` title reaches the forge as written when the shell can read its brackets as a pattern. Michael decided that item on 2026-12-01: the guard checks only the `--title` value it reads, and the pattern case is an accepted limit (spec entry 7, Accepted limits). Task 2 below follows that decision.
 
 **Goal:** When Codex's reviewer turn fails on its usage limit, `xreview collect` records that in the ledger and exits 7, and the pre-merge gate then lets a PR or MR be *created*, marked `[no Codex review]` in its title, while every merge stays denied.
 
@@ -303,6 +303,8 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErr
 - [ ] **Step 6:** On the approved head, with no further commit: `merge-state main <head> … --boundary "the pre-merge gate: a creation-only opening on a recorded Codex outage"`, each decision as a `--check`, then the PR against `main`, ready for review, assigned to Michael. The PR is `check first`.
 
 ## Rulings to carry into the PR
+
+- No code for a task-review finding that deeply nested JSON in the error file or the targets file ends in a Python traceback: it still records nothing and exits 1, and no caller produces such a file (theoretical).
 
 - The `cross-review` skill's line cap in `tests/xreview-skill.test.sh` goes from 267 to 300: the new section took the skill from 267 to 300 lines, and no clause is cut to make a number (the spec's line-budget rule).
 

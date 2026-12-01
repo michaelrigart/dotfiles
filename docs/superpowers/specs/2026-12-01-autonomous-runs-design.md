@@ -1,8 +1,8 @@
 # Autonomous runs: one interview, a signed mandate, no questions until the PR
 
-**Status:** In progress — increment 1 merged as PR #65 and was applied on 2026-12-01 (its
-`autonomous-run` skill was deployed at 08:54); increment 2 is the pull request from branch
-`feat/autonomous-runs-stop-guard`
+**Status:** Implemented — increment 1 merged as PR #65 and was applied on 2026-12-01 (its
+`autonomous-run` skill was deployed at 08:54); increment 2 merged as PR #67; increment 3, the
+last, is the pull request from branch `feat/autonomous-runs-codex-outage-2`
 **Sign-off:** Michael, 2026-12-01, in the line's own pane: "It looks all correct, except" the
 targets, which he corrected (inside a run the target is zero), then "ok, go".
 **Review:** Codex's spec review ran six rounds (10, 5, 2, 0, 2 and 0 findings). It approved in
