@@ -343,6 +343,8 @@ case "$cmd" in
                : > "$P/waiting.$t"
                k=0; while [ -e "$P/holding.$t" ] && [ "$k" -lt 600 ]; do sleep 0.1; k=$((k + 1)); done
              fi
+             # RPC_WAIT_ERR: that text goes to stderr before the wait ends (a failed turn's line).
+             [ -n "${RPC_WAIT_ERR:-}" ] && printf '%s\n' "$RPC_WAIT_ERR" >&2
              # A schema miss with --raw: the text goes to that file (mode 600), none to stdout.
              if [ "$r" = 4 ] && [ -n "$raw" ]; then
                rm -f "$raw"; ( umask 077; printf '%s\n' "$o" > "$raw" )
@@ -384,7 +386,7 @@ fresh() { # a pane showing U0, idle, its TUI not connected to the daemon; clean 
   unset ENSURE_RC CHECK_RC RPC_START_FAIL RPC_START_UNCERTAIN RPC_START_BAD_ID \
         RPC_START_THREAD_FAIL NO_TITLE STUCK_TUI AGENT_EXIT_DELAY PANE_RUN_FAIL \
         AGENT_READ_FAIL_ONCE EXTRA_PANES PANE_CWD XREVIEW_PANE XREVIEW_THREAD RPC_WAIT_OUT \
-        RPC_WAIT_RC RPC_THREAD_RUNNING RPC_THREAD_RUNNING_FOR RPC_HEALTH_FAIL \
+        RPC_WAIT_RC RPC_WAIT_ERR RPC_THREAD_RUNNING RPC_THREAD_RUNNING_FOR RPC_HEALTH_FAIL \
         RELIVE_DURING_TURN RPC_SWITCH_BRANCH_TO RPC_SWITCH_BRANCH_EARLY \
         KEY_DELAY DISPATCH_ID XREVIEW_LOCK_WAIT RPC_RUNNING_AFTER_START \
         PROCINFO_FAIL PRESESSION GONE_AFTER_KEYS GONE_AFTER_RUN LSOF_FAIL READ_FAIL \
@@ -2075,6 +2077,55 @@ rp="$(bash -c 'calls="$2"; ledger() { echo called >> "$calls"; }; eval "$(sed -n
   record_pending "{\"v\":2,\"nonce\":\"xr-none\",\"checkpoint\":\"pre-merge\",\"targets\":[]}"; echo "$?"' _ "$XREVIEW" "$ROOT/rp-calls")"
 is "W29 record_pending fails on a targets document naming no repository, writing nothing" \
    "$rp/$([ -e "$ROOT/rp-calls" ] && echo wrote || echo none)" "1/none"
+
+echo "OUT. a usage-limit failure is recorded as an outage by the ledger's rule, and only then (spec 2026-12-01 entry 7)"
+LIMIT='xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null}'
+OVERLOAD="${LIMIT//usageLimitExceeded/serverOverloaded}"
+outmsg() { printf 'xreview: Codex is out of usage for %s: recorded as unavailable in the ledger. Do NOT retry the dispatch now; the cross-review skill'"'"'s "Codex out of usage" says what follows.' "$1"; }
+kinds_of() { jq -rs --arg n "$1" 'map(select(.nonce == $n) | .kind) | sort | join(" ")' "$2"; }
+dispatch_in_o() { fresh; export PANE_CWD="$OCWD"; bash "$XREVIEW" dispatch --checkpoint "$1" "${@:2}" b.md 2>/dev/null; }
+# A repository of its own: the dispatches above leave pending entries on V's change, which close the gate.
+OV="$ROOT/v-out"; vrepo "$OV"
+OCWD="$(git -C "$OV" rev-parse --show-toplevel)"
+OSTATE="$XDG_STATE_HOME/xreview/$(printf '%s' "$OCWD" | tr '/' '_' | sed 's/^_//')"
+OLEDGER="$(/usr/bin/python3 "$LEDGER" path "$OV")"
+cd "$OV" || exit 1
+nonce="$(dispatch_in_o plan --diff main...feature)"
+is "OUT1 a dispatch whose turn/start answered records the thread and the turn" "$(cat "$OSTATE/turns/$nonce.answered")" "$U1 turn-$U1"
+nonce="$(dispatch_in_o pre-merge --diff main...feature)"
+out="$(RPC_WAIT_RC=1 RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" 2>"$ROOT/err")"; rc=$?
+is "OUT3 a usage-limit failure exits 7 with nothing on stdout" "$rc/${#out}" "7/0"
+is "OUT3 and says it was recorded, on stderr" "$(grep -cxF "$(outmsg "$nonce")" "$ROOT/err")" 1
+is "OUT3 the ledger holds the pending and the unavailable entry, and no receipt" "$(kinds_of "$nonce" "$OLEDGER")" "pending unavailable"
+is "OUT3 and the gate's decision names the nonce as unavailable" \
+   "$(/usr/bin/python3 "$LEDGER" decide "$OV" main main feature | jq -r .unavailable)" "$nonce"
+RPC_WAIT_RC=1 RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" >/dev/null 2>&1; rc=$?
+is "OUT4 collecting it again exits 7 with still one unavailable entry" "$rc/$(kinds_of "$nonce" "$OLEDGER")" "7/pending unavailable"
+nonce="$(dispatch_in_o spec)"
+RPC_WAIT_RC=1 RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" >/dev/null 2>&1; rc=$?
+is "OUT5 a spec dispatch with no diff exits 7" "$rc" 7
+is "OUT5 and receipts lists its unavailable entry, with the checkpoint" \
+   "$(bash "$XREVIEW" receipts | grep "$nonce" | grep unavailable | grep -c spec)" 1
+nonce="$(dispatch_in_o pre-merge --diff main...feature)"
+out="$(RPC_WAIT_RC=1 RPC_WAIT_ERR="$OVERLOAD" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
+is "OUT6 serverOverloaded ends as today, with no entry" \
+   "$rc/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(kinds_of "$nonce" "$OLEDGER")" "1/1/pending"
+out="$(RPC_WAIT_RC=1 bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
+is "OUT7 a failed turn with no failed-turn line ends as today, with no entry" \
+   "$rc/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(kinds_of "$nonce" "$OLEDGER")" "1/1/pending"
+for st in 3 4 5; do
+  out="$(RPC_WAIT_RC=$st RPC_WAIT_OUT=x RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
+  case "$st" in 3) want="3/still running" ;; 4) want="4/Nothing was recorded" ;; *) want="1/unreachable" ;; esac
+  is "OUT8 exit $st with the usage-limit line ends as today, with no entry" \
+     "$rc/$(printf '%s' "$out" | grep -o 'still running\|Nothing was recorded\|unreachable' | head -1)/$(kinds_of "$nonce" "$OLEDGER")" \
+     "${want%%/*}/${want#*/}/pending"
+done
+fresh; export PANE_CWD="$OCWD"
+nonce="$(RPC_START_UNCERTAIN=1 bash "$XREVIEW" dispatch --checkpoint pre-merge --diff main...feature b.md 2>/dev/null)"
+is "OUT2 a turn/start that exits 6 leaves no answered file" "$([ -e "$OSTATE/turns/$nonce.answered" ] && echo there || echo none)" none
+out="$(RPC_WAIT_RC=1 RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
+is "OUT9 and its usage-limit failure ends as today, the refusal named, with no entry" \
+   "$rc/$(printf '%s' "$out" | grep -c "no outage is recorded for $nonce")/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(kinds_of "$nonce" "$OLEDGER")" "1/1/1/pending"
 cd "$ROOT/repo" || exit 1
 unset PANE_CWD
 
@@ -3119,6 +3170,12 @@ is "SL4 the next collect finds it as the turn that was not on the thread before"
    "$(called "turn-wait --thread $U3 --new-since $STATE/turns/$nonce.$U3.known --resolved")" 1
 is "SL4 and never sends it again" "$(called "turn-start --thread $U3")" 0
 is "SL4 the round finishes with the recovered turn" "$rc/$(receipt "$nonce" | jq -c '.slice_turns[1].turn')" '0/"turn-recovered"'
+
+sliced; approve_all "turn-$U3"
+echo 1 > "$P/rc.turn-$U3"
+out="$(RPC_WAIT_ERR="$LIMIT" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
+is "SL4b a sliced round whose second slice fails on the usage limit ends as today, with no entry" \
+   "$rc/$(printf '%s' "$out" | grep -c 'the reviewer turn failed for .* report this and stop')/$(jq -rs --arg n "$nonce" 'map(select(.nonce == $n and .kind == "unavailable")) | length' "$MAIN_LEDGER")" "1/1/0"
 
 sliced; approve_all "turn-$U3"
 rm -f "$ROOT/held"
