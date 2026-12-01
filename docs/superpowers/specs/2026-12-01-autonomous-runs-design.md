@@ -292,7 +292,7 @@ increment of the same spec needs only its plan, as today. A child with a spec of
 
 Increment 2. Two hook entries and one small command. Amended by entries 3 and 4 under
 "Decisions made without you": the session is bound by its id and there is no token; and
-`mandate` makes git ignore the marker where it is not ignored already.
+the marker lies in the checkout's git directory, not in `.superpowers/`.
 
 - **`mandate`** (`~/.local/bin/mandate`), run by the line:
   - `mandate start <spec-path>`: refuses unless the spec is committed, has a `## Mandate` section
@@ -702,32 +702,36 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      search of the input's `transcript_path` for that token, and write the id after the first
      match.
 
-4. **`mandate` makes git ignore its marker, in the repository's local exclude file.**
-   - *What came up.* "The stop-guard" calls `.superpowers/mandate.json` "execution state,
-     already ignored by git". That holds in this repository, whose `.gitignore` names
-     `.superpowers/`, and not in general: the global ignore file does not name it, and 23
-     checkouts under `~/Code` do not ignore it. Decision A2 applies runs in every repository,
-     so there a line's `git add -A` would commit an active marker, with its session id, into
-     a client's merge request. The final review found this after the code was written.
-   - *Options.* (a) Before it writes anything, `mandate` asks git whether the marker is
-     ignored; where it is not, it appends the one line `/.superpowers/mandate.json` to the
-     repository's local exclude file (`git rev-parse --git-path info/exclude`, which linked
-     worktrees share) and asks again. Where the marker still is not ignored, `start` refuses
-     and writes nothing, and `end` removes the marker instead of rewriting it, so `end`
-     always works and run data is never written where git can see it. (b) `start` refuses
-     wherever the marker is not ignored and names the fix; the guard then holds nobody in
-     those repositories until each ignores `.superpowers/`. (c) A `.superpowers/` line in the
-     global ignore file: `dot_config/git` is outside this mandate's `May touch`. (d) The
-     marker inside the git directory: the hook would have to follow a worktree's `gitdir:`
-     pointer.
-   - *Taken.* (a): the guard works in every repository from the day it is applied, and no
-     tracked file and no file of yours changes. Its cost: `mandate` writes one line outside
-     the working tree, into a file git keeps local and never pushes. The first version of it
-     was built during the pre-merge review, before this entry was written and checked; the
-     PR says so.
-   - *To reverse.* Delete the append in `mandate`'s `protect`; it then behaves as (b). The
-     line it left in an exclude file is harmless and can stay. (c) remains open to you as a
-     one-line change in another PR, and makes the append a no-op.
+4. **The marker lies in the checkout's git directory, not in `.superpowers/`.**
+   - *What came up.* "The stop-guard" puts the marker at `.superpowers/mandate.json` and calls
+     it "execution state, already ignored by git". That holds in this repository, whose
+     `.gitignore` names `.superpowers/`, and not in general: the global ignore file does not
+     name it, and 23 checkouts under `~/Code` do not ignore it. Decision A2 applies runs in
+     every repository, so there a line's `git add -A` would commit an active marker, with its
+     session id, into a client's merge request. The final review found this after the code
+     was written. A first answer, built during the pre-merge review, had `mandate` add the
+     marker to the repository's local exclude file; two review rounds and a spec review kept
+     finding ways a file in the working tree can still be staged (its temporary file, a rule
+     that re-includes it, a tracked copy, a rule that changes after `start`). No rule makes a
+     working-tree file unstageable for good, so that answer was dropped.
+   - *Options.* (a) The marker is `mandate.json` in the checkout's own git directory: what
+     `git rev-parse --absolute-git-dir` prints, which for a linked worktree is its own
+     directory under `worktrees/`, so each checkout still has its own marker. Git never
+     stages what lies there, whatever the ignore rules say or become, and nothing in the
+     working tree is written. The guard, which runs no git, finds it by reading the
+     checkout's `.git` entry: a directory is the git directory, and a file names it on its
+     `gitdir:` line. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
+     ignore the marker; the guard then holds nobody in those repositories, and a rule that
+     changes later still exposes the file. (c) A `.superpowers/` line in the global ignore
+     file: outside this mandate's `May touch`, and a repository's own rules still outrank it.
+   - *Taken.* (a): run data cannot reach a commit by construction, the guard works in every
+     repository from the day it is applied, and `mandate` needs no rule about ignore files at
+     all. The guard reads one more thing a sandboxed command can write, the `gitdir:` line;
+     it only reads there, as it only reads the marker, and it still passes nothing on but the
+     `spec` of a marker of the exact shape. Removing a worktree removes its marker with it.
+   - *To reverse.* In `mandate` and in `mandate-stop-guard.sh`, take the marker's path as
+     `<checkout root>/.superpowers/mandate.json` again, and decide then how it is kept out of
+     git.
 
 Measured for increment 2 in scratch `claude -p` sessions (Claude Code 2.1.332, 2026-12-01), as
 "Measured in the plan" asks; the plan holds the shapes. Background work is reported: a
