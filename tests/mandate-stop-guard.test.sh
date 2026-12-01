@@ -92,11 +92,13 @@ ask() {
 
 # mkco <name>: a scratch checkout whose .git is a directory, echoed. mkco_file <name> <content>: one
 # whose .git is a file holding the content. put_marker <checkout> <spec> <session>: an active
-# marker in the checkout's .git directory; put_marker_in <git directory> ... the same anywhere.
-mkco() { [ -n "${1:-}" ] || die "mkco: empty name"; mkdir -p "$ROOT/$1/.git" && printf '%s' "$ROOT/$1"; }
+# marker in the checkout's .git directory; put_marker_in <git directory> ... the same anywhere. A git
+# directory made by hand holds a HEAD file, as the hook's rule requires of one.
+mkco() { [ -n "${1:-}" ] || die "mkco: empty name"; mkdir -p "$ROOT/$1/.git" && printf 'ref: refs/heads/main\n' >"$ROOT/$1/.git/HEAD" && printf '%s' "$ROOT/$1"; }
 mkco_file() { [ -n "${1:-}" ] || die "mkco_file: empty name"; mkdir -p "$ROOT/$1" && printf '%s' "$2" >"$ROOT/$1/.git" && printf '%s' "$ROOT/$1"; }
 put_marker_in() {
   need_dir "$1" "put_marker_in"
+  [ -e "$1/HEAD" ] || printf 'ref: refs/heads/main\n' >"$1/HEAD"
   jq -n --arg spec "$2" --arg sid "$3" '{version:1,state:"active",spec:$spec,commit:"c0ffee",
     started:"2026-12-01T09:00:00Z",session_id:$sid}' > "$1/mandate.json"
 }
@@ -312,6 +314,7 @@ C=$(mkco b18); put_marker "$C" "$SPEC" s-line; mkdir -p "$C/app/lib"
 fire "$(stop "$C/app/lib")"; blocked "B18 a cwd below the checkout: blocked" "$SPEC"
 
 W="$C/.claude/worktrees/x"; mkdir -p "$W" "$ROOT/b19-wtgit"; printf 'gitdir: %s\n' "$ROOT/b19-wtgit" > "$W/.git"
+printf 'ref: refs/heads/main\n' >"$ROOT/b19-wtgit/HEAD"
 fire "$(stop "$W")"; passes "B19 a cwd in a nested checkout with its own .git file and no marker passes"
 is "B19 and is silent on stderr" "$ERR" ""
 mkdir -p "$W/app"; fire "$(stop "$W/app")"; passes "B19 and from a subdirectory of the nested checkout"
@@ -404,6 +407,24 @@ for ev in stop ask; do
 done
 C=$(mkco_file g5abs "gitdir: $ROOT/g5abs/gd"); mkdir -p "$C/gd"; put_marker_in "$C/gd" "$SPEC" s-line
 fire "$(stop "$C")"; passes "G5  the same with an absolute gitdir line"
+
+silent_both() { # <label> <checkout>: Stop and AskUserQuestion both pass, silent
+  local ev
+  for ev in stop ask; do
+    fire "$($ev "$2")"
+    if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then _pass "$1 ($ev)"
+    else _fail "$1 ($ev)" "rc=$RC out=$OUT err=$ERR"; fi
+  done
+}
+GD6="$ROOT/g6-stale"; mkdir -p "$GD6"; put_marker_in "$GD6" "$SPEC" s-line; rm -f "$GD6/HEAD"
+C=$(mkco_file g6 "gitdir: $GD6")
+silent_both "G6  a gitdir line naming a directory with no HEAD (a stale link) is no checkout, so its mandate.json passes" "$C"
+mkdir "$GD6/HEAD"
+silent_both "G6  a HEAD that is a directory is no HEAD" "$C"
+rmdir "$GD6/HEAD"; printf 'ref: refs/heads/main\n' >"$GD6/HEAD"
+fire "$(stop "$C")"; blocked "G6  control: the same directory with a HEAD file blocks" "$SPEC"
+C=$(mkco g6b); put_marker "$C" "$SPEC" s-line; rm -f "$C/.git/HEAD"
+silent_both "G6  an ordinary .git directory with no HEAD is no checkout" "$C"
 
 GD3="$ROOT/g3-decoy"; mkdir -p "$GD3"; put_marker_in "$GD3" "$SPEC" s-line
 : >"$ROOT/g3-afile"

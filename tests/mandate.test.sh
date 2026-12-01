@@ -512,6 +512,22 @@ done
 is "M37 the project file's bytes are unchanged" "$(cat "$d/mandate.json")" 'project file, not a marker {'
 is "M37 and nothing else was written" "$(ls -A "$d" | tr '\n' ' ')" ".git mandate.json "
 
+d=$(mktemp -d "$ROOT/stale.XXXXXX") || die "mktemp -d failed"
+need_dir "$d" "stale link checkout"
+d=$(cd -P "$d" && pwd -P) || die "cannot resolve $d"
+mkdir "$d-moved" && printf 'project file, not a marker {' >"$d-moved/mandate.json" && printf 'x\n' >"$d-moved/notes.txt" \
+  || die "cannot build the stale target"
+printf 'gitdir: %s\n' "$d-moved" >"$d/.git"
+listing=$(ls -A "$d-moved" | tr '\n' ' ')
+for c in "start docs/s.md" "end paused" "status"; do
+  M "$d" $c
+  is "M40 a gitdir line naming a directory with no HEAD [$c]: exit 1" "$RC" 1
+  is "M40 [$c]: the refusal" "$ERR" "mandate: not in a git checkout"
+  is "M40 [$c]: no stdout" "$OUT" ""
+done
+is "M40 the sentinel's bytes are unchanged" "$(cat "$d-moved/mandate.json")" 'project file, not a marker {'
+is "M40 and the directory's listing is unchanged" "$(ls -A "$d-moved" | tr '\n' ' ')" "$listing"
+
 barerepo
 good_spec | commit_spec docs/s.md
 mkdir -p "$R/nest/docs"
@@ -523,10 +539,11 @@ is "M38 an empty .git directory inside another repository, start: exit 1" "$RC" 
 is "M38 the refusal" "$ERR" "mandate: not in a git checkout"
 is "M38 no marker anywhere" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
 M "$R/nest" status
-is "M38 status runs no git: exit 0" "$RC" 0
-is "M38 status: none" "$OUT" none
+is "M38 status: exit 1" "$RC" 1
+is "M38 status: not in a git checkout" "$ERR" "mandate: not in a git checkout"
 M "$R/nest" end paused
-is "M38 end: no mandate here" "$ERR" "mandate: no mandate here"
+is "M38 end: exit 1" "$RC" 1
+is "M38 end: not in a git checkout" "$ERR" "mandate: not in a git checkout"
 
 barerepo
 good_spec | commit_spec docs/s.md

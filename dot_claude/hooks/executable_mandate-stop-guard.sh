@@ -57,6 +57,7 @@ if [ -n "$gitdir" ]; then
     "${root%/}/.git") ;;
     "$root"|"${root%/}"/*) gitdir= ;;
   esac
+  [ -n "$gitdir" ] && [ -f "$gitdir/HEAD" ] || gitdir=
 fi
 # END checkout rule
 [ -n "$gitdir" ] || exit 0
