@@ -645,12 +645,12 @@ Codex rejects a decision) was dropped there: the signed convergence rule already
      entry sits on one line's unmerged branch. Two increments built in parallel, or a restart in
      a fresh line, could each run it.
    - *Options.* (a) The action belongs to the line that first took up the increment the mandate
-     names for it, the first increment when it names none. Another increment's line never runs
-     it and never parks its command for you, so there is no second path to running it: it
-     records that it waits on the owner's outcome. A restart in a fresh line never runs it
-     either: it reads the original branch's record and parks the action unless that record
-     shows its outcome. (b) Add a required field to the
-     mandate. (c) Leave it to the lines.
+     names for it, the first increment when it names none. A line that does not own it, a
+     restart of such a line included, never runs it and never parks its command for you, so
+     there is no second path to running it: it records that it waits on the owner's outcome. A
+     fresh line that restarts the owning line never runs it either: it reads the original
+     branch's record and parks the action unless that record shows its outcome. (b) Add a
+     required field to the mandate. (c) Leave it to the lines.
    - *Taken.* (a): it closes the double run without changing the mandate's shape.
    - *To reverse.* Delete those sentences in the `autonomous-run` skill's "One executor,
      once"; the rule is then the signed one again.

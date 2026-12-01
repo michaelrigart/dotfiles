@@ -68,12 +68,13 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
 - **One executor, once.** Only the line whose own signed mandate names an action performs it; a
   child line never does, and a child's mandate lists none. Where a spec has several increments,
   the action belongs to the line that first took up the increment the mandate names for it (the
-  first increment when it names none). Another increment's line never runs it and never parks its
-  command: it records that it waits on the owner's outcome. Before running it, commit a line
-  under `## Actions performed` in the spec (the action, "started", the time), and after it the
-  outcome. A line that finds "started" without an outcome, or cannot tell whether the action ran
-  (an interruption), does not run it again: it parks it. A restart from the spec never runs it:
-  it reads the original branch's record and parks the action unless that record shows its outcome.
+  first increment when it names none). A line that does not own it, a restart of such a line
+  included, never runs it and never parks its command: it records that it waits on the owner's
+  outcome. Before running it, commit a line under `## Actions performed` in the spec (the action,
+  "started", the time), and after it the outcome. A line that finds "started" without an outcome,
+  or cannot tell whether the action ran (an interruption), does not run it again: it parks it. A
+  fresh line that restarts the owning line never runs it: it reads the original branch's record
+  and parks the action unless that record shows its outcome.
 - **Parked.** Park any other stop alone: a queue note in state `waiting-on-michael` (the `queue`
   skill) with the exact command, why it is needed and what waits on it; the same in the final report
   and in the PR under `After merge` or `Check by hand`. The run continues with everything that does
@@ -135,8 +136,11 @@ parent's goal.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
   `codex-daemon ensure` does not start its daemon, a `collect` exits 4 or says `ambiguous: no turn
   on record` (report it, never re-dispatch), or Codex is out of usage, park the review like a stop:
-  finish what does not need it, push the branch and end without a PR. A child whose spec review
-  cannot run waits. A guard bypass is not the way past it: that stays Michael's to ask for.
+  finish what does not need it, push the branch and end without a PR. With the PR already open
+  (a fix after its CI, a stacked PR's fresh review) the run ends with the review parked: the
+  report names the open PR and the review it is owed, and a stacked PR keeps its hold. A child
+  whose spec review cannot run waits. A guard bypass is not the way past it: that stays Michael's
+  to ask for.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
   ends or is blocked, not one per step. Send it with `herdr notification show`.

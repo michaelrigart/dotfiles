@@ -214,8 +214,9 @@ disagreement. The escalation list above is unchanged outside a run.
 
 A refusal marked `Michael's call: report this and stop.`, or a daemon `codex-daemon ensure` does not
 start, parks the review in such a run: the line finishes what does not need it, pushes the branch
-and ends without a PR; the way past it is never `XREVIEW_GUARD=off`. Codex being out of usage parks
-it the same way, and a child whose spec review cannot run waits.
+and ends without a PR; the way past it is never `XREVIEW_GUARD=off`. With the PR already open, the
+report names it and the review it is owed, and a stacked PR keeps its hold. Codex being out of
+usage parks it the same way, and a child whose spec review cannot run waits.
 
 A child's spec review under a mandate carries the parent's mandate section, taken from the signed
 commit, inline in the dispatch, and the constraint that the child serves that goal, stays inside
