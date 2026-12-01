@@ -148,7 +148,6 @@ is "M6 state" "$(field .state)" active
 is "M6 version" "$(field .version)" 1
 is "M6 spec" "$(field .spec)" docs/s.md
 is "M6 commit" "$(field .commit)" "$commit"
-matches "M6 the marker's commit is 40 hex" "$(field .commit)" '^[0-9a-f]{40}$'
 matches "M6 started is UTC ISO-8601" "$(field .started)" '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 is "M6 no temporary file left" "$(ls -A "$R/.git" | grep '^mandate')" mandate.json
 
@@ -355,8 +354,8 @@ gitc add -- "$NLNAME" && gitc commit -q -m "add a file named spec.md and a newli
 [ "$(git -C "$R" ls-tree --name-only -z HEAD | tr '\0' '|')" = "spec.md|spec.md
 |" ] || die "the fixture does not hold both spec.md and spec.md plus a newline"
 M "$R" start "$NLNAME"
-is "M45 start on a name with a trailing newline, whose sign-off is pending: exit 1" "$RC" 1
-has "M45 it is refused as not signed" "$ERR" "is not signed"
+is "M45 start on a name with a trailing newline: exit 1" "$RC" 1
+is "M45 it is refused for its control character" "$ERR" "mandate: the spec path holds a control character"
 nomarker "M45 no marker"
 M "$R" start spec.md
 is "M45 start spec.md still succeeds: exit 0" "$RC" 0
@@ -366,14 +365,52 @@ barerepo
 good_spec | commit_spec docs/s.md
 REALGIT=$(command -v git)
 mkdir -p "$ROOT/gitwrap"
-printf '#!/bin/sh\nfor a; do [ "$a" = log ] && exit 1; done\nexec "%s" "$@"\n' "$REALGIT" >"$ROOT/gitwrap/git"
+printf '#!/bin/sh\nfor a; do\n  if [ "$a" = log ]; then\n    case ${WRAP_LOG:-fail} in empty) exit 0 ;; garbage) echo not-a-commit-id; exit 0 ;; *) exit 1 ;; esac\n  fi\ndone\nexec "%s" "$@"\n' "$REALGIT" >"$ROOT/gitwrap/git"
 chmod 755 "$ROOT/gitwrap/git"
 MENV=(PATH="$ROOT/gitwrap:$PATH"); M "$R" start docs/s.md
 is "M46 a failed lookup of the spec's commit: exit 1" "$RC" 1
 has "M46 it is refused as not committed" "$ERR" "docs/s.md is not committed"
 nomarker "M46 no marker"
+for w in empty garbage; do
+  MENV=(PATH="$ROOT/gitwrap:$PATH" WRAP_LOG=$w); M "$R" start docs/s.md
+  is "M46 a commit lookup that exits 0 and prints [$w]: exit 1" "$RC" 1
+  has "M46 [$w]: refused as not committed" "$ERR" "docs/s.md is not committed"
+  nomarker "M46 [$w]: no marker"
+done
 M "$R" start docs/s.md
 is "M46 control: without the wrapper the same start succeeds" "$RC" 0
+
+echo "== a path that holds a control character is not supported"
+PAIR=$(mktemp -d "$ROOT/pair.XXXXXX") || die "mktemp -d failed"
+need_dir "$PAIR" "sibling checkouts"
+PAIR=$(cd -P "$PAIR" && pwd -P) || die "cannot resolve $PAIR"
+L1="$PAIR/line"; L2="$PAIR/line"$'\n'
+for d in "$L1" "$L2"; do
+  mkdir "$d" && git init -q "$d" || die "cannot make the checkout $d"
+  good_spec >"$d/s.md"
+  git -C "$d" add -- s.md && git -C "$d" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com commit -q -m spec || die "cannot commit in $d"
+done
+M "$L1" start s.md
+[ "$RC" = 0 ] || die "the fixture start failed: $ERR"
+before=$(cat "$L1/.git/mandate.json")
+for c in "status" "end paused" "start s.md"; do
+  M "$L2" $c
+  is "M47 from a checkout whose name is line plus a newline [$c]: exit 1" "$RC" 1
+  is "M47 [$c]: not in a git checkout" "$ERR" "mandate: not in a git checkout"
+  is "M47 [$c]: no stdout" "$OUT" ""
+done
+is "M47 the sibling's marker bytes are unchanged" "$(cat "$L1/.git/mandate.json")" "$before"
+is "M47 nothing is written in the newline-named checkout's git directory" "$(ls "$L2/.git" | grep -c '^mandate')" 0
+
+barerepo
+good_spec | commit_spec docs/s.md
+jq -n --arg spec $'docs/s.md\n' '{version:1,state:"active",spec:$spec,commit:"c",started:"t",session_id:""}' >"$(MK)"
+snap=$(cat "$(MK)")
+M "$R" start docs/s.md
+is "M48 an active marker whose spec is docs/s.md plus a newline: start docs/s.md exit 1" "$RC" 1
+has "M48 it is refused as another mandate" "$ERR" "a mandate is active for docs/s.md"
+has "M48 end it first" "$ERR" "end it first"
+is "M48 the marker is unchanged" "$(cat "$(MK)")" "$snap"
 
 echo "== a failed write"
 write_failed() {

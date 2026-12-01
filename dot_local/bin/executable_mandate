@@ -48,7 +48,9 @@ command -v jq >/dev/null 2>&1 || refuse "jq is not on PATH"
 dir=$PWD
 # BEGIN checkout rule
 gitdir=
-root=$(cd -P -- "$dir" 2>/dev/null && pwd -P)
+root=$(cd -P -- "$dir" 2>/dev/null && pwd -P && printf x)
+root=${root%$'\n'x}
+case $root in *[[:cntrl:]]*) root= ;; esac
 while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ ! -L "${root%/}/.git" ] && [ "$root" != / ]; do
   root=${root%/*}
   [ -n "$root" ] || root=/
@@ -67,7 +69,9 @@ elif [ -f "${root%/}/.git" ]; then
   [ -d "$gitdir" ] || gitdir=
 fi
 if [ -n "$gitdir" ]; then
-  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P)
+  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P && printf x)
+  gitdir=${gitdir%$'\n'x}
+  case $gitdir in *[[:cntrl:]]*) gitdir= ;; esac
   case $gitdir in
     "${root%/}/.git") ;;
     "$root"|"${root%/}"/*) gitdir= ;;
@@ -97,6 +101,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 case $cmd in
   start)
+    case $2 in *[[:cntrl:]]*) refuse "the spec path holds a control character" ;; esac
     for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
     ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
       && [ "$ggit" = "$gitdir" ] || refuse "not in a git checkout"
@@ -121,8 +126,8 @@ case $cmd in
     case $signed in ''|pending*) refuse "$rel is not signed" ;; esac
 
     if [ "$(marker_state)" = active ]; then
-      other=$(jq -r .spec "$marker")
-      [ "$other" = "$rel" ] || refuse "a mandate is active for $other; end it first"
+      jq -e --arg rel "$rel" '.spec == $rel' "$marker" >/dev/null 2>&1 \
+        || refuse "a mandate is active for $(jq -r .spec "$marker"); end it first"
     fi
 
     sid=${CLAUDE_CODE_SESSION_ID:-}

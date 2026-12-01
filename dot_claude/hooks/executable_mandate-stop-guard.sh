@@ -31,11 +31,14 @@ kind=$(field 'if .hook_event_name == "Stop" then "stop"
 [ -n "$kind" ] || exit 0
 
 dir=${CLAUDE_PROJECT_DIR:-}
-[ -n "$dir" ] || dir=$(field '.cwd | strings')
+[ -n "$dir" ] || dir=$(field '.cwd | strings | select(test("[[:cntrl:]]") | not)')
+case $dir in *[[:cntrl:]]*) exit 0 ;; esac
 case $dir in /*) ;; *) exit 0 ;; esac
 # BEGIN checkout rule
 gitdir=
-root=$(cd -P -- "$dir" 2>/dev/null && pwd -P)
+root=$(cd -P -- "$dir" 2>/dev/null && pwd -P && printf x)
+root=${root%$'\n'x}
+case $root in *[[:cntrl:]]*) root= ;; esac
 while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ ! -L "${root%/}/.git" ] && [ "$root" != / ]; do
   root=${root%/*}
   [ -n "$root" ] || root=/
@@ -54,7 +57,9 @@ elif [ -f "${root%/}/.git" ]; then
   [ -d "$gitdir" ] || gitdir=
 fi
 if [ -n "$gitdir" ]; then
-  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P)
+  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P && printf x)
+  gitdir=${gitdir%$'\n'x}
+  case $gitdir in *[[:cntrl:]]*) gitdir= ;; esac
   case $gitdir in
     "${root%/}/.git") ;;
     "$root"|"${root%/}"/*) gitdir= ;;

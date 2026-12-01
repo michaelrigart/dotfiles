@@ -463,6 +463,15 @@ for content in $'gitdir: '"$GD9"$'\n' $'gitdir: '"$GD9"$'\r\n' $'gitdir: '"$GD9"
   fire "$(stop "$C")"; blocked "G9  a gitfile that is exactly one line (shape $n: LF, CR LF, no final newline): Stop blocked" "$SPEC"
 done
 
+NL=$'\n'
+mkdir -p "$ROOT/g10"
+C=$(mkco g10/line); put_marker "$C" "$SPEC" s-line
+C2="$ROOT/g10/line$NL"; mkdir -p "$C2/.git"; printf 'ref: refs/heads/main\n' >"$C2/.git/HEAD"; put_marker_in "$C2/.git" "$SPEC" s-line
+silent_both "G10 a checkout named line plus a newline is no checkout, never the sibling named line (cwd)" "$C2"
+FIRE_ENV=(CLAUDE_PROJECT_DIR="$C2"); fire "$(stop /elsewhere)"; passes "G10 the same through CLAUDE_PROJECT_DIR"
+is "G10 and silent on stderr" "$ERR" ""
+fire "$(stop "$C")"; blocked "G10 control: cwd line blocks" "$SPEC"
+
 GD3="$ROOT/g3-decoy"; mkdir -p "$GD3"; put_marker_in "$GD3" "$SPEC" s-line
 : >"$ROOT/g3-afile"
 n=0
