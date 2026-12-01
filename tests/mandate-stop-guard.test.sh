@@ -426,6 +426,16 @@ fire "$(stop "$C")"; blocked "G6  control: the same directory with a HEAD file b
 C=$(mkco g6b); put_marker "$C" "$SPEC" s-line; rm -f "$C/.git/HEAD"
 silent_both "G6  an ordinary .git directory with no HEAD is no checkout" "$C"
 
+C=$(mkco g7outer); put_marker "$C" "$SPEC" s-line
+mkdir -p "$C/nest"; ln -s "$ROOT/g7-nonexistent" "$C/nest/.git"
+silent_both "G7  a dangling .git link in a nested directory is the first .git entry, so it ends the walk and passes" "$C/nest"
+fire "$(stop "$C")"; blocked "G7  control: the outer checkout itself still blocks" "$SPEC"
+
+GD8="$ROOT/g8-gd"; mkdir -p "$GD8"; put_marker_in "$GD8" "$SPEC" s-line
+C=$(mkco_file g8 $'gitdir: '"$GD8"$'\r\n')
+fire "$(stop "$C")"; blocked "G8  a gitdir line ending in CR LF: Stop blocked" "$SPEC"
+fire "$(ask "$C")"; denied "G8  AskUserQuestion denied" "$SPEC"
+
 GD3="$ROOT/g3-decoy"; mkdir -p "$GD3"; put_marker_in "$GD3" "$SPEC" s-line
 : >"$ROOT/g3-afile"
 n=0

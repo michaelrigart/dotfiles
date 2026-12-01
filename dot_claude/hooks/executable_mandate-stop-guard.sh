@@ -36,7 +36,7 @@ case $dir in /*) ;; *) exit 0 ;; esac
 # BEGIN checkout rule
 gitdir=
 root=$(cd -P -- "$dir" 2>/dev/null && pwd -P)
-while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
+while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ ! -L "${root%/}/.git" ] && [ "$root" != / ]; do
   root=${root%/*}
   [ -n "$root" ] || root=/
 done
@@ -47,6 +47,7 @@ elif [ -d "${root%/}/.git" ]; then
 elif [ -f "${root%/}/.git" ]; then
   gitline=
   IFS= read -r gitline 2>/dev/null <"${root%/}/.git"
+  gitline=${gitline%$'\r'}
   case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
   case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
   [ -d "$gitdir" ] || gitdir=

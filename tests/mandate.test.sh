@@ -581,6 +581,37 @@ MENV=(PATH="$ROOT/stubbin:$PATH"); M "$R" start docs/s.md
 is "M39 control: start does run git (the stub is reached): exit 1" "$RC" 1
 [ -s "$ROOT/git.log" ] && _pass "M39 control: the recording git was run by start" || _fail "M39 control: the recording git was run by start" "no record"
 
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+mkdir -p "$R/nest2"; ln -s "$ROOT/does-not-exist" "$R/nest2/.git"
+outer=$(cat "$(MK)")
+M "$R/nest2" status
+is "M41 a dangling .git link in a nested directory, status: exit 1" "$RC" 1
+is "M41 status: not in a git checkout" "$ERR" "mandate: not in a git checkout"
+M "$R/nest2" end paused
+is "M41 end: exit 1" "$RC" 1
+is "M41 end: not in a git checkout" "$ERR" "mandate: not in a git checkout"
+is "M41 the outer marker's bytes are unchanged" "$(cat "$(MK)")" "$outer"
+
+barerepo
+good_spec | commit_spec docs/s.md
+WT="$R-crwt"
+if gitc worktree add -q "$WT" -b wtcr >/dev/null 2>&1; then
+  WTG=$(sed -n '1s/^gitdir: //p' "$WT/.git")
+  [ -d "$WTG" ] || die "the linked worktree's git directory is not $WTG"
+  printf 'gitdir: %s\r\n' "$WTG" >"$WT/.git"
+  if git -C "$WT" rev-parse --git-dir >/dev/null 2>&1; then _pass "M42 control: git accepts a .git file with CRLF line endings"
+  else _fail "M42 control: git accepts a .git file with CRLF line endings" "rev-parse failed"; fi
+  M "$WT" start docs/s.md
+  is "M42 start in a worktree whose .git file ends in CRLF: exit 0" "$RC" 0
+  [ -f "$WTG/mandate.json" ] && _pass "M42 the marker is in the worktree's git directory" || _fail "M42 the marker is in the worktree's git directory" absent
+  M "$WT" status
+  is "M42 status" "$OUT" "active docs/s.md since $(jq -r .started "$WTG/mandate.json")"
+else
+  _fail "M42 a linked worktree" "git worktree add failed"
+fi
+
 bad_checkout() { # <label> <.git content>: a directory whose .git file holds the content, byte for byte
   local d c
   d=$(mktemp -d "$ROOT/bad.XXXXXX") || die "mktemp -d failed"
