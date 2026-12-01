@@ -493,7 +493,7 @@ printf 'gitdir: metadata\n' >"$R/.git"
 for c in "start docs/s.md" "end paused" "status"; do
   M "$R" $c
   is "M37 a git directory in the working tree [$c]: exit 1" "$RC" 1
-  is "M37 [$c]: the refusal" "$ERR" "mandate: the git directory lies in the working tree ($R/metadata)"
+  is "M37 [$c]: the refusal" "$ERR" "mandate: not in a git checkout"
   is "M37 [$c]: no stdout" "$OUT" ""
 done
 is "M37 no mandate.json anywhere under the checkout" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
@@ -509,7 +509,46 @@ is "M38 an empty .git directory inside another repository, start: exit 1" "$RC" 
 is "M38 the refusal" "$ERR" "mandate: not in a git checkout"
 is "M38 no marker anywhere" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
 M "$R/nest" status
-is "M38 status: exit 1" "$RC" 1
+is "M38 status runs no git: exit 0" "$RC" 0
+is "M38 status: none" "$OUT" none
+M "$R/nest" end paused
+is "M38 end: no mandate here" "$ERR" "mandate: no mandate here"
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+printf '[[[ not a config\n' >"$R/.git/config"
+if git -C "$R" rev-parse --git-dir >/dev/null 2>&1; then _fail "M39 control: git cannot open the repository" "rev-parse succeeded"
+else _pass "M39 control: git cannot open the repository"; fi
+M "$R" status
+is "M39 a repository git cannot open, status: exit 0" "$RC" 0
+is "M39 status still prints the active mandate" "$OUT" "active docs/s.md since $(field .started)"
+M "$R" end paused
+is "M39 end: exit 0" "$RC" 0
+is "M39 end: stdout" "$OUT" "mandate: ended paused"
+is "M39 the marker is a valid ended one" "$(jq -c '[.state, .outcome.kind]' "$(MK)" 2>/dev/null)" '["ended","paused"]'
+snap=$(ls -A "$R/.git" | tr '\n' ' '; cat "$(MK)")
+M "$R" start docs/s.md
+is "M39 a following start: exit 1" "$RC" 1
+is "M39 start: not in a git checkout" "$ERR" "mandate: not in a git checkout"
+is "M39 start writes nothing" "$(ls -A "$R/.git" | tr '\n' ' '; cat "$(MK)")" "$snap"
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+mkdir -p "$ROOT/stubbin"
+printf '#!/bin/sh\necho "$@" >>"%s/git.log"\nexit 1\n' "$ROOT" >"$ROOT/stubbin/git"
+chmod 755 "$ROOT/stubbin/git"
+rm -f "$ROOT/git.log"
+MENV=(PATH="$ROOT/stubbin:$PATH"); M "$R" status
+is "M39 status with a recording git first on PATH: exit 0" "$RC" 0
+is "M39 status prints the active mandate" "$OUT" "active docs/s.md since $(field .started)"
+MENV=(PATH="$ROOT/stubbin:$PATH"); M "$R" end paused
+is "M39 end with a recording git first on PATH: exit 0" "$RC" 0
+[ ! -e "$ROOT/git.log" ] && _pass "M39 neither status nor end ran git" || _fail "M39 neither status nor end ran git" "$(cat "$ROOT/git.log")"
+MENV=(PATH="$ROOT/stubbin:$PATH"); M "$R" start docs/s.md
+is "M39 control: start does run git (the stub is reached): exit 1" "$RC" 1
+[ -s "$ROOT/git.log" ] && _pass "M39 control: the recording git was run by start" || _fail "M39 control: the recording git was run by start" "no record"
 
 bad_checkout() { # <label> <.git content>: a directory whose .git file holds the content, byte for byte
   local d c

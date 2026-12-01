@@ -6,6 +6,8 @@
 # the marker names, blocks a Stop (decision: block) or denies AskUserQuestion with the reason to
 # act on. A Stop passes while background_tasks and session_crons are not both empty arrays: the
 # harness wakes the line by itself.
+# Both scripts take the checkout and its git directory from the same lines, so a marker the guard
+# honours is one `mandate end` can end.
 #
 # It NEVER writes, creates or deletes a file, and never runs git. It grants nothing and never
 # asks, and it is no safety control: it exits 0 and prints nothing on stdout on every error (no jq,
@@ -48,6 +50,13 @@ elif [ -f "${root%/}/.git" ]; then
   case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
   case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
   [ -d "$gitdir" ] || gitdir=
+fi
+if [ -n "$gitdir" ]; then
+  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P)
+  case $gitdir in
+    "${root%/}/.git") ;;
+    "${root%/}"/*) gitdir= ;;
+  esac
 fi
 # END checkout rule
 [ -n "$gitdir" ] || exit 0

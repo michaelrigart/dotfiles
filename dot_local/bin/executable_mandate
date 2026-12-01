@@ -5,9 +5,11 @@
 # Starts and ends an autonomous run's mandate: one marker, mandate.json in the checkout's git
 # directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, decision 4).
 # The checkout is found by the guard's own walk, not by git's discovery, and nothing is ever
-# written in the working tree. `start` refuses a spec that is not committed, has no ## Mandate
-# section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end` works whenever
-# the git directory can be written, and it repairs a corrupt marker.
+# written in the working tree. Both scripts take the checkout and its git directory from the
+# same lines, so a marker the guard honours is one `mandate end` can end. Only `start` runs git;
+# `end` and `status` need the walk and jq. `start` refuses a spec that is not committed, has no
+# ## Mandate section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end`
+# works whenever the git directory can be written, and it repairs a corrupt marker.
 set -uo pipefail
 
 usage() {
@@ -43,7 +45,6 @@ case $cmd in
 esac
 
 command -v jq >/dev/null 2>&1 || refuse "jq is not on PATH"
-for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
 dir=$PWD
 # BEGIN checkout rule
 gitdir=
@@ -63,15 +64,15 @@ elif [ -f "${root%/}/.git" ]; then
   case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
   [ -d "$gitdir" ] || gitdir=
 fi
+if [ -n "$gitdir" ]; then
+  gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P)
+  case $gitdir in
+    "${root%/}/.git") ;;
+    "${root%/}"/*) gitdir= ;;
+  esac
+fi
 # END checkout rule
 [ -n "$gitdir" ] || refuse "not in a git checkout"
-pgit=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P) || refuse "not in a git checkout"
-ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
-  && [ "$ggit" = "$pgit" ] || refuse "not in a git checkout"
-case $pgit in
-  "${root%/}/.git") ;;
-  "${root%/}"/*) refuse "the git directory lies in the working tree ($pgit)" ;;
-esac
 marker=$gitdir/mandate.json
 
 marker_state() {
@@ -93,6 +94,9 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 case $cmd in
   start)
+    for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
+    ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
+      && [ "$ggit" = "$gitdir" ] || refuse "not in a git checkout"
     case $2 in /*) abs=$2 ;; *) abs=$PWD/$2 ;; esac
     sdir=$(cd -P -- "$(dirname -- "$abs")" 2>/dev/null && pwd -P) || refuse "$2 is not committed"
     full=$sdir/$(basename -- "$abs")
