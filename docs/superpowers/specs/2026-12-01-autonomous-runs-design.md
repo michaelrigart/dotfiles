@@ -763,7 +763,9 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      entry is a directory that holds `HEAD`, or a regular file that is exactly one `gitdir:`
      line naming a directory that holds `HEAD` and lies outside the working tree (a linked
      worktree, a separate git directory); neither its physical path nor its git
-     directory's holds a control character; and git reads the repository without error.
+     directory's holds a control character; git reads the repository without error; and no
+     other working tree names the same git directory (two that share one share its marker,
+     and are outside full support).
      There, for a spec path without control characters, everything "The stop-guard" and
      entries 3 and 4 promise holds in full. `start` judges the spec as committed: it compares
      the working file with `HEAD` as git reports it, so a working copy hidden from git by an
