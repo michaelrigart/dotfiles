@@ -400,12 +400,14 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # active mandate to its run, denying a question to Michael and blocking a stop. It denies
         # or passes and never asks.
         # Tests in tests/worktree-guard.test.sh, xreview-guard.test.sh,
-        # xreview-apply-guard.test.sh and path-resolution-guard.test.sh.
+        # xreview-apply-guard.test.sh, path-resolution-guard.test.sh and
+        # mandate-stop-guard.test.sh.
         # The forge, worktree and cross-review guards set onFailure "block": a guard that cannot
         # start, crashes, times out or emits unparseable output blocks the tool call instead of
         # letting it through. The apply-window and path-resolution guards stay fail-open: their
         # failure costs a prompt or nothing, and any Bash write bypasses the apply guard, so
-        # failing closed would protect nothing.
+        # failing closed would protect nothing. The mandate stop-guard stays fail-open too: it
+        # is no safety control, and failing closed would deny every question to Michael.
         "PreToolUse": [
           {
             "matcher": "Bash",
