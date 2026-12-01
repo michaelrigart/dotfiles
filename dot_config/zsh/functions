@@ -248,13 +248,18 @@ _wt_primary() {
 # Sets _CODE_KEY (the primary checkout's path under ~/Code), _CODE_HOME and _CODE_THIS; all three
 # are empty, and nothing is printed, when no rule applies: no file, <dir> not in a git repository,
 # or its primary checkout outside ~/Code. Returns 0 when it answered, 2 after printing a
-# code-home: line for a file that is not the expected shape, 3 after printing one when this
+# code-home: line for a file that is not the expected shape (a link that points at nothing is a
+# broken file, not an absent one), 3 after printing one when this
 # computer's name cannot be read. A broken file never falls back to a default.
 _code_home() {
   emulate -L zsh
   typeset -g _CODE_KEY="" _CODE_HOME="" _CODE_THIS=""
   local file="$HOME/.config/code/config.json" code="$HOME/Code" main key home this
-  [[ -e "$file" ]] || return 0
+  if [[ ! -e "$file" ]]; then
+    [[ -L "$file" ]] || return 0
+    print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
+    return 2
+  fi
   main="$(builtin cd "$1" 2>/dev/null && _wt_primary 2>/dev/null)" || return 0
   code="${code:A}"; main="${main:A}"
   [[ "$main" == "$code"/* ]] || return 0
@@ -279,13 +284,14 @@ _code_home() {
 # zsh -ic. It reads only its positional parameters, so nothing a caller passes is ever parsed as
 # shell. wt: the working directory must be the primary checkout git resolves there (an empty .git
 # folder inside an enclosing repository is not one). dev: "$1" is the path under ~/Code, "$2" the
-# kind of checkout (primary, branch or detached) and "$3" its branch; the path must be a checkout
-# of its own, on that branch or detached as here, or dev's own name matching and picker would run.
+# project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch; the path
+# must be a checkout of its own, of the repository <key> names (its primary checkout is
+# ~/Code/<key>), on that branch or detached as here, or dev's own name matching and picker would run.
 _code_script() {
   emulate -L zsh
   case "$1" in
     wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; p="$(_wt_primary)" || exit 1; [[ "${p:A}" == "${PWD:A}" ]] || { print -ru2 -- "wt: ${PWD:A} is not the primary checkout git resolves here (${p:A})."; exit 1 }; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
-    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; p="$HOME/Code/$1"; t="$(_wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${p:A}" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; b="$(_wt_git -C "$p" symbolic-ref --quiet --short HEAD 2>/dev/null)"; if [[ "$2" == branch && "$b" != "$3" ]]; then print -ru2 -- "dev: $p is on ${b:-a detached HEAD} on this computer, not $3."; exit 1; fi; if [[ "$2" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on $b on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; p="$HOME/Code/$1"; t="$(_wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${p:A}" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$HOME/Code/$2"; m="$(builtin cd "$p" && _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${k:A}" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_wt_git -C "$p" symbolic-ref --quiet --short HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${b:-a detached HEAD} on this computer, not $4."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on $b on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
     *) return 1 ;;
   esac
 }
@@ -311,7 +317,7 @@ _code_handover() {
   [[ -x "$hc" ]] || { print -ru2 -- "$who, and $hc is missing; nothing was created."; return 1 }
   if errf="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/code-hc.XXXXXX" 2>/dev/null)"; then
     listing="$("$hc" machine ls --json 2>"$errf")"; lrc=$?
-    err="$(<"$errf")"; command rm -f -- "$errf"
+    err="$(<"$errf")"; /bin/rm -f -- "$errf"
   else
     listing="$("$hc" machine ls --json 2>/dev/null)"; lrc=$?
   fi
@@ -335,14 +341,18 @@ _code_handover() {
 }
 
 # _code_space <home> <suffix> — id, folder and Claude terminal (empty when it has none), one per
-# line, of the first space on <home> whose folder ends in /<suffix>; nothing when there is none.
+# line, of the first space on <home> whose folder is exactly $HOME/Code/<suffix> (the spec records
+# that $HOME is the same on both machines); nothing when there is none.
 _code_space() {
   emulate -L zsh
-  "$HOME/.local/bin/herdr-app" ls 2>/dev/null | /usr/bin/jq -r --arg m "$1" --arg s "/$2" '
-    first(.spaces[]? | select(.machine == $m and ((.folder // "") | endswith($s)))) as $sp
+  "$HOME/.local/bin/herdr-app" ls 2>/dev/null | /usr/bin/jq -r --arg m "$1" --arg f "$HOME/Code/$2" '
+    first(.spaces[]? | select(.machine == $m and .folder == $f)) as $sp
     | $sp.id, $sp.folder, (first($sp.tabs[]?.terminals[]? | select(.app == "claude-code") | .terminal) // "")
   ' 2>/dev/null
 }
+
+# _code_pause — the one second between two listings; a test redefines it.
+_code_pause() { /bin/sleep 1 }
 
 # _code_space_wait <home> <suffix> <claude 0|1> — _code_space, read again every second, up to ten
 # listings, until the space is there (and, when <claude> is 1, reports a Claude terminal): the
@@ -356,7 +366,7 @@ _code_space_wait() {
     out="$(_code_space "$1" "$2")"
     sp=( "${(@f)out}" )
     [[ -n "${sp[1]-}" ]] && { (( ! $3 )) || [[ -n "${sp[3]-}" ]] } && break
-    (( i < 10 )) && sleep 1
+    (( i < 10 )) && _code_pause
   done
   print -r -- "$out"
 }
@@ -403,8 +413,8 @@ _code_wt_handover() {
 }
 
 # _code_dev_handover <nofocus 0|1> <repo> — dev for a checkout whose project is homed on another
-# machine (_code_home has answered): the path under ~/Code, its kind and branch go to the home
-# machine, which checks them before it runs dev; then the new space is awaited (up to ten seconds)
+# machine (_code_home has answered): the path under ~/Code, the project key, its kind and branch go
+# to the home machine, which checks them before it runs dev; then the new space is awaited (up to ten seconds)
 # and selected here unless nofocus is 1. Runs before dev takes any lock of its own on this
 # computer's copy.
 _code_dev_handover() {
@@ -418,7 +428,7 @@ _code_dev_handover() {
   if [[ -f "$repo/.git" ]]; then
     branch="$(_wt_git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null)" && kind=branch || kind=detached
   fi
-  _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$kind" ${branch:+"$branch"}; rc=$?
+  _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" ${branch:+"$branch"}; rc=$?
   if (( rc )); then
     [[ -n "$_CODE_SENT" ]] && print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
     return 1

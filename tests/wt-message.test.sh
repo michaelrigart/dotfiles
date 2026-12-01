@@ -16,7 +16,8 @@ script=$SRC/dot_local/bin/executable_wt-message
 this=$(/bin/hostname -s 2>/dev/null) || this=
 [[ $this =~ '^[a-z0-9][a-z0-9-]*$' ]] || { print -u2 -- "INCONCLUSIVE: this machine's name is not of the form [a-z0-9][a-z0-9-]*"; exit 2 }
 PATH_BASE=$PATH
-root=$(mktemp -d "${TMPDIR:-/tmp}/wt-message-tests.XXXXXX") || exit 1
+root=$(mktemp -d "${TMPDIR:-/tmp}/wt-message-tests.XXXXXX")
+[[ -n $root && -d $root ]] || { print -u2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
 root=${root:A}
 trap 'rm -rf "$root"' EXIT
 [[ $root =~ '^[A-Za-z0-9/.-]+$' ]] || { print -u2 -- "INCONCLUSIVE: the scratch folder $root holds a character the notification does not allow"; exit 2 }
@@ -229,6 +230,13 @@ done
 out=$(PATH=$hostile:$PATH_BASE $script otherbox/t7 brief $msg 2>&1); rc=$?
 check "a brief under a hostile PATH still goes through" same $rc 0
 check "no tool from the hostile folder runs" not test -e $world/ran
+check "the notification was sent" same "$(sends)" 1
+
+newworld zdotdir
+mkdir -p $world/zd; print -r -- ": > $world/zdot-ran" > $world/zd/.zshenv
+out=$(ZDOTDIR=$world/zd $script otherbox/t7 brief $msg 2>&1); rc=$?
+check "a brief with ZDOTDIR set still goes through" same $rc 0
+check "no startup file of ZDOTDIR runs" not test -e $world/zdot-ran
 check "the notification was sent" same "$(sends)" 1
 
 check "no call to hc ever carries --force" not grep -q -- --force $root/*/state/log

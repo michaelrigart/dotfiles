@@ -4963,9 +4963,12 @@ home_entry() { homes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":
 aa_app() {   # <rel> [terminals-json] — a local space and an otherbox space, both at <rel>
   local rel="$1" terms="${2-}"
   [[ -n "$terms" ]] || terms='[{"terminal":"otherbox/t7","app":"claude-code"},{"terminal":"otherbox/t8","app":null}]'
-  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tl\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"t1\",\"app\":\"claude-code\"}]}]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$MOCK_REMOTE_HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tr\",\"name\":\"agents\",\"terminals\":$terms}]}]}"
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tl\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"t1\",\"app\":\"claude-code\"}]}]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$HOME/Code/$rel\",\"active\":false,\"tabs\":[{\"id\":\"tr\",\"name\":\"agents\",\"terminals\":$terms}]}]}"
 }
-arun() { HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$@" }
+# the wait for a new space is counted in $SLOG, never served: _code_pause is redefined after the
+# functions are sourced, so no case here depends on a sleep on PATH
+_aa_with_pause() { _code_pause() { print -r -- 1 >> "$SLOG" }; "$@" }
+arun() { HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$1" _aa_with_pause "${@:2}" }
 aa_expect() {   # <cwd> <script> <arg>... — the two call records a hand-over leaves in $CLOG
   local cwd="$1" script="$2"; shift 2
   print -rl -- machine ls --json "" exec --on otherbox --cwd "$cwd" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
@@ -5363,6 +5366,40 @@ XDG_CONFIG_HOME="$AAXDG" arun "$REPO" wt feature/a
 rc_is 0 "AA19 a file that only XDG_CONFIG_HOME offers: wt succeeds"
 present "$HOME/Code/Org/repo-feature-a" "AA19 ... the checkout is made here"
 eq "$(<$CLOG)" "" "AA19 ... and hc is never called"
+
+# AA20 the space is found by its exact folder under ~/Code, never by the tail of a folder
+aa_setup
+home_entry
+aa_arch='{"id":"otherbox/spA","name":"archive","machine":"otherbox","folder":"/Users/x/Archive/Org/repo-feature-a","active":false,"tabs":[{"id":"ta","name":"agents","terminals":[{"terminal":"otherbox/tA","app":"claude-code"}]}]}'
+aa_app Org/repo-feature-a
+export MOCK_APP_LS="$(/usr/bin/jq -c --argjson a "$aa_arch" '.spaces = [$a] + .spaces' <<<"$MOCK_APP_LS")"
+arun "$REPO" wt feature/a
+rc_is 0 "AA20 an archived space with the same tail is listed first: wt succeeds"
+has "otherbox/t7" "AA20 ... the Claude terminal of the exact folder is printed"
+hasnt "otherbox/tA" "AA20 ... and the archived space's is not"
+alog_has 'do space.select {"id":"otherbox/sp1"}' "AA20 ... the exact space is selected"
+alog_hasnt 'otherbox/spA' "AA20 ... and the archived one is not"
+export MOCK_APP_LS="{\"spaces\":[$aa_arch]}"
+: > "$ALOG"
+arun "$REPO" wt feature/a
+rc_is 0 "AA20 only the archived space is listed: wt succeeds"
+has "its space is not in herdr-app ls" "AA20 ... and says its space is not listed"
+hasnt "otherbox/tA" "AA20 ... printing no terminal"
+alog_hasnt "space.select" "AA20 ... and selecting nothing"
+
+# AA21 a dangling symlink where the file should be is a broken file, not "no rule"
+aa_setup
+mkdir -p "$HOME/.config/code"
+ln -s "$HOME/.config/code/missing.json" "$HOME/.config/code/config.json"
+arun "$REPO" wt feature/a
+rc_is 1 "AA21 a dangling symlink for the file: wt refuses"
+has "code-home:" "AA21 ... with a code-home line"
+has "is a broken link" "AA21 ... saying the file is a broken link"
+absent "$HOME/Code/Org/repo-feature-a" "AA21 ... no checkout here"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA21 ... none there"
+eq "$(<$CLOG)" "" "AA21 ... and hc is never called"
+run "$REPO" _code_home "$REPO"
+rc_is 2 "AA21 the lookup returns 2"
 
 export HOME="$REAL_HOME"
 print -r -- ""

@@ -21,7 +21,9 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 has() { case "$2" in *"$3"*) _pass "$1" ;; *) _fail "$1" "$2" ;; esac; }
 
-ROOT="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/project-home.XXXXXX")" && pwd -P)"
+ROOT="$(mktemp -d "${TMPDIR:-/tmp}/project-home.XXXXXX")"
+[ -n "$ROOT" ] && [ -d "$ROOT" ] || { echo "INCONCLUSIVE: mktemp -d made no scratch folder" >&2; exit 2; }
+ROOT="$(cd "$ROOT" && pwd -P)" || { echo "INCONCLUSIVE: the scratch folder cannot be entered" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT
 
 # git isolated from the real configuration, as tests/wt-functions.test.sh does

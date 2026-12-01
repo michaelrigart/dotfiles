@@ -1542,11 +1542,8 @@ fi
 exit 0
 S
 chmod +x "$LHOME/.local/bin/hc" "$LHOME/.local/bin/herdr-app"
-# a sleep that returns at once and is logged: the wait for the new space is counted, never served
-LSLEEP="$LROOT/sleepbin"; export SLOG="$LROOT/sleep.log"
-mkdir -p "$LSLEEP"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SLOG"\n' > "$LSLEEP/sleep"
-chmod +x "$LSLEEP/sleep"
+# the wait for the new space is counted in $SLOG, never served: run_l redefines _code_pause
+export SLOG="$LROOT/sleep.log"
 : > "$SLOG"
 ln -s "$FUNCS" "$RH/.config/zsh/functions"
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$RH/.config/code/config.json"
@@ -1560,7 +1557,7 @@ RR1=$(mkrepo "$RH/Code/Org/repo")
 # run_l <dev args...> — dev as the app would run it, HOME the local home
 run_l() {
   : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
-  OUT="$(PATH="$LSLEEP:$PATH" HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
+  OUT="$(HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; _code_pause() { print -r -- 1 >> "$SLOG" }; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
 }
 lhomes() { print -r -- "$1" > "$LHOME/.config/code/config.json" }
 l_entry() { lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
@@ -1571,7 +1568,7 @@ l_expect() {   # <script> <arg>... — the two call records a hand-over leaves i
   print -rl -- machine ls --json "" exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
 }
 l_app() {   # <rel> — a local space and an otherbox space at <rel>
-  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$RH/Code/$1\",\"active\":false,\"tabs\":[]}]}"
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]}]}"
 }
 unset MOCK_APP_LS MOCK_APP_LS_FROM MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR WT_DELEGATED
 [[ -n "$AADEV" ]] && _pass "L0 the dev remote script exists" || _fail "L0 the dev remote script exists"
@@ -1591,7 +1588,7 @@ l_entry
 l_app Org/repo
 run_l Org/repo
 rc_is 0 "L2 entry elsewhere: dev hands over"
-eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo primary)" "L2 hc gets the path relative to ~/Code, and the kind"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary)" "L2 hc gets the path relative to ~/Code, and the kind"
 eq "$(<$OS_ARG)" "--no-focus
 $RR1" "L2 only the remote open-space runs, with --no-focus"
 eq "$(<$LAYOUT_ARG)" "" "L2 layout.sh is never invoked"
@@ -1627,7 +1624,7 @@ git -C "$LR1" worktree add -q -b feature-b "$LHOME/Code/Org/repo-feature-b" 2>/d
 git -C "$RR1" worktree add -q -b feature-b "$RH/Code/Org/repo-feature-b" 2>/dev/null
 run_l Org/repo-feature-b
 rc_is 0 "L6 a linked checkout whose twin is on the same branch: handed over"
-eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b branch feature-b)" "L6 hc gets the kind and the branch"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b Org/repo branch feature-b)" "L6 hc gets the kind and the branch"
 eq "$(<$OS_ARG)" "--no-focus
 $RH/Code/Org/repo-feature-b" "L6 the remote opens it"
 [[ "$(git -C "$LR1" worktree list --porcelain)" == *"locked"* ]] && _fail "L6 the caller applied no Herdr lock to its own copy" || _pass "L6 the caller applied no Herdr lock to its own copy"
@@ -1711,6 +1708,40 @@ l_app Org/repo
 run_l --no-focus Org/repo
 eq "$(grep -cx ls "$ALOG")" "0" "L14 --no-focus never looks for the space"
 eq "$(<$SLOG)" "" "L14 --no-focus never waits"
+
+# a path that is a linked checkout of another repository there never opens, even on the same branch
+# (dev's own wt-managed check already refuses it, so this pins the outcome, not the key check)
+RO=$(mkrepo "$RH/Code/Org/other")
+git -C "$LR1" worktree add -q -b xb "$LHOME/Code/Org/repo-x" 2>/dev/null
+git -C "$RO" worktree add -q -b xb "$RH/Code/Org/repo-x" 2>/dev/null
+run_l Org/repo-x
+rc_is 1 "L15 the twin is a worktree of another repository, on the same branch: exit 1"
+eq "$(<$OS_ARG)" "" "L15 ... no space is opened there"
+l_sent "L15: the home machine was asked"
+has "dev:" "L15 ... with a dev line"
+eq "$(<$FZFLOG)" "" "L15 ... and the picker never runs"
+
+# the remote script on its own, as hc exec runs it (HOME the home machine's): the primary checkout git
+# resolves for the path must be ~/Code/<key>. Handed over by dev the key is always the caller's own,
+# and dev's wt-managed check already refuses a linked checkout named after another repository, so
+# this is the one place a wrong key is observable.
+l_script() {   # <rel> <key> <kind> [branch] — the dev remote script on the home machine
+  : > "$OS_ARG"
+  OUT="$(cd "$RH/Code" && HOME="$RH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
+}
+l_script Org/repo-feature-b Org/repo branch feature-b
+rc_is 0 "L16 the remote script, key of the checkout's own repository: opens it"
+eq "$(<$OS_ARG)" "--no-focus
+$RH/Code/Org/repo-feature-b" "L16 ... the remote opens the checkout"
+l_script Org/repo-feature-b Org/other branch feature-b
+rc_is 1 "L16 the same checkout, the key of another repository: exit 1"
+eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
+has "dev:" "L16 ... with a dev line"
+has "$RR1" "L16 ... naming the repository it belongs to"
+has "$RH/Code/Org/other" "L16 ... and the repository the key names"
+l_script Org/repo Org/other primary
+rc_is 1 "L16 a primary checkout under the key of another repository: exit 1"
+eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
 
 rm -rf "$LROOT"
 

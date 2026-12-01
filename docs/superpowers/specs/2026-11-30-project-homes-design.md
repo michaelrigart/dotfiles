@@ -125,7 +125,9 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
   sibling maps to its repository. Both paths are resolved before the comparison, because
   `~/Code` may sit behind a symlink and git reports real paths.
 - No rule applies, and everything behaves as today, when the primary checkout is outside `~/Code`
-  (the dotfiles included) or the file does not exist (a machine not applied yet).
+  (the dotfiles included) or the file does not exist (a machine not applied yet). A path that
+  exists only as a symlink pointing at nothing is a broken file, not an absent one: the helper
+  prints an error and the caller stops.
 - Otherwise the whole document is checked first, in one `jq` expression: `default_machine` a
   string, `projects` an object, every value a string, every machine name of the form
   `[a-z0-9][a-z0-9-]*`. A file that fails this, or cannot be parsed, is an error: the helper
@@ -173,7 +175,8 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
   resolved there; with none, the branch starts from that checkout's HEAD.
 - The remote call always passes `--no-focus`: focus belongs to a screen. Unless the caller passed
   `--no-focus`, the caller then selects the new space on its own screen, finding it in
-  `herdr-app ls` by machine and folder.
+  `herdr-app ls` by machine and exact folder, `$HOME/Code/<key>-<slug>` (`$HOME` is the same on both
+  machines; a peer whose `~/Code` is a symlink therefore yields "its space is not in `herdr-app ls`").
 - On success it prints one line with the home machine, the checkout path and the address of the
   new Claude terminal (`<home>/<terminal>`), which a driver needs for the brief.
 - A non-zero exit, a timeout or a missing remote checkout is reported with the remote output and
@@ -204,8 +207,9 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 After resolving the repository, `dev` does the same lookup and the checks 1 and 2. It passes the
 checkout's path relative to its own resolved `~/Code`; the remote script resolves that against
 the home machine's `~/Code`, which may sit elsewhere on disk, and first requires git's top
-level for `<path>` to be `<path>` itself (so an enclosing repository is never opened) and, for a linked checkout, its branch to be the
-one the caller's checkout is on (two branch names can flatten to the same folder name). It
+level for `<path>` to be `<path>` itself (so an enclosing repository is never opened), the primary
+checkout git resolves for it to be `~/Code/<key>` (the caller passes its project key as an
+argument) and, for a linked checkout, its branch to be the one the caller's checkout is on (two branch names can flatten to the same folder name). It
 exits 1 otherwise, so the remote `dev` never falls through to its name matching and picker, and
 never opens another line under the same path; only then does it run
 `dev --no-focus <path>`. The caller selects the space on its own screen unless `--no-focus` was
@@ -231,8 +235,8 @@ built.
 - **`wt-line` skill.** Opening: `wt` may open the line on another machine and prints where.
   Briefing: a line on another machine is not in `ListAgents`; the driver sends the brief with
   `wt-message`, and the line reports back with it.
-- **`wt-message <machine>/<terminal> brief|report <file>`** (`dot_local/bin`, zsh, pinned `hc`
-  and `jq`). It holds the delivery rules in one place, where a suite can hold them:
+- **`wt-message <machine>/<terminal> brief|report <file>`** (`dot_local/bin`, zsh started without
+  startup files (`#!/bin/zsh -f`), pinned `hc` and `jq`). It holds the delivery rules in one place, where a suite can hold them:
   1. For a brief it first builds the return address from this machine's name (`/bin/hostname -s`) and
      `HC_TERMINAL_ID`, and stops when either is empty or not of the form `[a-z0-9][a-z0-9-]*`: a
      driver outside a Herdr terminal cannot be reported to.

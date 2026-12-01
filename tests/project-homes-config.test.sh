@@ -20,6 +20,7 @@ LIST="$SRC/.scripts/machine-checklist.tsv"
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi absent" >&2; exit 2; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/project-homes-config.XXXXXX")"
+[ -n "$T" ] && [ -d "$T" ] || { echo "INCONCLUSIVE: mktemp -d made no scratch folder" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
 pass=0; fail=0

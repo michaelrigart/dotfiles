@@ -181,8 +181,10 @@ no line is opened between the two applies. Design:
    chezmoi apply
    ```
 
-Between the two applies `wt` and `dev` refuse for that project on both Macs, and the refusal names
-the disagreement.
+After the first apply, a project moved away from that Mac is refused by `wt` and `dev` on both Macs
+until the second apply, and the refusal names the disagreement. A project moved to that Mac in the
+same edit is considered home by both Macs until the second apply, which is why no line is opened
+between the two applies.
 
 Moving the project's content is yours: `git pull` in the new home's copy. If the project has no copy
 on its new home yet, clone it there first, or every hand-over fails. The old copy stays where it

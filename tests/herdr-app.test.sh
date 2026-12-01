@@ -620,12 +620,12 @@ count_is() { test "$(grep -c -- "$2" $LOG)" -eq $1 }
 homeworld home-other $cfg_other
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick with the home on another machine succeeds" test $rc -eq 0
-check "...hands the primary checkout to otherbox, as a path under ~/Code" did 'hc exec --on otherbox .* dev Org/repo primary id='
+check "...hands the primary checkout to otherbox, as a path under ~/Code" did 'hc exec --on otherbox .* dev Org/repo Org/repo primary id='
 check "...makes no space here and selects none" test "$(grep -c 'space\.\(new\|select\)' $LOG)" -eq 0
 check "...and closes its own tab" tabclosed
 homeworld home-other-linked $cfg_other; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a linked checkout hands over its path, kind and branch" did 'hc exec --on otherbox .* dev Org/repo-feat branch feat id='
+check "--pick of a linked checkout hands over its path, project, kind and branch" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch feat id='
 check "...and closes its own tab" tabclosed
 homeworld home-other-entry '{"default_machine":"'$HERE'","projects":{"Org/repo":"otherbox"}}'
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -633,7 +633,7 @@ check "--pick follows the project's own entry over the default" after_ok did 'hc
 homeworld home-other-detached $cfg_other detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick of a detached checkout with the home elsewhere makes no space here" after_ok not_did 'space.new'
-check "...and hands it over for the home machine to refuse or open" did 'hc exec --on otherbox .* dev Org/repo-feat detached id='
+check "...and hands it over for the home machine to refuse or open" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo detached id='
 check "...closing its own tab" tabclosed
 homeworld home-other-focus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -642,7 +642,7 @@ check "...and no local space" count_is 0 'space.new'
 check "...and closes its own tab" tabclosed
 homeworld home-other-nofocus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo --no-focus; rc=$?
-check "--pick --no-focus hands over" after_ok did 'hc exec --on otherbox .* dev Org/repo-feat branch feat id='
+check "--pick --no-focus hands over" after_ok did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo branch feat id='
 check "...and does not select the remote space" not_did 'space.select {"id":"otherbox/spR"}'
 check "...closing its own tab" tabclosed
 homeworld home-other-down $cfg_other; rm $STUB_DIR/hc-machines.json

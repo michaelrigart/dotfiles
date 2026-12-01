@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/zsh -f
 # wt-message <machine>/<terminal> brief|report <file> — carry a brief or a report to an agent
 # terminal on another machine. The file is copied to ~/.local/state/wt-messages/<id>.md on the
 # recipient's machine, and only a short notification is typed into the terminal: after its leading
@@ -6,7 +6,8 @@
 # shell that has replaced the agent runs nothing. The message's own text never travels through
 # `hc send`.
 #
-# It runs unsandboxed and types into other sessions, so its PATH is pinned before anything runs.
+# It runs unsandboxed and types into other sessions, so zsh starts without startup files (-f: no
+# $ZDOTDIR/.zshenv) and its PATH is pinned before anything runs.
 PATH=$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
 emulate -L zsh
 setopt err_exit no_unset pipe_fail
