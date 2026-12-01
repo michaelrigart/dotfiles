@@ -720,7 +720,10 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      stages what lies there, whatever the ignore rules say or become, and nothing in the
      working tree is written. The guard, which runs no git, finds it by reading the
      checkout's `.git` entry: a directory is the git directory, and a file names it on its
-     `gitdir:` line. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
+     `gitdir:` line. `mandate` resolves it from the same `.git` entry: it drops the git
+     location variables it inherits (`GIT_DIR`, `GIT_WORK_TREE` and the others `git rev-parse
+     --local-env-vars` lists) before it asks git, so the command and the guard never name
+     different directories for one checkout. (b) Keep `.superpowers/` and have `start` refuse wherever git does not
      ignore the marker; the guard then holds nobody in those repositories, and a rule that
      changes later still exposes the file. (c) A `.superpowers/` line in the global ignore
      file: outside this mandate's `May touch`, and a repository's own rules still outrank it.
@@ -729,6 +732,10 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      all. The guard reads one more thing a sandboxed command can write, the `gitdir:` line;
      it only reads there, as it only reads the marker, and it still passes nothing on but the
      `spec` of a marker of the exact shape. Removing a worktree removes its marker with it.
+     Its limit, accepted: "git never stages it" holds for a git directory in its usual place.
+     A checkout made with `--separate-git-dir` whose git directory was put inside another
+     repository's working tree has its marker in that tree, as it has every other file of
+     that git directory; `mandate` does not look for that layout.
    - *To reverse.* In `mandate` and in `mandate-stop-guard.sh`, take the marker's path as
      `<checkout root>/.superpowers/mandate.json` again, and decide then how it is kept out of
      git.
