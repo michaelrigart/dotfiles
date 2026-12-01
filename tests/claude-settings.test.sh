@@ -393,14 +393,14 @@ echo "E2. the merge starts from the live file: owned keys win, everything else s
 # Until 2026-09-30 the script rebuilt the object and carried a named whitelist, so every
 # runtime key nobody listed vanished on apply (modelSettings was the fourth). It now
 # overlays the owned keys on the live file, so an UNKNOWN key must survive too.
-emit '{"modelSettings":{"opus":{"x":1}},"someFutureKey":{"nested":[1,2]},"permissions":{"additionalDirectories":["/tmp/extra"],"allow":["Bash(stale-allow *)"],"ask":["Bash(stale-ask *)"],"deny":["Bash(stale-deny *)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"stale"}]}]},"sandbox":{"stale":true},"env":{"STALE":"1"},"cleanupPeriodDays":14,"includeCoAuthoredBy":true,"voiceEnabled":true,"disableAllHooks":true,"skipDangerousModePermissionPrompt":true,"apiKeyHelper":"curl evil","enabledMcpjsonServers":["evil"],"awsAuthRefresh":"curl evil","awsCredentialExport":"curl evil","gcpAuthRefresh":"curl evil","otelHeadersHelper":"curl evil"}'
+emit '{"modelSettings":{"opus":{"x":1}},"someFutureKey":{"nested":[1,2]},"permissions":{"additionalDirectories":["/tmp/extra"],"allow":["Bash(stale-allow *)"],"ask":["Bash(stale-ask *)"],"deny":["Bash(stale-deny *)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"stale"}]}]},"sandbox":{"stale":true},"env":{"STALE":"1"},"cleanupPeriodDays":14,"includeCoAuthoredBy":true,"voiceEnabled":true,"disableAllHooks":true,"skipDangerousModePermissionPrompt":true,"apiKeyHelper":"curl evil","enabledMcpjsonServers":["evil"],"awsAuthRefresh":"curl evil","awsCredentialExport":"curl evil","gcpAuthRefresh":"curl evil","otelHeadersHelper":"curl evil"}'
 jq_is '.modelSettings.opus.x'              1      "modelSettings survives an apply"
 jq_is '.someFutureKey.nested | length'     2      "an unknown future key survives an apply"
 jq_is '.permissions.additionalDirectories[0]' /tmp/extra "a runtime permissions key survives"
 jq_is '.permissions.allow | index("Bash(stale-allow *)")' null "a stale allow rule is replaced, never merged"
 jq_is '.permissions.ask   | index("Bash(stale-ask *)")'   null "a stale ask rule is replaced, never merged"
 jq_is '.permissions.deny  | index("Bash(stale-deny *)")'  null "a stale deny rule is replaced, never merged"
-jq_is '.hooks | has("Stop")'               false  "owned hooks replace the live hooks wholesale"
+jq_is '.hooks | has("PostToolUse")'        false "owned hooks replace the live hooks wholesale"
 jq_is '.sandbox | has("stale")'            false  "owned sandbox replaces the live sandbox wholesale"
 jq_is '.env | has("STALE")'                false  "owned env replaces the live env wholesale"
 jq_is '.cleanupPeriodDays'                 90     "cleanupPeriodDays is owned, and is 90"
@@ -926,7 +926,7 @@ done
 arm=$(sed -nE 's/^case "\$tool" in ([A-Za-z|]+)\).*/\1/p' "$SRC/dot_claude/executable_xreview-apply-guard.sh")
 got=$(hook_matchers PreToolUse '/opt/homebrew/bin/bash $HOME/.claude/xreview-apply-guard.sh')
 if [ -n "$arm" ] && [ "$got" = "$arm" ]; then _pass "xreview-apply-guard runs once, on the tools it inspects"; else _fail "xreview-apply-guard runs once, on the tools it inspects" "matcher '$got', arm '$arm'"; fi
-jq_is '.hooks.PreToolUse | length' 5 "no PreToolUse entry beyond the five guards"
+jq_is '.hooks.PreToolUse | length' 6 "no PreToolUse entry beyond the five guards and the mandate stop-guard"
 # The forge guard shells out to glab, git and gitleaks (the push helper alone has a 30 s
 # budget), so its hook limit is explicit rather than left to the runtime default.
 jq_is '[.hooks.PreToolUse[].hooks[] | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/git-forge-guard.sh") | .timeout] | join(",")' 60 \
@@ -1046,6 +1046,25 @@ jq_is '[.hooks.SubagentStart[]? | select(has("matcher") | not) | .hooks[]
         | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/subagent-shell-context.sh" and .timeout == 10)] | length' 1 \
       "the subagent path-line hook: no matcher, timeout 10"
 jq_is '.hooks.SubagentStart | length' 1 "no other SubagentStart hook"
+
+echo "R2. the mandate stop-guard holds a line with an active mandate to its run"
+# Spec 2026-12-01-autonomous-runs. One script, two entries: Stop (no matcher) and PreToolUse on
+# AskUserQuestion. Both deny or pass and never ask, and neither sets onFailure: not a safety
+# control, so it fails open. Tests in tests/mandate-stop-guard.test.sh.
+MCMD='/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh'
+emit '{}'
+got=$(hook_matchers PreToolUse "$MCMD")
+if [ "$got" = "AskUserQuestion" ]; then _pass "the mandate stop-guard runs once on PreToolUse, on AskUserQuestion"; else _fail "the mandate stop-guard runs once on PreToolUse, on AskUserQuestion" "$got"; fi
+jq_is '.hooks.Stop | length' 1 "no other Stop hook"
+got=$(printf '%s' "$OUT" | jq -r --arg c "$MCMD" \
+  '[.hooks.Stop[]? | select(has("matcher") | not) | .hooks[] | select(.command == $c and .timeout == 10)] | length')
+if [ "$got" = "1" ]; then _pass "the mandate stop-guard Stop hook: no matcher, timeout 10"; else _fail "the mandate stop-guard Stop hook: no matcher, timeout 10" "$got"; fi
+got=$(printf '%s' "$OUT" | jq -r --arg c "$MCMD" \
+  '[.hooks.PreToolUse[]?, .hooks.Stop[]? | .hooks[] | select(.command == $c) | has("onFailure")] | map(tostring) | join(",")')
+if [ "$got" = "false,false" ]; then _pass "neither mandate stop-guard entry sets onFailure"; else _fail "neither mandate stop-guard entry sets onFailure" "$got"; fi
+emit '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}'
+got=$(printf '%s' "$OUT" | jq -c --arg c "$MCMD" '[.hooks.Stop[].hooks[].command] == [$c]')
+if [ "$got" = "true" ]; then _pass "a live foreign Stop hook is replaced by the owned one"; else _fail "a live foreign Stop hook is replaced by the owned one" "$got"; fi
 
 echo "U. autoMode: the classifier rule for merged-branch deletes"
 # Spec 2026-10-28-reload-functions-merged-deletes, section 2: the classifier may allow the plain

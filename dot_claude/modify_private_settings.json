@@ -395,6 +395,10 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # always cost an interactive prompt — a compound command starting with cd, and
         # a recursive grep/rg over dot — because a Read() deny rule cannot be evaluated
         # against them and no hook can lift a deny. Bounces the fix back to the model.
+        # Sixth entry: the mandate stop-guard (spec 2026-12-01-autonomous-runs). Its matcher is
+        # AskUserQuestion; the Stop entry below runs the same script. It holds a line with an
+        # active mandate to its run, denying a question to Michael and blocking a stop. It denies
+        # or passes and never asks.
         # Tests in tests/worktree-guard.test.sh, xreview-guard.test.sh,
         # xreview-apply-guard.test.sh and path-resolution-guard.test.sh.
         # The forge, worktree and cross-review guards set onFailure "block": a guard that cannot
@@ -431,6 +435,27 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
             "matcher": "Bash",
             "hooks": [
               { "type": "command", "command": "/opt/homebrew/bin/bash $HOME/.claude/path-resolution-guard.sh" }
+            ]
+          },
+          # The mandate stop-guard, the AskUserQuestion half (spec 2026-12-01-autonomous-runs).
+          # It is not a safety control, so it sets no onFailure and fails open. Tests in
+          # tests/mandate-stop-guard.test.sh.
+          {
+            "matcher": "AskUserQuestion",
+            "hooks": [
+              { "type": "command", "command": "/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh", "timeout": 10 }
+            ]
+          }
+        ],
+        # The mandate stop-guard, the Stop half (spec 2026-12-01-autonomous-runs): the same
+        # script as the AskUserQuestion entry above. It holds a line with an active mandate to
+        # its run by blocking a stop, and passes when background work or a wake-up is pending.
+        # It blocks or passes and never asks. It is not a safety control, so it sets no onFailure
+        # and fails open. No matcher: Stop has none. Tests in tests/mandate-stop-guard.test.sh.
+        "Stop": [
+          {
+            "hooks": [
+              { "type": "command", "command": "/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh", "timeout": 10 }
             ]
           }
         ],
