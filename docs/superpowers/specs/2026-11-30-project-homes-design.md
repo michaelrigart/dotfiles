@@ -222,7 +222,8 @@ that is a link to another checkout is refused) and, for a linked checkout, its b
 exits 1 otherwise, so the remote `dev` never falls through to its name matching and picker, and
 never opens another line under the same path; only then does it run
 `dev --no-focus <path>`. The caller selects the space on its own screen unless `--no-focus` was
-given.
+given; when the space never appears in `herdr-app ls`, `dev` says so, naming the home, and still
+exits 0.
 
 `open-space --pick` (the app's worktree picker) opens a space without `dev` today, and unlike
 `dev` it can open a detached checkout. It keeps that path whenever no rule applies or this

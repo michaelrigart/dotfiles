@@ -1712,6 +1712,7 @@ rc_is 0 "L14 a space that never appears: dev still succeeds"
 eq "$(grep -cx ls "$ALOG")" "10" "L14 ... after exactly ten listings"
 eq "$(wc -l < "$SLOG" | tr -d ' ')" "9" "L14 ... with nine waits between them"
 [[ "$(<$ALOG)" == *space.select* ]] && _fail "L14 ... and nothing is selected" || _pass "L14 ... and nothing is selected"
+has "dev: opened Org/repo on otherbox; its space is not in herdr-app ls, so it was not selected here." "L14 ... and says where it opened"
 l_app Org/repo
 run_l --no-focus Org/repo
 eq "$(grep -cx ls "$ALOG")" "0" "L14 --no-focus never looks for the space"
