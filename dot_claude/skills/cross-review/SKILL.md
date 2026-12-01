@@ -204,6 +204,22 @@ to the next checkpoint. It drops the cached thread and the counter, and any pin 
 `xreview init`; the next dispatch then starts a fresh thread and points the Codex pane at it.
 Nobody starts a Codex session by hand for this.
 
+## In a run under a mandate
+
+"Michael decides" becomes "the line decides and records" in a run under a mandate, for a finding
+that would change the spec, a disagreement a second round does not settle, a claim that cannot be
+verified and a loop that stops converging (the `autonomous-run` skill; `global.md`, Convergence).
+The escalation list above is unchanged outside a run.
+
+A refusal marked `Michael's call: report this and stop.` parks the review in a run under a mandate:
+the line finishes what does not need it, pushes the branch and ends without a PR; the way past it
+is never `XREVIEW_GUARD=off`. Codex being out of usage parks it the same way, and a child whose
+spec review cannot run waits.
+
+A child's spec review under a mandate carries the parent's mandate section, taken from the signed
+commit, inline in the dispatch, and the constraint that the child serves that goal, stays inside
+`May touch` and widens nothing.
+
 ## Consultation is not review
 
 When stuck and wanting a second opinion, ask **cold as well**: the problem, the constraints,

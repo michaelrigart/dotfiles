@@ -275,7 +275,10 @@ Expected: each passed equals total.
   tests/fixtures/agent-instructions/rules.tsv
   tests/subjects/agent-instructions.tsv
   tests/subjects/agent-skills.tsv
+  tests/xreview-skill.test.sh
   ```
+
+  (`tests/xreview-skill.test.sh` joined the list during the run: Task 3's section took the `cross-review` skill from 249 to 265 lines, past that suite's regrowth cap of 250, and the cap was raised to 265, which the suite's own comment allows. Recorded as a ruling in the PR.)
 
   No settings, hook, guard or script path may appear; any other path is a finding. A deployed file's content comes only from these source files, so this list is the whole deploy.
 - [ ] **Step 5: The three rendered targets.** For each of `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.config/agents/GLOBAL.md`: `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs cat <target> > "$TMPDIR/line.out"` and the same with `--source /Users/michael/.local/share/chezmoi` into `"$TMPDIR/main.out"`; both commands must exit 0 and write a non-empty file, and `cmp -s` must report them different. Print only the exit statuses and the `cmp` result, never the files. Then `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs cat ~/.claude/skills/autonomous-run/SKILL.md | head -3` must print the frontmatter's `name: autonomous-run`.

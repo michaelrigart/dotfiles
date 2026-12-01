@@ -13,6 +13,10 @@ tells Michael. In the same turn it briefs the checkout's session, which does the
 spec, asks Michael for sign-off in its own pane and runs the line, taking spec changes to him; the
 driver keeps only briefing and collecting the report, never the line's work.
 
+- **A child under a mandate** does not ask Michael for sign-off: its sign-off is delegated (the
+  `autonomous-run` skill), and it decides in-scope amendments itself and takes nothing to him
+  before its PR. A root spec is still signed by Michael in the line's own pane.
+
 ## Briefing
 
 In the turn that ran `wt`, find the checkout's session in `ListAgents` (named after it) and
@@ -48,9 +52,20 @@ this skill before it starts.
   and `xreview` do not change. A stack is at most two deep: a third increment waits until the
   first has merged. The cost is named: every stacked increment needs one message from Michael and
   one extra review round, so a line stacks only when waiting for the merge would leave it idle.
+- **Stacking under a mandate.** A line stacked under a mandate polls the lower PR's state on a
+  background timer (the state field only, never its text) for at most 24 hours, then reports that
+  it stopped watching. Once it reads `merged`, the line does what Stacking lists (rebase onto the
+  default branch if needed, a fresh full-range pre-merge round against
+  `origin/<default>...<branch>` first, and only after its approval the retarget and `merge-state`
+  again), without Michael's message. A line whose spec has no mandate waits for his message as
+  Stacking says.
 - **The driver outlives the stack.** A stack is driven from outside it, by the main checkout's
   session, because a line's checkout is removed once it merges; a line that already drives a later
   increment says so in its final report and gives its `wt-rm` only once that increment has reported.
+- **Child lines.** Under a mandate a line may open a line with a spec of its own: open and brief
+  it as the sections above say, and the brief names the parent spec by repository, path and the
+  signed commit, on a branch pushed to origin. The `autonomous-run` skill holds what the child
+  checks. The line that opened a child outlives it.
 
 ## Scout lines
 
@@ -67,6 +82,7 @@ before hand-off) gives Michael the `wt-rm <branch>` command to run once it is me
 A final report is the top-level session's report to Michael or to its driver; a subagent's
 handback to its controller is not one.
 
-**Fresh sessions.** When asking for spec sign-off and in a final report, end with one line
-suggesting `/clear` plus a paste-ready prompt (checkout, branch, artifact paths, next step).
-Persist anything not yet on disk first; never stop only to suggest it.
+**Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready
+prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec
+without a mandate: under one, his sign-off is the last thing he types until the PR. Persist
+anything not yet on disk first; never stop only to suggest it.
