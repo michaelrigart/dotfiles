@@ -609,8 +609,7 @@ def append(common, entry):
 
 
 def write(common, entry):
-    """Append entry to common's ledger, under its lock: "appended", or "present" when the
-    ledger already holds an entry of that kind for that nonce."""
+    """Append entry to common's ledger, under its lock, as append does."""
     path = ledger_file(common)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     note = os.path.join(os.path.dirname(path), "repo")
@@ -660,8 +659,7 @@ def slurp(path):
 def usage_limit(err_file):
     """True when err_file holds exactly one failed-turn line and its JSON object says
     usageLimitExceeded. The message's wording is never read."""
-    lines = (slurp(err_file) or "").split("\n")
-    failed = [line for line in lines if line.startswith(FAILED_TURN)]
+    failed = [line for line in (slurp(err_file) or "").split("\n") if line.startswith(FAILED_TURN)]
     try:
         info = json.loads(failed[0][len(FAILED_TURN):]) if len(failed) == 1 else None
     except ValueError:
@@ -686,7 +684,8 @@ def outage(repo, turns, nonce, err_file):
     base = os.path.join(turns, nonce)
     record = slurp(base) or ""
     fields = record[:-1].split(" ")
-    if not (record.endswith("\n") and len(fields) == 4 and all(fields) and fields[2] in CHECKPOINTS):
+    if not (record.count("\n") == 1 and record.endswith("\n") and len(fields) == 4
+            and all(fields) and fields[2] in CHECKPOINTS):
         raise Fail("the turn record is not one line of thread, turn, checkpoint and branch")
     checkpoint = fields[2]
     if slurp(base + ".answered") != "{} {}\n".format(fields[0], fields[1]):
@@ -958,15 +957,12 @@ def outage_closed(reviews, skipped):
     latest = reviews[-1]
     if skipped:
         return "line {} of the ledger cannot be read".format(skipped[0])
-    recent = False
-    if AT_FORMAT.match(latest["dispatched_at"]):
-        try:
-            at = datetime.strptime(latest["dispatched_at"], "%Y-%m-%dT%H:%M:%S.%fZ")
-            age = datetime.now(timezone.utc) - at.replace(tzinfo=timezone.utc)
-            recent = timedelta(0) <= age <= timedelta(hours=OUTAGE_HOURS)
-        except ValueError:
-            pass
-    if not recent:
+    try:
+        at = datetime.strptime(latest["dispatched_at"], "%Y-%m-%dT%H:%M:%S.%fZ")
+        age = datetime.now(timezone.utc) - at.replace(tzinfo=timezone.utc)
+        if not timedelta(0) <= age <= timedelta(hours=OUTAGE_HOURS):
+            raise ValueError
+    except ValueError:
         return "its dispatch is not within the last {} hours".format(OUTAGE_HOURS)
     for review in reviews[:-1]:
         if review["kind"] == "pending":
@@ -1125,13 +1121,12 @@ def main(argv):
             try:
                 result = outage(*args)
             except Fail as e:
+                result = None
                 print("xreview-ledger: Codex reports its usage limit, but no outage is recorded "
                       "for {}: {}".format(args[2], e), file=sys.stderr)
-                return 1
-            if result is None:
-                return 1
-            print(result)
-            return 0
+            if result:
+                print(result)
+            return 0 if result else 1
         if cmd == "show" and len(args) == 1:
             return 0 if show(args[0]) else 1
         if cmd == "decide" and (len(args) == 4 or (len(args) == 6 and args[4] == "--branch")):

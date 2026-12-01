@@ -1145,10 +1145,18 @@ nn; n=$NN; prep "$n"; printf 'th-1 tu-1 pre-merge feature extra\n' > "$TD/$n"
 refuses "L10c five fields" "$n" say
 nn; n=$NN; prep "$n"; printf 'th-1 tu-1 pre-merge feature\nth-1 tu-1 pre-merge feature\n' > "$TD/$n"
 refuses "L10d two lines" "$n" say
-nn; n=$NN; prep "$n"; printf 'th-1 tu-1 merge feature\n' > "$TD/$n"; tweak "$n" '.checkpoint = "merge"'
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 merge feature\n' > "$TD/$n"; tweak "$n" '.checkpoint = "merge"'
 refuses "L10e checkpoint merge" "$n" say
-nn; n=$NN; prep "$n"; printf 'th-1 tu-1 plan feature\n' > "$TD/$n"
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 plan feature\n' > "$TD/$n"
 refuses "L10f a checkpoint that differs from the targets file's" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec feature\nX\n' > "$TD/$n"
+refuses "L10g a record with a trailing line" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec feature' > "$TD/$n"
+refuses "L10h a record without a final newline" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec \n' > "$TD/$n"
+refuses "L10i a record with an empty field" "$n" say
+nn; n=xr.1; bare "$n" spec '[]'
+refuses "L10j a nonce that is not a plain name" "$n" say
 nn; n=$NN; prep "$n"; rm -f "$TD/$n.answered"
 refuses "L11 .answered missing" "$n" say
 nn; n=$NN; prep "$n"; printf 'th-1 tu-2\n' > "$TD/$n.answered"
@@ -1270,6 +1278,8 @@ is "M20d the review reads pending" "$(reason | grep -cF "pre-merge/pending $n at
 hm; nn; n=$NN; dispatch "$n"
 is "M21 on_record lists the open case" "$(L decide "$G" main main feature --branch feature | jq -r '.on_record | join("|")' | grep -cF "pre-merge/unavailable $n at ")" 1
 is "M21b and on_record_branch" "$(L decide "$G" main main feature --branch feature | jq -r '.on_record_branch | join("|")' | grep -cF "pre-merge/unavailable $n at ")" 1
+hm; nn; n=$NN; ok put "$n" pending "" pre-merge "$GTF"; rawout "$n" usageLimitExceeded pre-merge; ok put "$n" receipt changes
+is "M22 a receipt of the nonce outranks its outage" "$(opening)" "false/null"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
