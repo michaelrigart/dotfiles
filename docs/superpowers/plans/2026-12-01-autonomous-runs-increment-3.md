@@ -92,8 +92,8 @@ turn() {
   jq -nc --arg n "$2" --arg cp "$3" --argjson t "$4" \
     '{v:2,nonce:$n,dispatched_at:"2026-12-01T10:00:00.000000Z",checkpoint:$cp,targets:$t,switches:{},specs:[]}' > "$1/$2.targets"
 }
-# limit <file> [class]: turn-wait's error output for a failed turn of that class.
-limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "%s", "additionalDetails": null}\n' "${2:-usageLimitExceeded}" > "$1"; }
+# limit <file> [class] [message]: turn-wait's error output for a failed turn of that class.
+limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErrorInfo": "%s", "additionalDetails": null}\n' "${3:-You have hit your usage limit.}" "${2:-usageLimitExceeded}" > "$1"; }
 ```
 
   **Every history is isolated.** The suite's `G` has moved on since `GT` was taken and holds earlier reviews, so neither is reused. Add `history <name>`: it makes a fresh repository with `mkrepo "$ROOT/<name>"`, a `feature` branch with one edit (`variant`, `commit`), switches back to `main`, and sets `G` to it, `GC` to its common directory, `GT` (the target `put` defaults to) to `L normalize "$G" main...feature`, and `GTF` to that with `packet:"full"` added (`jq -c '. + {packet:"full"}'`). `GTF` is only for the pending entry of a dispatch that gets an outage, which the rule requires to record a plain packet; every other pending entry and every receipt takes `GT`, without a packet, because `whole()` asks a packeted receipt for switches that `put` does not write. So `put`, `gate` and `opening` work on it unchanged. Every fixture write in the two sections goes through `ok() { "$@" >/dev/null || _fail "fixture: $*" refused; }` (`ok put r1 pending`, `ok L outage …`), so a row can never pass because its fixture was refused. Each row below that says "a fresh history" calls it with a new name; pending entries are appended with `put <nonce> pending "" pre-merge "$GTF"`. In the first section every row uses a fresh nonce in one history (a refused row leaves a pending entry that no later row of that section reads, since `outage` reads by nonce); in the second section every row is a fresh history.
@@ -104,7 +104,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   |---|---|
   | intact pre-merge dispatch | exit 0, `appended`; the ledger line is exactly the interface's keys, `checkpoint` `pre-merge`, `branch` `feature`, `error_class` `usageLimitExceeded`, `unavailable_at` in the time format, no `targets` key |
   | the same again | exit 0, `present`; still one `unavailable` line for the nonce |
-  | intact pre-merge dispatch whose target records `packet:"delta"` in both the targets file and the pending entry | exit 0, `appended` |
+  | intact pre-merge dispatch whose target records `packet:"delta"` in both the targets file and the pending entry, and whose error line carries another message (`limit <file> usageLimitExceeded "Try again later."`): the wording is never read | exit 0, `appended` |
   | intact `spec` dispatch with `targets: []`, run from a second repository | `appended`, in that repository's ledger; `L show` there prints its nonce, `spec` and branch |
   | two repositories A and B (`history` twice, keeping each one's path and common directory): an intact pre-merge dispatch whose one target and pending entry are B's, with `outage` run from A (`L outage "$A" …`) | `appended`; B's ledger holds the `unavailable` line, and A has no ledger line for the nonce |
   | A and B again: an intact `plan` dispatch whose one full target is B's, run from A | `appended`; A's ledger holds the line, and B's ledger file is unchanged (compare it before and after) |
@@ -128,6 +128,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | Case | Expect |
   |---|---|
   | pending, then its outage (the real sequence), dispatched now | `false/<nonce>`; the reason holds `pre-merge/unavailable <nonce>` and `[no Codex review]` |
+  | dispatched 23 hours ago | `false/<nonce>`: the window is 24 hours, not less |
   | dispatched 25 hours ago | `false/null`; the reason says the dispatch is not within the last 24 hours |
   | dispatched 1 hour in the future | `false/null` |
   | an earlier receipt `changes` on the same change, then the outage | `false/null`; the reason names that receipt |
