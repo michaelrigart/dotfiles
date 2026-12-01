@@ -5025,7 +5025,7 @@ arun "$REPO" wt feature/a
 rc_is 0 "AA4 entry elsewhere: wt succeeds"
 absent "$HOME/Code/Org/repo-feature-a" "AA4 no checkout is made here"
 present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA4 the checkout is made on the home machine"
-eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt feature/a)" "AA4 hc is asked machine ls, then handed the exact exec"
+eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/a)" "AA4 hc is asked machine ls, then handed the exact exec"
 eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA4 the remote call carries --no-focus and no space opens here"
 has "opened" "AA4 the output says it opened the line"
 has "otherbox" "AA4 ... names the machine"
@@ -5228,7 +5228,7 @@ rc_is 0 "AA12 --no-focus: wt succeeds"
 alog_hasnt "space.select" "AA12 --no-focus: nothing is selected here"
 has "Claude terminal otherbox/t7" "AA12 --no-focus: the Claude terminal is still printed"
 eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-b" "AA12 --no-focus: the remote call carries --no-focus too"
-eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt feature/b)" "AA12 --no-focus is not passed on: the script adds it"
+eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/b)" "AA12 --no-focus is not passed on: the script adds it"
 
 # AA13 the remote wt failing is a failure of the hand-over, not a refusal
 aa_setup
@@ -5419,6 +5419,18 @@ OUT="$(cd "$REPO" && source "$FUNCS" && _code_home "$REPO" && export MOCK_HC_MAC
 rc_is 1 "AA22 wt's hand-over with the home not listed: refused"
 has "does not list otherbox" "AA22 ... after its own git call"
 absent "$ROOTTMP/evil-ran" "AA22 ... which asked git on the fixed PATH too"
+
+# AA23 on the home machine the project folder is a link to another project: refused, nothing made
+aa_setup
+home_entry
+mv "$MOCK_REMOTE_HOME/Code/Org/repo" "$MOCK_REMOTE_HOME/Code/Org/other"
+ln -s other "$MOCK_REMOTE_HOME/Code/Org/repo"
+arun "$REPO" wt feature/a
+rc_is 1 "AA23 the home machine's project folder links to another project: refused"
+has "is not the primary checkout git resolves here" "AA23 ... with the remote script's own line"
+has "Code/Org/other" "AA23 ... naming the project the link leads to"
+absent "$MOCK_REMOTE_HOME/Code/Org/other-feature-a" "AA23 ... no checkout beside that project"
+eq "$(git -C "$MOCK_REMOTE_HOME/Code/Org/other" branch --list feature/a)" "" "AA23 ... and no branch in it"
 
 export HOME="$REAL_HOME"
 print -r -- ""

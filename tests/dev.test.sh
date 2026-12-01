@@ -1745,6 +1745,27 @@ l_script Org/repo Org/other primary
 rc_is 1 "L16 a primary checkout under the key of another repository: exit 1"
 eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
 
+# a folder there that is a link to another project is not that project, under its own name or the other's
+ln -s other "$RH/Code/Org/alias"
+l_script Org/alias Org/alias primary
+rc_is 1 "L17 a folder that links to another project, under its own name: exit 1"
+eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
+has "dev:" "L17 ... with a dev line"
+l_script Org/alias Org/other primary
+rc_is 1 "L17 the same link under the key of the project it leads to: exit 1"
+eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
+
+# dev . asks git for the checkout on the fixed PATH: a git or env the repository puts first never runs
+mkdir -p "$LROOT/evil"
+print -r -- "#!/bin/sh" > "$LROOT/evil/git"; print -r -- "touch '$LROOT/evil-ran'; exit 1" >> "$LROOT/evil/git"
+cp "$LROOT/evil/git" "$LROOT/evil/env"; chmod +x "$LROOT/evil/git" "$LROOT/evil/env"
+l_entry
+: > "$CLOG"
+OUT="$(cd "$LR1" && HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
+rc_is 1 "L18 dev . with a hostile git and env first on PATH, the home not listed: refused"
+has "does not list otherbox" "L18 ... by the hand-over, so the checkout and its home were found"
+[[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and neither hostile tool ran" || _pass "L18 ... and neither hostile tool ran"
+
 rm -rf "$LROOT"
 
 finish

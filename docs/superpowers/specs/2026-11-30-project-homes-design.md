@@ -170,9 +170,11 @@ hc exec --on <home> --cwd "$HOME/Code/<key>" --timeout 600 --env WT_DELEGATED=1 
 - Branch and start point travel as arguments, never inside the shell string. The machine name is
   checked against the pattern above and against `hc machine ls` before use.
 - The command runs in the home machine's primary checkout. The remote script first requires
-  the primary checkout git resolves from its working directory (`_wt_primary`) to be that
-  directory, both resolved, and exits 1 otherwise. It asks git, not the file system: an empty
-  `.git` folder inside an enclosing repository is refused, and `wt` never acts on another
+  the primary checkout git resolves from its working directory (`_wt_primary`), resolved, to be
+  the home machine's resolved `~/Code` followed by the project key as written (the caller passes
+  the key as the first argument), and exits 1 otherwise. It asks git, not the file system: an
+  empty `.git` folder inside an enclosing repository is refused, a project folder that is a link
+  to another project is refused (pre-merge review, round 4), and `wt` never acts on another
   project. A primary checkout made with `--separate-git-dir` is refused too (corrected during
   the run): for it `_wt_primary` answers the git directory, on today's code as well, so a local
   `wt` there already misplaces its checkout; accepting it remotely would repeat that. A start point is
@@ -214,7 +216,8 @@ checkout's path relative to its own resolved `~/Code`; the remote script resolve
 the home machine's `~/Code`, which may sit elsewhere on disk, and first requires git's top
 level for `<path>` to be `<path>` itself (so an enclosing repository is never opened), the primary
 checkout git resolves for it to be `~/Code/<key>` (the caller passes its project key as an
-argument) and, for a linked checkout, its branch to be the one the caller's checkout is on (two branch names can flatten to the same folder name). It
+argument; both comparisons take the resolved `~/Code` followed by the name as written, so a folder
+that is a link to another checkout is refused) and, for a linked checkout, its branch to be the one the caller's checkout is on (two branch names can flatten to the same folder name). It
 exits 1 otherwise, so the remote `dev` never falls through to its name matching and picker, and
 never opens another line under the same path; only then does it run
 `dev --no-focus <path>`. The caller selects the space on its own screen unless `--no-focus` was
