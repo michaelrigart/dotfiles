@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Stop and PreToolUse (AskUserQuestion) hook: holds a line with an active mandate to its run
-# (spec 2026-12-01-autonomous-runs-design, "The stop-guard"). It reads the marker
-# .superpowers/mandate.json that `mandate start` writes at the checkout root and, only for the
-# session the marker names, blocks a Stop (decision: block) or denies AskUserQuestion with the
-# reason to act on. A Stop passes while background_tasks and session_crons are not both empty
-# arrays: the harness wakes the line by itself.
+# (spec 2026-12-01-autonomous-runs-design, "The stop-guard", decision 4). The marker lies in the
+# checkout's git directory (mandate.json); the hook reads the checkout's `.git` entry and the
+# marker and writes nothing. It reads the marker `mandate start` writes and, only for the session
+# the marker names, blocks a Stop (decision: block) or denies AskUserQuestion with the reason to
+# act on. A Stop passes while background_tasks and session_crons are not both empty arrays: the
+# harness wakes the line by itself.
 #
 # It NEVER writes, creates or deletes a file, and never runs git. It grants nothing and never
 # asks, and it is no safety control: it exits 0 and prints nothing on stdout on every error (no jq,
 # input or marker it cannot read, no checkout, another session), and one line on stderr for a
 # corrupt marker, so it fails open.
 # Bash 3.2 compatible. Runs outside the sandbox, so it only reads where a sandboxed command can
-# write (the marker, and `.git` entries to find the checkout root), runs only `jq` from
+# write (the marker, and the `.git` entry that names the git directory), runs only `jq` from
 # the pinned PATH, and writes nothing (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for
 # the suites only.
 PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
@@ -30,12 +31,25 @@ kind=$(field 'if .hook_event_name == "Stop" then "stop"
 dir=${CLAUDE_PROJECT_DIR:-}
 [ -n "$dir" ] || dir=$(field '.cwd | strings')
 case $dir in /*) ;; *) exit 0 ;; esac
-while [ ! -e "$dir/.git" ]; do
-  [ "$dir" != / ] || exit 0
-  dir=${dir%/*}
-  [ -n "$dir" ] || dir=/
+# BEGIN checkout rule
+gitdir=
+root=$dir
+while [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
+  root=${root%/*}
+  [ -n "$root" ] || root=/
 done
-marker=${dir%/}/.superpowers/mandate.json
+if [ -d "${root%/}/.git" ]; then
+  gitdir=${root%/}/.git
+elif [ -f "${root%/}/.git" ]; then
+  gitline=
+  IFS= read -r gitline 2>/dev/null <"${root%/}/.git"
+  case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
+  case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
+  [ -d "$gitdir" ] || gitdir=
+fi
+# END checkout rule
+[ -n "$gitdir" ] || exit 0
+marker=$gitdir/mandate.json
 [ -f "$marker" ] || exit 0
 
 VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))

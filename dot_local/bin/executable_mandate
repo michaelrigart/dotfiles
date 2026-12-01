@@ -2,10 +2,12 @@
 # mandate start <spec> | end pr <url> | end no-pr <reason...> | end blocked <reason...>
 #         | end paused | status
 #
-# Starts and ends an autonomous run's mandate: one marker, .superpowers/mandate.json at the
-# checkout root, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design).
-# `start` refuses a spec that is not committed, has no ## Mandate section or is not signed,
-# and binds the session by CLAUDE_CODE_SESSION_ID. `end` always works, a corrupt marker too.
+# Starts and ends an autonomous run's mandate: one marker, mandate.json in the checkout's git
+# directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, decision 4).
+# The checkout is found by the guard's own walk, not by git's discovery, and nothing is ever
+# written in the working tree. `start` refuses a spec that is not committed, has no ## Mandate
+# section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end` always works,
+# a corrupt marker too.
 set -uo pipefail
 
 usage() {
@@ -42,8 +44,28 @@ case $cmd in
 esac
 
 command -v jq >/dev/null 2>&1 || refuse "jq is not on PATH"
-root=$(g rev-parse --show-toplevel 2>/dev/null) || refuse "not inside a git repository"
-marker=$root/.superpowers/mandate.json
+for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
+unset GIT_CEILING_DIRECTORIES
+dir=$(pwd -P)
+# BEGIN checkout rule
+gitdir=
+root=$dir
+while [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
+  root=${root%/*}
+  [ -n "$root" ] || root=/
+done
+if [ -d "${root%/}/.git" ]; then
+  gitdir=${root%/}/.git
+elif [ -f "${root%/}/.git" ]; then
+  gitline=
+  IFS= read -r gitline 2>/dev/null <"${root%/}/.git"
+  case $gitline in "gitdir: "?*) gitdir=${gitline#gitdir: } ;; esac
+  case $gitdir in /*|"") ;; *) gitdir=${root%/}/$gitdir ;; esac
+  [ -d "$gitdir" ] || gitdir=
+fi
+# END checkout rule
+[ -n "$gitdir" ] || refuse "not in a git checkout"
+marker=$gitdir/mandate.json
 
 marker_state() {
   [ -e "$marker" ] || { echo none; return; }
@@ -54,28 +76,10 @@ marker_state() {
 
 write_marker() {
   local tmp
-  mkdir -p "$root/.superpowers" 2>/dev/null && [ ! -d "$marker" ] && tmp=$(mktemp "$root/.superpowers/mandate.json.XXXXXX" 2>/dev/null) \
+  [ ! -d "$marker" ] && tmp=$(mktemp "$gitdir/mandate.json.XXXXXX" 2>/dev/null) \
     || refuse "cannot write $marker"
   printf '%s\n' "$1" >"$tmp" 2>/dev/null && mv "$tmp" "$marker" 2>/dev/null \
     || { rm -f "$tmp"; refuse "cannot write $marker"; }
-}
-
-protect() {
-  local ex line='/.superpowers/mandate.json*'
-  ignored() {
-    git -C "$root" check-ignore -q -- .superpowers/mandate.json 2>/dev/null \
-      && git -C "$root" check-ignore -q -- .superpowers/mandate.json.tmp 2>/dev/null
-  }
-  ignored && return 0
-  ex=$(git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)
-  if [ -n "$ex" ]; then
-    case $ex in /*) ;; *) ex=$root/$ex ;; esac
-    mkdir -p "$(dirname -- "$ex")" 2>/dev/null
-    grep -qxF -- "$line" "$ex" 2>/dev/null || {
-      { [ -s "$ex" ] && [ -n "$(tail -c1 "$ex")" ] && printf '\n'; printf '%s\n' "$line"; } >>"$ex"
-    } 2>/dev/null
-  fi
-  ignored
 }
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -83,8 +87,8 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 case $cmd in
   start)
     case $2 in /*) abs=$2 ;; *) abs=$PWD/$2 ;; esac
-    dir=$(cd -P -- "$(dirname -- "$abs")" 2>/dev/null && pwd -P) || refuse "$2 is not committed"
-    full=$dir/$(basename -- "$abs")
+    sdir=$(cd -P -- "$(dirname -- "$abs")" 2>/dev/null && pwd -P) || refuse "$2 is not committed"
+    full=$sdir/$(basename -- "$abs")
     case $full in "$root"/*) rel=${full#"$root"/} ;; *) refuse "$2 is not committed" ;; esac
 
     entry=$(g ls-tree -z HEAD -- "$rel" 2>/dev/null | tr -d '\0')
@@ -111,10 +115,6 @@ case $cmd in
     json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
       '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
       || refuse "cannot write $marker"
-    protect || {
-      echo "mandate: git does not ignore .superpowers/mandate.json here and the exclusion cannot be added; no marker is written, the stop-guard holds nobody and this run relies on the rules" >&2
-      exit 1
-    }
     write_marker "$json"
     if [ -n "$sid" ]; then
       echo "mandate: active for $rel at $commit, holding session $sid"
@@ -133,13 +133,7 @@ case $cmd in
     json=$(printf '%s' "$current" | jq --arg ended "$(now)" --arg kind "$kind" --arg detail "$detail" \
       '.state = "ended" | .ended = $ended | .outcome = {kind: $kind, detail: $detail}') \
       || refuse "cannot write $marker"
-    if protect; then
-      write_marker "$json"
-    else
-      rm -f "$marker" 2>/dev/null
-      [ ! -e "$marker" ] || refuse "cannot write $marker"
-      echo "mandate: git does not ignore .superpowers/mandate.json here; the marker was removed instead of rewritten" >&2
-    fi
+    write_marker "$json"
     echo "mandate: ended $kind"
     ;;
   status)

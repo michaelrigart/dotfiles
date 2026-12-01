@@ -95,28 +95,27 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
 
 ## The stop-guard
 
-- **`mandate start <spec>`.** Run it as the run's first command: right after Michael's sign-off for
-  a root spec, after the delegated approval for a child, and in a session's first turn when it
-  takes up a later increment, a restart or a run another session began, after `/clear` too. It
-  refuses a spec that is not committed, has no `## Mandate` section or whose `**Sign-off:**` is
-  `pending`. It writes `.superpowers/mandate.json` and binds the session that ran it, by its
-  session id, so run it yourself, never in a subagent. If it reports that it has no session id,
-  or refuses because it cannot keep its marker out of git, the guard holds nobody and the rules
-  above bind as before: say so in the final report. A small change has no mandate and never runs
-  it.
+- **`mandate start <spec>`.** Run it from the line's checkout as the run's first command: once
+  Michael's sign-off is committed for a root spec, after the delegated approval for a child, and in
+  a session's first turn when it takes up a later increment, a restart or a run another session
+  began, after `/clear` too. It refuses a spec that is not committed, has no `## Mandate` section
+  or whose `**Sign-off:**` is `pending`. It writes its marker, `mandate.json`, in the checkout's
+  git directory and binds the session that ran it, by its session id, so run it yourself, never in
+  a subagent. If it reports that it has no session id, the guard holds nobody and the rules above
+  bind as before: say so in the final report. A small change has no mandate and never runs it.
 - **While it is active** a hook blocks the end of a turn and denies `AskUserQuestion`, each with the
   reason to act on: decide and record, park a stop, go on. A turn may end while background work or
   a scheduled wake-up is in flight, so start the background timer or the poll first when a turn
-  ends on a wait. A background process left running lets every turn end, so stop it when it is no
-  longer needed. The guard grants nothing and is no safety control: never delete the marker or
-  start a timer you do not need to get past it.
-- **`mandate end`.** End the mandate when the run ends (The end of a run), before the final report:
-  `mandate end pr <url>` with the PR open and its CI wait over, and for a stacked line only after
-  the retarget or when its watch expires; `mandate end no-pr <reason>` when the run ends without a
-  PR (a restart did not converge, Codex cannot review); `mandate end blocked <reason>` when
-  everything left is parked, a review owed on an open PR included; `mandate end paused` when
-  Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints
-  the state.
+  ends on a wait. A background process or a recurring wake-up left running lets every turn end, so
+  stop it when it is no longer needed. The guard grants nothing and is no safety control: never
+  delete the marker or start a timer you do not need to get past it.
+- **`mandate end`.** End the mandate, from the same checkout, when the run ends (The end of a run),
+  before the final report: `mandate end pr <url>` with the PR open and its CI wait over, and for a
+  stacked line only after the retarget or when its watch expires; `mandate end no-pr <reason>` when
+  the run ends without a PR (a restart did not converge, Codex cannot review); `mandate end blocked
+  <reason>` when everything left is parked, a review owed on an open PR included; `mandate end
+  paused` when Michael says to halt, and `mandate start` on the same spec resumes it. `mandate
+  status` prints the state.
 
 ## Child lines
 

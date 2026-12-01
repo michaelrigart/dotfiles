@@ -5,7 +5,11 @@
 #
 # Pins what the hook promises: it blocks or denies only the session the marker holds, only
 # while background work and wake-ups are both empty, passes on everything it cannot judge, and
-# never writes. Row B17 runs the real mandate command, so the marker is the one it writes.
+# never writes. The marker lies in the checkout's git directory, which the hook finds by reading
+# the checkout's .git entry (a directory, or a file with a gitdir: line); rows G1 to G4 pin that
+# rule, B26 pins that it is the mandate command's text for text, and row B17 runs the real
+# mandate command, in a real repository and a real linked worktree, so the marker is the one it
+# writes.
 #
 #   ./tests/mandate-stop-guard.test.sh   (sandboxed is fine)
 set -uo pipefail
@@ -51,6 +55,20 @@ fire_file() {
   FIRE_ENV=()
 }
 
+# fire_bounded <input>: fire, killed after 5 s (RC 124).
+fire_bounded() {
+  local pid i=0
+  printf '%s' "$1" >"$ROOT/in-bounded"
+  env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID -u PINNED_PATH \
+    ${FIRE_ENV[@]+"${FIRE_ENV[@]}"} "$HOOK_BASH" "$HOOK" <"$ROOT/in-bounded" >"$ROOT/out" 2>"$ROOT/err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124
+  else wait "$pid"; RC=$?; fi
+  OUT=$(cat "$ROOT/out"); ERR=$(cat "$ROOT/err")
+  FIRE_ENV=()
+}
+
 # stop|ask <cwd> [jq filter]: the two hook inputs, session s-line unless the filter changes it.
 stop() {
   jq -cn --arg cwd "$1" '{hook_event_name:"Stop",session_id:"s-line",cwd:$cwd,
@@ -63,16 +81,21 @@ ask() {
     | jq -c "${2:-.}"
 }
 
-# mkco <name>: a scratch checkout, echoed. put_marker <dir> <spec> <session>: an active marker.
-mkco() { [ -n "${1:-}" ] || die "mkco: empty name"; mkdir -p "$ROOT/$1/.git" "$ROOT/$1/.superpowers" && printf '%s' "$ROOT/$1"; }
-put_marker() {
+# mkco <name>: a scratch checkout whose .git is a directory, echoed. mkco_file <name> <content>: one
+# whose .git is a file holding the content. put_marker <checkout> <spec> <session>: an active
+# marker in the checkout's .git directory; put_marker_in <git directory> ... the same anywhere.
+mkco() { [ -n "${1:-}" ] || die "mkco: empty name"; mkdir -p "$ROOT/$1/.git" && printf '%s' "$ROOT/$1"; }
+mkco_file() { [ -n "${1:-}" ] || die "mkco_file: empty name"; mkdir -p "$ROOT/$1" && printf '%s' "$2" >"$ROOT/$1/.git" && printf '%s' "$ROOT/$1"; }
+put_marker_in() {
+  need_dir "$1" "put_marker_in"
   jq -n --arg spec "$2" --arg sid "$3" '{version:1,state:"active",spec:$spec,commit:"c0ffee",
-    started:"2026-12-01T09:00:00Z",session_id:$sid}' > "$1/.superpowers/mandate.json"
+    started:"2026-12-01T09:00:00Z",session_id:$sid}' > "$1/mandate.json"
 }
+put_marker() { put_marker_in "$1/.git" "$2" "$3"; }
 put_ended() {
   jq -n --arg kind "$2" --arg detail "$3" '{version:1,state:"ended",spec:"docs/s.md",commit:"c0ffee",
     started:"2026-12-01T09:00:00Z",session_id:"s-line",ended:"2026-12-01T10:00:00Z",
-    outcome:{kind:$kind,detail:$detail}}' > "$1/.superpowers/mandate.json"
+    outcome:{kind:$kind,detail:$detail}}' > "$1/.git/mandate.json"
 }
 
 R_for() {
@@ -163,7 +186,7 @@ fire "$(ask "$C" '.tool_name = "Read"')"; passes "B11 PreToolUse of Read passes"
 fire "$(stop "$C" '.hook_event_name = "SessionStart"')"; passes "B11 SessionStart passes"
 fire "$(stop "$C" 'del(.hook_event_name)')"; passes "B11 no event name passes"
 
-C=$(mkco b12); M="$C/.superpowers/mandate.json"
+C=$(mkco b12); M="$C/.git/mandate.json"
 BASE='{"version":1,"state":"active","spec":"s","commit":"c","started":"t","session_id":"s-line"}'
 corrupt_row() { # <label> <marker content>
   printf '%s' "$2" > "$M"
@@ -239,13 +262,37 @@ fire "$(sid_in $B)"; blocked "B17 restarted as B: B blocked" "$LSPEC"
 ( cd "$REPO" && env -u CLAUDE_CODE_SESSION_ID "$BASH" "$MANDATE" start "$LSPEC" >/dev/null 2>&1 )
 fire "$(sid_in $A)"; passes "B17 started with no session id: A passes"
 fire "$(sid_in $B)"; passes "B17 started with no session id: B passes"
+
+REPO2="$ROOT/real2"; WT2="$ROOT/real2-wt"; mkdir -p "$REPO2"
+G2() { git -C "$REPO2" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
+G2 init -q
+mkdir -p "$REPO2/docs"; printf '# x\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n' > "$REPO2/docs/s.md"
+G2 add -A && G2 commit -qm spec
+if G2 worktree add -q "$WT2" -b wt1 >/dev/null 2>&1; then
+  mandate_in() { local d=$1; shift; need_dir "$d" "mandate_in"; ( cd "$d" && "$BASH" "$MANDATE" "$@" >/dev/null 2>&1 ); }
+  sid_at() { stop "$1" ".session_id = \"$2\""; }
+  CLAUDE_CODE_SESSION_ID=$A mandate_in "$WT2" start docs/s.md
+  fire "$(sid_at "$WT2" $A)"; blocked "B17 a real linked worktree, started there: the session in the worktree is blocked" docs/s.md
+  mkdir -p "$WT2/docs/sub"
+  fire "$(sid_at "$WT2/docs/sub" $A)"; blocked "B17 the same from a subdirectory of the worktree" docs/s.md
+  fire "$(sid_at "$REPO2" $A)"; passes "B17 the same session with cwd in the main checkout passes"
+  fire "$(sid_at "$WT2" $B)"; passes "B17 another session in the worktree passes"
+  CLAUDE_CODE_SESSION_ID=$B mandate_in "$REPO2" start docs/s.md
+  fire "$(sid_at "$REPO2" $B)"; blocked "B17 a start in the main checkout holds its own session" docs/s.md
+  fire "$(sid_at "$WT2" $A)"; blocked "B17 and the worktree's marker is still its own" docs/s.md
+else
+  _fail "B17 a real linked worktree" "git worktree add failed"
+fi
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 
 C=$(mkco b18); put_marker "$C" "$SPEC" s-line; mkdir -p "$C/app/lib"
 fire "$(stop "$C/app/lib")"; blocked "B18 a cwd below the checkout: blocked" "$SPEC"
 
-W="$C/.claude/worktrees/x"; mkdir -p "$W"; printf 'gitdir: /nonexistent/wt\n' > "$W/.git"
-fire "$(stop "$W")"; passes "B19 a cwd in a nested worktree with its own .git and no marker passes"
+W="$C/.claude/worktrees/x"; mkdir -p "$W" "$ROOT/b19-wtgit"; printf 'gitdir: %s\n' "$ROOT/b19-wtgit" > "$W/.git"
+fire "$(stop "$W")"; passes "B19 a cwd in a nested checkout with its own .git file and no marker passes"
+mkdir -p "$W/app"; fire "$(stop "$W/app")"; passes "B19 and from a subdirectory of the nested checkout"
+printf 'gitdir: /nonexistent/wt\n' > "$W/.git"
+fire "$(stop "$W")"; passes "B19 a nested .git file naming no directory passes, and does not fall through to the outer marker"
 
 FIRE_ENV=(CLAUDE_PROJECT_DIR="$C"); fire "$(stop /elsewhere)"
 blocked "B20 CLAUDE_PROJECT_DIR the checkout, cwd elsewhere: blocked" "$SPEC"
@@ -253,20 +300,23 @@ OTHER=$(mkco b20other)
 FIRE_ENV=(CLAUDE_PROJECT_DIR="$OTHER"); fire "$(stop "$C")"
 passes "B20 CLAUDE_PROJECT_DIR wins over cwd"
 
-snapshot() { find "$1" | LC_ALL=C sort; cat "$1/.superpowers/mandate.json" 2>/dev/null; }
+snapshot() { # <checkout> [git directory]: the file lists of both and the marker's bytes
+  local gd=${2:-$1/.git}
+  find "$1" | LC_ALL=C sort; find "$gd" | LC_ALL=C sort; cat "$gd/mandate.json" 2>/dev/null
+}
 C=$(mkco b21); put_marker "$C" "$SPEC" s-line
 before=$(snapshot "$C"); fire "$(stop "$C")"; fire "$(ask "$C")"; after=$(snapshot "$C")
 is "B21 Stop and AskUserQuestion on an active marker write nothing" "$after" "$before"
-printf 'not json' > "$C/.superpowers/mandate.json"
+printf 'not json' > "$C/.git/mandate.json"
 before=$(snapshot "$C"); fire "$(stop "$C")"; after=$(snapshot "$C")
 is "B21 a corrupt marker is left as it is" "$after" "$before"
-C2="$ROOT/b21link"; mkdir -p "$C2/.git" "$ROOT/b21other"
-ln -s "$ROOT/b21other" "$C2/.superpowers"; put_marker "$C2" "$SPEC" s-line
-before=$(snapshot "$C2"; snapshot "$ROOT/b21other")
-fire "$(stop "$C2")"; blocked "B21 with .superpowers a symbolic link the marker is read through it" "$SPEC"
-fire "$(ask "$C2")"
-after=$(snapshot "$C2"; snapshot "$ROOT/b21other")
-is "B21 and neither directory changes" "$after" "$before"
+mkdir -p "$ROOT/b21other"; put_marker_in "$ROOT/b21other" "$SPEC" s-line
+C2=$(mkco_file b21link "gitdir: $ROOT/b21other")
+before=$(snapshot "$C2" "$ROOT/b21other")
+fire "$(stop "$C2")"; blocked "B21 with .git a file naming another directory the marker is read there" "$SPEC"
+fire "$(ask "$C2")"; denied "B21 and AskUserQuestion is denied there" "$SPEC"
+after=$(snapshot "$C2" "$ROOT/b21other")
+is "B21 and neither directory's files nor the marker's bytes change" "$after" "$before"
 
 code=$(grep -v '^[[:space:]]*#' "$HOOK")
 if printf '%s\n' "$code" | grep -Eq '(^|[;&|(`[:space:]])git[[:space:]]'; then _fail "B22 the hook runs no git command" "$(printf '%s\n' "$code" | grep -En '(^|[;&|(`[:space:]])git[[:space:]]')"
@@ -280,10 +330,10 @@ if [ -n "$v_hook" ] && [ "$v_hook" = "$v_mandate" ]; then _pass "B23 the valid-m
 else _fail "B23 the valid-marker predicate is the mandate command's, text for text" "hook: $v_hook"; fi
 
 C=$(mkco b24)
-printf '{"version":1,"state":"act\000ive","spec":"s","commit":"c","started":"t","session_id":"s-line"}\n' >"$C/.superpowers/mandate.json"
+printf '{"version":1,"state":"act\000ive","spec":"s","commit":"c","started":"t","session_id":"s-line"}\n' >"$C/.git/mandate.json"
 for ev in stop ask; do
   fire "$($ev "$C")"
-  if [ -z "$OUT" ] && [ "$RC" = 0 ] && [ "$ERR" = "mandate-stop-guard: corrupt marker $C/.superpowers/mandate.json; not holding" ]; then
+  if [ -z "$OUT" ] && [ "$RC" = 0 ] && [ "$ERR" = "mandate-stop-guard: corrupt marker $C/.git/mandate.json; not holding" ]; then
     _pass "B24 a NUL byte inside the marker's state passes with the corrupt line ($ev)"
   else _fail "B24 a NUL byte inside the marker's state passes with the corrupt line ($ev)" "rc=$RC out=$OUT err=$ERR"; fi
 done
@@ -293,6 +343,63 @@ fire_file "$ROOT/nul-stop.json"; passes "B25 a NUL byte inside the hook input's 
 printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","session_id":"s-li\000ne","cwd":"%s"}' "$C" >"$ROOT/nul-ask.json"
 fire_file "$ROOT/nul-ask.json"; passes "B25 a NUL byte inside the hook input's session_id passes (AskUserQuestion)"
 fire "$(stop "$C")"; blocked "B25 control: the same input without the NUL byte is blocked" "$SPEC"
+
+rule_of() { awk '/^# BEGIN checkout rule$/ { p = 1; next } /^# END checkout rule$/ { p = 0 } p { print }' "$1"; }
+r_hook=$(rule_of "$HOOK"); r_mandate=$(rule_of "$MANDATE")
+if [ -n "$r_hook" ] && [ "$r_hook" = "$r_mandate" ] \
+   && [ "$(grep -c '^# BEGIN checkout rule$' "$HOOK")" = 1 ] && [ "$(grep -c '^# END checkout rule$' "$HOOK")" = 1 ] \
+   && [ "$(grep -c '^# BEGIN checkout rule$' "$MANDATE")" = 1 ] && [ "$(grep -c '^# END checkout rule$' "$MANDATE")" = 1 ]; then
+  _pass "B26 the lines that find the checkout and its git directory are the mandate command's, line for line"
+else _fail "B26 the lines that find the checkout and its git directory are the mandate command's, line for line" "hook: $r_hook"; fi
+
+echo "== the .git entry"
+GD1="$ROOT/g1-gd"; mkdir -p "$GD1"; put_marker_in "$GD1" "$SPEC" s-line
+C=$(mkco_file g1 "gitdir: $GD1")
+fire "$(stop "$C")"; blocked "G1  a .git file with an absolute gitdir line: Stop blocked" "$SPEC"
+fire "$(ask "$C")"; denied "G1  AskUserQuestion denied" "$SPEC"
+mkdir -p "$C/x/y"; fire "$(stop "$C/x/y")"; blocked "G1  from a subdirectory" "$SPEC"
+
+GD2="$ROOT/g2-rel.git"; mkdir -p "$GD2"; put_marker_in "$GD2" "$SPEC" s-line
+C=$(mkco_file g2 "gitdir: ../g2-rel.git")
+fire "$(stop "$C")"; blocked "G2  a relative gitdir line is taken against the checkout root: Stop blocked" "$SPEC"
+fire "$(ask "$C")"; denied "G2  AskUserQuestion denied" "$SPEC"
+C=$(mkco_file g2b "gitdir: gd"); mkdir -p "$C/gd"; put_marker_in "$C/gd" "$SPEC" s-line
+fire "$(stop "$C")"; blocked "G2  a relative gitdir line inside the checkout" "$SPEC"
+
+GD3="$ROOT/g3-decoy"; mkdir -p "$GD3"; put_marker_in "$GD3" "$SPEC" s-line
+: >"$ROOT/g3-afile"
+n=0
+while IFS= read -r content; do
+  n=$((n + 1))
+  case $n in
+    1) body="" ;;
+    2) body=$(printf 'garbage\ngitdir: %s\n' "$GD3") ;;
+    3) body="gitdir: $ROOT/g3-nonexistent" ;;
+    4) body="gitdir: " ;;
+    5) body="gitdir: $ROOT/g3-afile" ;;
+    6) body="gitdir:$GD3" ;;
+    7) body="gitdir: g3-nonexistent" ;;
+  esac
+  C=$(mkco_file "g3-$n" "$body")
+  fire "$(stop "$C")"; passes "G3  a .git file that is $content passes (Stop)"
+  fire "$(ask "$C")"; passes "G3  a .git file that is $content passes (AskUserQuestion)"
+done <<'EOF'
+empty
+a garbage first line with a gitdir line second
+a gitdir line naming no directory
+a gitdir line with no path
+a gitdir line naming a regular file
+a gitdir line with no space after the colon
+a relative gitdir line naming no directory
+EOF
+
+C=$(mkco g4outer); put_marker "$C" "$SPEC" s-line
+mkdir -p "$C/inner"; mkfifo "$C/inner/.git"
+fire_bounded "$(stop "$C/inner")"
+if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then _pass "G4  a .git that is a FIFO passes within 5 s, silent, and does not fall through to the outer marker"
+else _fail "G4  a .git that is a FIFO passes within 5 s, silent, and does not fall through to the outer marker" "rc=$RC out=$OUT err=$ERR"; fi
+fire_bounded "$(ask "$C/inner")"
+if [ "$RC" = 0 ] && [ -z "$OUT" ]; then _pass "G4  the same for AskUserQuestion"; else _fail "G4  the same for AskUserQuestion" "rc=$RC out=$OUT"; fi
 
 echo
 echo "passed: $pass  failed: $fail"

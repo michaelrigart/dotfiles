@@ -8,7 +8,9 @@
 
 **Tech Stack:** bash, jq, git (in `mandate` only), the chezmoi `modify_` settings script, bash suites under `tests/`.
 
-**Status:** Executed 2026-12-01 on `feat/autonomous-runs-stop-guard`; do not run it again. Added during execution, after review: `mandate` reports a failed marker write instead of success; it writes run data only where git ignores it: it adds the marker to the repository's local exclude file (`info/exclude`) first, and where that fails `start` refuses and `end` removes the marker; it refuses a marker path that is a directory; the guard decides on one snapshot of the marker, parsed by `jq` from the file; the skill names when a stacked line ends its mandate.
+**Status:** Executed 2026-12-01 on `feat/autonomous-runs-stop-guard`; do not run it again. Added during execution, after review: `mandate` reports a failed marker write instead of success; the marker lies in the checkout's git directory, not in `.superpowers/` (spec decision 4), and `mandate` finds the checkout by the guard's own walk; it refuses a marker path that is a directory; the guard decides on one snapshot of the marker, parsed by `jq` from the file; the skill names when a stacked line ends its mandate.
+
+The sections below describe the plan as it was approved; where they name `.superpowers/mandate.json`, the spec's decision 4 and the code are what holds.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-autonomous-runs-design.md` (signed 2026-12-01; merged with PR #65). This plan implements its section "The stop-guard" as amended by entry 3 of "Decisions made without you" (the guard only reads the marker, and `mandate start` binds the session by its id; no token), its Increments row 2, and the increment-2 rows of "Where each change lands", Safety and Testing. Read those before any task.
 
