@@ -21,6 +21,7 @@ HOOK_BASH=/opt/homebrew/bin/bash
 [ -x "$HOOK_BASH" ] || { echo "no $HOOK_BASH" >&2; exit 2; }
 [ -f "$MANDATE" ] || { echo "missing script under test: $MANDATE" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "missing jq" >&2; exit 2; }
+command -v git >/dev/null 2>&1 || { echo "missing git" >&2; exit 2; }
 pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
@@ -30,7 +31,15 @@ die() { echo "mandate-stop-guard.test.sh: $1" >&2; exit 2; }
 need_dir() { { [ -n "${1:-}" ] && [ -d "$1" ]; } || die "$2: empty or missing directory"; }
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mandateguard.XXXXXX") || die "mktemp -d failed"
 need_dir "$ROOT" "scratch root"
-trap 'rm -rf "$ROOT"' EXIT
+ROOT=$(cd -P "$ROOT" && pwd -P) || die "cannot resolve the scratch root"
+need_dir "$ROOT" "scratch root"
+trap 'chmod -R u+w "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
+unset $(git rev-parse --local-env-vars) GIT_CEILING_DIRECTORIES
+d=$ROOT
+while [ "$d" != / ]; do
+  [ ! -e "$d/.git" ] || die "the scratch root lies inside a checkout: $d"
+  d=$(dirname "$d")
+done
 
 FIRE_ENV=()
 OUT=""; ERR=""; RC=0
@@ -122,6 +131,7 @@ denied() { # <label> <spec>
 SPEC=docs/superpowers/specs/2026-12-01-x-design.md
 
 C=$(mkco b1); fire "$(stop "$C")"; passes "B1  Stop with no marker passes"
+is "B1  and is silent on stderr" "$ERR" ""
 
 C=$(mkco b2); put_marker "$C" "$SPEC" s-line
 fire "$(stop "$C")"; blocked "B2  Stop on an active marker, the marker's session: blocked with the reason" "$SPEC"
@@ -243,11 +253,11 @@ pad() { printf '%*s' "$1" '' | tr ' ' x; }
 REPO="$ROOT/real"; mkdir -p "$REPO"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 G() { need_dir "$REPO" "G"; git -C "$REPO" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
-G init -q
+G init -q || die "git init failed in $REPO"
 LSPEC="d \"q\" $(pad 105)/$(pad 105)/$(pad 105).md"
 mkdir -p "$REPO/$(dirname "$LSPEC")"
 printf '# x\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n' > "$REPO/$LSPEC"
-G add -A && G commit -qm spec
+G add -A && G commit -qm spec || die "the fixture commit failed in $REPO"
 A=11111111-1111-4111-8111-111111111111; B=22222222-2222-4222-8222-222222222222
 [ "${#LSPEC}" -ge 320 ] && _pass "B17 the spec path is ${#LSPEC} characters" || _fail "B17 the spec path is long" "${#LSPEC}"
 mandate() { need_dir "$REPO" "mandate"; ( cd "$REPO" && "$BASH" "$MANDATE" "$@" >/dev/null 2>&1 ); }
@@ -265,9 +275,9 @@ fire "$(sid_in $B)"; passes "B17 started with no session id: B passes"
 
 REPO2="$ROOT/real2"; WT2="$ROOT/real2-wt"; mkdir -p "$REPO2"
 G2() { git -C "$REPO2" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
-G2 init -q
+G2 init -q || die "git init failed in $REPO2"
 mkdir -p "$REPO2/docs"; printf '# x\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n' > "$REPO2/docs/s.md"
-G2 add -A && G2 commit -qm spec
+G2 add -A && G2 commit -qm spec || die "the fixture commit failed in $REPO2"
 if G2 worktree add -q "$WT2" -b wt1 >/dev/null 2>&1; then
   mandate_in() { local d=$1; shift; need_dir "$d" "mandate_in"; ( cd "$d" && "$BASH" "$MANDATE" "$@" >/dev/null 2>&1 ); }
   sid_at() { stop "$1" ".session_id = \"$2\""; }
@@ -283,6 +293,19 @@ if G2 worktree add -q "$WT2" -b wt1 >/dev/null 2>&1; then
 else
   _fail "B17 a real linked worktree" "git worktree add failed"
 fi
+
+REPO3="$ROOT/real3"; mkdir -p "$REPO3/docs/sub"
+G3() { git -C "$REPO3" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.com "$@"; }
+G3 init -q || die "git init failed in $REPO3"
+printf '# x\n\n**Sign-off:** Michael, 2026-12-01\n\n## Mandate\n' > "$REPO3/docs/sub/s.md"
+G3 add -A && G3 commit -qm spec || die "the fixture commit failed in $REPO3"
+LINK="$ROOT/link-into-real3"; ln -s "$REPO3/docs/sub" "$LINK"
+( cd "$LINK" && CLAUDE_CODE_SESSION_ID=$A "$BASH" "$MANDATE" start s.md >/dev/null 2>&1 )
+fire "$(stop "$LINK" ".session_id = \"$A\"")"
+blocked "B17 a symbolic link outside the checkout to a subdirectory of it, as cwd: blocked" docs/sub/s.md
+FIRE_ENV=(CLAUDE_PROJECT_DIR="$LINK"); fire "$(stop /elsewhere ".session_id = \"$A\"")"
+blocked "B17 the same through CLAUDE_PROJECT_DIR" docs/sub/s.md
+fire "$(ask "$LINK" ".session_id = \"$A\"")"; denied "B17 AskUserQuestion through the link too" docs/sub/s.md
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 
 C=$(mkco b18); put_marker "$C" "$SPEC" s-line; mkdir -p "$C/app/lib"
@@ -290,9 +313,12 @@ fire "$(stop "$C/app/lib")"; blocked "B18 a cwd below the checkout: blocked" "$S
 
 W="$C/.claude/worktrees/x"; mkdir -p "$W" "$ROOT/b19-wtgit"; printf 'gitdir: %s\n' "$ROOT/b19-wtgit" > "$W/.git"
 fire "$(stop "$W")"; passes "B19 a cwd in a nested checkout with its own .git file and no marker passes"
+is "B19 and is silent on stderr" "$ERR" ""
 mkdir -p "$W/app"; fire "$(stop "$W/app")"; passes "B19 and from a subdirectory of the nested checkout"
+is "B19 and is silent on stderr (subdirectory)" "$ERR" ""
 printf 'gitdir: /nonexistent/wt\n' > "$W/.git"
 fire "$(stop "$W")"; passes "B19 a nested .git file naming no directory passes, and does not fall through to the outer marker"
+is "B19 and is silent on stderr (no directory)" "$ERR" ""
 
 FIRE_ENV=(CLAUDE_PROJECT_DIR="$C"); fire "$(stop /elsewhere)"
 blocked "B20 CLAUDE_PROJECT_DIR the checkout, cwd elsewhere: blocked" "$SPEC"
@@ -400,6 +426,13 @@ if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then _pass "G4  a .git that 
 else _fail "G4  a .git that is a FIFO passes within 5 s, silent, and does not fall through to the outer marker" "rc=$RC out=$OUT err=$ERR"; fi
 fire_bounded "$(ask "$C/inner")"
 if [ "$RC" = 0 ] && [ -z "$OUT" ]; then _pass "G4  the same for AskUserQuestion"; else _fail "G4  the same for AskUserQuestion" "rc=$RC out=$OUT"; fi
+
+C=$(mkco b27); mkfifo "$C/.git/mandate.json"
+for ev in stop ask; do
+  fire_bounded "$($ev "$C")"
+  if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then _pass "B27 a FIFO at the marker path passes within 5 s, silent ($ev)"
+  else _fail "B27 a FIFO at the marker path passes within 5 s, silent ($ev)" "rc=$RC out=$OUT err=$ERR"; fi
+done
 
 echo
 echo "passed: $pass  failed: $fail"

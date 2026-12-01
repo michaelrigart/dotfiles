@@ -560,6 +560,8 @@ with it the interview.
   passes; a session whose transcript holds the token is bound, and one without it passes even
   when it reaches the hook first; `AskUserQuestion` is denied while active and
   passes otherwise; a corrupt marker passes and says so on stderr.
+  The binding rows follow entries 3 and 4 under "Decisions made without you": the session id in
+  the marker, and the marker in the git directory.
 - `tests/claude-settings.test.sh` and `tests/hook-path.test.sh`: the two entries render and
   point at a deployed script.
 - `tests/xreview-ledger.test.sh`: `decide` answers "unavailable" only for the latest full-range

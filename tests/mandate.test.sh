@@ -7,7 +7,9 @@
 # a session bound from anything but a well-formed CLAUDE_CODE_SESSION_ID; an `end` that a corrupt
 # marker can refuse; a path or reason with quotes that reaches the marker as invalid JSON; a
 # marker that reaches the working tree or the index; a checkout found through git's own discovery
-# (GIT_DIR, GIT_WORK_TREE, GIT_CEILING_DIRECTORIES) instead of the stop-guard's walk.
+# (an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE) instead of the stop-guard's walk; a git
+# directory inside the working tree; a walk that finds a directory git does not accept as a
+# checkout; a dangling link at the marker path.
 #
 #   ./tests/mandate.test.sh   (sandboxed is fine)
 set -uo pipefail
@@ -32,6 +34,7 @@ ROOT=$(cd -P "$ROOT" && pwd -P) || die "cannot resolve the scratch root"
 need_dir "$ROOT" "scratch root"
 trap 'chmod -R u+w "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset $(git rev-parse --local-env-vars) GIT_CEILING_DIRECTORIES
 d=$ROOT
 while [ "$d" != / ]; do
   [ ! -e "$d/.git" ] || die "the scratch root lies inside a checkout: $d"
@@ -463,6 +466,50 @@ MENV=(GIT_CEILING_DIRECTORIES="$R"); M "$R/sub" start ../docs/s.md
 is "M32 start from a subdirectory: exit 0" "$RC" 0
 MENV=(GIT_CEILING_DIRECTORIES="$R"); M "$R/sub" status
 is "M32 status from a subdirectory" "$OUT" "active docs/s.md since $(field .started)"
+
+barerepo
+good_spec | commit_spec docs/s.md
+M "$R" start docs/s.md
+rm -f "$(MK)"; ln -s "$ROOT/does-not-exist" "$(MK)"
+M "$R" status
+is "M36 a dangling link at the marker path, status: exit 1" "$RC" 1
+is "M36 status says corrupt" "$OUT" "corrupt $(MK)"
+M "$R" end paused
+is "M36 end: exit 0" "$RC" 0
+[ -f "$(MK)" ] && [ ! -L "$(MK)" ] && _pass "M36 the marker is now a regular file" || _fail "M36 the marker is now a regular file" "not a regular file"
+is "M36 and a valid ended marker" "$(jq -c '[.state, .outcome.kind]' "$(MK)" 2>/dev/null)" '["ended","paused"]'
+rm -f "$(MK)"; ln -s "$ROOT/does-not-exist" "$(MK)"
+M "$R" start docs/s.md
+is "M36 start over a dangling link: exit 0" "$RC" 0
+is "M36 start: the marker is active" "$(field .state)" active
+
+R=$(mktemp -d "$ROOT/r.XXXXXX") || die "mktemp -d failed"
+need_dir "$R" "git directory in the working tree"
+R=$(cd -P "$R" && pwd -P) || die "cannot resolve $R"
+git init -q --separate-git-dir "$R/metadata" "$R" && gitc commit -q --allow-empty -m init || die "git init --separate-git-dir failed"
+good_spec | commit_spec docs/s.md
+printf 'gitdir: metadata\n' >"$R/.git"
+[ -d "$R/metadata" ] && [ "$(git -C "$R" rev-parse --absolute-git-dir)" = "$R/metadata" ] || die "the fixture's git directory is not $R/metadata"
+for c in "start docs/s.md" "end paused" "status"; do
+  M "$R" $c
+  is "M37 a git directory in the working tree [$c]: exit 1" "$RC" 1
+  is "M37 [$c]: the refusal" "$ERR" "mandate: the git directory lies in the working tree ($R/metadata)"
+  is "M37 [$c]: no stdout" "$OUT" ""
+done
+is "M37 no mandate.json anywhere under the checkout" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
+
+barerepo
+good_spec | commit_spec docs/s.md
+mkdir -p "$R/nest/docs"
+printf '# T\n\n**Sign-off:** pending\n\n## Mandate\n' >"$R/nest/docs/s.md"
+gitc add -- nest/docs/s.md && gitc commit -q -m nest
+mkdir "$R/nest/.git"
+M "$R/nest" start docs/s.md
+is "M38 an empty .git directory inside another repository, start: exit 1" "$RC" 1
+is "M38 the refusal" "$ERR" "mandate: not in a git checkout"
+is "M38 no marker anywhere" "$(find "$R" -name 'mandate.json*' | tr '\n' ' ')" ""
+M "$R/nest" status
+is "M38 status: exit 1" "$RC" 1
 
 bad_checkout() { # <label> <.git content>: a directory whose .git file holds the content, byte for byte
   local d c

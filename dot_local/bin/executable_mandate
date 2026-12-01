@@ -6,8 +6,8 @@
 # directory, which the stop-guard hook reads (spec 2026-12-01-autonomous-runs-design, decision 4).
 # The checkout is found by the guard's own walk, not by git's discovery, and nothing is ever
 # written in the working tree. `start` refuses a spec that is not committed, has no ## Mandate
-# section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end` always works,
-# a corrupt marker too.
+# section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end` works whenever
+# the git directory can be written, and it repairs a corrupt marker.
 set -uo pipefail
 
 usage() {
@@ -15,7 +15,6 @@ usage() {
   exit 2
 }
 refuse() { printf 'mandate: %s\n' "$1" >&2; exit 1; }
-root=.
 g() { git -C "$root" -c core.fsmonitor=false --literal-pathspecs "$@"; }
 
 VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
@@ -45,16 +44,17 @@ esac
 
 command -v jq >/dev/null 2>&1 || refuse "jq is not on PATH"
 for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
-unset GIT_CEILING_DIRECTORIES
-dir=$(pwd -P)
+dir=$PWD
 # BEGIN checkout rule
 gitdir=
-root=$dir
-while [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
+root=$(cd -P -- "$dir" 2>/dev/null && pwd -P)
+while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
   root=${root%/*}
   [ -n "$root" ] || root=/
 done
-if [ -d "${root%/}/.git" ]; then
+if [ -z "$root" ]; then
+  :
+elif [ -d "${root%/}/.git" ]; then
   gitdir=${root%/}/.git
 elif [ -f "${root%/}/.git" ]; then
   gitline=
@@ -65,10 +65,17 @@ elif [ -f "${root%/}/.git" ]; then
 fi
 # END checkout rule
 [ -n "$gitdir" ] || refuse "not in a git checkout"
+pgit=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P) || refuse "not in a git checkout"
+ggit=$(g rev-parse --absolute-git-dir 2>/dev/null) && ggit=$(cd -P -- "$ggit" 2>/dev/null && pwd -P) \
+  && [ "$ggit" = "$pgit" ] || refuse "not in a git checkout"
+case $pgit in
+  "${root%/}/.git") ;;
+  "${root%/}"/*) refuse "the git directory lies in the working tree ($pgit)" ;;
+esac
 marker=$gitdir/mandate.json
 
 marker_state() {
-  [ -e "$marker" ] || { echo none; return; }
+  [ -e "$marker" ] || [ -L "$marker" ] || { echo none; return; }
   [ -f "$marker" ] || { echo corrupt; return; }
   jq -es "length == 1 and (.[0] | $VALID)" "$marker" >/dev/null 2>&1 || { echo corrupt; return; }
   jq -r .state "$marker"

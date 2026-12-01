@@ -8,7 +8,7 @@
 
 **Tech Stack:** bash, jq, git (in `mandate` only), the chezmoi `modify_` settings script, bash suites under `tests/`.
 
-**Status:** Executed 2026-12-01 on `feat/autonomous-runs-stop-guard`; do not run it again. Added during execution, after review: `mandate` reports a failed marker write instead of success; the marker lies in the checkout's git directory, not in `.superpowers/` (spec decision 4), and `mandate` finds the checkout by the guard's own walk; it refuses a marker path that is a directory; the guard decides on one snapshot of the marker, parsed by `jq` from the file; the skill names when a stacked line ends its mandate.
+**Status:** Implemented (executed 2026-12-01 on `feat/autonomous-runs-stop-guard`; do not run it again). Added during execution, after review: `mandate` reports a failed marker write instead of success; the marker lies in the checkout's git directory, not in `.superpowers/` (spec decision 4), and `mandate` finds the checkout by the guard's own walk; it refuses a marker path that is a directory; the guard decides on one snapshot of the marker, parsed by `jq` from the file; the skill names when a stacked line ends its mandate, tells the line to run `mandate` from its checkout and once the sign-off is committed, and says that a background process or recurring wake-up left running lets every turn end.
 
 The sections below describe the plan as it was approved; where they name `.superpowers/mandate.json`, the spec's decision 4 and the code are what holds.
 

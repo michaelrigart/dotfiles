@@ -33,12 +33,14 @@ dir=${CLAUDE_PROJECT_DIR:-}
 case $dir in /*) ;; *) exit 0 ;; esac
 # BEGIN checkout rule
 gitdir=
-root=$dir
-while [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
+root=$(cd -P -- "$dir" 2>/dev/null && pwd -P)
+while [ -n "$root" ] && [ ! -e "${root%/}/.git" ] && [ "$root" != / ]; do
   root=${root%/*}
   [ -n "$root" ] || root=/
 done
-if [ -d "${root%/}/.git" ]; then
+if [ -z "$root" ]; then
+  :
+elif [ -d "${root%/}/.git" ]; then
   gitdir=${root%/}/.git
 elif [ -f "${root%/}/.git" ]; then
   gitline=
