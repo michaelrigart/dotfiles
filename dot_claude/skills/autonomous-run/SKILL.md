@@ -93,6 +93,27 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   a pre-authorised action was confirmed in the signed mandate, so it is performed, not parked. Guard
   bypasses stay Michael's, asked for in that conversation.
 
+## The stop-guard
+
+- **`mandate start <spec>`.** Run it as the run's first command: right after Michael's sign-off for
+  a root spec, after the delegated approval for a child, and in a session's first turn when it
+  takes up a later increment, a restart or a run another session began, after `/clear` too. It
+  refuses a spec that is not committed, has no `## Mandate` section or whose `**Sign-off:**` is
+  `pending`. It writes `.superpowers/mandate.json` and binds the session that ran it, by its
+  session id, so run it yourself, never in a subagent. If it reports that it has no session id,
+  the guard holds nobody and the rules above bind as before: say so in the final report. A small
+  change has no mandate and never runs it.
+- **While it is active** a hook blocks the end of a turn and denies `AskUserQuestion`, each with the
+  reason to act on: decide and record, park a stop, go on. A turn may end while background work or
+  a scheduled wake-up is in flight, so start the background timer or the poll first when a turn
+  ends on a wait. The guard grants nothing and is no safety control: never delete the marker or
+  start a timer you do not need to get past it.
+- **`mandate end`.** End the run before the final report: `mandate end pr <url>` once the PR is
+  open and its CI wait is over; `mandate end no-pr <reason>` when a restart did not converge or
+  Codex cannot review; `mandate end blocked <reason>` when everything left is parked; `mandate end
+  paused` when Michael says to halt, and `mandate start` on the same spec resumes it. `mandate
+  status` prints the state.
+
 ## Child lines
 
 Open and brief the line as the `wt-line` skill says. A line may open a child with a spec of its own
@@ -155,4 +176,4 @@ lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the 
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
 the run ends when that CI has finished or its hour is up. An offer (a second-brain note, a
 follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
-`wt-line`.
+`wt-line`. End the mandate first (The stop-guard).
