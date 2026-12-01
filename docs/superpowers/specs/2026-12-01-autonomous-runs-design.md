@@ -758,21 +758,29 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      is what git and `wt` write, and for everything else only two properties are promised.
      (b) Keep fixing each state as it is found. (c) Restart the increment from the spec in a
      fresh line; the same review would meet the same unstated boundary.
-   - *Taken.* (a). **Supported:** a checkout whose `.git` is a directory, a linked worktree
-     (a one-line gitfile naming a directory that holds `HEAD`), and a separate git directory
-     outside the checkout; a spec that is a regular committed file; paths without control
-     characters. **For every other state** (damaged, stale, hand-made or planted metadata;
-     unusual names; a repository git itself cannot read), two properties and no more: the
-     guard holds at most the session named by a valid active marker in a directory that
-     holds `HEAD`, and otherwise passes; and `mandate` writes nothing except its marker in
-     such a directory, after its checks have passed. A state that keeps both is an accepted
-     limit, whatever else it does: `mandate` may refuse there, the guard may hold nobody, and
-     `mandate start` may wait as long as git itself waits. **Not defended against:** a
-     process that can already write the checkout's git directory. It can forge a marker and
-     hold the session it names, which Safety already accepts ("a forged marker gains an agent
-     no permission, no bypass and no sign-off"), and Esc, the harness's release and `mandate
-     end` remain. This is the "it is not a safety control" of "The stop-guard", made
-     checkable.
+   - *Taken.* (a), in four parts.
+     **A supported checkout** is defined by what is on disk now, whoever wrote it: its `.git`
+     entry is a directory that holds `HEAD`, or a regular file that is exactly one `gitdir:`
+     line naming a directory that holds `HEAD` and lies outside the working tree (a linked
+     worktree, a separate git directory); and neither its physical path nor its git
+     directory's holds a control character. There, everything "The stop-guard" and entries 3
+     and 4 promise holds in full.
+     **What holds in every state,** supported or not: the guard only reads, never writes and
+     runs no git; it blocks or denies only for the session named by a valid active marker in
+     a directory that holds `HEAD`, and passes whenever it cannot judge; `mandate` writes
+     nothing but its marker, in such a directory; and `mandate start` keeps every refusal the
+     spec signs for its input (a spec that is not committed, has no `## Mandate` section or
+     is not signed), so no marker is written for such a spec anywhere.
+     **In any other checkout** (a `.git` entry or git directory of another shape, stale or
+     damaged; a path with a control character; a repository git itself cannot read) nothing
+     more is promised: `mandate` may refuse, the guard may hold nobody, and `mandate start`
+     may wait as long as git itself waits. A state that keeps the properties of the previous
+     paragraph is an accepted limit.
+     **Not defended against:** a process that can already write the checkout's git
+     directory. It can forge a marker and hold the session it names, which Safety already
+     accepts ("a forged marker gains an agent no permission, no bypass and no sign-off"), and
+     Esc, the harness's release and `mandate end` remain. This is the "it is not a safety
+     control" of "The stop-guard", made checkable.
    - *To reverse.* This entry changes no code. To ask for more, name the state and the
      property it must keep; it is then a finding like any other.
 
