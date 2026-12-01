@@ -127,8 +127,9 @@ parent's goal.
 
 - **CI.** After a push or once the PR is open, start and poll your own branch's CI yourself
   (`gh pr checks`, `glab ci status`) on a background timer until it is green or has failed, for at
-  most an hour. Start a pipeline by hand only when it does not deploy. Fix a failure in the run,
-  with a fresh pre-merge review. Never hand Michael a "watch the pipeline" step.
+  most an hour. Starting a pipeline that deploys is a stop like any other (Stops): run it only as
+  a pre-authorised action, otherwise park it. Fix a failure in the run, with a fresh pre-merge
+  review. Never hand Michael a "watch the pipeline" step.
 - **A loop that does not converge.** `global.md` holds the trigger. Restart once yourself in a fresh
   line from the spec (from the brief for a small change), with what the failed branch taught in the
   restart's brief. If the restart does not converge either, the run ends without a PR: push the
