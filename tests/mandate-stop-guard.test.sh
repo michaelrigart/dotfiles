@@ -6,7 +6,7 @@
 # Pins what the hook promises: it blocks or denies only the session the marker holds, only
 # while background work and wake-ups are both empty, passes on everything it cannot judge, and
 # never writes. The marker lies in the checkout's git directory, which the hook finds by reading
-# the checkout's .git entry (a directory, or a file with a gitdir: line); rows G1 to G4 pin that
+# the checkout's .git entry (a directory, or a file with a gitdir: line); the G rows pin that
 # rule, B26 pins that it is the mandate command's text for text, and row B17 runs the real
 # mandate command, in a real repository and a real linked worktree, so the marker is the one it
 # writes.

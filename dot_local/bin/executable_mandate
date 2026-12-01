@@ -113,10 +113,12 @@ case $cmd in
     case $full in "$root"/*) rel=${full#"$root"/} ;; *) refuse "$2 is not committed" ;; esac
 
     entry=$(g ls-tree -z HEAD -- "$rel" 2>/dev/null | tr -d '\0')
-    [ -n "$entry" ] && g diff --quiet -- "$rel" && g diff --cached --quiet -- "$rel" \
+    [ -n "$entry" ] && g diff --quiet -- "$rel" 2>/dev/null && g diff --cached --quiet -- "$rel" 2>/dev/null \
       || refuse "$rel is not committed"
     case ${entry%% *} in 100644|100755) ;; *) refuse "$rel is not a regular file" ;; esac
 
+    nul=$(g show "HEAD:$rel" 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || refuse "$rel is not a text file"
+    [ "${nul//[[:space:]]/}" = 0 ] || refuse "$rel is not a text file"
     blob=$(g show "HEAD:$rel" 2>/dev/null)
     blob=$(sed $'s/\r$//' <<<"$blob")
     grep -Fqx -- '## Mandate' <<<"$blob" || refuse "$rel has no ## Mandate section"
@@ -133,7 +135,8 @@ case $cmd in
     sid=${CLAUDE_CODE_SESSION_ID:-}
     idre='^[0-9a-fA-F-]{8,64}$'
     [[ $sid =~ $idre ]] || sid=""
-    commit=$(g log -1 --format=%H -- "$rel") && [[ $commit =~ ^[0-9a-f]{40}$ ]] || refuse "$rel is not committed"
+    cidre='^([0-9a-f]{40}|[0-9a-f]{64})$'
+    commit=$(g log -1 --format=%H -- "$rel") && [[ $commit =~ $cidre ]] || refuse "$rel is not committed"
     json=$(jq -n --arg spec "$rel" --arg commit "$commit" --arg started "$(now)" --arg sid "$sid" \
       '{version: 1, state: "active", spec: $spec, commit: $commit, started: $started, session_id: $sid}') \
       || refuse "cannot write $marker"

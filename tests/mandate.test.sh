@@ -365,13 +365,13 @@ barerepo
 good_spec | commit_spec docs/s.md
 REALGIT=$(command -v git)
 mkdir -p "$ROOT/gitwrap"
-printf '#!/bin/sh\nfor a; do\n  if [ "$a" = log ]; then\n    case ${WRAP_LOG:-fail} in empty) exit 0 ;; garbage) echo not-a-commit-id; exit 0 ;; *) exit 1 ;; esac\n  fi\ndone\nexec "%s" "$@"\n' "$REALGIT" >"$ROOT/gitwrap/git"
+printf '#!/bin/sh\nfor a; do\n  if [ "$a" = log ]; then\n    case ${WRAP_LOG:-fail} in empty) exit 0 ;; garbage) echo not-a-commit-id; exit 0 ;; long) echo %s; exit 0 ;; *) exit 1 ;; esac\n  fi\ndone\nexec "%s" "$@"\n' "$(printf 'a%.0s' $(seq 1 41))" "$REALGIT" >"$ROOT/gitwrap/git"
 chmod 755 "$ROOT/gitwrap/git"
 MENV=(PATH="$ROOT/gitwrap:$PATH"); M "$R" start docs/s.md
 is "M46 a failed lookup of the spec's commit: exit 1" "$RC" 1
 has "M46 it is refused as not committed" "$ERR" "docs/s.md is not committed"
 nomarker "M46 no marker"
-for w in empty garbage; do
+for w in empty garbage long; do
   MENV=(PATH="$ROOT/gitwrap:$PATH" WRAP_LOG=$w); M "$R" start docs/s.md
   is "M46 a commit lookup that exits 0 and prints [$w]: exit 1" "$RC" 1
   has "M46 [$w]: refused as not committed" "$ERR" "docs/s.md is not committed"
@@ -411,6 +411,33 @@ is "M48 an active marker whose spec is docs/s.md plus a newline: start docs/s.md
 has "M48 it is refused as another mandate" "$ERR" "a mandate is active for docs/s.md"
 has "M48 end it first" "$ERR" "end it first"
 is "M48 the marker is unchanged" "$(cat "$(MK)")" "$snap"
+
+echo "== a committed spec that is not text, and a SHA-256 repository"
+barerepo
+printf '# T\n\n**Sign-off:** Michael, 2026-12-01\n\n## Man\000date\n\nbody\n' | commit_spec docs/n.md
+is "M49 the committed blob holds one NUL byte" "$(git -C "$R" show HEAD:docs/n.md | LC_ALL=C tr -cd '\000' | wc -c | tr -d ' ')" 1
+M "$R" start docs/n.md
+is "M49 a spec with a NUL inside its ## Mandate heading: exit 1" "$RC" 1
+is "M49 it is refused as not a text file" "$ERR" "mandate: docs/n.md is not a text file"
+nomarker "M49 no marker"
+barerepo
+good_spec | commit_spec docs/g.md
+M "$R" start docs/g.md
+is "M49 control: the good spec without the NUL starts" "$RC" 0
+
+R=$(mktemp -d "$ROOT/r.XXXXXX") || die "mktemp -d failed"
+need_dir "$R" "sha256 repository"
+R=$(cd -P "$R" && pwd -P) || die "cannot resolve $R"
+if git init -q --object-format=sha256 "$R" >/dev/null 2>&1; then
+  gitc commit -q --allow-empty -m init
+  good_spec | commit_spec docs/s.md
+  M "$R" start docs/s.md
+  is "M50 a SHA-256 repository, a good committed spec: exit 0" "$RC" 0
+  matches "M50 the marker's commit is a 64-character id" "$(field .commit)" '^[0-9a-f]{64}$'
+  is "M50 and it is the spec's commit" "$(field .commit)" "$(git -C "$R" log -1 --format=%H -- docs/s.md)"
+else
+  echo "  SKIP: M50 this git cannot create a SHA-256 repository"
+fi
 
 echo "== a failed write"
 write_failed() {
