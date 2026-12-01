@@ -53,6 +53,10 @@ So the `Stop` hook ships; no fallback of the spec's "Measured in the plan" is ta
 
 An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"` and `"outcome":{"kind":"pr|no-pr|blocked|paused","detail":"<url or reason, empty for paused>"}`. `spec` is relative to the checkout root; `commit` is the last commit that touched the spec (`git log -1 --format=%H -- <spec>`). `session_id` is `$CLAUDE_CODE_SESSION_ID` when that matches `^[0-9a-fA-F-]{8,64}$`, else `""`: a marker that holds nobody.
 
+**A valid marker**, the one definition both scripts use (one `jq` predicate, the same text in each): a JSON object with `version` equal to 1; `state` `active` or `ended`; `spec`, `commit`, `started` and `session_id` strings; and, when `state` is `ended`, `ended` a string and `outcome` an object whose `kind` is one of the four and whose `detail` is a string. Anything else is corrupt. There is no other rule on `spec`: what `mandate start` writes, the guard accepts.
+
+**No lock.** `mandate` replaces the marker atomically and does not serialize two commands: a checkout runs one line (`AGENTS.md`: every branch is a `wt` checkout with its own session), and the worst outcome of two overlapping starts is that the first is no longer held, which the spec's Safety section accepts. Recorded under Rulings in the PR.
+
 ## Review Focus
 
 1. A line that is rightly waiting must be let go: any non-empty `background_tasks` or `session_crons` passes, whatever the entries hold (an unknown `type` too). Task 2, rows B4-B6.
@@ -77,7 +81,7 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
   - `mandate start <spec-path>`: the checkout root is `git rev-parse --show-toplevel` of the current directory (not a repository: refused). Refuses, in this order: the spec is not tracked or differs from `HEAD` (`… is not committed`); it has no line that is exactly `## Mandate` (`… has no ## Mandate section`); it has no line starting `**Sign-off:**` (`… has no **Sign-off:** line`); the text after that marker on its first such line, trimmed, is empty or starts with `pending` in any case (`… is not signed`); a marker with `state` `active` names another spec (`a mandate is active for <spec>; end it first`). Otherwise it writes the marker atomically (a temporary file in `.superpowers/`, then `mv`), replacing an ended, a corrupt, or an active same-spec marker, and prints one line on stdout: `mandate: active for <spec> at <commit>, holding session <session_id>`. With no usable `CLAUDE_CODE_SESSION_ID` the marker is written all the same, exit 0, the stdout line ends `, holding no session`, and stderr says `mandate: no session id (CLAUDE_CODE_SESSION_ID); the stop-guard holds nobody and this run relies on the rules`.
   - `mandate end pr <url>` (the url starts `http://` or `https://`), `mandate end no-pr <reason…>`, `mandate end blocked <reason…>` (a reason is the remaining words joined by one space, not empty), `mandate end paused` (no further word). An active marker becomes an ended one; prints `mandate: ended <kind>`. A marker already ended: prints `mandate: already ended`, changes nothing, exit 0. A corrupt marker is replaced by an ended one with empty `spec`, `commit`, `started` and `session_id`, exit 0. No marker: `mandate: no mandate here`, exit 1.
   - `mandate status`: `none`, or `active <spec> since <started>`, or `ended <kind> <detail> at <ended>`; a corrupt marker prints `corrupt <path>` and exits 1.
-  - A marker is corrupt when it is not one JSON object whose `state` is `active` or `ended` and whose `spec` and `session_id` are strings.
+  - Corrupt is as defined under The marker.
 
 - [ ] **Step 1: Write `tests/mandate.test.sh`.** Each case builds a scratch git repository under `mktemp -d` (`GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`, `-c commit.gpgsign=false`), runs `bash "$SRC/dot_local/bin/executable_mandate"` inside it and asserts on exit status, stdout, stderr and the marker read with `jq`. A good spec is a file with a `**Sign-off:** Michael, 2026-12-01` line and a `## Mandate` line, committed. Rows:
 
@@ -97,7 +101,7 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
 | M11 | `end no-pr the restart did not converge`, `end blocked all left is parked`, `end paused` (each on a fresh active marker) | exit 0, `outcome.kind` and `outcome.detail` as given, `paused` has detail `""` |
 | M12 | `end pr` with no url, `end pr ftp://x`, `end no-pr` with no reason, `end paused extra`, `end`, `end bogus x`, no arguments, `start` with no path, `start a b` | exit 2 each, marker unchanged |
 | M13 | `end paused` with no marker; `end paused` twice | exit 1 `no mandate here`; second exit 0 `already ended`, first outcome kept |
-| M14 | `end blocked x` on a marker holding `not json`, and on `{"state":"active"}` | exit 0, the marker is now a valid ended one with that outcome |
+| M14 | `end blocked x` on a marker holding `not json`; on `{"state":"active"}`; on an otherwise valid active marker with `version` 2; on `{"version":1,"state":"ended","spec":"s","commit":"c","started":"t","session_id":""}` (ended, no outcome); `status` on each of those first | `status` prints `corrupt <path>`, exit 1; `end` exit 0, and the marker is then a valid ended one with that outcome, never `already ended` |
 | M15 | `status` with none, active, ended, corrupt; `start` after an ended and after a corrupt marker | the lines above; `start` exit 0 |
 | M16 | a spec at `docs/a "quoted" dir/it's spec.md`, ended with the reason `a "b" \ c's` | the marker parses, `spec` and `outcome.detail` equal the inputs byte for byte |
 | M17 | `start` outside any git repository | exit 1, no file written |
@@ -131,13 +135,13 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
   1. Empty input, input that is not a JSON object, or no `jq`: pass.
   2. The event is neither `Stop` nor `PreToolUse` with `tool_name` `AskUserQuestion`: pass.
   3. Find the checkout: start at `$CLAUDE_PROJECT_DIR` when it is set, else the input's `cwd`; not an absolute path: pass. Walk up to the first directory that has a `.git` entry (file or directory); none before `/`: pass. The marker is `<that directory>/.superpowers/mandate.json`; not a file: pass.
-  4. The marker is corrupt (Task 1's definition, plus: `spec` longer than 300 characters or holding a control character): pass, and print `mandate-stop-guard: corrupt marker <path>; not holding` on stderr.
+  4. The marker is corrupt (as defined under The marker): pass, and print `mandate-stop-guard: corrupt marker <path>; not holding` on stderr.
   5. `state` is not `active`: pass.
-  6. The event is `Stop` and `background_tasks` or `session_crons` is a non-empty array: pass.
+  6. The event is `Stop` and it is not the case that `background_tasks` and `session_crons` are both present as empty arrays: pass. (A non-empty one is work in flight; a missing one or one of another type cannot be judged.)
   7. The marker's `session_id` is empty, or the input's `session_id` is not a string equal to it: pass.
   8. Block or deny.
 
-- [ ] **Step 1: Write `tests/mandate-stop-guard.test.sh`.** A helper builds a scratch checkout (a directory with an empty `.git/` and `.superpowers/mandate.json` written with `jq -n`, `session_id` `s-line`); `fire <event json>` pipes the input to `PINNED_PATH="$PATH" bash "$HOOK"` and captures stdout, stderr and status. `stop` and `ask` build the two inputs with `jq -cn` (`session_id` `s-line` unless the row says otherwise, `cwd`, `transcript_path`, `stop_hook_active:false`, `background_tasks:[]`, `session_crons:[]`; `tool_name`, `tool_input`). Rows:
+- [ ] **Step 1: Write `tests/mandate-stop-guard.test.sh`.** A helper builds a scratch checkout (a directory with an empty `.git/` and `.superpowers/mandate.json` written with `jq -n`, `session_id` `s-line`); `fire <event json>` pipes the input to `env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID PINNED_PATH="$PATH" bash "$HOOK"` (the suite runs inside Claude sessions that export both; only B20 sets the first) and captures stdout, stderr and status. `stop` and `ask` build the two inputs with `jq -cn` (`session_id` `s-line` unless the row says otherwise, `cwd`, `transcript_path`, `stop_hook_active:false`, `background_tasks:[]`, `session_crons:[]`; `tool_name`, `tool_input`). Rows:
 
 | Row | Case | Expect |
 |---|---|---|
@@ -147,18 +151,19 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
 | B4 | as B2 with `background_tasks` `[{"id":"b1","type":"shell","status":"running","command":"sleep 100"}]` | pass |
 | B5 | as B2 with a subagent entry, and with `[{"type":"something-new"}]` | pass both |
 | B6 | as B2 with `session_crons` `[{"id":"c1","schedule":"9 9 1 12 *","recurring":false,"prompt":"p"}]` | pass |
+| B6a | as B2 with `background_tasks` an object, a string, `null`, and absent; the same four for `session_crons` | pass each |
 | B7 | active marker, input `session_id` `s-other` (a second session, a fork); an input with no `session_id`; one whose `session_id` is a number | pass each, for `Stop` and for `AskUserQuestion` |
 | B8 | `s-other` fired first, then `s-line`, then `s-other` again | pass, block, pass: no order binds the wrong one |
 | B8a | a marker with `session_id` `""`, input `session_id` `""`, and input `s-line` | pass both: a marker without an id holds nobody |
 | B9 | marker ended (each outcome kind) | pass, for both events |
 | B10 | `PreToolUse` `AskUserQuestion`, active, the marker's session | `hookSpecificOutput.permissionDecision` `deny`, `hookEventName` `PreToolUse`, the reason equals R; no `decision` key; `background_tasks` plays no part (a non-empty one still denies) |
 | B11 | `PreToolUse` with `tool_name` `Bash`, and an event `SessionStart`, both active and bound | pass |
-| B12 | marker `not json`; `[]`; state `running`; `session_id` a number; no `session_id` key; `spec` a number; `spec` of 301 characters; `spec` holding a newline | pass each, stderr holds `corrupt marker` and the marker's path |
+| B12 | marker `not json`; `[]`; state `running`; `session_id` a number; no `session_id` key; `spec` a number; `version` 2; no `version`; no `commit` | pass each, stderr holds `corrupt marker` and the marker's path |
 | B13 | input `not json`, empty input, input `[]` | pass, exit 0, empty stderr |
 | B14 | `PINNED_PATH` naming a directory of links to the system tools without `jq`, active and the marker's session | pass |
 | B15 | `transcript_path` missing from the input, and naming no file, active and the marker's session | block: the guard does not read the transcript |
 | B16 | `cwd` relative, `cwd` missing, a `cwd` with no `.git` above it | pass |
-| B17 | a real repository: `CLAUDE_CODE_SESSION_ID=<uuid A> mandate start` on a good spec | an input with session A blocks; then `mandate end paused`: pass; then `mandate start` as session B: A passes, B blocks; then `mandate start` with the variable unset: A and B pass |
+| B17 | a real repository: `CLAUDE_CODE_SESSION_ID=<uuid A> mandate start` on a good spec whose root-relative path is 320 characters long and holds a space and a quote | an input with session A blocks; then `mandate end paused`: pass; then `mandate start` as session B: A passes, B blocks; then `mandate start` with the variable unset: A and B pass |
 | B18 | `cwd` a subdirectory of the checkout | block |
 | B19 | `cwd` inside `<checkout>/.claude/worktrees/x`, which has its own `.git` file and no marker | pass |
 | B20 | `CLAUDE_PROJECT_DIR` the checkout, `cwd` elsewhere | block |
@@ -168,7 +173,7 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
 - [ ] **Step 2: Run it.** Expected: exit 2, `missing script under test`.
 - [ ] **Step 3: Write the hook** to the interface: a header comment in the style of `executable_prompt-audit.sh` (what it does, that it never writes, fails open, runs outside the sandbox), then the PATH pin, then `set -uo pipefail`. Read input fields with `jq -r`, build both outputs with `jq -cn --arg`. Aim for about 70 lines.
 - [ ] **Step 4: Run** `./tests/mandate-stop-guard.test.sh`, `./tests/hook-path.test.sh`, `./tests/missing-subject.test.sh`. Expected: `failed: 0` in each (the hook-path suite pins the PATH line of every `.sh` under `dot_claude/hooks`).
-- [ ] **Step 5: Revert checks.** Drop decision step 6 (B4-B6 fail); drop step 7 (B7, B8 fail); let an empty `session_id` match an empty one (B8a fails); restore all three.
+- [ ] **Step 5: Revert checks.** Make step 6 pass only on a non-empty array (B6a fails) and drop it (B4-B6 fail); drop step 7 (B7, B8 fail); let an empty `session_id` match an empty one (B8a fails); restore all four.
 - [ ] **Step 6: Preview the deploy.** `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs-stop-guard managed --include=files | grep -E 'mandate'` prints `.claude/hooks/mandate-stop-guard.sh` and `.local/bin/mandate`. Remove the `.chezmoiignore` line, see the first disappear, restore it.
 - [ ] **Step 7: Commit** `Add the mandate stop-guard hook`
 
@@ -182,12 +187,13 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
 - Modify: `dot_claude/modify_private_settings.json` (the `"hooks"` object, lines 338-460)
 - Modify: `tests/claude-settings.test.sh` (the guard block near lines 916-943, and a new block beside "R.")
 
-- [ ] **Step 1: Change the tests first.** In `tests/claude-settings.test.sh`: the row `'.hooks.PreToolUse | length' 5 "no PreToolUse entry beyond the five guards"` becomes 6 with the label `no PreToolUse entry beyond the five guards and the mandate stop-guard`. Add, with `CMD='/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh'`: `hook_matchers PreToolUse "$CMD"` equals `AskUserQuestion`; `.hooks.Stop | length` is 1; exactly one `Stop` entry without a `matcher` whose hook has that command and `timeout` 10; neither entry's hook has an `onFailure` key; and a live file that already holds a foreign `Stop` hook loses it (owned keys are replaced wholesale: `emit '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}'`, then the same count of 1).
+- [ ] **Step 1: Change the tests first.** In `tests/claude-settings.test.sh`: the row `'.hooks.PreToolUse | length' 5 "no PreToolUse entry beyond the five guards"` becomes 6 with the label `no PreToolUse entry beyond the five guards and the mandate stop-guard`. Add, with `CMD='/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh'`: `hook_matchers PreToolUse "$CMD"` equals `AskUserQuestion`; `.hooks.Stop | length` is 1; exactly one `Stop` entry without a `matcher` whose hook has that command and `timeout` 10; neither entry's hook has an `onFailure` key; and a live file that already holds a foreign `Stop` hook loses it (owned keys are replaced wholesale): after `emit '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}'`, `[.hooks.Stop[].hooks[].command]` equals exactly `[$CMD]`.
 - [ ] **Step 2: Run** `./tests/claude-settings.test.sh`; expected: the new rows FAIL, nothing else.
 - [ ] **Step 3: Add the entries.** A sixth `PreToolUse` entry `{ "matcher": "AskUserQuestion", "hooks": [ { "type": "command", "command": "/opt/homebrew/bin/bash $HOME/.claude/hooks/mandate-stop-guard.sh", "timeout": 10 } ] }` and a new key `"Stop": [ { "hooks": [ <the same hook object> ] } ]`, with a jq comment above each in the file's style saying: spec 2026-12-01-autonomous-runs, the stop-guard; it holds a line with an active mandate to its run; it denies or passes and never asks; it is not a safety control, so it fails open; tests in `tests/mandate-stop-guard.test.sh`. Extend the "Fifth entry" comment block with a "Sixth entry" sentence. No apostrophe.
 - [ ] **Step 4: Run** `./tests/claude-settings.test.sh` and `./tests/hook-path.test.sh`; expected `failed: 0` in each, and hook-path's "all N configured hook and statusline commands were exercised" counts two more than before.
-- [ ] **Step 5: Preview.** `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs-stop-guard cat ~/.claude/settings.json | jq 'del(.env.GH_TOKEN, .env.GITLAB_TOKEN) | .hooks | {Stop, ask: [.PreToolUse[] | select(.matcher == "AskUserQuestion")]}'` shows both entries. Never print the file whole.
-- [ ] **Step 6: Commit** `Wire the mandate stop-guard into the settings`
+- [ ] **Step 5: Revert check.** Add the `Stop` key only when the live file has none (`.hooks.Stop // […]`): the foreign-fixture row fails; restore.
+- [ ] **Step 6: Preview.** `command chezmoi --source /Users/michael/.local/share/chezmoi-feat-autonomous-runs-stop-guard cat ~/.claude/settings.json | jq 'del(.env.GH_TOKEN, .env.GITLAB_TOKEN) | .hooks | {Stop, ask: [.PreToolUse[] | select(.matcher == "AskUserQuestion")]}'` shows both entries. Never print the file whole.
+- [ ] **Step 7: Commit** `Wire the mandate stop-guard into the settings`
 
 ---
 
@@ -244,5 +250,5 @@ An ended run keeps those fields and has `"state":"ended"`, `"ended":"<UTC time>"
 
 - `./tests/run.sh --changed` from this checkout; quote its totals and its `needs: heavy` lines.
 - `change-facts origin/main...feat/autonomous-runs-stop-guard`: the code figure against the estimate (220; half again is 330). Over it: split as the mandate's decision 4 says, and record it.
-- Run it once as its user will, in a scratch repository under `$TMPDIR`: `mandate start`, the guard fed a `Stop` input with that session's id and with another, `mandate end paused`, the guard again.
+- Run it once as its user will, with both scripts named by absolute path in this checkout (`SRC=/Users/michael/.local/share/chezmoi-feat-autonomous-runs-stop-guard`; nothing is deployed yet, and a deployed copy would be an older one): in a scratch repository under `$TMPDIR`, `CLAUDE_CODE_SESSION_ID=<a uuid> bash "$SRC/dot_local/bin/executable_mandate" start <spec>`; `bash "$SRC/dot_claude/hooks/executable_mandate-stop-guard.sh"` fed a `Stop` input with that `session_id` and with another (`CLAUDE_PROJECT_DIR` unset, `cwd` the scratch repository); `… mandate end paused`; the guard again.
 - The PR is declared to `merge-state` with `--boundary` (it adds hooks) and a `--check` for spec decision 3; `Check by hand` names the one look this plan could not measure: after apply, in an interactive session in a scratch checkout, run `mandate start`, ask the session to call `AskUserQuestion` and see it denied and act on the reason (that also shows the interactive session id binds), then `mandate end paused`.
