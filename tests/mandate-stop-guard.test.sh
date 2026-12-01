@@ -13,6 +13,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$SRC/dot_claude/hooks/executable_mandate-stop-guard.sh"
 MANDATE="$SRC/dot_local/bin/executable_mandate"
 [ -f "$HOOK" ] || { echo "missing script under test: $HOOK" >&2; exit 2; }
+HOOK_BASH=/opt/homebrew/bin/bash
+[ -x "$HOOK_BASH" ] || { echo "no $HOOK_BASH" >&2; exit 2; }
 [ -f "$MANDATE" ] || { echo "missing script under test: $MANDATE" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "missing jq" >&2; exit 2; }
 pass=0; fail=0
@@ -27,11 +29,12 @@ trap 'rm -rf "$ROOT"' EXIT
 FIRE_ENV=()
 OUT=""; ERR=""; RC=0
 # fire <input>: the hook's stdout, stderr and status in OUT, ERR and RC. The suite runs inside
-# Claude sessions that export both variables, so they are unset first; FIRE_ENV holds a row's
-# own assignments, applied after the defaults.
+# Claude sessions that export both variables, so they are unset first, and PINNED_PATH too, so
+# the script's own pin applies as in production; FIRE_ENV holds a row's own assignments, applied
+# after the defaults.
 fire() {
-  printf '%s' "$1" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID PINNED_PATH="$PATH" \
-    ${FIRE_ENV[@]+"${FIRE_ENV[@]}"} "$BASH" "$HOOK" >"$ROOT/out" 2>"$ROOT/err"
+  printf '%s' "$1" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_CODE_SESSION_ID -u PINNED_PATH \
+    ${FIRE_ENV[@]+"${FIRE_ENV[@]}"} "$HOOK_BASH" "$HOOK" >"$ROOT/out" 2>"$ROOT/err"
   RC=$?
   OUT=$(cat "$ROOT/out"); ERR=$(cat "$ROOT/err")
   FIRE_ENV=()
@@ -74,17 +77,17 @@ blocked() { # <label> <spec>
 }
 denied() { # <label> <spec>
   local got
-  got=$(printf '%s' "$OUT" | jq -er 'select(keys == ["hookSpecificOutput"]
-      and .hookSpecificOutput.hookEventName == "PreToolUse"
-      and .hookSpecificOutput.permissionDecision == "deny")
-    | .hookSpecificOutput.permissionDecisionReason' 2>/dev/null)
+  got=$(printf '%s' "$OUT" | jq -es 'if length == 1 and (.[0] | keys) == ["hookSpecificOutput"]
+      and (.[0].hookSpecificOutput | keys) == ["hookEventName", "permissionDecision", "permissionDecisionReason"]
+      and .[0].hookSpecificOutput.hookEventName == "PreToolUse"
+      and .[0].hookSpecificOutput.permissionDecision == "deny"
+    then .[0].hookSpecificOutput.permissionDecisionReason else "NOT A DENY" end' 2>/dev/null | jq -r . 2>/dev/null)
   if [ "$RC" = 0 ] && [ "$got" = "$(R_for "$2")" ]; then _pass "$1"; else _fail "$1" "rc=$RC out=$OUT"; fi
 }
 
 SPEC=docs/superpowers/specs/2026-12-01-x-design.md
 
 C=$(mkco b1); fire "$(stop "$C")"; passes "B1  Stop with no marker passes"
-rm -f "$C/.superpowers/mandate.json"
 
 C=$(mkco b2); put_marker "$C" "$SPEC" s-line
 fire "$(stop "$C")"; blocked "B2  Stop on an active marker, the marker's session: blocked with the reason" "$SPEC"
@@ -167,14 +170,20 @@ for filt in '.state = "running"' '.session_id = 7' 'del(.session_id)' '.spec = 7
 done
 printf '%s' 'not json' > "$M"
 fire "$(ask "$C")"
-if [ -z "$OUT" ] && [[ $ERR == *"corrupt marker"* ]]; then _pass "B12 a corrupt marker passes AskUserQuestion too"
-else _fail "B12 a corrupt marker passes AskUserQuestion too" "out=$OUT err=$ERR"; fi
+if [ -z "$OUT" ] && [ "$RC" = 0 ] && [[ $ERR == *"corrupt marker"* ]]; then _pass "B12 a corrupt marker passes AskUserQuestion too"
+else _fail "B12 a corrupt marker passes AskUserQuestion too" "rc=$RC out=$OUT err=$ERR"; fi
 
 C=$(mkco b13); put_marker "$C" "$SPEC" s-line
 for inp in 'not json' '' '[]' '"x"' '{}'; do
   fire "$inp"
   if [ -z "$OUT" ] && [ -z "$ERR" ] && [ "$RC" = 0 ]; then _pass "B13 input '$inp' passes, silent"
   else _fail "B13 input '$inp' passes, silent" "rc=$RC out=$OUT err=$ERR"; fi
+done
+
+for ev in stop ask; do
+  two="$($ev "$C")$($ev "$C")"
+  fire "$two"; passes "B13 two concatenated blocking $ev inputs pass"
+  FIRE_ENV=(CLAUDE_PROJECT_DIR="$C"); fire "$two"; passes "B13 the same through CLAUDE_PROJECT_DIR ($ev)"
 done
 
 NOJQ="$ROOT/nojq"; mkdir -p "$NOJQ"

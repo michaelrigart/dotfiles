@@ -41,21 +41,20 @@ VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
          and (.outcome | type == "object" and (.kind | IN("pr", "no-pr", "blocked", "paused"))
               and (.detail | type == "string"))
        else true end)'
-jq -es "length == 1 and (.[0] | $VALID)" "$marker" >/dev/null 2>&1 \
+snap=$(cat "$marker" 2>/dev/null) || exit 0
+printf '%s' "$snap" | jq -es "length == 1 and (.[0] | $VALID)" >/dev/null 2>&1 \
   || { echo "mandate-stop-guard: corrupt marker $marker; not holding" >&2; exit 0; }
-[ "$(jq -r .state "$marker" 2>/dev/null)" = active ] || exit 0
+printf '%s' "$snap" | jq -e '.state == "active"' >/dev/null 2>&1 || exit 0
 
 if [ "$kind" = stop ]; then
   printf '%s' "$payload" | jq -e '.background_tasks == [] and .session_crons == []' >/dev/null 2>&1 || exit 0
 fi
 
-printf '%s' "$payload" | jq -e --slurpfile m "$marker" \
-  '$m[0].session_id != "" and .session_id == $m[0].session_id' >/dev/null 2>&1 || exit 0
-
-out=$(jq -cn --slurpfile m "$marker" --arg kind "$kind" '
-  "A mandate is active (`\($m[0].spec)`). Do not end the turn on a question or a stop. Decide for the goal and record it under \"Decisions made without you\"; park a stop in the queue and go on. Waiting: start the background timer or poll first. The run is over: `mandate end pr <url> | no-pr <reason> | blocked <reason> | paused`." as $reason
+out=$(printf '%s' "$payload" | jq -c --argjson m "$snap" --arg kind "$kind" '
+  select($m.session_id != "" and .session_id == $m.session_id)
+  | "A mandate is active (`\($m.spec)`). Do not end the turn on a question or a stop. Decide for the goal and record it under \"Decisions made without you\"; park a stop in the queue and go on. Waiting: start the background timer or poll first. The run is over: `mandate end pr <url> | no-pr <reason> | blocked <reason> | paused`." as $reason
   | if $kind == "stop" then {decision: "block", reason: $reason}
     else {hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
                                permissionDecisionReason: $reason}} end' 2>/dev/null) || exit 0
-printf '%s\n' "$out"
+[ -z "$out" ] || printf '%s\n' "$out"
 exit 0
