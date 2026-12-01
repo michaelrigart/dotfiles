@@ -902,7 +902,8 @@ that point himself (entry 7, Accepted limits), and the line went on from there:
      - The marker is read from the command's `--title`. glab's `--draft` publishes the title
        as `Draft: [no Codex review] …`, and a draft cannot be merged on GitLab either.
        Nothing gates a later title edit, before this increment or after it. The marker makes
-       the missing review visible when the PR is created; what keeps the change from landing
+       the missing review visible when the PR is created, provided the line quotes the title
+       as the skills say (the next limit); what keeps the change from landing
        is that every merge by an agent is still denied.
      - The guard reads the command's words after the shell's quoting is gone. An unquoted
        title is a shell pattern, because of its brackets, and where a path matches it the
