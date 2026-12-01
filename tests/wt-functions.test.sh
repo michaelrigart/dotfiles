@@ -4905,7 +4905,7 @@ aa_write_fakes() {
 if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
   listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
   [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
-  printf '%s' "${MOCK_HC_MACHINES:-$listing}"
+  printf '%s' "${MOCK_HC_MACHINES-$listing}"
   exit "${MOCK_HC_LS_RC:-0}"
 fi
 if [ "${1:-}" = exec ]; then

@@ -218,7 +218,7 @@ the home machine's `~/Code`, which may sit elsewhere on disk, and first requires
 level for `<path>` to be `<path>` itself (so an enclosing repository is never opened), the primary
 checkout git resolves for it to be `~/Code/<key>` (the caller passes its project key as an
 argument; both comparisons take the resolved `~/Code` followed by the name as written, so a folder
-that is a link to another checkout is refused) and, for a linked checkout, its branch to be the one the caller's checkout is on (two branch names can flatten to the same folder name). It
+that is a link to another checkout is refused) and, for a linked checkout, its branch to be the one the caller's checkout is on, compared as full refs (two branch names can flatten to the same folder name, and a short name's spelling depends on each copy's other refs). It
 exits 1 otherwise, so the remote `dev` never falls through to its name matching and picker, and
 never opens another line under the same path; only then does it run
 `dev --no-focus <path>`. The caller selects the space on its own screen unless `--no-focus` was

@@ -73,6 +73,7 @@ case "$1" in
       otherbox/t12) echo '{"address":"otherbox/t12","status":{"app":"claude-code"}}' ;;
       otherbox/t13) echo '{"address":"otherbox/t13","status":{"app":"claude-code","state":"done"}}' ;;
       otherbox/t14) echo '{"error":{"kind":"x"},"status":{"app":"claude-code","state":"idle"}}' ;;
+      otherbox/t15) echo '{"address":"otherbox/t15","status":{"app":"some-tool","state":"idle"}}' ;;
       *) echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal \\\"${2#*/}\\\"\"}}"; exit 3 ;;
     esac ;;
   send) printf '%s' "$2" > "$STATE/sent-to"; printf '%s' "$3" > "$STATE/sent" ;;
@@ -161,6 +162,7 @@ refuses_with "an agent whose state is done" 1 "" otherbox/t13 brief msg
 refuses_with "an agent status without a state" 1 "" otherbox/t12 brief msg
 refuses_with "a recipient that is not listed" 1 "" otherbox/t9 brief msg
 refuses_with "an answer that carries an error and exits 0" 1 "" otherbox/t14 brief msg
+refuses_with "a terminal running another tool, at rest" 1 "" otherbox/t15 brief msg
 refuses_with "a recipient without a machine part" 0 "" t7 brief msg
 refuses_with "a recipient with an empty terminal" 0 "" otherbox/ brief msg
 refuses_with "a recipient with an empty machine" 0 "" /t7 brief msg

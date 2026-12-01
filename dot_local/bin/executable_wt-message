@@ -51,7 +51,7 @@ fi
 [[ $text =~ $text_form ]] || die "the notification holds a character outside letters, digits, spaces, / . and -: nothing sent"
 
 state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
-/usr/bin/jq -e '(.error | not) and (.status.app | type == "string" and length > 0) and (.status.state | . == "idle" or . == "working")' <<<$state >/dev/null 2>&1 \
-  || die "$recipient is not an agent terminal at rest or at work: nothing sent"
+/usr/bin/jq -e '(.error | not) and (.status.app == "claude-code") and (.status.state | . == "idle" or . == "working")' <<<$state >/dev/null 2>&1 \
+  || die "$recipient is not a Claude Code terminal at rest or at work: nothing sent"
 
 hc send $recipient $text >/dev/null || die "could not send to $recipient"

@@ -1513,7 +1513,7 @@ cat > "$LHOME/.local/bin/hc" <<'S'
 if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
   listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
   [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
-  printf '%s' "${MOCK_HC_MACHINES:-$listing}"
+  printf '%s' "${MOCK_HC_MACHINES-$listing}"
   exit "${MOCK_HC_LS_RC:-0}"
 fi
 if [ "${1:-}" = exec ]; then
@@ -1626,10 +1626,16 @@ git -C "$LR1" worktree add -q -b feature-b "$LHOME/Code/Org/repo-feature-b" 2>/d
 git -C "$RR1" worktree add -q -b feature-b "$RH/Code/Org/repo-feature-b" 2>/dev/null
 run_l Org/repo-feature-b
 rc_is 0 "L6 a linked checkout whose twin is on the same branch: handed over"
-eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b Org/repo branch feature-b)" "L6 hc gets the kind and the branch"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/feature-b)" "L6 hc gets the kind and the branch"
 eq "$(<$OS_ARG)" "--no-focus
 $RH/Code/Org/repo-feature-b" "L6 the remote opens it"
 [[ "$(git -C "$LR1" worktree list --porcelain)" == *"locked"* ]] && _fail "L6 the caller applied no Herdr lock to its own copy" || _pass "L6 the caller applied no Herdr lock to its own copy"
+git -C "$LR1" tag feature-b
+run_l Org/repo-feature-b
+rc_is 0 "L6 a tag of the same name on this copy alone: still handed over and opened"
+eq "$(<$OS_ARG)" "--no-focus
+$RH/Code/Org/repo-feature-b" "L6 ... the remote opens it"
+git -C "$LR1" tag -d feature-b >/dev/null
 
 git -C "$LR1" worktree add -q --detach "$LHOME/Code/Org/repo-det" 2>/dev/null
 run_l Org/repo-det
@@ -1731,11 +1737,11 @@ l_script() {   # <rel> <key> <kind> [branch] — the dev remote script on the ho
   : > "$OS_ARG"
   OUT="$(cd "$RH/Code" && HOME="$RH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
 }
-l_script Org/repo-feature-b Org/repo branch feature-b
+l_script Org/repo-feature-b Org/repo branch refs/heads/feature-b
 rc_is 0 "L16 the remote script, key of the checkout's own repository: opens it"
 eq "$(<$OS_ARG)" "--no-focus
 $RH/Code/Org/repo-feature-b" "L16 ... the remote opens the checkout"
-l_script Org/repo-feature-b Org/other branch feature-b
+l_script Org/repo-feature-b Org/other branch refs/heads/feature-b
 rc_is 1 "L16 the same checkout, the key of another repository: exit 1"
 eq "$(<$OS_ARG)" "" "L16 ... no space is opened"
 has "dev:" "L16 ... with a dev line"
@@ -1761,7 +1767,7 @@ OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB"
 rc_is 1 "L17 the remote script with a hostile git and env first on PATH: the wrong key is still refused"
 has "$RR1" "L17 ... naming the repository git resolved on the fixed PATH"
 [[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and neither hostile tool ran" || _pass "L17 ... and neither hostile tool ran"
-OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch other-branch 2>&1)"; RC=$?
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/other-branch 2>&1)"; RC=$?
 rc_is 1 "L17 the same hostile PATH, the right key and another branch: refused"
 has "is on feature-b" "L17 ... naming the branch git read on the fixed PATH"
 [[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and still neither hostile tool ran" || _pass "L17 ... and still neither hostile tool ran"

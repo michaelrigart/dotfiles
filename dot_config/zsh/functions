@@ -296,14 +296,14 @@ _code_home() {
 # another project is refused. wt: "$1" is the project key, and the working directory must be the
 # primary checkout git resolves there (an empty .git folder inside an enclosing repository is not
 # one). dev: "$1" is the path under ~/Code, "$2" the
-# project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch; the path
+# project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch as a full ref (a short name's spelling depends on the copy's other refs); the path
 # must be a checkout of its own, of the repository <key> names (its primary checkout is
 # ~/Code/<key>), on that branch or detached as here, or dev's own name matching and picker would run.
 _code_script() {
   emulate -L zsh
   case "$1" in
     wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
-    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet --short HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${b:-a detached HEAD} on this computer, not $4."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on $b on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
     *) return 1 ;;
   esac
 }
@@ -440,7 +440,7 @@ _code_dev_handover() {
     print -ru2 -- "dev: $repo is outside ~/Code, so it cannot be opened on $home; nothing was created."; return 1 }
   rel="${repo#$code/}"
   if [[ -f "$repo/.git" ]]; then
-    branch="$(_code_trusted _wt_git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null)" && kind=branch || kind=detached
+    branch="$(_code_trusted _wt_git -C "$repo" symbolic-ref --quiet HEAD 2>/dev/null)" && kind=branch || kind=detached
   fi
   _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" ${branch:+"$branch"}; rc=$?
   if (( rc )); then
