@@ -305,7 +305,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErr
 ## Rulings to carry into the PR
 
 - With the PR already open when the outage is recorded (a fix after its CI, a stacked PR's fresh review), the line puts the marker on the open PR's title and refreshes `merge-state` instead of parking; the spec's section does not name that case, and the marker is what it adds everywhere else.
-- A run whose pre-merge collect exited 7 ends when a retried round has approved or its 24 hours are up, not on its CI, with `mandate end pr <url>` either way.
+- A run whose PR is marked `[no Codex review]` ends when a retried round has approved or its 24 hours are up, not on its CI; a run whose outage is recorded while the gate stays closed has no PR and ends as "Codex cannot review" says.
 - "Codex cannot review" names a `collect` that exits 1 with `the reviewer turn failed`, which the new sentences point at; it parked before as well, by the message's own "report this and stop".
 - The rule checks for a sliced round before the turn record, not fourth as Task 1 lists, so that a sliced round's refusal names slicing.
 - No code for the error file lying in `TMPDIR`: writing a usage-limit line into it in the moment between a failed turn and the rule's read gains only the creation-only opening with the marked title; spec entry 7 now says so.

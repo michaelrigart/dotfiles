@@ -1171,6 +1171,11 @@ nn; n=$NN; prep "$n"; rm -f "$TD/$n.targets"
 refuses "L13 .targets missing" "$n" say
 nn; n=$NN; prep "$n"; printf 'nope\n' > "$TD/$n.targets"
 refuses "L13b .targets not JSON" "$n" say
+nn; n=$NN; prep "$n"; sed -i '' 's/^{/{"extra":NaN,/' "$TD/$n.targets"
+is "L13b2 fixture: the targets file holds NaN" "$(grep -c '"extra":NaN' "$TD/$n.targets")" 1
+refuses "L13b3 .targets holding NaN, which JSON does not have" "$n" say
+nn; n=$NN; prep "$n"; printf 'xreview-rpc: reviewer turn failed: {"message": "m", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": NaN}\n' > "$ER.$n"
+refuses "L13b4 the failed-turn object holding NaN is no usage limit" "$n" silent
 nn; n=$NN; prep "$n"; printf '[]\n' > "$TD/$n.targets"
 refuses "L13c .targets a list" "$n" say
 nn; n=$NN; prep "$n"; tweak "$n" '.nonce = "xr-else"'

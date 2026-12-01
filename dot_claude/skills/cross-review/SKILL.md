@@ -218,8 +218,8 @@ A refusal marked `Michael's call: report this and stop.`, or a daemon `codex-dae
 start, parks the review in such a run: the line finishes what does not need it, pushes the branch
 and ends without a PR; the way past it is never `XREVIEW_GUARD=off`. With the PR already open, the
 report names it and the review it is owed, and a stacked PR keeps its hold. A child whose spec
-review cannot run waits. A Codex outage that collect has recorded (exit 7) does not park it: Codex
-out of usage, below.
+review cannot run waits. What follows a Codex outage that collect has recorded (exit 7) is under
+Codex out of usage, below.
 
 A child's spec review under a mandate carries the parent's mandate section, taken from the signed
 commit, inline in the dispatch, and the constraint that the child serves that goal, stays inside
@@ -240,8 +240,8 @@ commit, inline in the dispatch, and the constraint that the child serves that go
   starts with `[no Codex review]`, and never with gh's `--editor`. It still denies every merge and
   every REST create. It stays closed while Codex's latest verdict on that same change is not an
   approval or another dispatch of it is pending: an outage never clears findings, and the review
-  is then parked as "In a run" says. `merge-state` then reads `check first` and names the ledger's
-  reason. The way past it is never `XREVIEW_GUARD=off`. With the PR already open (a fix after its
+  is then parked as "In a run" says. For the marked PR `merge-state` reads `check first` and names
+  the ledger's reason. The way past the gate is never `XREVIEW_GUARD=off`. With the PR already open (a fix after its
   CI, a stacked PR's fresh review), put the marker on its title instead (`gh pr edit <n> --title
   "[no Codex review] …"`, `glab mr update <n> --title …`; on Azure hand Michael the command) and
   run `merge-state` again; a stacked PR keeps its hold.

@@ -440,24 +440,19 @@ def read_entries(path, skipped=None):
     fromjson? skips it; when skipped is a list, the number of every line that is no JSON
     object goes into it, one that holds NaN or Infinity included (Python reads those, JSON has
     none). Raises OSError when the file cannot be read."""
-    def constant(name):
-        raise ValueError(name)
     entries = []
     with open(path, "rb") as fh:
         for number, line in enumerate(fh, 1):
+            constants = []
             try:
-                entry = json.loads(line.decode("utf-8"))
+                entry = json.loads(line.decode("utf-8"),
+                                   parse_constant=lambda c: constants.append(c) or float(c))
             except ValueError:
                 entry = None
             if isinstance(entry, dict):
                 entries.append(entry)
-            if skipped is not None:
-                try:
-                    strict = json.loads(line.decode("utf-8"), parse_constant=constant)
-                except ValueError:
-                    strict = None
-                if not isinstance(strict, dict):
-                    skipped.append(number)
+            if skipped is not None and (constants or not isinstance(entry, dict)):
+                skipped.append(number)
     return entries
 
 
@@ -664,12 +659,19 @@ def slurp(path):
         return None
 
 
+def strict_json(text):
+    """text as JSON proper: ValueError also for NaN and Infinity, which Python would read."""
+    def constant(name):
+        raise ValueError(name)
+    return json.loads(text, parse_constant=constant)
+
+
 def usage_limit(err_file):
     """True when err_file holds exactly one failed-turn line and its JSON object says
     usageLimitExceeded. The message's wording is never read."""
     failed = [line for line in (slurp(err_file) or "").split("\n") if line.startswith(FAILED_TURN)]
     try:
-        info = json.loads(failed[0][len(FAILED_TURN):]) if len(failed) == 1 else None
+        info = strict_json(failed[0][len(FAILED_TURN):]) if len(failed) == 1 else None
     except ValueError:
         return False
     return isinstance(info, dict) and info.get("codexErrorInfo") == OUTAGE_CLASS
@@ -701,7 +703,7 @@ def outage(repo, turns, nonce, err_file):
     if slurp(base + ".answered") != "{} {}\n".format(fields[0], fields[1]):
         raise Fail("the turn start was not answered with this turn's id")
     try:
-        data = json.loads(slurp(base + ".targets") or "")
+        data = strict_json(slurp(base + ".targets") or "")
     except ValueError:
         data = None
     targets = data.get("targets") if isinstance(data, dict) else None

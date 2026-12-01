@@ -116,8 +116,8 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
   none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
   <url>` with the PR open and its CI wait over, for a stacked line only after the retarget or
-  when its watch expires, and after a pre-merge outage only once a retried round has approved or
-  its 24 hours are up; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
+  when its watch expires, and with a PR marked `[no Codex review]` only once a retried round has
+  approved or its 24 hours are up; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
   restart line, a restart did not converge, Codex cannot review); `mandate end blocked <reason>`
   when everything left is parked, a review owed on an open PR included; `mandate end paused` when
   Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the
@@ -167,13 +167,13 @@ parent's goal.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
   `codex-daemon ensure` does not start its daemon, a `collect` exits 4 or says `ambiguous: no turn
   on record` (report it, never re-dispatch), or exits 1 with `the reviewer turn failed`, park the
-  review like a stop: finish what does not
-  need it, push the branch and end without a PR. With the PR already open (a fix after its CI, a
-  stacked PR's fresh review) the run ends with the review parked: the report names the open PR and
-  the review it is owed, and a stacked PR keeps its hold. A child whose spec review cannot run
-  waits. A guard bypass is not the way past it: that stays Michael's to ask for.
+  review like a stop: finish what does not need it, push the branch and end without a PR. With the
+  PR already open (a fix after its CI, a stacked PR's fresh review) the run ends with the review
+  parked: the report names the open PR and the review it is owed, and a stacked PR keeps its hold.
+  A child whose spec review cannot run waits. A guard bypass is not the way past it: that stays
+  Michael's to ask for.
 - **Codex out of usage.** When `xreview collect` exits 7 it has recorded the outage, and the review
-  is not parked. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run
+  is not parked for that alone. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run
   goes on. At pre-merge Claude's review stands in, the PR opens marked `[no Codex review]`, and the
   pre-merge dispatch is retried; the run then ends once a retried round has approved or its 24
   hours are up. Exit 7 records the outage; it does not promise the creation: where the gate still
@@ -192,8 +192,8 @@ parked, a restart did not converge, or Codex cannot review. If CI is still runni
 the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
 lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
-the run ends when that CI has finished or its hour is up. A run whose pre-merge `collect` exited 7
-does not end on its CI either: it ends when a retried round has approved and the title marker is
-off, or when its 24 hours are up. An offer (a second-brain note, a
+the run ends when that CI has finished or its hour is up. A run whose PR is marked
+`[no Codex review]` does not end on its CI either: it ends when a retried round has approved and
+the title marker is off, or when its 24 hours are up. An offer (a second-brain note, a
 follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
 `wt-line`. End the mandate first (The stop-guard).
