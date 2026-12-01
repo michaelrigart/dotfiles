@@ -867,6 +867,10 @@ barerepo
 M "$R" start docs/big.md
 is "M26 a good spec with 300 KB after the match: exit 0" "$RC" 0
 is "M26 it is active" "$(field .state)" active
+# A here-string or here-document can put the spec's text in a temporary file; the command
+# writes nothing but its marker, so its source holds neither (comments aside).
+is "M26 the command uses no here-string and no here-document" \
+  "$(grep -v '^[[:space:]]*#' "$CMD" | grep -c '<<')" 0
 barerepo
 { printf '# T\n\n**Sign-off:** pending\n\n## Mandate\n\nbody\n'; filler; } | commit_spec docs/big.md
 M "$R" start docs/big.md
