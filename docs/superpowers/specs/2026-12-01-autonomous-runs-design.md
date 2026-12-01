@@ -884,8 +884,9 @@ the findings are folded in:
      reads only `allow` (each merge form, each REST create, `merge-state`) is untouched.
    - *The guard.* `gh pr create`, `glab mr create` and `az repos pr create` pass on that
      field when the command's literal `--title` value (`-t` too, for gh and glab) starts with
-     `[no Codex review]` and is a quoted word of its own, `--title "[no Codex review] …"`
-     (unquoted, the brackets are a shell pattern that a matching file name replaces), and never with gh's `--editor`, whose editor session writes the
+     `[no Codex review]` while no path in the command's directory matches that title read
+     as a shell pattern (unquoted, the brackets are one, and the shell would hand the CLI a
+     matching path in place of the title), and never with gh's `--editor`, whose editor session writes the
      title anew. No other command reads the field.
    - *Accepted limits.*
      - A sliced round, a dispatch across repositories, a dispatch whose `turn/start` went
