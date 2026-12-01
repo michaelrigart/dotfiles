@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this repository the `plan-run` skill overrides both.
 
-**Status:** Not executed, and not approved. Codex's plan review ran four rounds (9, 4, 2 and 2 findings; `xr-1796145406-22fd8f33`, `xr-1796145588-ea25c63f`, `xr-1796145703-422b0b95`, `xr-1796145821-a7a9790d`) and did not converge: from round 2 on, each round found a problem in the previous round's fix of one item, how the guard knows that the `[no Codex review]` title reaches the forge as written when the shell can read its brackets as a pattern (Task 2). Round 4's two findings are open: the pattern check misses the `--title=<value>` spelling, where the shell expands the whole word; and its denial tells the caller to quote a title that stays denied when quoted. This was the restart of the increment (spec entry 6), so the increment ended here without a PR and without code. The ledger rule of spec entry 7 was approved at its own spec review and drew no finding after round 1 of this one. Do not run this plan as it stands.
+**Status:** Not executed yet. Codex's plan review first ran four rounds (9, 4, 2 and 2 findings; `xr-1796145406-22fd8f33`, `xr-1796145588-ea25c63f`, `xr-1796145703-422b0b95`, `xr-1796145821-a7a9790d`) and did not converge on one item of Task 2: how the guard knows that the `[no Codex review]` title reaches the forge as written when the shell can read its brackets as a pattern. Michael decided that item on 2026-12-01: the guard checks only the `--title` value it reads, and the pattern case is an accepted limit (spec entry 7, Accepted limits). Task 2 below follows that decision.
 
 **Goal:** When Codex's reviewer turn fails on its usage limit, `xreview collect` records that in the ledger and exits 7, and the pre-merge gate then lets a PR or MR be *created*, marked `[no Codex review]` in its title, while every merge stays denied.
 
@@ -191,9 +191,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
   | `az repos pr create` on the suite's Azure fixture, the outage recorded for exactly its change and destination, `--title "[no Codex review] Add x"` | allow |
   | each of the three with a title that lacks the marker, has it later (`Add x [no Codex review]`), or in another case (`[No Codex Review] x`) | deny; the reason names `[no Codex review]` |
   | each with no title; gh with `--fill` and no title | deny, same reason |
-  | a file named `o Add x` in the command's directory (made for this row and removed after it), and the title unquoted with its spaces escaped (`--title [no\ Codex\ review]\ Add\ x`): the shell reads the brackets as a pattern and hands gh the file's name | deny; the reason names `[no Codex review]` and says to quote the title |
-  | that file still there, and the title quoted | deny, same reason: the guard's words have lost their quoting, so it refuses whenever the pattern has a match |
-  | the unquoted spelling with no such file | allow: without a match bash passes the word as written, and zsh fails the command |
+  | the title unquoted with its spaces escaped (`--title [no\ Codex\ review]\ Add\ x`) | allow: the guard checks the value it reads, not how the shell expands it (spec entry 7, Accepted limits) |
   | `--title "$T"`; `--title "[no Codex review] $(x)"`; `--title` twice | deny |
   | the marked `gh pr create` with `--editor`, and with `-e` | deny; the reason names `--editor` |
   | `gh pr merge 7 --merge --match-head-commit <head>`; `glab mr merge 7 --sha <head> --auto-merge=false`; `git merge feature` on main, each spelt as the suite's passing case | deny, the reason holds `not an approval` |
@@ -205,9 +203,9 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`; the new allow cases fail.
 
 - [ ] **Step 3: Implement.**
-  - `NO_CODEX = "[no Codex review]"` and one message, `NEEDS_MARKER`: creation passes during the outage only with a literal, quoted `--title` that starts with the marker, while no path in the directory matches it as a shell pattern, and without gh's `--editor`; the `cross-review` skill's "Codex out of usage" holds the steps.
+  - `NO_CODEX = "[no Codex review]"` and one message, `NEEDS_MARKER`: creation passes during the outage only with a literal `--title` that starts with the marker, and without gh's `--editor`; the `cross-review` skill's "Codex out of usage" holds the steps.
   - `check(...)` takes one more keyword argument, `title=None`: a function returning the literal title or `None`, or raising `Deny`. After `if d["allow"]: return`: when `title is not None` and `d.get("unavailable")` is a non-empty string, call it; return when the result is a string starting with `NO_CODEX`; otherwise the denial's text gets `NEEDS_MARKER` appended. The title is read only on this path.
-  - **No path may match the title read as a shell pattern.** The guard's words have lost their quoting, and an unquoted `[no Codex review] …` is a pattern: where a path matches it, the shell hands the CLI that path in place of the title. Quoting is not reconstructed; the effect is checked. A helper `marked(cwd, title)` is True only when `title` is a string that starts with `NO_CODEX` and `glob.glob(os.path.join(glob.escape(cwd), title))` is empty, with `cwd` the shape's directory. Each judge's `title` function returns the title only when `marked` holds, else `None`. The stated limit stays spec entry 7's: a path made after the guard ran, like a later title edit, is not defended against.
+  - **Nothing about the shell's expansion of the title is checked.** The guard's words have lost their quoting, and the check is on the value alone: no search for quotes in the command text, no pattern match against the directory (spec entry 7, Accepted limits).
   - `judge_create_cli` passes a function that, for gh, raises `Deny` (naming `--editor`, with `NEEDS_MARKER`) when `flag_on` holds for `-e` or `--editor`, and returns `one(flags, ("-t", "--title"), "--title")`. `judge_az` passes `lambda: az_one(opts, ("--title",), "--title")` (az's `-t` is the target branch).
   - `judge_create_gitlab_api`, `judge_create_github_api`, the merge judges and `judge_git_merge` are not touched.
 
@@ -282,7 +280,7 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 
 - [ ] **Step 5: `merge-request`.** Add one bullet directly after the no-attribution bullet:
 
-  > - **`[no Codex review]`.** A PR or MR opened while Codex is out of usage (the `cross-review` skill) has a title that starts with `[no Codex review]`, given literally with `--title`: the gate passes its creation only so. The marker says which review is owed; it is not attribution, and the no-attribution rule does not remove it. It comes off only once a pre-merge round has approved the head, together with a fresh `merge-state`.
+  > - **`[no Codex review]`.** A PR or MR opened while Codex is out of usage (the `cross-review` skill) has a title that starts with `[no Codex review]`, given literally with `--title` and inside quotes (unquoted, the shell may read the brackets as a pattern and replace the title): the gate passes its creation only with that marker. The marker says which review is owed; it is not attribution, and the no-attribution rule does not remove it. It comes off only once a pre-merge round has approved the head, together with a fresh `merge-state`.
 
 - [ ] **Step 6: Run** `./tests/agent-instructions.test.sh`, `./tests/agent-skills.test.sh`, `./tests/xreview-skill.test.sh` (all pass). Revert check on `cr-out-premerge` (delete "every merge": the row fails) and `ar-codex-refuses` (put `, or Codex is out of usage` back: the row fails).
 
@@ -298,6 +296,8 @@ limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "You have hit y
 - [ ] **Step 6:** On the approved head, with no further commit: `merge-state main <head> … --boundary "the pre-merge gate: a creation-only opening on a recorded Codex outage"`, each decision as a `--check`, then the PR against `main`, ready for review, assigned to Michael. The PR is `check first`.
 
 ## Rulings to carry into the PR
+
+- The guard checks the `--title` value it reads and not the shell's expansion of it; Michael decided this on 2026-12-01 (spec entry 7, Accepted limits).
 
 - The gate requires the latest receipt, if any, to be `approve`, where the spec says "is not `changes`", and counts the 24 hours from the dispatch (spec entry 7).
 - `autonomous-run`'s "Codex cannot review" bullet loses its outage clause, and the skill gains one bullet (Task 4).

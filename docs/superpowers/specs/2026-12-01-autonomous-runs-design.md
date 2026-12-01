@@ -811,7 +811,9 @@ interactive session was not measured.
 Taken for increment 3, on 2026-12-01, by its restart line
 (`feat/autonomous-runs-codex-outage-2`), before any code. Codex checked entry 7 at a `spec`
 review, which approved in its fourth round (4, 1, 1 and 0 findings, `xr-1796145209-62bdd0aa`);
-the findings are folded in:
+the findings are folded in. The plan review that followed did not converge on one point, how
+the guard treats a title the shell may expand (9, 4, 2 and 2 findings); Michael then decided
+that point himself (entry 7, Accepted limits), and the line went on from there:
 
 6. **Increment 3 was restarted once from the spec** (your expected decision 5).
    - *What came up.* Its first line (`feat/autonomous-runs-codex-outage`, pushed, head
@@ -883,11 +885,10 @@ the findings are folded in:
      not merely "not `changes`". `allow` stays `false` for an outage, so every caller that
      reads only `allow` (each merge form, each REST create, `merge-state`) is untouched.
    - *The guard.* `gh pr create`, `glab mr create` and `az repos pr create` pass on that
-     field when the command's literal `--title` value (`-t` too, for gh and glab) starts with
-     `[no Codex review]` while no path in the command's directory matches that title read
-     as a shell pattern (unquoted, the brackets are one, and the shell would hand the CLI a
-     matching path in place of the title), and never with gh's `--editor`, whose editor session writes the
-     title anew. No other command reads the field.
+     field when the `--title` value the guard reads from the command (`-t` too, for gh and
+     glab) is literal and starts with `[no Codex review]`, and never with gh's `--editor`,
+     whose editor session writes the title anew. The guard checks that value and nothing
+     about how the shell will expand it (Accepted limits). No other command reads the field.
    - *Accepted limits.*
      - A sliced round, a dispatch across repositories, a dispatch whose `turn/start` went
        unanswered, and a refusal at dispatch time (no turn started) record nothing. The transcripts hold no usage-limit refusal at
@@ -903,6 +904,13 @@ the findings are folded in:
        Nothing gates a later title edit, before this increment or after it. The marker makes
        the missing review visible when the PR is created; what keeps the change from landing
        is that every merge by an agent is still denied.
+     - The guard reads the command's words after the shell's quoting is gone. An unquoted
+       title is a shell pattern, because of its brackets, and where a path matches it the
+       shell hands the CLI that path in place of the title: the PR then opens without the
+       marker. The guard does not check for that; the skills tell the line to quote the
+       title. Michael chose this on 2026-12-01, in the line's pane, after three ways of
+       checking it were each found wanting at the plan review (its rounds 2 to 4): it is the
+       same limit as a later title edit, and no merge by an agent passes either way.
      - A round dispatched before this increment is applied has no `.answered` file and
        records nothing.
      - The rule defends against loss and damage, not against a writer. The turn records,
