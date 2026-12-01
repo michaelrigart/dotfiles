@@ -1618,6 +1618,7 @@ PY
 
 echo "AA. a Codex outage opens creation only, with the title marker (spec 2026-12-01-autonomous-runs-design, entry 7)"
 MK='[no Codex review]'
+ok() { "$@" >/dev/null 2>&1 || _fail "fixture: $*" refused; }
 ago() { /usr/bin/python3 -c 'import sys, datetime as d
 print((d.datetime.now(d.timezone.utc) - d.timedelta(hours=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))' "$1"; }
 # outage <repo> <range> [hours-ago]: one pending review of the range, dispatched that long ago
@@ -1636,9 +1637,9 @@ outage() {
 # obranch <name>: a branch one unique change ahead of main, published.
 obranch() {
   git -C "$W" switch -q -c "$1" main && printf '%s\n' "$1" > "$W/$1.txt" && git -C "$W" add "$1.txt" \
-    && git -C "$W" commit -q -m "$1"; git -C "$W" switch -q main; publish "$1"
+    && git -C "$W" commit -q -m "$1" && git -C "$W" switch -q main && publish "$1"
 }
-for b in ob1 ob25 obch obmv obnone obap obrest obrestap; do obranch "$b"; done
+for b in ob1 ob25 obch obmv obnone obap obrest obrestap; do ok obranch "$b"; done
 GHC='gh pr create --head ob1 --base main'; GLC='glab mr create --source-branch ob1 --target-branch main'
 APPROVED='gh pr create --head feature --base main'
 REBASED="$(git -C "$W" rev-parse refs/remotes/origin/feature)"
@@ -1651,8 +1652,8 @@ is "AA1 an approved change: a marked title, no title, and --editor all allow" \
    "$(decision "$W" "$APPROVED --title '$MK x'") $(decision "$W" "$APPROVED --title x") $(decision "$W" "$APPROVED") $(decision "$W" "$APPROVED --editor")" \
    "allow allow allow allow"
 is "AA1b the approved merges allow too" "$(mergeall)" "allow|allow|allow"
-outage "$W" origin/main...feature
-outage "$W" origin/main...ob1
+ok outage "$W" origin/main...feature
+ok outage "$W" origin/main...ob1
 is "AA2 gh pr create with the marked title opens" "$(decision "$W" "$GHC --title \"$MK Add x\" --body b")" allow
 is "AA2b gh pr new, -t, single quotes, --title=, an escaped quote" \
    "$(decision "$W" "${GHC/create/new} --title \"$MK Add x\" --body b") $(decision "$W" "$GHC -t \"$MK Add x\"") $(decision "$W" "$GHC --title '$MK Add x'") $(decision "$W" "$GHC --title=\"$MK Add x\"") $(decision "$W" "$GHC --title \"$MK say \\\"x\\\"\"")" \
@@ -1680,34 +1681,37 @@ is "AA6 --editor and -e with the marked title: denied, naming --editor" \
 is "AA7 no merge passes on an outage: each is not an approval" \
    "$(mergeall)/$(PR_SHA=$REBASED denies "$W" "gh pr merge 9 --merge --match-head-commit $REBASED" 'not an approval')$(MR_SHA=$REBASED denies "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false" 'not an approval')$(denies "$W" 'git merge feature' 'not an approval')" \
    "deny|deny|deny/111"
-outage "$W" origin/main...obrest
+ok outage "$W" origin/main...obrest
 RGL="glab api -X POST projects/acme%2Fapp/merge_requests -f source_branch=obrest -f target_branch=main"
 RGH="gh api repos/acme/app/pulls -f head=obrest -f base=main"
 is "AA8 the REST creates with a marked title are not an approval, and are denied" \
    "$(decision "$W" "$RGL -f title='$MK x'")/$(denies "$W" "$RGL -f title='$MK x'" 'not an approval') $(decision "$W" "$RGH -f title='$MK x'")/$(denies "$W" "$RGH -f title='$MK x'" 'not an approval')" \
    "deny/1 deny/1"
-review "$W" origin/main...obrestap approve
+ok review "$W" origin/main...obrestap approve
 is "AA8b with an approving receipt instead they pass" \
    "$(decision "$W" "${RGL//obrest/obrestap} -f title='$MK x'") $(decision "$W" "${RGH//obrest/obrestap} -f title='$MK x'")" "allow allow"
-outage "$W" origin/main...ob25 25
-is "AA9 an outage dispatched 25 hours ago opens nothing" "$(decision "$W" "${GHC/ob1/ob25} --title '$MK x'")" deny
-review "$W" origin/main...obch changes
-outage "$W" origin/main...obch
-is "AA9b nor does one after a changes receipt" "$(decision "$W" "${GHC/ob1/obch} --title '$MK x'")" deny
-outage "$W" origin/main...obmv
-git -C "$W" switch -q obmv; printf 'moved\n' >> "$W/obmv.txt"; git -C "$W" commit -q -am moved; git -C "$W" switch -q main; publish obmv
-is "AA9c nor does one once the branch head moved after the dispatch" "$(decision "$W" "${GHC/ob1/obmv} --title '$MK x'")" deny
+ok outage "$W" origin/main...ob25 25
+is "AA9 an outage dispatched 25 hours ago opens nothing" \
+   "$(decision "$W" "${GHC/ob1/ob25} --title '$MK x'")/$(denies "$W" "${GHC/ob1/ob25} --title '$MK x'" 'not within the last 24 hours')" "deny/1"
+ok review "$W" origin/main...obch changes
+ok outage "$W" origin/main...obch
+is "AA9b nor does one after a changes receipt" \
+   "$(decision "$W" "${GHC/ob1/obch} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obch} --title '$MK x'" 'the latest verdict on this change is')" "deny/1"
+ok outage "$W" origin/main...obmv
+ok git -C "$W" switch -q obmv; printf 'moved\n' >> "$W/obmv.txt"; ok git -C "$W" commit -q -am moved; ok git -C "$W" switch -q main; ok publish obmv
+is "AA9c nor does one once the branch head moved after the dispatch" \
+   "$(decision "$W" "${GHC/ob1/obmv} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obmv} --title '$MK x'" 'no full-range pre-merge review of this change is on record')" "deny/1"
 is "AA10 no entry at all: denied with today's reason, and no marker advice" \
    "$(decision "$W" "${GHC/ob1/obnone} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'no full-range pre-merge review of this change is on record')/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'only with a literal --title')" \
    "deny/1/0"
-review "$W" origin/main...obap approve
+ok review "$W" origin/main...obap approve
 is "AA11 an approved change never reads the title, or --editor" \
    "$(decision "$W" "${GHC/ob1/obap} --title '$MK x'") $(decision "$W" "${GHC/ob1/obap}") $(decision "$W" "${GHC/ob1/obap} --title '$MK x' --editor")" "allow allow allow"
 
 AZB=feat2
-git -C "$AZ" switch -q -c "$AZB" develop; printf 'three\n' >> "$AZ/a.txt"; git -C "$AZ" commit -q -am "edit a again"; git -C "$AZ" switch -q feat
-git -C "$AZORIGIN" fetch -q "$AZ" "+refs/heads/$AZB:refs/heads/$AZB"; git -C "$AZ" fetch -q origin
-outage "$AZ" "origin/develop...$AZB"
+ok git -C "$AZ" switch -q -c "$AZB" develop; printf 'three\n' >> "$AZ/a.txt"; ok git -C "$AZ" commit -q -am "edit a again"; ok git -C "$AZ" switch -q feat
+ok git -C "$AZORIGIN" fetch -q "$AZ" "+refs/heads/$AZB:refs/heads/$AZB"; ok git -C "$AZ" fetch -q origin
+ok outage "$AZ" "origin/develop...$AZB"
 AZO="az repos pr create --organization https://dev.azure.com/acme --project Proj --repository Repo --source-branch $AZB --target-branch develop"
 is "AA12 az repos pr create with the marked title opens" "$(decision "$AZ" "$AZO --title \"$MK Add x\"")" allow
 AAZ=''
@@ -1716,8 +1720,8 @@ for t in 'Add x' 'Add x [no Codex review]' '[No Codex Review] x'; do
 done
 is "AA12b az with a title that lacks the marker, has it later or in another case: denied, naming it" "$AAZ" " deny/1 deny/1 deny/1"
 is "AA12c az with no title: denied, naming the marker" "$(decision "$AZ" "$AZO")/$(denies "$AZ" "$AZO" 'only with a literal --title')" "deny/1"
-is "AA12d az with a title in a variable, or given twice: denied" \
-   "$(decision "$AZ" "$AZO --title \"\$T\"") $(decision "$AZ" "$AZO --title '$MK a' --title '$MK b'")" "deny deny"
+is "AA12d az with a title in a variable, with a substitution, or given twice: denied" \
+   "$(decision "$AZ" "$AZO --title \"\$T\"") $(decision "$AZ" "$AZO --title \"$MK \$(x)\"") $(decision "$AZ" "$AZO --title '$MK a' --title '$MK b'")" "deny deny deny"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
