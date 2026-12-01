@@ -677,8 +677,8 @@ Taken while planning increment 2, on 2026-12-01, by its line (`feat/autonomous-r
      Without that write the token alone would bind, and a token binds too much: any session
      that reads a marker holding it, and a fork of the line's conversation, which inherits
      the transcript under a new id. The spec chose the token because the documentation names
-     no way for a command to learn its session id. The plan's measurement found one: in the scratch
-     `claude -p` sessions of Claude Code 2.1.332, the Bash commands had
+     no way for a command to learn its session id. The plan's measurement found one: in the
+     scratch `claude -p` sessions of Claude Code 2.1.332, the Bash commands had
      `CLAUDE_CODE_SESSION_ID`, equal to the `session_id` on that session's hook input. In an
      interactive session (this line's own) a Bash command has the variable too; that it
      equals the hook's `session_id` there was not measured.
