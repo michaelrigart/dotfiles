@@ -1,6 +1,6 @@
 ---
 name: merge-request
-description: Use before opening any merge request, pull request or issue, with gh, glab or az, and when writing its title or body; before reading issues, comments or reviews from a forge; and before adding or bumping a dependency, or committing a fix for a bug that already merged to the default branch. Covers finding and filling the repository's template, rendering the text, assigning Michael, the no-attribution rule, reading forge text by author, the dependency rule, the merge state, the bug trailer and the Checks line.
+description: Use before opening any merge request, pull request or issue, with gh, glab or az, and when writing its title or body; before reading issues, comments or reviews from a forge; and before adding or bumping a dependency, or committing a fix for a bug that already merged to the default branch, and when Michael relays a peer's output by hand. Covers finding and filling the repository's template, rendering the text, assigning Michael, the no-attribution rule, reading forge text by author, the dependency rule, the merge state, the bug trailer and the Checks line.
 ---
 
 # Merge requests
@@ -169,3 +169,7 @@ Each repository's `AGENTS.md` carries one line:
   safety-boundary change and never a small one: it gets a short spec in that repository that
   states the evidence (what the suite covers, that the forge requires CI), and Michael signs it.
   Declaring `weak` in writing is a small change.
+
+## When Michael relays by hand
+
+Evaluate the input, then report your conclusion, any remaining disagreement, the practical consequences and a recommendation, and stop. Reply without tags unless he asks for a relay-ready handoff, which Claude Code wraps in `<from-claude-code>`.

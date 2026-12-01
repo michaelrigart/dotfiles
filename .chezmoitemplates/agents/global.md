@@ -92,7 +92,9 @@ specs and merges; in between, the driver proceeds on its own.
   one batch with a recommendation each, then present the whole design, opening with its mandate
   (the `autonomous-run` skill; it overrides one-question-at-a-time brainstorming). From sign-off to
   the PR never ask, and never end a turn on a question, a menu or an offer: decide for the spec's
-  goal, record it for the PR, and go on. A small change runs the same way from its brief.
+  goal, record it for the PR, and go on. A small change runs the same way from its brief. A spec
+  without a `## Mandate` section finishes under the rules it was signed with (the `design-records`
+  skill).
 - **Stops.** Only an action that takes effect outside the branch at once and that not merging
   cannot undo waits for Michael (the skill lists them), unless the signed mandate names it. Park
   it alone, with its exact command, in the queue and the final report, and continue with
@@ -144,6 +146,4 @@ capability limits.
 - **Dispatches.** Claude Code dispatches to Codex at the checkpoints and when genuinely stuck,
   sending the artifact and its constraints, never its reasoning (the `cross-review` skill).
   Otherwise neither tool addresses the other on its own.
-- **When Michael relays by hand:** evaluate the input, then report your conclusion, any remaining
-  disagreement, the practical consequences and a recommendation, and stop. Reply without tags unless
-  he asks for a relay-ready handoff, which Claude Code wraps in `<from-claude-code>`.
+- **When Michael relays by hand:** load the `merge-request` skill.
