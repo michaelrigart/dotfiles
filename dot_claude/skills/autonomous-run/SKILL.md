@@ -40,8 +40,8 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   the PR. Michael overrules at merge, as a follow-up commit on the same PR. With an `xreview apply`
   window open the spec is outside it: close the window (`xreview apply --done`), write and commit
   the decision, and reopen the same review's window (`xreview apply <nonce>`) before any further fix
-  of that review. If the review of a decision still asks for changes after one more round, the run
-  ends without a PR: push the branch; the final report names the disagreement and both positions.
+  of that review. A decision its review keeps rejecting is a loop that does not converge: the
+  convergence rule applies, and the final report then names the disagreement and both positions.
 - **A decision never widens the mandate.** `May touch`, `Dependencies`, `Pre-authorised actions` and
   the stops list are limits Michael signed, and no decision, review or child line moves them. The
   `## Mandate` section is not edited after sign-off; `design-records` defines the signed version.
@@ -67,11 +67,13 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   deleting data or infrastructure, secrets and tokens, forge settings, a message to a person.
 - **One executor, once.** Only the line whose own signed mandate names an action performs it; a
   child line never does, and a child's mandate lists none. Where a spec has several increments,
-  the action belongs to the increment the mandate names for it, or to the first increment's line
-  when it names none; any other line parks it. Before running it, commit a line under
-  `## Actions performed` in the spec (the action, "started", the time), and after it the outcome. A
-  line that finds "started" without an outcome, or cannot tell whether the action ran (an
-  interruption, a restart from the spec), does not run it again: it parks it.
+  the action belongs to the line that first took up the increment the mandate names for it (the
+  first increment when it names none). Another increment's line never runs it and never parks its
+  command: it records that it waits on the owner's outcome. Before running it, commit a line
+  under `## Actions performed` in the spec (the action, "started", the time), and after it the
+  outcome. A line that finds "started" without an outcome, or cannot tell whether the action ran
+  (an interruption), does not run it again: it parks it. A restart from the spec never runs it:
+  it reads the original branch's record and parks the action unless that record shows its outcome.
 - **Parked.** Park any other stop alone: a queue note in state `waiting-on-michael` (the `queue`
   skill) with the exact command, why it is needed and what waits on it; the same in the final report
   and in the PR under `After merge` or `Check by hand`. The run continues with everything that does
@@ -142,8 +144,7 @@ parent's goal.
 ## The end of a run
 
 The run ends when the PR is open and its CI has finished, or without a PR: everything left is
-parked, a restart did not converge, a decision's review still asks for changes after one more
-round, or Codex cannot review. If CI is still running after the hour,
+parked, a restart did not converge, or Codex cannot review. If CI is still running after the hour,
 the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
 lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
