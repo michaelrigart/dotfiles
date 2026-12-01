@@ -5102,6 +5102,16 @@ arun "$REPO" wt feature/a
 rc_is 1 "AA7 a key no checkout can have (a trailing slash): the file is broken, never the default machine"
 has "code-home:" "AA7 ... with a code-home line"
 absent "$HOME/Code/Org/repo-feature-a" "AA7 ... and nothing is opened here"
+homes "{\"default_machine\":\"$HERE\",\"projects\":{},\"Org/repo\":\"otherbox\"}"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 an entry beside projects instead of inside it: the file is broken, never the default machine"
+has "code-home:" "AA7 ... with a code-home line"
+absent "$HOME/Code/Org/repo-feature-a" "AA7 ... and nothing is opened here"
+rm -f "$HOME/.config/code/config.json"; mkfifo "$HOME/.config/code/config.json"
+arun "$REPO" wt feature/a
+rc_is 1 "AA7 a named pipe where the file should be: refused at once, never read"
+has "code-home:" "AA7 ... with a code-home line"
+rm -f "$HOME/.config/code/config.json"
 
 # AA8 a call that was itself handed over means the two machines disagree
 aa_setup

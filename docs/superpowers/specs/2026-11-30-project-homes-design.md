@@ -129,7 +129,7 @@ One private helper in `dot_config/zsh/functions`, `_code_home <checkout>`:
   exists only as a symlink pointing at nothing is a broken file, not an absent one: the helper
   prints an error and the caller stops.
 - Otherwise the whole document is checked first, in one `jq` expression: `default_machine` a
-  string, `projects` an object, every value a string, every machine name of the form
+  string, exactly the keys `default_machine` and `projects`, read only from a regular file, `projects` an object, every value a string, every machine name of the form
   `[a-z0-9][a-z0-9-]*`, every key `<name>` or `<Org>/<repo>` as the template requires (pre-merge
   review, round 5: a key no checkout can have must not fall through to the default). A file that fails this, or cannot be parsed, is an error: the helper
   prints it and the caller stops. A broken entry for one project therefore never falls back to

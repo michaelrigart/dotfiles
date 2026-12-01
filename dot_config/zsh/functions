@@ -272,8 +272,8 @@ _code_home() {
     print -ru2 -- "code-home: $file is a broken link: it points at nothing. Run chezmoi apply to render the file again."
     return 2
   }
-  home="$(/usr/bin/jq -er --arg k "$key" '
-    if type == "object" and (.default_machine | type == "string") and (.projects | type == "object")
+  home="$([[ -f "$file" ]] && /usr/bin/jq -er --arg k "$key" '
+    if type == "object" and keys == ["default_machine", "projects"] and (.default_machine | type == "string") and (.projects | type == "object")
        and ([.default_machine, (.projects[])] | all(type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z")))
        and (.projects | keys | all(test("\\A[^/~.][^/]*(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))?\\z")))
     then (if .projects | has($k) then .projects[$k] else .default_machine end)

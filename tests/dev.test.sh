@@ -1761,6 +1761,10 @@ OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB"
 rc_is 1 "L17 the remote script with a hostile git and env first on PATH: the wrong key is still refused"
 has "$RR1" "L17 ... naming the repository git resolved on the fixed PATH"
 [[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and neither hostile tool ran" || _pass "L17 ... and neither hostile tool ran"
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch other-branch 2>&1)"; RC=$?
+rc_is 1 "L17 the same hostile PATH, the right key and another branch: refused"
+has "is on feature-b" "L17 ... naming the branch git read on the fixed PATH"
+[[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and still neither hostile tool ran" || _pass "L17 ... and still neither hostile tool ran"
 
 # dev . asks git for the checkout on the fixed PATH: a git or env the repository puts first never runs
 mkdir -p "$LROOT/evil"
