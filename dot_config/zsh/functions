@@ -1996,7 +1996,7 @@ wt-rm() {
       done
       print -ru2 -- "    Herdr's workspaces and app spaces for this checkout are closed already; these are still in it."
       print -ru2 -- "    wt-rm does not stop them. Stop them yourself — from .worktreehook teardown if the project starts them — then retry:"
-      (( ${#busy_pids} )) && print -ru2 -- "        kill $busy_pids"
+      (( ${#busy_pids} )) && print -ru2 -- "        kill ${(j: :)busy_pids}"
       print -ru2 -- "        wt-rm $qb"
       return 1
     fi

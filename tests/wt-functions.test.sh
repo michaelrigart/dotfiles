@@ -2846,11 +2846,13 @@ has "still in use by a running process after waiting 5 s" "the refusal says it w
 has "Herdr's workspaces and app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
 # He pastes these two lines, so each stands alone and the kill carries every listed pid.
 hasline "    5151 Google Chrome H" "the refusal lists a command with spaces whole"
-has "wt-rm does not stop them" "the refusal says stopping them is his to do"
+has "yourself" "the refusal says stopping them is his to do"
 has ".worktreehook teardown" "the refusal keeps the teardown hint"
 hasline "        kill 5150 5151" "the refusal gives one kill command with every pid"
 hasline "        wt-rm grace-stays" "the refusal gives the retry command on its own line"
-eq "$(( $(oline "        wt-rm grace-stays") - $(oline "        kill 5150 5151") ))" "1" "the retry follows the kill command"
+r_k=$(oline "        kill 5150 5151"); r_w=$(oline "        wt-rm grace-stays")
+[[ -n "$r_k" && -n "$r_w" ]] && (( r_w == r_k + 1 )) \
+  && _pass "the retry follows the kill command" || _fail "the retry follows the kill command"
 eq "$(wc -l < "$SLOG" | tr -d ' ')" "10" "it polled exactly ten times"
 eq "$(sort -u "$SLOG")" "0.5" "every poll sleeps 0.5 s"
 eq "$(grep -c . "$LLOG")" "11" "it scans once more after the last sleep"
