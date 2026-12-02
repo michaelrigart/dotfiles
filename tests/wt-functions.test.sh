@@ -2840,7 +2840,8 @@ GS="$HOME/Code/Org/repo-grace-stays"
 export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 5150 node_repl "$GS" 5151 "Google Chrome H" "$GS/log")"
 : > "$SLOG"
 : > "$LLOG"
-run "$REPO" wt-rm grace-stays
+# A caller's IFS must not reach the kill command's separators.
+IFS=: run "$REPO" wt-rm grace-stays
 rc_is 1 "a process still there after the grace period blocks removal"
 has "still in use by a running process after waiting 5 s" "the refusal says it waited"
 has "Herdr's workspaces and app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
