@@ -30,8 +30,8 @@ while [ $# -ge 2 ]; do
   [ "$dir" = "$top/.git" ] && continue
   case $top in "$HOME/.herdr/worktrees/"*) printf '%s\tnot wt\n' "$n"; continue ;; esac
   branch=$(git symbolic-ref --short -q HEAD) || continue
-  url=$(git remote get-url origin 2>/dev/null)
-  [ "$(git remote get-url origin 2>/dev/null | wc -l)" -eq 1 ] || url=
+  raw=$(git remote get-url origin 2>/dev/null; echo .)
+  url=; [ "$(printf '%s\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\n' "$raw" | sed -n 1p)
   case $url in *"$(printf '\t')"*) url= ;; esac
   pushed=$(git rev-parse --verify --quiet "origin/$branch")
   work=0
@@ -49,8 +49,8 @@ echo end
 
 In a JS template literal every backslash of the script is doubled and a `${` would be read as
 JavaScript, so the script uses none; the test below runs what jsc prints, so a wrong escape fails
-there. A `$(…)` strips trailing newlines, which is why the URL's lines are counted from the pipe:
-exactly one line, or the field is empty.
+there. A `$(…)` strips trailing newlines, which is why the URL is read once with a closing `.` line:
+the value that is checked (exactly one line before the `.`, no tab) is the value printed.
 
 Suite cases, in the jsc block of `tests/herdr-app.test.sh` (skipped with the others when jsc is
 missing; raise the `skipped` count to match): jsc prints the exported `FACTS` from the stubbed
@@ -66,9 +66,9 @@ for `*unknown*`, else 1), against a real scratch repository with a bare `origin`
 - the terminal's folder gone while the space folder is there: no line, never `gone`;
 - `folder-gone` answering 2, and no `folder-gone` at all: never `gone`;
 - a checkout under `$HOME/.herdr/worktrees/`: `not wt`;
-- an origin URL holding a newline followed by `2⇥gone`, and one that ends in an extra newline:
-  the output has exactly one line per pair, none of them `gone`, and that pair's URL field is
-  empty;
+- an origin URL holding a newline followed by `2⇥gone`, one that ends in an extra newline, and
+  a one-line URL holding a tab: the output has exactly one line per pair, none of them `gone`,
+  and that pair's line has six fields with the URL field empty;
 - the output always ends with `end`, and line numbers are the pair's position.
 
 ## Task 2: the per-machine look
