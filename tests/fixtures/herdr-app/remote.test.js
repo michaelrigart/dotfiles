@@ -804,10 +804,10 @@ for (const [what, answer, mark] of [["from the same facts", wt(1, "b-review"), "
   await tick(s, 2000);
   is("40: at the next tick, the read still out, the forge due since 30 s is asked", [readsOf().length, forgeCalls("glab").length], [2, 3]);
   is("40: ...but the mark shown is still the one the read was sent with", show(s.p, R(1)), "review !7 run");
-  const asked = calls.length;
+  const asked = calls.length, drawn = s.cx.notified;
   await tick(s, 2000);
   await tick(s, 2000);
-  is("40: ticks while the read is out start nothing more and ask nothing more", [calls.length, s.p.far.otherbox.drawing], [asked, false]);
+  is("40: ticks while the read is out start nothing more, ask nothing more and redraw nothing", [calls.length, s.cx.notified, s.p.far.otherbox.drawing], [asked, drawn, false]);
   release(ok(says(answer)));
   await flush();
   is(`40: the read answering (${what}) draws from its facts and the forge answer already fetched`, [show(s.p, R(1)), forgeCalls("glab").length], [mark, 3]);
