@@ -129,7 +129,7 @@ export class Phases {
     this.warned = new Set(); // spaces already reported as made outside wt
     this.dirty = false;
     this.seen = "";
-    this.far = {}; // machine -> { at, busy, ok, facts, applied, seen, forced, ids }: its last read and the rows drawn from it
+    this.far = Object.create(null); // machine -> { at, busy, ok, facts, applied, seen, forced, ids }: its last read and the rows drawn from it
     this.applied = {}; // "host/slug" -> the forge answer's `at` the local rows were worked out from
     this.at = 0;
     this.defaults = {}; // git common dir -> { at, branch }: origin's default branch, null when unknown
@@ -157,7 +157,7 @@ export class Phases {
   }
 
   // Whether a forge answer that badges were worked out from (`applied`: key -> its `at`) has
-  // fallen due or been replaced since. A key with no answer at all is not due: a failed lookup waits.
+  // fallen due or been replaced since. A key with no answer at all is not due here: only a row's own lookup asks for it.
   stale(applied, now) {
     return Object.entries(applied).some(([key, at]) => {
       const f = this.forge[key];
@@ -211,15 +211,16 @@ export class Phases {
   // One step per other machine with spaces: read it when due, or work its rows out again from what
   // it last said when a forge answer they came from has moved. Each machine has its own `busy`.
   lookThere(cx) {
-    this.far ??= {};
+    this.far ??= Object.create(null);
     const now = Date.now();
     const ps = panes();
-    const by = {};
+    const by = Object.create(null); // machine names are keys: none may hit an Object member
     for (const s of spaces()) {
       const at = s.machine && cwdOf(s, ps);
       if (at) (by[s.machine] ??= []).push({ id: s.id, made: s.folder ?? "", at });
     }
-    for (const m of Object.keys(this.far)) if (!by[m]) delete this.far[m];
+    // A machine being read keeps its state, or its spaces coming back would start a second read.
+    for (const m of Object.keys(this.far)) if (!by[m] && !this.far[m].busy) delete this.far[m];
     for (const [m, items] of Object.entries(by)) {
       const st = (this.far[m] ??= { at: 0, busy: false, ok: false, facts: {}, applied: {}, seen: null, forced: false, ids: [] });
       const seen = JSON.stringify(items);
@@ -254,10 +255,10 @@ export class Phases {
       if (f.length === 2 && (f[1] === "gone" || f[1] === "not wt")) facts[i.id] = f[1];
       else if (f.length === 6 && f[1] === "wt") {
         facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5] };
-        // A moved remote ref, as watch() sees it for a local repository.
+        // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no before.
         const before = st.facts[i.id]?.pushed;
         const fo = this.forge[remote(f[5])?.key];
-        if (fo && before && before !== "-" && f[3] !== "-" && before !== f[3]) { fo.at = 0; fo.hot = st.at + AFTER_PUSH; }
+        if (fo && before !== undefined && before !== f[3]) { fo.at = 0; fo.hot = st.at + AFTER_PUSH; }
       }
     }
     st.facts = facts;
@@ -389,7 +390,7 @@ export class Phases {
     };
     if (hit && now - hit.at < this.ttl(hit, now)) return give(hit);
     // Kept before the lookup counts as finished, so nobody who comes after it asks again. A failed
-    // lookup keeps what it had, and is tried again on the next tick.
+    // lookup that had an earlier answer keeps it, and is tried again on the next tick.
     this.asking[where.key] ??= this.ask(where, cwd).then((mrs) => {
       if (mrs) this.forge[where.key] = { at: Date.now(), mrs, hot: this.forge[where.key]?.hot ?? 0, running: Object.values(mrs).some((m) => m.ci === "run") };
     }).finally(() => delete this.asking[where.key]);

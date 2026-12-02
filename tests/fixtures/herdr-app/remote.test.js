@@ -22,7 +22,8 @@ Date.now = () => clock.now;
 let calls, reads, gl, gh, locals, gate;
 // reads[machine]: the script's stdout; a raw exec result; "reject"; "hang"; or a function of the arguments.
 // gl["Org/repo"] and gh["github.com/Org/other"]: { open: [{ iid|number, branch, draft?, status? }], merged: [...] }.
-// locals[cwd]: { branch, url } for a local linked worktree; `gate.status` holds its status call.
+// locals[cwd]: { branch, url } for a local linked worktree; `gate.git` holds all its git calls and
+// `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup.
 setExec(async (command, args, options) => {
   calls.push({ command, args, options });
   if (options?.on) {
@@ -52,7 +53,8 @@ setExec(async (command, args, options) => {
   const key = args.join(" ");
   if (!l) return { code: 1, stdout: "", stderr: "" };
   if (gate.git) await gate.git;
-  if (key.includes("status")) { if (gate.status) await gate.status; return ok(""); }
+  if (key === "remote get-url origin" && gate.url?.[options.cwd]) await gate.url[options.cwd];
+  if (key.includes("status")) return ok("");
   if (key.endsWith("--show-toplevel")) return ok(`${options.cwd}\n`);
   if (key.endsWith("--git-common-dir")) return ok("/main/.git\n");
   if (key.endsWith("-q refs/remotes/origin/HEAD")) return ok("origin/main\n");
@@ -66,10 +68,11 @@ const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", b
 const says = (...lines) => `${[...lines, "end"].join("\n")}\n`;
 const far = (n, folder = "/checkout", tabs = []) => ({ id: `otherbox/${n}`, name: `r${n}`, folder, machine: "otherbox", tabs });
 const here = (n, folder) => ({ id: `s${n}`, name: `s${n}`, folder, machine: null, tabs: [] });
+const farOn = (machine, n) => ({ id: `${machine}/${n}`, name: `r${n}`, folder: "/checkout", machine, tabs: [] });
 const R = (n) => `otherbox/${n}`;
 
 const reset = () => {
-  calls = []; reads = {}; gl = {}; gh = {}; locals = {}; gate = {};
+  calls = []; reads = Object.create(null); gl = {}; gh = {}; locals = {}; gate = {};
   clock.now = 1_000_000;
   setSpaces([]); setPanes([]); setWindow({ visible: true });
 };
@@ -187,13 +190,16 @@ s = await boot();
 const localAt = s.p.at;
 reads.otherbox = "reject";
 await tick(s, 30000);
+const rejected = readsOf().length;
 gl["Org/repo"].open[0].status = "success";
 for (let i = 0; i < 5; i++) await tick(s, 4000);
+is("7: a machine whose read was rejected is not asked again in the 20 s that follow", readsOf().length, rejected);
 is("7: a forge answer falling due changes none of the frozen machine's badges, and nothing asks the forge",
   [show(s.p, R(1)), forgeCalls("glab").length], ["review !7 run", 1]);
 check("7: across several ticks no local look starts for a repository only that machine uses", s.p.at === localAt, [s.p.at, localAt]);
 reads.otherbox = says(wt(1, "b-review"));
 await tick(s, 10000);
+is("7: ...but 30 s after the rejected read it is asked once more", readsOf().length, rejected + 1);
 is("7: when it answers again its badges follow the forge", show(s.p, R(1)), "review !7 ok");
 
 // --- a local and a remote space on one repository --------------------------------------------------------
@@ -284,14 +290,14 @@ setSpaces([here(1, "/work/l1"), here(2, "/work/l2"), far(1)]);
 reads.otherbox = says(wt(1, "b-review"));
 s = await boot();
 gl["Org/repo"].open.forEach((m) => { m.status = "success"; });
-gate.status = new Promise((r) => { release = r; });
+gate.url = { "/work/l2": new Promise((r) => { release = r; }) };
 s.p.dirty = true;
 await tick(s, 10000);
 await tick(s, 6000);
-is("12: the machine refreshed the repository while the second local row waited", [show(s.p, R(1)), forgeCalls("glab").length], ["review !7 ok", 2]);
+is("12: the machine refreshed the repository while the second local row waited before its forge lookup", [show(s.p, R(1)), forgeCalls("glab").length], ["review !7 ok", 2]);
 release();
 await flush();
-is("12: the local look ended on what its rows were worked out from", show(s.p, "s1"), "review !3 run");
+is("12: the local look ended on the oldest answer its rows were worked out from, not the last one it took", show(s.p, "s1"), "review !3 run");
 await tick(s, 2000);
 is("12: the next tick works the local rows out again from the newer answer", [show(s.p, "s1"), show(s.p, "s2")], ["review !3 ok", "active"]);
 
@@ -328,3 +334,78 @@ await flush();
 await tick(s);
 await tick(s);
 is("14: ...and exactly one", readsOf().length, 2);
+
+// --- a first push counts as a moved remote ref -------------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "-" }));
+s = await boot();
+is("15: the first look asks the forge once", forgeCalls("glab").length, 1);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+await tick(s, 30000);
+is("15: a first push makes the next look ask the forge again although its answer was fresh", forgeCalls("glab").length, 2);
+await tick(s, 15000);
+is("15: ...and the repository is hot: it is asked again 15 s later", forgeCalls("glab").length, 3);
+
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review"));
+s = await boot();
+setSpaces([far(1), far(2)]);
+reads.otherbox = says(wt(1, "b-review"), wt(2, "b-two", { pushed: "ccc" }));
+await tick(s, 10000);
+is("15: a space's very first read is not a move: the machine was read and the forge not asked again", [readsOf().length, forgeCalls("glab").length], [2, 1]);
+await tick(s, 6000);
+is("15: ...nor does it make the repository hot", forgeCalls("glab").length, 1);
+
+// --- a machine named like an object's own member ------------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }] };
+const odd = ["constructor", "__proto__", "toString", "hasOwnProperty"];
+setSpaces(odd.map((m) => farOn(m, 1)));
+for (const m of odd) reads[m] = says(wt(1, "b-review"));
+s = await boot();
+is("16: a machine named like an object's own member is read and badged like any other",
+  [odd.map((m) => readsOf(m).length), odd.map((m) => show(s.p, `${m}/1`))], [[1, 1, 1, 1], odd.map(() => "review !7 ok")]);
+await tick(s, 2000);
+is("16: ...and the next tick does not break", odd.map((m) => readsOf(m).length), [1, 1, 1, 1]);
+
+// --- a forge answer replaced is seen by the machines that did not read it -------------------------------------------------
+for (const watcherFirst of [false, true]) {
+  reset();
+  gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }] };
+  setSpaces([farOn("otherbox", 1)]);
+  reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+  reads.thirdbox = says(wt(1, "b-review"));
+  s = await boot();
+  setSpaces(watcherFirst ? [farOn("thirdbox", 1), farOn("otherbox", 1)] : [farOn("otherbox", 1), farOn("thirdbox", 1)]);
+  await tick(s, 10000);
+  const order = watcherFirst ? "the machine that is not read comes first" : "the machine that is not read comes last";
+  is(`18: (${order}) both machines showed the pipeline passing, from one ask`,
+    [show(s.p, "otherbox/1"), show(s.p, "thirdbox/1"), forgeCalls("glab").length], ["review !7 ok", "review !7 ok", 1]);
+  gl["Org/repo"].open[0].status = "failed";
+  reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }));
+  await tick(s, 20000);
+  is(`18: (${order}) the machine whose push moved is read and the forge asked again`, [readsOf("otherbox").length, forgeCalls("glab").length, show(s.p, "otherbox/1")], [2, 2, "review !7 fail"]);
+  await tick(s, 2000);
+  is(`18: (${order}) the other machine redraws from the new answer without being read, its own answer still inside its time`,
+    [readsOf("thirdbox").length, show(s.p, "thirdbox/1"), forgeCalls("glab").length], [1, "review !7 fail", 2]);
+}
+
+// --- spaces that disappear for a tick while the machine is being read ---------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review" }] };
+setSpaces([far(1)]);
+reads.otherbox = () => new Promise((r) => { release = r; });
+s = await boot();
+setSpaces([]);
+await tick(s, 2000);
+setSpaces([far(1)]);
+await tick(s, 2000);
+is("17: the spaces gone for a tick and back start no second read while the first is in flight", readsOf().length, 1);
+release(ok(says(wt(1, "b-review"))));
+await flush();
+await tick(s, 2000);
+is("17: when the read ends the machine has been read once and its space has its badge", [readsOf().length, show(s.p, R(1))], [1, "review !7"]);
