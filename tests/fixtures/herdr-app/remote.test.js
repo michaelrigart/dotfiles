@@ -454,7 +454,7 @@ setSpaces([far(1), far(2)]);
 reads.otherbox = says(wt(1, "b-one"), wt(2, "b-two", { url: GH }));
 gate.gh = new Promise((r) => { release = r; });
 s = await boot();
-is("21: the first repository answered while the second lookup hangs, the machine's redraw not ended", [forgeCalls("glab").length, s.p.far.otherbox.busy], [1, true]);
+is("21: the first repository answered while the second lookup hangs, the machine's redraw not ended", [forgeCalls("glab").length, s.p.far.otherbox.drawing], [1, true]);
 gl["Org/repo"].open[0].status = "success";
 s.p.dirty = true;
 await tick(s, 1000);
@@ -547,3 +547,98 @@ release();
 await flush();
 is("25: the older redraw ending later leaves the newer rows as they are", [show(s.p, R(1)), Object.keys(s.p.far.otherbox.applied)], ["review #9", ["github.com/Org/other"]]);
 is("25: ...and nothing is left in flight", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
+
+// --- a machine's read never waits for the forge lookup of the redraw before it ----------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
+gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
+setSpaces([far(1)]);
+reads.otherbox = () => new Promise((r) => { release = r; });
+s = await boot();
+let letForge26;
+gate.gl = new Promise((r) => { letForge26 = r; });
+clock.now += 18000;
+release(ok(says(wt(1, "b-review"))));
+await flush();
+is("26: a read sent at 0 s answered at 18 s: its call is over although the redraw waits on the forge", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, true]);
+reads.otherbox = says(wt(1, "b-gh", { url: GH }));
+await tick(s, 12000);
+is("26: at 30 s, the redraw still waiting on the forge, the machine is read again", readsOf().length, 2);
+is("26: ...and its rows are drawn from the new facts", show(s.p, R(1)), "review #9");
+letForge26();
+await flush();
+is("26: the forge answering at last leaves the rows of the newest facts", [show(s.p, R(1)), Object.keys(s.p.far.otherbox.applied), s.p.far.otherbox.drawing], ["review #9", ["github.com/Org/other"], false]);
+
+// --- a machine is not retired while its redraw is in flight ---------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review"));
+gate.gl = new Promise((r) => { release = r; });
+s = await boot();
+is("27: the machine answered and its redraw waits on the forge", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, true]);
+setSpaces([]);
+await tick(s, 2000);
+check("27: its spaces gone for a tick, its state is kept while the redraw is in flight", "otherbox" in s.p.far, Object.keys(s.p.far));
+release();
+await flush();
+await tick(s, 2000);
+check("27: ...and retired at the next tick once nothing of it is in flight", !("otherbox" in s.p.far), Object.keys(s.p.far));
+
+// --- the order of a lookup and a ref move does not rest on the clock -------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 3, branch: "f1", status: "success" }, { iid: 7, branch: "b-review", status: "success" }] };
+locals["/work/l1"] = { branch: "f1", url: GL };
+setSpaces([here(1, "/work/l1"), far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+s = await boot();
+is("28: the first look asks the forge once", forgeCalls("glab").length, 1);
+reads.otherbox = () => new Promise((r) => { letRead = r; });
+gate.gl = new Promise((r) => { letForge = r; });
+sendCommand("refresh");
+await flush();
+is("28: the clock not moving, the local look's lookup and the machine's read are both in flight", [forgeCalls("glab").length, readsOf().length], [2, 2]);
+letRead(ok(says(wt(1, "b-review", { pushed: "bbb" }))));
+await flush();
+letForge();
+await flush();
+is("28: the lookup that began before the push, in the same millisecond, answers with the pre-push mark", show(s.p, R(1)), "review !7 ok");
+gl["Org/repo"].open.forEach((m) => { m.status = "running"; });
+await tick(s);
+is("28: the next tick asks the forge once more, and the badges follow that answer", [forgeCalls("glab").length, show(s.p, R(1)), show(s.p, "s1")], [3, "review !7 run", "review !3 run"]);
+await tick(s);
+is("28: ...and only that once", forgeCalls("glab").length, 3);
+
+// --- two forge answers stored in one millisecond are two answers ------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 3, branch: "f1", status: "success" }, { iid: 7, branch: "b-review", status: "success" }] };
+locals["/work/l1"] = { branch: "f1", url: GL };
+setSpaces([here(1, "/work/l1"), far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+s = await boot();
+gl["Org/repo"].open.forEach((m) => { m.status = "failed"; });
+setSpaces([here(1, "/work/l1"), far(1, "/checkout2")]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }));
+await tick(s);
+is("29: the machine's read of a push asks again in the same millisecond: its badge is new, the local one is not yet",
+  [forgeCalls("glab").length, show(s.p, R(1)), show(s.p, "s1")], [2, "review !7 fail", "review !3 ok"]);
+await tick(s);
+is("29: the local look that consumed the older answer redraws on the next tick, from the newer one, without asking", [forgeCalls("glab").length, show(s.p, "s1")], [2, "review !3 fail"]);
+await tick(s);
+is("29: ...and only that once", [forgeCalls("glab").length, readsOf().length], [2, 2]);
+
+// --- one redraw of a machine's current facts at a time -----------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review"));
+s = await boot();
+gl["Org/repo"].open[0].status = "success";
+gate.gl = new Promise((r) => { release = r; });
+await tick(s, 15000);
+const notified30 = s.cx.notified;
+await tick(s, 2000);
+await tick(s, 2000);
+release();
+await flush();
+is("30: ticks while a redraw waits on the forge start no second one: it alone ended", [s.cx.notified - notified30, show(s.p, R(1))], [1, "review !7 ok"]);
