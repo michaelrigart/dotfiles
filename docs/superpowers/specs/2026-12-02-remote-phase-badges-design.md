@@ -218,8 +218,8 @@ already has `folder-gone` from its own apply.
      smaller risk: the whole is still well under the few hundred lines an increment aims for.
    - *To reverse.* Merge commits `4c483a4` and `28b231e` (the script, unreferenced) first as their
      own pull request, then the rest.
-   - *After the reviews.* The final review and three pre-merge rounds added fixes; the branch
-     ends at 267 lines (+220 −47). The decision stands for the same reasons.
+   - *After the reviews.* The final review and the pre-merge rounds added fixes; the branch
+     ends at 268 lines (+221 −47). The decision stands for the same reasons.
 2. **`mrs()` stores a forge answer as part of the lookup itself.**
    - *What came up.* The plan said `mrs()` stays as it is. With two looks sharing the cache, every
      caller waiting on one lookup stored the answer again under a slightly later time, so a look
@@ -249,5 +249,7 @@ already has `folder-gone` from its own apply.
      under the same stubs: 13 lookups against 12, and 11 against 6 over 200 s). Every other local
      sequence measured was identical call for call. This goes past "the watch stays untouched" in
      this spec's Design; done when 5 holds as written (the existing cases pass unchanged).
-   - *To reverse.* Have `watch()` set the cached answer's `at` and a `hot` deadline itself, as on
-     main, and call `moves()` from the remote read alone.
+   - *To reverse.* Give the local watch back its own deadline as on main: `watch()` sets the
+     cached answer's `at` to 0 and a `hot` deadline on it, the store in `lookup()` carries `hot`
+     over to the new answer, and `ttl()` reads that `hot` beside `moved`; `moves()` is then
+     called from the remote read alone.
