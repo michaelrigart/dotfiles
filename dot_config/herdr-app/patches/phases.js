@@ -122,14 +122,15 @@ export class Phases {
   // `cx`: the view's, for its timer; every later callback gets its own.
   constructor(cx) {
     this.by = {}; // space id -> { phase, ref, ci }
-    this.forge = {}; // "host/slug" -> { at, mrs, running, hot }
+    this.forge = {}; // "host/slug" -> { at, mrs, running }
+    this.moved = {}; // "host/slug" -> when its remote ref was last seen to move (kept apart: the move outlives, and may come before, an answer)
     this.asking = {}; // "host/slug" -> the lookup in flight
     this.watching = new Set(); // git common dirs with a watch
     this.forgeOf = {}; // git common dir -> "host/slug"
     this.warned = new Set(); // spaces already reported as made outside wt
     this.dirty = false;
     this.seen = "";
-    this.far = Object.create(null); // machine -> { at, busy, ok, facts, applied, keys, seen, forced, ids }: its last read and the rows drawn from it
+    this.far = Object.create(null); // machine -> { at, busy, drawing, gen, ok, facts, applied, keys, seen, forced, ids }: its last read and the rows drawn from it
     this.applied = {}; // "host/slug" -> the forge answer's `at` the local rows were worked out from
     this.at = 0;
     this.defaults = {}; // git common dir -> { at, branch }: origin's default branch, null when unknown
@@ -152,8 +153,15 @@ export class Phases {
     return spaces().filter((s) => !s.machine).map((s) => ({ id: s.id, name: s.name, folder: s.folder, cwd: cwdOf(s, ps), branch: s.branch })).filter((p) => p.cwd);
   }
 
-  ttl(f, now) {
-    return f.running || now < f.hot ? HOT : FORGE;
+  ttl(key, f, now) {
+    return f.running || now < (this.moved?.[key] ?? 0) + AFTER_PUSH ? HOT : FORGE;
+  }
+
+  // A remote ref moved: the cached answer is due, and a lookup already in flight is too once it ends (see mrs).
+  moves(key, at) {
+    (this.moved ??= {})[key] = at;
+    const f = this.forge[key];
+    if (f) f.at = 0;
   }
 
   // Whether a forge answer that badges were worked out from (`applied`: key -> its `at`) has
@@ -161,7 +169,7 @@ export class Phases {
   stale(applied, now) {
     return Object.entries(applied).some(([key, at]) => {
       const f = this.forge[key];
-      return f && (f.at !== at || now - f.at >= this.ttl(f, now));
+      return f && (f.at !== at || now - f.at >= this.ttl(key, f, now));
     });
   }
 
@@ -198,7 +206,7 @@ export class Phases {
         this.applied = this.used.took;
         // Repositories no space shows any more: no watch, no forge lookups. A machine's last answer still uses its own.
         for (const dir of this.watching) if (!this.used.dirs.has(dir)) this.watching.delete(dir);
-        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key) && !far.some((m) => key in m.applied || m.keys.has(key))) delete this.forge[key];
+        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key) && !far.some((m) => key in m.applied || m.keys.has(key))) { delete this.forge[key]; delete this.moved?.[key]; }
         if (forced) notify({ title: "Phases refreshed", timeout: 1500 });
       } finally {
         this.at = Date.now();
@@ -209,7 +217,8 @@ export class Phases {
   }
 
   // One step per other machine with spaces: read it when due, or work its rows out again from what
-  // it last said when a forge answer they came from has moved. Each machine has its own `busy`.
+  // it last said when a forge answer they came from has moved. Each machine has its own `busy`, for a
+  // read and the redraw after it; `drawing` is a redraw on its own, which never holds a read back.
   lookThere(cx) {
     this.far ??= Object.create(null);
     const now = Date.now();
@@ -221,20 +230,20 @@ export class Phases {
     }
     // A machine being read keeps its state, or its spaces coming back would start a second read.
     // Its rows go with its state: nothing else would clear them if the machine comes back answering less.
-    for (const m of Object.keys(this.far)) if (!by[m] && !this.far[m].busy) { for (const id of this.far[m].ids) delete this.by[id]; delete this.far[m]; }
+    for (const m of Object.keys(this.far)) if (!by[m] && !this.far[m].busy && !this.far[m].drawing) { for (const id of this.far[m].ids) delete this.by[id]; delete this.far[m]; }
     for (const [m, items] of Object.entries(by)) {
-      const st = (this.far[m] ??= { at: 0, busy: false, ok: false, facts: {}, applied: {}, keys: new Set(), seen: null, forced: false, ids: [] });
+      const st = (this.far[m] ??= { at: 0, busy: false, drawing: false, gen: 0, ok: false, facts: {}, applied: {}, keys: new Set(), seen: null, forced: false, ids: [] });
       const seen = JSON.stringify(items);
       const read = st.forced || seen !== st.seen || now - st.at >= REMOTE;
-      if (st.busy || !(read || (st.ok && this.stale(st.applied, now)))) continue;
-      st.busy = true;
-      // The 30 s count from when the read was sent, however long the call then takes.
-      if (read) { st.seen = seen; st.forced = false; st.at = now; }
+      if (st.busy || !(read || (st.ok && !st.drawing && this.stale(st.applied, now)))) continue;
+      // The 30 s count from when the read was sent, however long the call then takes. A read
+      // outdates a redraw still waiting on the forge: that one ends without drawing.
+      if (read) { st.busy = true; st.gen++; st.seen = seen; st.forced = false; st.at = now; } else st.drawing = true;
       cx.spawn(async (cx) => {
         try {
           if (!read || (await this.read(m, st, items))) await this.redraw(m, st);
         } finally {
-          st.busy = false;
+          if (read) st.busy = false; else st.drawing = false;
           cx.notify();
         }
       });
@@ -259,8 +268,8 @@ export class Phases {
         facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5] };
         // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no before.
         const before = st.facts[i.id]?.pushed;
-        const fo = this.forge[remote(f[5])?.key];
-        if (fo && before !== undefined && before !== f[3]) { fo.at = 0; fo.hot = arrived + AFTER_PUSH; }
+        const key = remote(f[5])?.key;
+        if (key && before !== undefined && before !== f[3]) this.moves(key, arrived);
       }
     }
     st.facts = facts;
@@ -271,6 +280,7 @@ export class Phases {
 
   // The machine's rows from its facts; the forge is asked from here, from the home folder.
   async redraw(m, st) {
+    const gen = st.gen;
     const took = {};
     const rows = await Promise.all(spaces().filter((s) => s.machine === m && st.facts[s.id]).map(async (s) => {
       const f = st.facts[s.id];
@@ -279,6 +289,7 @@ export class Phases {
       const where = remote(f.url);
       return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work);
     }).map((row) => row.catch(() => null)));
+    if (gen !== st.gen) return;
     for (const id of st.ids) delete this.by[id];
     st.ids = rows.filter(Boolean).map((r) => r.id);
     for (const r of rows) if (r) this.by[r.id] = r;
@@ -315,8 +326,7 @@ export class Phases {
           if (!this.watching.has(dir)) return;
           // A remote ref moving is a push or a fetch: the forge has news too, soon.
           if (paths.some((p) => p === dir || p.includes("/refs/remotes/") || p.endsWith("/packed-refs"))) {
-            const f = this.forge[this.forgeOf[dir]];
-            if (f) { f.at = 0; f.hot = Date.now() + AFTER_PUSH; }
+            if (this.forgeOf[dir]) this.moves(this.forgeOf[dir], Date.now());
           }
           // Objects and reflogs move on their own (gc, fetch); refs, HEAD and the index
           // are what a row reads.
@@ -392,11 +402,12 @@ export class Phases {
       if (took) took[where.key] = Math.min(took[where.key] ?? f?.at ?? 0, f?.at ?? 0);
       return f?.mrs ?? {};
     };
-    if (hit && now - hit.at < this.ttl(hit, now)) return give(hit);
+    if (hit && now - hit.at < this.ttl(where.key, hit, now)) return give(hit);
     // Kept before the lookup counts as finished, so nobody who comes after it asks again. A failed
-    // lookup that had an earlier answer keeps it, and is tried again on the next tick.
+    // lookup that had an earlier answer keeps it, and is tried again on the next tick. An answer
+    // whose lookup began before the remote ref moved may predate it: stored as due, asked once more.
     this.asking[where.key] ??= this.ask(where, cwd).then((mrs) => {
-      if (mrs) this.forge[where.key] = { at: Date.now(), mrs, hot: this.forge[where.key]?.hot ?? 0, running: Object.values(mrs).some((m) => m.ci === "run") };
+      if (mrs) this.forge[where.key] = { at: now < (this.moved?.[where.key] ?? 0) ? 0 : Date.now(), mrs, running: Object.values(mrs).some((m) => m.ci === "run") };
     }).finally(() => delete this.asking[where.key]);
     await this.asking[where.key];
     return give(this.forge[where.key]);

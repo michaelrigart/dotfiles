@@ -24,7 +24,7 @@ let calls, reads, gl, gh, locals, gate;
 // gl["Org/repo"] and gh["github.com/Org/other"]: { open: [{ iid|number, branch, draft?, status? }], merged: [...] }.
 // locals[cwd]: { branch, url } for a local linked worktree; `gate.git` holds all its git calls and
 // `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup;
-// `gate.gh` holds every gh call.
+// `gate.gh` holds every gh call and `gate.gl` every glab call.
 setExec(async (command, args, options) => {
   calls.push({ command, args, options });
   if (options?.on) {
@@ -35,6 +35,7 @@ setExec(async (command, args, options) => {
   }
   if (command.endsWith("/folder-gone")) return { code: 1, stdout: "", stderr: "" };
   if (command === "glab") {
+    if (gate.gl) await gate.gl;
     const g = gl[args[args.length - 1].slice(2)];
     if (!g) return { code: 1, stdout: "", stderr: "" };
     const nodes = (l, f) => ({ nodes: l.map((m) => ({ iid: m.iid, sourceBranch: m.branch, ...f(m) })) });
@@ -476,3 +477,73 @@ setSpaces([far(1)]);
 reads.otherbox = says();
 await tick(s, 2000);
 is("22: the machine's spaces gone for a tick and back before any local look, its answer naming none: no badge", [show(s.p, R(1)), badges(s.p, R(1))], ["none", 0]);
+
+// --- a push seen while the forge has no answer to carry it ----------------------------------------------------------------------
+reset();
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+s = await boot();
+is("23: the first forge lookup fails: no answer is kept", [forgeCalls("glab").length, Object.keys(s.p.forge).length], [1, 0]);
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review" }] };
+reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }));
+await tick(s, 30000);
+is("23: the push seen at 30 s is badged from the answer that recovered", [forgeCalls("glab").length, show(s.p, R(1))], [2, "review !7"]);
+const hotAsks = [];
+let seen23 = 2;
+for (let i = 0; i < 10; i++) {
+  await tick(s, 15000);
+  hotAsks.push(forgeCalls("glab").length - seen23);
+  seen23 = forgeCalls("glab").length;
+}
+is("23: the repository is hot although no answer existed when the push was seen: asked every 15 s for two minutes (45 s to 135 s)", hotAsks.slice(0, 7), [1, 1, 1, 1, 1, 1, 1]);
+is("23: ...and not at 150, 165 and 180 s", hotAsks.slice(7), [0, 0, 0]);
+await tick(s, 15000);
+is("23: ...then every 60 s: asked again at 195 s", forgeCalls("glab").length - seen23, 1);
+
+// --- a push seen while a forge lookup is in flight -----------------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 3, branch: "f1", status: "success" }, { iid: 7, branch: "b-review", status: "success" }] };
+locals["/work/l1"] = { branch: "f1", url: GL };
+setSpaces([here(1, "/work/l1"), far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+s = await boot();
+is("24: the first look asks the forge once", forgeCalls("glab").length, 1);
+let letRead, letForge;
+reads.otherbox = () => new Promise((r) => { letRead = r; });
+gate.gl = new Promise((r) => { letForge = r; });
+await tick(s, 60000);
+is("24: at 60 s the local look's lookup and the machine's read are both in flight", [forgeCalls("glab").length, readsOf().length], [2, 2]);
+clock.now += 5000;
+letRead(ok(says(wt(1, "b-review", { pushed: "bbb" }))));
+await flush();
+letForge();
+await flush();
+is("24: the lookup that began before the push answers with the pre-push mark", show(s.p, R(1)), "review !7 ok");
+gl["Org/repo"].open.forEach((m) => { m.status = "running"; });
+await tick(s, 2000);
+is("24: the next tick asks the forge once more, and the badges follow that answer", [forgeCalls("glab").length, show(s.p, R(1)), show(s.p, "s1")], [3, "review !7 run", "review !3 run"]);
+await tick(s, 2000);
+is("24: ...and only that once", forgeCalls("glab").length, 3);
+
+// --- a forge-only redraw waiting on the forge does not hold the machine's read back ------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
+gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review"));
+s = await boot();
+is("25: the machine answered with a running pipeline", show(s.p, R(1)), "review !7 run");
+gl["Org/repo"].open[0].status = "success";
+gate.gl = new Promise((r) => { release = r; });
+await tick(s, 15000);
+is("25: at 15 s a redraw alone starts and waits on the forge: the machine is not read", [forgeCalls("glab").length, readsOf().length, s.p.far.otherbox.drawing], [2, 1, true]);
+reads.otherbox = says(wt(1, "b-gh", { url: GH }));
+await tick(s, 15000);
+is("25: at 30 s the machine is read although that redraw is still waiting", readsOf().length, 2);
+is("25: ...and its rows are drawn from the new facts", show(s.p, R(1)), "review #9");
+await tick(s, 2000);
+is("25: while that redraw waits no second one starts for the same machine", forgeCalls("glab").length, 2);
+release();
+await flush();
+is("25: the older redraw ending later leaves the newer rows as they are", [show(s.p, R(1)), Object.keys(s.p.far.otherbox.applied)], ["review #9", ["github.com/Org/other"]]);
+is("25: ...and nothing is left in flight", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
