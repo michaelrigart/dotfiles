@@ -1,6 +1,7 @@
 # Phase badges for spaces on another machine
 
-**Status:** Approved
+**Status:** Implemented — the pull request from branch `feat/remote-phase-badges`; done when 1
+and 2 are looks at the deployed app, after the merge
 
 **Sign-off:** Michael, 2026-12-02, in the line's own pane: "yes", to the spec as presented after
 Codex's spec review `xr-1796207787-85fd4903` approved it, and to the space proposed there for done

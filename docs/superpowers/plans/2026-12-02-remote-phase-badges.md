@@ -2,7 +2,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-remote-phase-badges-design.md` (one increment)
 
-**Status:** In progress
+**Status:** Completed: executed on branch `feat/remote-phase-badges` on 2026-12-02. Do not run it
+again. Codex approved it in its third round (7, 2 and 0 findings, `xr-1796209419-c2083c09`).
 
 Both tasks run in the line's checkout. Each is test-first: write the cases, see them fail, then
 the code. Implementers run `./tests/run.sh herdr-app` (the exact name), never the full suite, and
