@@ -787,32 +787,8 @@ reads.otherbox = says([1, "wt", 0, "aaa", "feature", GL].join(T));
 s = await boot();
 is("39: a six-field wt line gives no badge and asks no forge", [show(s.p, R(1)), forgeCalls("glab").length], ["none", 0]);
 
-// --- a due forge refresh does not wait for a machine's read that is still out ----------------------------------------------------
-reset();
-gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
-gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
-setSpaces([far(1)]);
-reads.otherbox = says(wt(1, "b-review"));
-s = await boot();
-await tick(s, 15000);
-is("40: at 15 s the pipeline is still running and the forge is asked again", [forgeCalls("glab").length, show(s.p, R(1))], [2, "review !7 run"]);
-gl["Org/repo"].open[0].status = "success";
-let failRead;
-reads.otherbox = () => new Promise((r, j) => { release = r; failRead = j; });
-await tick(s, 15000);
-is("40: at 30 s the machine is read: the read is out", [readsOf().length, s.p.far.otherbox.busy], [2, true]);
-await tick(s, 2000);
-is("40: at the next tick, the read still out, the forge due since 30 s is asked", [readsOf().length, forgeCalls("glab").length], [2, 3]);
-is("40: ...and the mark shown follows that answer while the read is pending", show(s.p, R(1)), "review !7 ok");
-await tick(s, 2000);
-is("40: ticks while the read is out start nothing more", [readsOf().length, forgeCalls("glab").length, s.p.far.otherbox.drawing], [2, 3, false]);
-release(ok(says(wt(1, "b-gh", { url: GH }))));
-await flush();
-is("40: the read answering redraws from its facts, reusing the forge answer just fetched", [show(s.p, R(1)), forgeCalls("glab").length], ["review #9", 3]);
-is("40: ...and nothing is left in flight", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
-
-// --- a read that fails while the forge was asked: its badges stay as they were -------------------------------------------------------
-for (const held of [false, true]) {
+// --- a due forge refresh does not wait for a machine's read that is still out, but publishes nothing before it ends ------------------------
+for (const [what, answer, mark] of [["from the same facts", wt(1, "b-review"), "review !7 ok"], ["from new facts", wt(1, "b-gh", { url: GH }), "review #9"]]) {
   reset();
   gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
   gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
@@ -820,19 +796,51 @@ for (const held of [false, true]) {
   reads.otherbox = says(wt(1, "b-review"));
   s = await boot();
   await tick(s, 15000);
+  is("40: at 15 s the pipeline is still running and the forge is asked again", [forgeCalls("glab").length, show(s.p, R(1))], [2, "review !7 run"]);
   gl["Org/repo"].open[0].status = "success";
-  reads.otherbox = () => new Promise((r, j) => { failRead = j; });
-  if (held) gate.gl = new Promise((r) => { release = r; });
+  reads.otherbox = () => new Promise((r) => { release = r; });
+  await tick(s, 15000);
+  is("40: at 30 s the machine is read: the read is out", [readsOf().length, s.p.far.otherbox.busy], [2, true]);
+  await tick(s, 2000);
+  is("40: at the next tick, the read still out, the forge due since 30 s is asked", [readsOf().length, forgeCalls("glab").length], [2, 3]);
+  is("40: ...but the mark shown is still the one the read was sent with", show(s.p, R(1)), "review !7 run");
+  const asked = calls.length;
+  await tick(s, 2000);
+  await tick(s, 2000);
+  is("40: ticks while the read is out start nothing more and ask nothing more", [calls.length, s.p.far.otherbox.drawing], [asked, false]);
+  release(ok(says(answer)));
+  await flush();
+  is(`40: the read answering (${what}) draws from its facts and the forge answer already fetched`, [show(s.p, R(1)), forgeCalls("glab").length], [mark, 3]);
+  is("40: ...and nothing is left in flight", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
+}
+
+// --- a read that fails while the forge was asked: its badges stay exactly as they were when it was sent ---------------------------------
+for (const mode of ["answered", "held", "in flight before the read"]) {
+  reset();
+  gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
+  gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
+  setSpaces([far(1)]);
+  reads.otherbox = says(wt(1, "b-review"));
+  s = await boot();
+  let fail;
+  const early = mode === "in flight before the read";
+  gl["Org/repo"].open[0].status = "success";
+  if (early) { gate.gl = new Promise((r) => { release = r; }); await tick(s, 15000); } else { gl["Org/repo"].open[0].status = "running"; await tick(s, 15000); gl["Org/repo"].open[0].status = "success"; }
+  reads.otherbox = () => new Promise((r, j) => { fail = j; });
+  if (mode === "held") gate.gl = new Promise((r) => { release = r; });
   await tick(s, 15000);
   await tick(s, 2000);
-  const how = held ? "the forge answer still held" : "the forge answer published";
-  is(`41: (${how}) the read is out and the forge asked`, [readsOf().length, forgeCalls("glab").length, show(s.p, R(1))], [2, 3, held ? "review !7 run" : "review !7 ok"]);
-  failRead(new Error("unreachable"));
+  is(`41: (${mode}) the read is out and the forge asked`, [readsOf().length, forgeCalls("glab").length, show(s.p, R(1))], [2, early ? 2 : 3, "review !7 run"]);
+  if (early) { release(); await flush(); is("41: (in flight before the read) the redraw ending while the read is out publishes nothing", show(s.p, R(1)), "review !7 run"); }
+  fail(new Error("unreachable"));
   await flush();
-  if (held) { release(); await flush(); }
-  is(`41: (${how}) the read failing leaves the badge as it was`, show(s.p, R(1)), held ? "review !7 run" : "review !7 ok");
-  is(`41: (${how}) ...and the machine free`, [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
+  if (mode === "held") { release(); await flush(); }
+  is(`41: (${mode}) the read failing leaves the badge as it was`, show(s.p, R(1)), "review !7 run");
+  is(`41: (${mode}) ...and the machine free, not redrawn on later ticks`, [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
+  const quiet = calls.length;
+  await tick(s, 2000);
+  is(`41: (${mode}) ...and asks nothing while it is frozen`, calls.length, quiet);
   reads.otherbox = says(wt(1, "b-gh", { url: GH }));
   await tick(s, 30000);
-  is(`41: (${how}) when the machine answers again its badge follows the new facts`, show(s.p, R(1)), "review #9");
+  is(`41: (${mode}) when the machine answers again its badge follows the new facts`, show(s.p, R(1)), "review #9");
 }

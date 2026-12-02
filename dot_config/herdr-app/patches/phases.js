@@ -62,8 +62,9 @@ while [ $# -ge 2 ]; do
   case $top in "$HOME/.herdr/worktrees/"*) printf '%s\\tnot wt\\n' "$n"; continue ;; esac
   branch=$(git symbolic-ref --short -q HEAD) || continue
   raw=$(git remote get-url origin 2>/dev/null; echo .)
-  url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n '1s|^\\([A-Za-z][A-Za-z0-9+.-]*://\\)[^/]*@|\\1|;1p')
+  url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n 1p)
   case $url in *"$(printf '\\t')"*) url= ;; esac
+  url=$(printf '%s\\n' "$url" | sed 's|^\\([A-Za-z][A-Za-z0-9+.-]*://\\)[^/]*@|\\1|')
   tp=$top; [ "$(printf '%s\\n' "$top" | wc -l)" -eq 1 ] || tp=
   case $tp in *"$(printf '\\t')"*) tp= ;; esac
   pushed=$(git rev-parse --verify --quiet "origin/$branch")
@@ -301,10 +302,11 @@ export class Phases {
         return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work);
       }).map((row) => row.catch(() => null)));
       if (gen !== st.gen || !st.ok) return; // outdated, or the machine stopped answering meanwhile: its badges stay
+      st.applied = took; // also unpublished, so the next tick does not take the same answer for news
+      if (st.busy) return; // a read is out: its answer draws, its failure leaves the badges as they were
       for (const id of st.ids) delete this.by[id];
       st.ids = rows.filter(Boolean).map((r) => r.id);
       for (const r of rows) if (r) this.by[r.id] = r;
-      st.applied = took;
     } finally {
       if (gen === st.gen) st.drawing = false; // an outdated redraw leaves the flag to the one that outdated it
     }

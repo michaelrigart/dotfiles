@@ -912,9 +912,12 @@ end"
   for u in https://gitlab.example/Org/repo.git git@gitlab.example:Org/repo.git https://gitlab.example/Org/re@po.git; do
     check "an origin URL of $u is printed as it is" url_is $u $u
   done
+  url_line $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git'
+  check "an origin URL with a tab in its credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*some}" = "$facts_out"
+  check "...and gives one 7-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=33; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
+  skipped+=35; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one
