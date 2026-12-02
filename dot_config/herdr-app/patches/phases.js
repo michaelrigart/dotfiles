@@ -267,12 +267,12 @@ export class Phases {
       if (!i) continue;
       if (f.length === 2 && (f[1] === "gone" || f[1] === "not wt")) facts[i.id] = f[1];
       else if (f.length === 6 && f[1] === "wt") {
-        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5] };
+        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5], at: i.at };
         // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no
-        // before, and another branch is a checkout, not a push.
+        // before, and another folder, branch or repository is a checkout, not a push.
         const before = st.facts[i.id];
         const key = remote(f[5])?.key;
-        if (key && before?.pushed !== undefined && before.branch === f[4] && before.pushed !== f[3]) this.moves(key, arrived);
+        if (key && before?.pushed !== undefined && before.at === i.at && before.branch === f[4] && remote(before.url)?.key === key && before.pushed !== f[3]) this.moves(key, arrived);
       }
     }
     st.facts = facts;

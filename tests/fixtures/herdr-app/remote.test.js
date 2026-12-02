@@ -4,7 +4,7 @@
 // remote read script's answer is a canned text or fails, rejects or hangs; glab and gh answer canned
 // lists; this computer's git answers for the local linked worktrees a case lists. Every call is recorded.
 import { Phases, FACTS } from "./phases.js";
-import { setExec, setSpaces, setPanes, setWindow, sendCommand, theme } from "./rows-stubs.js";
+import { setExec, setSpaces, setPanes, setWindow, sendCommand, fireWatch, theme } from "./rows-stubs.js";
 
 const check = (what, ok, got) => print(`  ${ok ? "PASS" : "FAIL"}: ${what}${ok ? "" : ` (got ${JSON.stringify(got)})`}`);
 const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
@@ -617,8 +617,8 @@ setSpaces([here(1, "/work/l1"), far(1)]);
 reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
 s = await boot();
 gl["Org/repo"].open.forEach((m) => { m.status = "failed"; });
-setSpaces([here(1, "/work/l1"), far(1, "/checkout2")]);
-reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }));
+setSpaces([here(1, "/work/l1"), far(1), far(2)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }), wt(2, "b-two"));
 await tick(s);
 is("29: the machine's read of a push asks again in the same millisecond: its badge is new, the local one is not yet",
   [forgeCalls("glab").length, show(s.p, R(1)), show(s.p, "s1")], [2, "review !7 fail", "review !3 ok"]);
@@ -679,3 +679,72 @@ await tick(s, 15000);
 is("32: ...it is asked 60 s after the first look", forgeCalls("glab").length, 2);
 await tick(s, 15000);
 is("32: ...and then not at 15 s", forgeCalls("glab").length, 2);
+
+// --- a space whose terminal moves to another repository is not a moved remote ref ------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [] };
+gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-other", status: "success" }] };
+setSpaces([far(1), far(2)]);
+reads.otherbox = says(wt(1, "feature", { pushed: "aaa" }), wt(2, "b-other", { url: GH }));
+s = await boot();
+is("33: the first look asks each forge once", [forgeCalls("glab").length, forgeCalls("gh").length], [1, 2]);
+reads.otherbox = says(wt(1, "feature", { pushed: "bbb", url: GH }), wt(2, "b-other", { url: GH }));
+await tick(s, 30000);
+is("33: the space moved to another repository on the same branch name: the machine was read and its forge not asked again", [readsOf().length, forgeCalls("gh").length], [2, 2]);
+await tick(s, 15000);
+is("33: ...nor 15 s later: that repository is not hot", forgeCalls("gh").length, 2);
+
+// --- the local watch: a remote ref moving ------------------------------------------------------------------------------------------
+reset();
+locals["/work/l1"] = { branch: "f1", url: GL };
+setSpaces([here(1, "/work/l1")]);
+s = await boot();
+is("34: the first forge lookup fails: no answer is kept", [forgeCalls("glab").length, Object.keys(s.p.forge).length], [1, 0]);
+fireWatch("/main/.git", ["/main/.git/refs/remotes/origin/f1"]);
+await flush();
+gl["Org/repo"] = { open: [{ iid: 3, branch: "f1", status: "success" }] };
+await tick(s, 2000);
+is("34: a remote ref that moved before any answer existed: the forge, recovered, is asked and the row is badged", [forgeCalls("glab").length, show(s.p, "s1")], [2, "review !3 ok"]);
+const hotLocal = [];
+let seen34 = 2;
+for (let i = 0; i < 11; i++) {
+  await tick(s, 15000);
+  hotLocal.push(forgeCalls("glab").length - seen34);
+  seen34 = forgeCalls("glab").length;
+}
+is("34: the repository is hot: asked every 15 s for two minutes, then every 60 s", hotLocal, [1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1]);
+
+reset();
+gl["Org/repo"] = { open: [{ iid: 3, branch: "f1", status: "success" }] };
+locals["/work/l1"] = { branch: "f1", url: GL };
+setSpaces([here(1, "/work/l1")]);
+s = await boot();
+is("35: the first look asks the forge once", forgeCalls("glab").length, 1);
+gate.gl = new Promise((r) => { letForge = r; });
+sendCommand("refresh");
+await flush();
+is("35: the refresh puts a lookup in flight", forgeCalls("glab").length, 2);
+fireWatch("/main/.git", ["/main/.git/refs/remotes/origin/f1"]);
+await flush();
+letForge();
+await flush();
+gl["Org/repo"].open[0].status = "running";
+await tick(s, 2000);
+is("35: a remote ref moved during the lookup, which answered with the older data: the next tick asks once more and the badge follows", [forgeCalls("glab").length, show(s.p, "s1")], [3, "review !3 run"]);
+await tick(s, 2000);
+is("35: ...and only that once", forgeCalls("glab").length, 3);
+
+// --- a terminal that moves to another clone of the repository is not a moved remote ref -----------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
+setSpaces([far(1, "/checkout", [{ id: "otherbox/t1" }])]);
+setPanes([{ tab: "otherbox/t1", cwd: "/clone-one" }]);
+reads.otherbox = says(wt(1, "feature", { pushed: "aaa" }));
+s = await boot();
+is("36: the first look asks the forge once", forgeCalls("glab").length, 1);
+setPanes([{ tab: "otherbox/t1", cwd: "/clone-two" }]);
+reads.otherbox = says(wt(1, "feature", { pushed: "bbb" }));
+await tick(s, 2000);
+is("36: the terminal moved to another clone on the same branch: the machine was read and the forge not asked again", [readsOf().length, forgeCalls("glab").length], [2, 1]);
+await tick(s, 15000);
+is("36: ...nor 15 s later: the repository is not hot", forgeCalls("glab").length, 1);

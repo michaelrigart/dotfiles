@@ -59,7 +59,10 @@ export const notify = () => {};
 const waiting = [];
 export const nextCommand = () => new Promise((r) => waiting.push(r));
 export const sendCommand = (c) => waiting.pop()?.(c);
-export const watchFolder = () => new Promise(() => {});
+// A watch never ends on its own; a test delivers the paths that changed under a folder with fireWatch.
+const watchers = {};
+export const watchFolder = (dir) => new Promise((r) => (watchers[dir] ??= []).push(r));
+export const fireWatch = (dir, paths) => { for (const r of watchers[dir]?.splice(0) ?? []) r(paths); };
 export const theme = () => new Proxy({}, { get: (_, k) => String(k) });
 export class View {}
 
