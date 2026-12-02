@@ -110,8 +110,9 @@ neither is skipped. For each pair, in order, the script prints at most one line:
 | nothing | not a repository, a main checkout, a detached HEAD, or a folder that cannot be told |
 
 It ends with `end`. The git reads are the ones `row()` makes, `--no-optional-locks` included.
-No field can hold a tab or a newline: a branch name cannot, an origin URL that holds one is
-printed empty (no forge, so no MR), and a top-level folder that holds one is printed empty (its
+The origin URL is printed without the user part of a `scheme://user@host` URL, so a token kept in
+one never leaves its machine. No field can hold a tab or a newline: a branch name cannot, an
+origin URL that holds one is printed empty (no forge, so no MR), and a top-level folder that holds one is printed empty (its
 space's pushes are then not told; a newline at the path's very end is dropped by the shell
 instead, see decision 4), so no line can pose as another space's. A moved ref in "When"
 is told by the `top` field: decision 4 under "Decisions made without you".
@@ -222,7 +223,7 @@ already has `folder-gone` from its own apply.
    - *To reverse.* Merge commits `4c483a4` and `28b231e` (the script, unreferenced) first as their
      own pull request, then the rest.
    - *After the reviews.* The final review and the pre-merge rounds added fixes; the branch
-     ends at 271 lines (+224 −47). The decision stands for the same reasons.
+     ends at 273 lines (+226 −47). The decision stands for the same reasons.
 2. **`mrs()` stores a forge answer as part of the lookup itself.**
    - *What came up.* The plan said `mrs()` stays as it is. With two looks sharing the cache, every
      caller waiting on one lookup stored the answer again under a slightly later time, so a look
