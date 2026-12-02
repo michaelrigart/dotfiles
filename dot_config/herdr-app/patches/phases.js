@@ -14,7 +14,11 @@
 //   - at once when a repository's .git changes (a commit, a checkout, a push, a fetch);
 //   - the forge again right after a remote ref moves, and every 15 s while a pipeline runs
 //     or for two minutes after a push, otherwise every 60 s;
-//   - local state at least every 60 s, for edits that touch nothing under .git.
+//   - local state at least every 60 s, for edits that touch nothing under .git;
+//   - a space on another machine: that machine is read by one program run there every 30 s, at
+//     once when its spaces change, and again from what it last said when a forge answer its
+//     badges came from falls due or is replaced; glab and gh run here, never there. A machine
+//     that does not answer keeps its last badges, and "gone" only ever comes from its own answer.
 // None of it while the window is hidden: what fell due then is looked at on the first tick
 // after it shows again.
 
@@ -29,6 +33,7 @@ const HOT = 15000; // ...or this long while a pipeline runs or just after a push
 const AFTER_PUSH = 120000; // how long a moved remote ref keeps its repository hot
 const CALL = 20000; // one git, glab or gh call
 const DEFAULT = 600000; // a repository's default branch is read again after this long
+const REMOTE = 30000; // another machine is read at least this often
 
 const GH_FAIL = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 const GH_PEND = ["QUEUED", "IN_PROGRESS", "PENDING", "EXPECTED", "REQUESTED", "WAITING"];
@@ -100,6 +105,12 @@ function glCi(status) {
   return s === "success" ? "ok" : s === "failed" ? "fail" : GL_RUN.includes(s) ? "run" : "";
 }
 
+// Where a space's git state is read: its first terminal's live folder, else the folder it was made at.
+const cwdOf = (s, ps) => {
+  const tabs = new Set((s.tabs ?? []).map((t) => t.id));
+  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
+};
+
 // How a badge reads, on a row and in a folded repository's summary of the rows it hides.
 // The colour says whether you have to act: red needs you (CI failed; "not wt", made outside
 // wt), blue waits on others (review), yellow is in progress (CI running), green is passed;
@@ -118,6 +129,8 @@ export class Phases {
     this.warned = new Set(); // spaces already reported as made outside wt
     this.dirty = false;
     this.seen = "";
+    this.far = {}; // machine -> { at, busy, ok, facts, applied, seen, forced, ids }: its last read and the rows drawn from it
+    this.applied = {}; // "host/slug" -> the forge answer's `at` the local rows were worked out from
     this.at = 0;
     this.defaults = {}; // git common dir -> { at, branch }: origin's default branch, null when unknown
     cx.timer.every(TICK, (cx) => this.tick(cx));
@@ -128,6 +141,7 @@ export class Phases {
       for (;;) {
         if ((await nextCommand()) !== "refresh") continue;
         this.forced = true;
+        for (const m of Object.values(this.far)) m.forced = true;
         this.tick(cx);
       }
     });
@@ -135,23 +149,35 @@ export class Phases {
 
   places() {
     const ps = panes();
-    return spaces().filter((s) => !s.machine).map((s) => {
-      const tabs = new Set((s.tabs ?? []).map((t) => t.id));
-      return { id: s.id, name: s.name, folder: s.folder, cwd: ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder, branch: s.branch };
-    }).filter((p) => p.cwd);
+    return spaces().filter((s) => !s.machine).map((s) => ({ id: s.id, name: s.name, folder: s.folder, cwd: cwdOf(s, ps), branch: s.branch })).filter((p) => p.cwd);
   }
 
   ttl(f, now) {
     return f.running || now < f.hot ? HOT : FORGE;
   }
 
+  // Whether a forge answer that badges were worked out from (`applied`: key -> its `at`) has
+  // fallen due or been replaced since. A key with no answer at all is not due: a failed lookup waits.
+  stale(applied, now) {
+    return Object.entries(applied).some(([key, at]) => {
+      const f = this.forge[key];
+      return f && (f.at !== at || now - f.at >= this.ttl(f, now));
+    });
+  }
+
   tick(cx) {
     // The app keeps timers running while the window is hidden; null is no window (`herdr-app check`).
-    if (this.busy || window()?.visible === false) return;
+    if (window()?.visible === false) return;
+    this.lookHere(cx);
+    this.lookThere(cx);
+  }
+
+  lookHere(cx) {
+    if (this.busy) return;
     const now = Date.now();
     const places = this.places();
     const seen = JSON.stringify(places);
-    const forgeDue = Object.values(this.forge).some((f) => now - f.at >= this.ttl(f, now));
+    const forgeDue = this.stale(this.applied ?? {}, now);
     if (!this.forced && !this.dirty && !forgeDue && seen === this.seen && now - this.at < LOCAL) return;
     const forced = this.forced;
     this.forced = false;
@@ -162,13 +188,17 @@ export class Phases {
     this.seen = seen;
     cx.spawn(async (cx) => {
       try {
-        this.used = { dirs: new Set(), keys: new Set() };
+        this.used = { dirs: new Set(), keys: new Set(), took: {} };
         const rows = await Promise.all(places.map(async (p) =>
           (await this.vanished(p.folder)) ? { id: p.id, phase: "gone", ref: "", ci: "" } : this.row(p, cx).catch(() => null)));
-        this.by = Object.fromEntries(rows.filter(Boolean).map((r) => [r.id, r]));
-        // Repositories no space shows any more: no watch, no forge lookups.
+        // The rows of spaces on other machines are theirs: carried over as they are now.
+        const far = Object.values(this.far ?? {});
+        const theirs = new Set(far.flatMap((m) => m.ids));
+        this.by = { ...Object.fromEntries(Object.entries(this.by).filter(([id]) => theirs.has(id))), ...Object.fromEntries(rows.filter(Boolean).map((r) => [r.id, r])) };
+        this.applied = this.used.took;
+        // Repositories no space shows any more: no watch, no forge lookups. A machine's last answer still uses its own.
         for (const dir of this.watching) if (!this.used.dirs.has(dir)) this.watching.delete(dir);
-        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key)) delete this.forge[key];
+        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key) && !far.some((m) => key in m.applied)) delete this.forge[key];
         if (forced) notify({ title: "Phases refreshed", timeout: 1500 });
       } finally {
         this.at = Date.now();
@@ -176,6 +206,78 @@ export class Phases {
         cx.notify();
       }
     });
+  }
+
+  // One step per other machine with spaces: read it when due, or work its rows out again from what
+  // it last said when a forge answer they came from has moved. Each machine has its own `busy`.
+  lookThere(cx) {
+    this.far ??= {};
+    const now = Date.now();
+    const ps = panes();
+    const by = {};
+    for (const s of spaces()) {
+      const at = s.machine && cwdOf(s, ps);
+      if (at) (by[s.machine] ??= []).push({ id: s.id, made: s.folder ?? "", at });
+    }
+    for (const m of Object.keys(this.far)) if (!by[m]) delete this.far[m];
+    for (const [m, items] of Object.entries(by)) {
+      const st = (this.far[m] ??= { at: 0, busy: false, ok: false, facts: {}, applied: {}, seen: null, forced: false, ids: [] });
+      const seen = JSON.stringify(items);
+      const read = st.forced || seen !== st.seen || now - st.at >= REMOTE;
+      if (st.busy || !(read || (st.ok && this.stale(st.applied, now)))) continue;
+      st.busy = true;
+      if (read) { st.seen = seen; st.forced = false; }
+      cx.spawn(async (cx) => {
+        try {
+          if (!read || (await this.read(m, st, items))) await this.redraw(m, st);
+        } finally {
+          st.busy = false;
+          cx.notify();
+        }
+      });
+    }
+  }
+
+  // One program run on the machine for all its spaces. It answered when it exits 0 and ends on
+  // "end"; anything else changes nothing, and never says "gone".
+  async read(m, st, items) {
+    const r = await exec("/bin/sh", ["-c", FACTS, "sh", ...items.flatMap((i) => [i.made, i.at])], { on: m, timeout: CALL }).catch(() => null);
+    st.at = Date.now();
+    const lines = r?.code === 0 ? r.stdout.replace(/\n$/, "").split("\n") : [];
+    st.ok = lines.pop() === "end";
+    if (!st.ok) return false;
+    const facts = {};
+    for (const line of lines) {
+      const f = line.split("\t");
+      const i = items[Number(f[0]) - 1];
+      if (!i) continue;
+      if (f.length === 2 && (f[1] === "gone" || f[1] === "not wt")) facts[i.id] = f[1];
+      else if (f.length === 6 && f[1] === "wt") {
+        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5] };
+        // A moved remote ref, as watch() sees it for a local repository.
+        const before = st.facts[i.id]?.pushed;
+        const fo = this.forge[remote(f[5])?.key];
+        if (fo && before && before !== "-" && f[3] !== "-" && before !== f[3]) { fo.at = 0; fo.hot = st.at + AFTER_PUSH; }
+      }
+    }
+    st.facts = facts;
+    return true;
+  }
+
+  // The machine's rows from its facts; the forge is asked from here, from the home folder.
+  async redraw(m, st) {
+    const took = {};
+    const rows = await Promise.all(spaces().filter((s) => s.machine === m && st.facts[s.id]).map(async (s) => {
+      const f = st.facts[s.id];
+      if (f === "gone") return { id: s.id, phase: "gone", ref: "", ci: "" };
+      if (f === "not wt") return this.outside(s);
+      const where = remote(f.url);
+      return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work);
+    }).map((row) => row.catch(() => null)));
+    for (const id of st.ids) delete this.by[id];
+    st.ids = rows.filter(Boolean).map((r) => r.id);
+    for (const r of rows) if (r) this.by[r.id] = r;
+    st.applied = took;
   }
 
   // The folder the space was made at is positively gone (bin/folder-gone: ENOENT). A folder
@@ -235,50 +337,64 @@ export class Phases {
     this.watch(dir, cx);
     // The app's own New worktree puts checkouts here, past everything wt does (the sibling
     // folder, .worktreehook, .worktreeinclude, the lock), and nothing can redirect it.
-    if (out(top).startsWith(`${home()}/.herdr/worktrees/`)) {
-      if (!this.warned.has(p.id)) {
-        this.warned.add(p.id);
-        notify({ title: "Worktree made outside wt", body: `${p.name} was created by the app's New worktree, not by wt.`, level: "warning" });
-      }
-      return { id: p.id, phase: "not wt", ref: "", ci: "" };
-    }
+    if (out(top).startsWith(`${home()}/.herdr/worktrees/`)) return this.outside(p);
     const branch = out(await git("symbolic-ref", "--short", "-q", "HEAD"));
     if (!branch) return null;
 
     const where = remote(out(await git("remote", "get-url", "origin")));
     if (where) { this.forgeOf[dir] = where.key; this.used.keys.add(where.key); }
-    const mr = where ? (await this.mrs(where, p.cwd))[branch] : null;
-    const row = { id: p.id, phase: "active", ref: "", ci: "" };
+    const mr = where ? (await this.mrs(where, p.cwd, this.used.took))[branch] : null;
+    let work = false;
+    if (mr?.state !== "open") {
+      // --no-optional-locks: a status that refreshed the index would wake the watch above.
+      work = Boolean(out(await git("--no-optional-locks", "status", "--porcelain")));
+      if (!work) {
+        const base = out(await git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")) || "origin/main";
+        const pushed = (await git("rev-parse", "--verify", "--quiet", `origin/${branch}`)).code === 0;
+        work = Number(out(await git("rev-list", "--count", `${pushed ? `origin/${branch}` : base}..HEAD`)) ?? 0) > 0;
+      }
+    }
+    return this.settle(p.id, mr, work);
+  }
 
-    // An open MR outranks everything git can see locally: somebody else is waiting on it.
+  // What a row says from its MR and whether the checkout has local work; shared with the rows of
+  // other machines. An open MR outranks everything git can see locally: somebody else is waiting
+  // on it. Local work outranks a merged MR: once landed, new work in that worktree is new work.
+  // Only a merged MR is evidence that something landed: a new worktree is contained in the base
+  // too, and a squash merge is never an ancestor.
+  settle(id, mr, work) {
+    const row = { id, phase: "active", ref: "", ci: "" };
     if (mr?.state === "open") return { ...row, phase: mr.draft ? "draft" : "review", ref: mr.ref, ci: mr.ci };
-    // Local work outranks a merged MR: once landed, new work in that worktree is new work.
-    // --no-optional-locks: a status that refreshed the index would wake the watch above.
-    if (out(await git("--no-optional-locks", "status", "--porcelain"))) return row;
-    const base = out(await git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")) || "origin/main";
-    const pushed = (await git("rev-parse", "--verify", "--quiet", `origin/${branch}`)).code === 0;
-    const ahead = Number(out(await git("rev-list", "--count", `${pushed ? `origin/${branch}` : base}..HEAD`)) ?? 0);
-    if (ahead > 0) return row;
-    // Only a merged MR is evidence that something landed: a new worktree is contained in
-    // the base too, and a squash merge is never an ancestor.
-    return mr?.state === "merged" ? { ...row, phase: "merged", ref: mr.ref } : row;
+    return !work && mr?.state === "merged" ? { ...row, phase: "merged", ref: mr.ref } : row;
+  }
+
+  // A checkout the app's own New worktree made: reported once per space.
+  outside(p) {
+    if (!this.warned.has(p.id)) {
+      this.warned.add(p.id);
+      notify({ title: "Worktree made outside wt", body: `${p.name} was created by the app's New worktree, not by wt.`, level: "warning" });
+    }
+    return { id: p.id, phase: "not wt", ref: "", ci: "" };
   }
 
   // The repo's open and merged MRs or PRs by branch, once per repository however many of
-  // its worktrees ask at the same time.
-  async mrs(where, cwd) {
+  // its worktrees ask at the same time. `took` collects, per repository, the oldest answer's
+  // `at` that its caller's rows were worked out from.
+  async mrs(where, cwd, took) {
     const hit = this.forge[where.key];
     const now = Date.now();
-    if (hit && now - hit.at < this.ttl(hit, now)) return hit.mrs;
-    this.asking[where.key] ??= this.ask(where, cwd).finally(() => delete this.asking[where.key]);
-    const mrs = await this.asking[where.key];
-    // A failed lookup keeps what it had, and is tried again on the next tick.
-    if (!mrs) return hit?.mrs ?? {};
-    this.forge[where.key] = {
-      at: Date.now(), mrs, hot: hit?.hot ?? 0,
-      running: Object.values(mrs).some((m) => m.ci === "run"),
+    const give = (f) => {
+      if (took) took[where.key] = Math.min(took[where.key] ?? f?.at ?? 0, f?.at ?? 0);
+      return f?.mrs ?? {};
     };
-    return mrs;
+    if (hit && now - hit.at < this.ttl(hit, now)) return give(hit);
+    // Kept before the lookup counts as finished, so nobody who comes after it asks again. A failed
+    // lookup keeps what it had, and is tried again on the next tick.
+    this.asking[where.key] ??= this.ask(where, cwd).then((mrs) => {
+      if (mrs) this.forge[where.key] = { at: Date.now(), mrs, hot: this.forge[where.key]?.hot ?? 0, running: Object.values(mrs).some((m) => m.ci === "run") };
+    }).finally(() => delete this.asking[where.key]);
+    await this.asking[where.key];
+    return give(this.forge[where.key]);
   }
 
   // An open one beats a merged one on the same branch; the newest of each state counts.
