@@ -48,7 +48,7 @@ export const FACTS = `n=0
 while [ $# -ge 2 ]; do
   n=$((n + 1)); made=$1; at=$2; shift 2
   if [ -n "$made" ] && "$HOME/.config/herdr-app/bin/folder-gone" "$made" 2>/dev/null; then printf '%s\\tgone\\n' "$n"; continue; fi
-  cd "$at" 2>/dev/null || continue
+  [ -n "$at" ] && cd "$at" 2>/dev/null || continue
   top=$(git rev-parse --path-format=absolute --show-toplevel 2>/dev/null) || continue
   dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
   [ "$dir" = "$top/.git" ] && continue

@@ -859,11 +859,16 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/main push -q origin main
   for b in clean dirty ahead urlb; do g -C $fr/main worktree add -q -b $b $fr/w-$b; g -C $fr/w-$b push -q origin $b; done
   g -C $fr/main worktree add -q -b fresh $fr/w-fresh
+  g -C $fr/main worktree add -q -b landed $fr/w-landed
+  g -C $fr/main worktree add -q -b local $fr/w-local
   g -C $fr/main worktree add -q --detach $fr/w-det
   g -C $fr/main worktree add -q -b nw $fh/.herdr/worktrees/nw
   print x > $fr/w-dirty/new.txt
   g -C $fr/w-ahead commit -q --allow-empty -m two
-  facts() { HOME=$fh /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
+  g -C $fr/w-landed commit -q --allow-empty -m three
+  g -C $fr/w-landed push -q origin landed
+  g -C $fr/w-local commit -q --allow-empty -m four
+  facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
   sha=$(g -C $fr/w-clean rev-parse origin/clean)
   check "jsc prints the FACTS script from the stubbed phases.js" grep -q '^echo end$' $d/facts.sh
   check "a clean linked worktree whose branch is pushed prints its wt line" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git
@@ -871,6 +876,8 @@ end"
   check "a dirty worktree has work 1" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
   check "a worktree with an unpushed commit has work 1" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
   check "a never pushed worktree with no commit has work 0 and no pushed commit" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4)" = "1${T}wt${T}0${T}-"
+  check "a pushed branch with a commit beyond the default branch and nothing unpushed has work 0" test "$(facts $fr/w-landed $fr/w-landed | sed -n 1p | cut -f1-3)" = "1${T}wt${T}0"
+  check "a never pushed branch with a local commit has work 1 and no pushed commit" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4)" = "1${T}wt${T}1${T}-"
   check "the main checkout prints no line" test "$(facts $fr/main $fr/main)" = end
   check "a folder that is no repository prints no line" test "$(facts $fr/plain $fr/plain)" = end
   check "a detached HEAD prints no line" test "$(facts $fr/w-det $fr/w-det)" = end
@@ -878,9 +885,10 @@ end"
 end"
   check "a terminal folder that is gone prints no line, never gone" test "$(facts $fr/w-clean $fr/gone-dir)" = end
   check "folder-gone answering 2 is never gone" test "$(facts $fr/unknown $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
-  check "no folder-gone at all is never gone" test "$(HOME=$fh2 /bin/sh -c "$(<$d/facts.sh)" sh $fr/w-clean $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
+  check "no folder-gone at all is never gone" test "$(HOME=$fh2 PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh $fr/w-clean $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
   check "a checkout under HOME/.herdr/worktrees is not wt" test "$(facts $fh/.herdr/worktrees/nw $fh/.herdr/worktrees/nw)" = "1${T}not wt
 end"
+  check "an empty git folder prints no line and does not read the previous pair's folder" test "$(facts $fr/w-clean $fr/w-clean '' '' | cut -f1-2 | tr '\t\n' ' ')" = "1 wt end "
   one_line_each() { [[ ${#${(@f)1}} -eq 3 && $1 != *gone* && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($6 == "")}') == "6 1" ]] }
   for u in $'u\n2\tgone' $'u\n' $'u\tv'; do
     g -C $fr/w-urlb config remote.origin.url $u
@@ -889,7 +897,7 @@ end"
   done
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=21; print -u2 -- "SKIP: no jsc here; the rows, phases, usage and remote read script checks did not run"
+  skipped+=24; print -u2 -- "SKIP: no jsc here; the rows, phases, usage and remote read script checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one
