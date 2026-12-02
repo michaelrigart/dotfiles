@@ -257,6 +257,14 @@ already has `folder-gone` from its own apply.
      cached answer's `at` to 0 and a `hot` deadline on it, the store in `lookup()` carries `hot`
      over to the new answer, and `ttl()` reads that `hot` beside `moved`; `moves()` is then
      called from the remote read alone.
+   - *After the final review.* One more local difference exists, with no machine involved, and
+     it comes from the Design's "remembers which answer its badges were worked out from", not
+     from the shared record: when the rows of one local look end up on different answers for
+     one repository (two worktrees of it either side of the 15 s expiry, or one row's lookup
+     failing and a later row's succeeding), the next tick runs one more local look. Measured
+     against main's file under the same stubs: 3 looks against 2, the same 2 forge lookups, and
+     the row left behind shows the newer mark about 2 s later instead of up to 15 s later. So
+     "identical call for call" above holds for forge lookups, not for git reads in that case.
 4. **The remote answer's `wt` line carries the worktree's top-level folder, and a push is told by it.**
    - *What came up.* A push is seen when a space's `origin/<branch>` commit differs between two
      answers. Three pre-merge rounds in a row each found the test for "the same checkout" wrong:
