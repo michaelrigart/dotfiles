@@ -29,9 +29,18 @@ BIN="$T/bin"; CFG="$T/config"; HOME_D="$T/home"; INBOX="$T/inbox"; SD="$T/stub"
 mkdir -p "$BIN" "$CFG" "$SD/bin" "$SD/nobin" "$T/jqonly" "$INBOX" \
   "$HOME_D/.config/agents" "$HOME_D/.local/share/chezmoi/docs/superpowers/specs"
 cp "$WR" "$BIN/weekly-research"; cp "$PROXY" "$BIN/proxy.real"
-# The proxy the wrapper starts is a stub that records its pid (one line per run) and execs the real one, so the
-# suite can check at the end that none is left (pgrep does not work sandboxed).
-printf '#!/bin/bash\necho $$ >> "%s"\nexec "%s" "$@"\n' "$T/proxy.pids" "$BIN/proxy.real" > "$BIN/weekly-research-proxy"
+# The proxy the wrapper starts is a stub that records its pid (one line per run), opens a fifo of its own and execs
+# the real one, which inherits the open fifo. A fifo is held for exactly as long as its proxy lives, so the suite
+# can tell at the end that none is left: a pid cannot say that, because a parallel run hands a dead proxy's pid
+# to another process within a minute (pgrep and ps do not work sandboxed).
+mkdir "$T/proxy.held"
+cat > "$BIN/weekly-research-proxy" <<EOF
+#!/bin/bash
+echo \$\$ >> "$T/proxy.pids"
+h="$T/proxy.held/\$(/usr/bin/grep -c . "$T/proxy.pids")"
+/usr/bin/mkfifo "\$h" && exec 7<>"\$h"
+exec "$BIN/proxy.real" "\$@"
+EOF
 chmod 755 "$BIN/weekly-research" "$BIN/weekly-research-proxy" "$BIN/proxy.real"
 cp "$CFGSRC/prompt.md" "$CFGSRC/sources.tsv" "$CFGSRC/network.sb" "$CFG/"
 ln -s "$(command -v jq)" "$T/jqonly/jq"
@@ -182,6 +191,20 @@ failed() {
 port_of() { sed -n 's/^PROXY_PORT=//p' "$SD/sandbox.argv"; }
 port_closed() { ! bash -c 'exec 3<>/dev/tcp/127.0.0.1/$0' "$1" 2>/dev/null; }
 alive() { kill -0 "$1" 2>/dev/null; }
+# held_proxies: the fifo of each proxy that still runs, one per line. Opening a fifo for writing without
+# blocking fails with ENXIO when no process has it open; anything else counts as held.
+held_proxies() {
+  /usr/bin/python3 -I -c 'import errno, os, sys
+for name in sorted(os.listdir(sys.argv[1]), key=int):
+    path = os.path.join(sys.argv[1], name)
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+    except OSError as err:
+        if err.errno == errno.ENXIO:
+            continue
+    print(path)' "$T/proxy.held"
+}
+proxies_started() { ls "$T/proxy.held" | wc -l | tr -d ' '; }
 mkcfg() {  # mkcfg <name> <list file>: a config folder holding the real prompt and profile
   mkdir -p "$T/$1"; cp "$CFGSRC/prompt.md" "$CFGSRC/network.sb" "$T/$1/"; cp "$2" "$T/$1/sources.tsv"
 }
@@ -676,7 +699,7 @@ orphans() {  # orphans <label> <stub mode> <subshells to find>: kill the wrapper
   ok "$label: the instance to be killed holds the lock" is "$(lock_state "$ST/lock")" held
   kill -KILL "$apid"; { wait "$apid"; } 2>/dev/null
   ok "$label: claude outlives the killed wrapper" alive "$(cat "$SD/claude.pid")"
-  ok "$label: so does the proxy" alive "$(tail -n 1 "$T/proxy.pids")"
+  ok "$label: so does the proxy, and its fifo says so" is "$(held_proxies 2>&1)" "$T/proxy.held/$(proxies_started)"
   for k in $kids; do alive "$k" || alive_all=0; done
   ok "$label: and its $want timer subshell(s)" test "$alive_all" = 1 -a "$(printf '%s\n' "$kids" | grep -c .)" = "$want"
   ok "$label: yet the lock is free: no child inherited it" is "$(lock_state "$ST/lock")" free
@@ -1157,8 +1180,8 @@ ok "and neither starts a run" absent "$SD/claude.argv"
 
 TODAY=2026-11-23
 echo "K. No stray process"
-left=""; for p in $(cat "$T/proxy.pids"); do alive "$p" && left="$left $p"; done
-ok "the suite started proxies, and none of them is left running" test -s "$T/proxy.pids" -a -z "$left"
+ok "the suite started proxies, each with a fifo of its own" test "$(proxies_started)" -gt 0 -a "$(proxies_started)" = "$(grep -c . "$T/proxy.pids")"
+ok "none of them is left running" is "$(held_proxies 2>&1)" ""
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
