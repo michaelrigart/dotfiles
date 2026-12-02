@@ -106,14 +106,14 @@ neither is skipped. For each pair, in order, the script prints at most one line:
 |---|---|
 | `<n>⇥gone` | that machine's `~/.config/herdr-app/bin/folder-gone` exited 0 for the folder the space was made at; nothing else is read for it |
 | `<n>⇥not wt` | the checkout is under that machine's `~/.herdr/worktrees/` |
-| `<n>⇥wt⇥<work>⇥<pushed>⇥<branch>⇥<origin url>` | a linked worktree on a branch: `work` is 1 with uncommitted changes or commits not on `origin/<branch>` (not on the default branch when it was never pushed), `pushed` is `origin/<branch>`'s commit or `-` |
+| `<n>⇥wt⇥<work>⇥<pushed>⇥<branch>⇥<origin url>⇥<top>` | a linked worktree on a branch: `work` is 1 with uncommitted changes or commits not on `origin/<branch>` (not on the default branch when it was never pushed), `pushed` is `origin/<branch>`'s commit or `-`, `top` is the worktree's top-level folder (added by decision 4) |
 | nothing | not a repository, a main checkout, a detached HEAD, or a folder that cannot be told |
 
 It ends with `end`. The git reads are the ones `row()` makes, `--no-optional-locks` included.
-(As built, the `wt` line has a seventh field, and a moved ref in "When" is told by it: decision
-4 under "Decisions made without you".)
-No field can hold a tab or a newline: a branch name cannot, no path is printed, and an origin URL
-that holds one is printed empty (no forge, so no MR), so no line can pose as another space's.
+No field can hold a tab or a newline: a branch name cannot, an origin URL that holds one is
+printed empty (no forge, so no MR), and a top-level folder that holds one is printed empty (its
+space's pushes are then not told), so no line can pose as another space's. A moved ref in "When"
+is told by the `top` field: decision 4 under "Decisions made without you".
 
 The answer counts only when the call exits 0 and the last line is `end`. Otherwise the machine
 "did not answer": nothing about its spaces changes, and it is asked again when next due. `gone`
@@ -264,7 +264,9 @@ already has `folder-gone` from its own apply.
    - *Options.* Keep inferring the checkout from what the app knows; restart the line from the
      spec; or let git name the checkout.
    - *Taken.* Git names it. The `wt` line in "One read per machine" gains a last field, the
-     worktree's top-level folder, printed empty when it holds a tab or a newline:
+     worktree's top-level folder, printed empty when it holds a tab or a newline (a newline at
+     its very end is dropped by the shell instead, so two worktrees whose paths differ only by
+     that would read as one; accepted):
      `<n>⇥wt⇥<work>⇥<pushed>⇥<branch>⇥<origin url>⇥<top>`. A push is counted only when the
      top-level folder (not empty), the branch and the repository are the same in both answers
      and the commit differs. A restart would have rebuilt the same design around the same
