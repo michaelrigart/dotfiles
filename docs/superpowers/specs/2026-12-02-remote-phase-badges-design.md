@@ -253,3 +253,20 @@ already has `folder-gone` from its own apply.
      cached answer's `at` to 0 and a `hot` deadline on it, the store in `lookup()` carries `hot`
      over to the new answer, and `ttl()` reads that `hot` beside `moved`; `moves()` is then
      called from the remote read alone.
+4. **The remote answer's `wt` line carries the worktree's top-level folder, and a push is told by it.**
+   - *What came up.* A push is seen when a space's `origin/<branch>` commit differs between two
+     answers. Three pre-merge rounds in a row each found the test for "the same checkout" wrong:
+     the branch alone, then the branch and the repository, then those and the terminal's folder
+     (a push followed by `cd src` was then missed). That is a loop that does not converge on
+     this point, so I took the structural option once.
+   - *Options.* Keep inferring the checkout from what the app knows; restart the line from the
+     spec; or let git name the checkout.
+   - *Taken.* Git names it. The `wt` line in "One read per machine" gains a last field, the
+     worktree's top-level folder, printed empty when it holds a tab or a newline:
+     `<n>⇥wt⇥<work>⇥<pushed>⇥<branch>⇥<origin url>⇥<top>`. A push is counted only when the
+     top-level folder (not empty), the branch and the repository are the same in both answers
+     and the commit differs. A restart would have rebuilt the same design around the same
+     question.
+   - *To reverse.* Drop the field from the script and from `read()`, and compare the branch and
+     the repository alone; a switch between two clones on one branch name then counts as a push
+     (two minutes of 15 s forge lookups for that repository).
