@@ -642,3 +642,23 @@ await tick(s, 2000);
 release();
 await flush();
 is("30: ticks while a redraw waits on the forge start no second one: it alone ended", [s.cx.notified - notified30, show(s.p, R(1))], [1, "review !7 ok"]);
+
+// --- a redraw in flight does not change the badges of a machine that stopped answering ------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "running" }] };
+gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-gh" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review"));
+s = await boot();
+gl["Org/repo"].open[0].status = "success";
+gate.gl = new Promise((r) => { release = r; });
+await tick(s, 15000);
+reads.otherbox = "reject";
+await tick(s, 15000);
+release();
+await flush();
+is("31: the machine's read rejected while a redraw waited on the forge: the forge answering leaves its badge as it was", show(s.p, R(1)), "review !7 run");
+is("31: ...and the dropped redraw leaves the machine free", [s.p.far.otherbox.busy, s.p.far.otherbox.drawing], [false, false]);
+reads.otherbox = says(wt(1, "b-gh", { url: GH }));
+await tick(s, 30000);
+is("31: when the machine answers again its badge follows the new facts", show(s.p, R(1)), "review #9");

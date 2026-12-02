@@ -294,7 +294,7 @@ export class Phases {
         const where = remote(f.url);
         return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work);
       }).map((row) => row.catch(() => null)));
-      if (gen !== st.gen) return;
+      if (gen !== st.gen || !st.ok) return; // outdated, or the machine stopped answering meanwhile: its badges stay
       for (const id of st.ids) delete this.by[id];
       st.ids = rows.filter(Boolean).map((r) => r.id);
       for (const r of rows) if (r) this.by[r.id] = r;
