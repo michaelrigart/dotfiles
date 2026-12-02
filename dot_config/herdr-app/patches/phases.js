@@ -48,7 +48,8 @@ const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
   merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch } } } }`;
 
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
-// and each prints at most one line, then "end". No field can hold a tab or a newline.
+// and each prints at most one line, then "end". No field can hold a tab or a newline: a URL or a
+// worktree folder (the last field of a wt line, the checkout's identity) that does is printed empty.
 export const FACTS = `n=0
 while [ $# -ge 2 ]; do
   n=$((n + 1)); made=$1; at=$2; shift 2
@@ -62,6 +63,8 @@ while [ $# -ge 2 ]; do
   raw=$(git remote get-url origin 2>/dev/null; echo .)
   url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n 1p)
   case $url in *"$(printf '\\t')"*) url= ;; esac
+  tp=$top; [ "$(printf '%s\\n' "$top" | wc -l)" -eq 1 ] || tp=
+  case $tp in *"$(printf '\\t')"*) tp= ;; esac
   pushed=$(git rev-parse --verify --quiet "origin/$branch")
   work=0
   if [ -n "$(git --no-optional-locks status --porcelain 2>/dev/null)" ]; then work=1
@@ -71,7 +74,7 @@ while [ $# -ge 2 ]; do
     [ "$(git rev-list --count "$from..HEAD" 2>/dev/null || echo 0)" -gt 0 ] && work=1
   fi
   [ -n "$pushed" ] || pushed=-
-  printf '%s\\twt\\t%s\\t%s\\t%s\\t%s\\n' "$n" "$work" "$pushed" "$branch" "$url"
+  printf '%s\\twt\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$n" "$work" "$pushed" "$branch" "$url" "$tp"
 done
 echo end`;
 
@@ -266,13 +269,13 @@ export class Phases {
       const i = items[Number(f[0]) - 1];
       if (!i) continue;
       if (f.length === 2 && (f[1] === "gone" || f[1] === "not wt")) facts[i.id] = f[1];
-      else if (f.length === 6 && f[1] === "wt") {
-        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5], at: i.at };
+      else if (f.length === 7 && f[1] === "wt") {
+        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5], top: f[6] };
         // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no
-        // before, and another folder, branch or repository is a checkout, not a push.
+        // before, and another worktree (git's `top`; empty when unknown), branch or repository is a checkout, not a push.
         const before = st.facts[i.id];
         const key = remote(f[5])?.key;
-        if (key && before?.pushed !== undefined && before.at === i.at && before.branch === f[4] && remote(before.url)?.key === key && before.pushed !== f[3]) this.moves(key, arrived);
+        if (key && f[6] && before?.pushed !== undefined && before.top === f[6] && before.branch === f[4] && remote(before.url)?.key === key && before.pushed !== f[3]) this.moves(key, arrived);
       }
     }
     st.facts = facts;

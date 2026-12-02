@@ -67,7 +67,8 @@ setExec(async (command, args, options) => {
   return { code: 0, stdout: "", stderr: "" };
 });
 
-const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", branch, o.url ?? GL].join(T);
+// The last field is the worktree's top-level folder, which git says: the identity of a checkout.
+const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", branch, o.url ?? GL, o.top ?? "/checkout"].join(T);
 const says = (...lines) => `${[...lines, "end"].join("\n")}\n`;
 const far = (n, folder = "/checkout", tabs = []) => ({ id: `otherbox/${n}`, name: `r${n}`, folder, machine: "otherbox", tabs });
 const here = (n, folder) => ({ id: `s${n}`, name: `s${n}`, folder, machine: null, tabs: [] });
@@ -739,12 +740,49 @@ reset();
 gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
 setSpaces([far(1, "/checkout", [{ id: "otherbox/t1" }])]);
 setPanes([{ tab: "otherbox/t1", cwd: "/clone-one" }]);
-reads.otherbox = says(wt(1, "feature", { pushed: "aaa" }));
+reads.otherbox = says(wt(1, "feature", { pushed: "aaa", top: "/clone-one" }));
 s = await boot();
 is("36: the first look asks the forge once", forgeCalls("glab").length, 1);
 setPanes([{ tab: "otherbox/t1", cwd: "/clone-two" }]);
-reads.otherbox = says(wt(1, "feature", { pushed: "bbb" }));
+reads.otherbox = says(wt(1, "feature", { pushed: "bbb", top: "/clone-two" }));
 await tick(s, 2000);
 is("36: the terminal moved to another clone on the same branch: the machine was read and the forge not asked again", [readsOf().length, forgeCalls("glab").length], [2, 1]);
 await tick(s, 15000);
 is("36: ...nor 15 s later: the repository is not hot", forgeCalls("glab").length, 1);
+
+// --- a push seen from another folder of the same worktree is a moved remote ref ------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
+setSpaces([far(1, "/checkout", [{ id: "otherbox/t1" }])]);
+setPanes([{ tab: "otherbox/t1", cwd: "/checkout" }]);
+reads.otherbox = says(wt(1, "feature", { pushed: "aaa" }));
+s = await boot();
+is("37: the first look asks the forge once", forgeCalls("glab").length, 1);
+setPanes([{ tab: "otherbox/t1", cwd: "/checkout/src" }]);
+reads.otherbox = says(wt(1, "feature", { pushed: "bbb" }));
+await tick(s, 2000);
+is("37: pushed and cd src in one worktree: the machine was read and the forge asked again although its answer was fresh", [readsOf().length, forgeCalls("glab").length], [2, 2]);
+await tick(s, 15000);
+is("37: ...and the repository is hot: it is asked again 15 s later", forgeCalls("glab").length, 3);
+
+// --- a worktree git did not name is no identity: never a moved remote ref ----------------------------------------------------------
+for (const [before, after] of [["", ""], ["/checkout", ""], ["", "/checkout"]]) {
+  reset();
+  gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
+  setSpaces([far(1)]);
+  reads.otherbox = says(wt(1, "feature", { pushed: "aaa", top: before }));
+  s = await boot();
+  reads.otherbox = says(wt(1, "feature", { pushed: "bbb", top: after }));
+  await tick(s, 30000);
+  is(`38: top ${JSON.stringify(before)} then ${JSON.stringify(after)}: the machine was read and the forge not asked again`, [readsOf().length, forgeCalls("glab").length], [2, 1]);
+  await tick(s, 15000);
+  is(`38: (top ${JSON.stringify(before)} then ${JSON.stringify(after)}) ...nor 15 s later: the repository is not hot`, forgeCalls("glab").length, 1);
+}
+
+// --- the old six-field wt line gives no fact ----------------------------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
+setSpaces([far(1)]);
+reads.otherbox = says([1, "wt", 0, "aaa", "feature", GL].join(T));
+s = await boot();
+is("39: a six-field wt line gives no badge and asks no forge", [show(s.p, R(1)), forgeCalls("glab").length], ["none", 0]);
