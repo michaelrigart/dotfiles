@@ -1987,9 +1987,17 @@ wt-rm() {
     done
     if [[ -n "$busy" ]]; then
       print -ru2 -- "wt-rm: $dest is still in use by a running process after waiting 5 s — removal aborted. Resources may already be reclaimed."
-      for line in ${(f)busy}; do print -ru2 -- "    $line"; done
+      # A scan line is "<pid> <command>"; lsof renders a newline in a command name, so
+      # no line starts with anything but a pid.
+      local -a busy_pids
+      for line in ${(f)busy}; do
+        print -ru2 -- "    $line"
+        [[ "${line%% *}" == <1-> ]] && busy_pids+=( "${line%% *}" )
+      done
       print -ru2 -- "    Herdr's workspaces and app spaces for this checkout are closed already; these are still in it."
-      print -ru2 -- "    Stop them — from .worktreehook teardown if the project starts them — then retry: wt-rm $qb"
+      print -ru2 -- "    wt-rm does not stop them. Stop them yourself — from .worktreehook teardown if the project starts them — then retry:"
+      (( ${#busy_pids} )) && print -ru2 -- "        kill ${(j: :)busy_pids}"
+      print -ru2 -- "        wt-rm $qb"
       return 1
     fi
 
