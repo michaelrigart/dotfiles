@@ -1032,5 +1032,261 @@ for state in on off; do
 done
 is "W15b nor one recorded with the switches off (allowed stays allowed)" "$res" " allow allow"
 
+echo "L. the outage rule: one writer, every condition (spec 2026-12-01-autonomous-runs-design, entry 7)"
+ok() { "$@" >/dev/null || _fail "fixture: $*" refused; }
+# ago <hours>: that long before now (negative: after), in the ledger's time format.
+ago() { /usr/bin/python3 -c 'import sys, datetime as d
+print((d.datetime.now(d.timezone.utc) - d.timedelta(hours=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))' "$1"; }
+# opening [dest] [dest-rev] [tip]: decide's allow and unavailable, as "<allow>/<nonce or null>".
+opening() { L decide "$G" "${1:-main}" "${2:-main}" "${3:-feature}" | jq -r '"\(.allow)/\(.unavailable)"'; }
+reason() { L decide "$G" main main feature | jq -r .reason; }
+# turn <dir> <nonce> <checkpoint> <targets-json>: the files of a plain dispatch whose turn/start
+# answered, as xreview writes them: the turn record, .answered and .targets.
+turn() {
+  mkdir -p "$1"
+  printf 'th-1 tu-1 %s feature\n' "$3" > "$1/$2"
+  printf 'th-1 tu-1\n' > "$1/$2.answered"
+  jq -nc --arg n "$2" --arg cp "$3" --argjson t "$4" \
+    '{v:2,nonce:$n,dispatched_at:"2026-12-01T10:00:00.000000Z",checkpoint:$cp,targets:$t,switches:{},specs:[]}' > "$1/$2.targets"
+}
+# limit <file> [class] [message]: turn-wait's error output for a failed turn of that class.
+limit() { printf 'xreview-rpc: reviewer turn failed: {"message": "%s", "codexErrorInfo": "%s", "additionalDetails": null}\n' "${3:-You have hit your usage limit.}" "${2:-usageLimitExceeded}" > "$1"; }
+# use <name>: G, GC, GT and GTF (GT with packet full, for a pending entry that gets an outage) of that history.
+use() {
+  G="$ROOT/$1"; GT="$(L normalize "$G" main...feature)"
+  GC="$(printf '%s' "$GT" | jq -r .repo)"; GTF="$(printf '%s' "$GT" | jq -c '. + {packet:"full"}')"
+}
+history() {
+  mkrepo "$ROOT/$1"; variant "$ROOT/$1" feature; printf 'f\n' > "$ROOT/$1/f.txt"
+  commit "$ROOT/$1" "feature"; git -C "$ROOT/$1" switch -q main; use "$1"
+}
+N=0; nn() { N=$((N + 1)); NN="xr-o$N"; }
+TD="$ROOT/turns"; ER="$ROOT/err"; mkdir -p "$TD"
+# unavail <nonce> [repo]: how many unavailable lines of that nonce the repository's ledger holds.
+unavail() { L show "${2:-$G}" | jq -r --arg n "$1" 'select(.kind == "unavailable" and .nonce == $n) | .nonce' | wc -l | tr -d ' '; }
+ledsum() { cksum < "$(L path "${1:-$G}")"; }
+# bare <nonce> <checkpoint> <targets-json>: the turn files and the usage-limit error of a dispatch;
+# prep adds the pending entry of a plain pre-merge dispatch.
+bare() { turn "$TD" "$1" "$2" "$3"; limit "$ER.$1"; }
+prep() { ok put "$1" pending "" pre-merge "$GTF"; bare "$1" pre-merge "[$GTF]"; }
+tweak() { jq -c "$2" "$TD/$1.targets" > "$TD/$1.t" && mv "$TD/$1.t" "$TD/$1.targets"; }
+run() { L outage "$G" "$TD" "$1" "$ER.$1"; }
+records() { local o rc; o="$(run "$2" 2>&1)"; rc=$?; is "$1" "$rc/$o" "0/${3:-appended}"; }
+# refuses <label> <nonce> say|silent: exit 1 and no entry; say: stderr names the refusal; silent: stderr is empty.
+refuses() {
+  local o rc se want=
+  o="$(run "$2" 2>"$ROOT/oerr")"; rc=$?
+  se="$(cat "$ROOT/oerr")"
+  if [ "$3" = say ]; then
+    se="$(printf '%s\n' "$se" | grep -c "^xreview-ledger: Codex reports its usage limit, but no outage is recorded for $2: .")"; want=1
+  fi
+  is "$1" "$rc/$o/$(unavail "$2")/$se" "1//0/$want"
+}
+history lone
+nn; n=$NN; prep "$n"
+records "L1 an intact pre-merge dispatch is recorded" "$n"
+line="$(L show "$G" | jq -c --arg n "$n" 'select(.kind == "unavailable" and .nonce == $n)')"
+is "L1b the entry holds the interface's keys and no targets" "$(printf '%s' "$line" | jq -r 'keys | join(",")')" "branch,checkpoint,error_class,kind,nonce,unavailable_at,v"
+is "L1c with the dispatch's checkpoint, branch and class" "$(printf '%s' "$line" | jq -r '[.v, .kind, .nonce, .checkpoint, .branch, .error_class] | join(" ")')" "2 unavailable $n pre-merge feature usageLimitExceeded"
+is "L1d and a time in the ledger's format" "$(printf '%s' "$line" | jq -r '.unavailable_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[.][0-9]{6}Z$")')" true
+records "L2 the same again is present" "$n" present
+is "L2b and still one unavailable line" "$(unavail "$n")" 1
+GTD="$(printf '%s' "$GT" | jq -c '. + {packet:"delta"}')"
+nn; n=$NN; ok put "$n" pending "" pre-merge "$GTD"; bare "$n" pre-merge "[$GTD]"; limit "$ER.$n" usageLimitExceeded "Try again later."
+records "L3 a delta dispatch is recorded, and the message's wording is never read" "$n"
+history spec2
+nn; n=$NN; bare "$n" spec '[]'
+records "L4 a spec dispatch with no targets is recorded, from the repository it ran in" "$n"
+is "L4b in that repository's ledger" "$(L show "$G" | jq -r --arg n "$n" 'select(.nonce == $n) | "\(.nonce) \(.checkpoint) \(.branch)"')" "$n spec feature"
+history oa; history ob
+use ob; nn; n=$NN; prep "$n"; use oa
+records "L5 a pre-merge dispatch of another repository is recorded in that repository's ledger" "$n"
+is "L5b B holds the unavailable line, A none" "$(unavail "$n" "$ROOT/ob")/$(unavail "$n" "$ROOT/oa")" "1/0"
+use ob; BTF="$GTF"; use oa
+nn; n=$NN; bare "$n" plan "[$BTF]"; before="$(ledsum "$ROOT/ob")"
+records "L6 a plan dispatch of another repository is recorded where it ran" "$n"
+is "L6b in A's ledger" "$(unavail "$n" "$ROOT/oa")" 1
+is "L6c and B's ledger is unchanged" "$(ledsum "$ROOT/ob")" "$before"
+history lone2
+GTO="$(printf '%s' "$GTF" | jq -c '.dest = "other"')"
+# twot <nonce> <second target's packet in the pending entry> <and in the targets file>
+twot() {
+  ok L append "$GC" "$(jq -nc --arg n "$1" --arg at "$(L now)" --argjson a "$GTF" --argjson b "$(printf '%s' "$GTO" | jq -c --arg p "$2" '.packet = $p')" \
+    '{v:2,kind:"pending",nonce:$n,dispatched_at:$at,checkpoint:"pre-merge",targets:[$a, $b]}')"
+  bare "$1" pre-merge "$(jq -nc --argjson a "$GTF" --argjson b "$(printf '%s' "$GTO" | jq -c --arg p "$3" '.packet = $p')" '[$a, $b]')"
+}
+nn; n=$NN; twot "$n" full full
+records "L7 two full targets of one repository are recorded" "$n"
+nn; n=$NN; twot "$n" full slices
+refuses "L7b the second target sliced in the targets file" "$n" say
+nn; n=$NN; twot "$n" slices full
+refuses "L7c the second target sliced in the pending entry" "$n" say
+nn; n=$NN; prep "$n"; limit "$ER.$n" serverOverloaded
+refuses "L8 another error class" "$n" silent
+nn; n=$NN; prep "$n"; printf 'xreview-rpc: something else\n' > "$ER.$n"
+refuses "L8b no failed-turn line" "$n" silent
+nn; n=$NN; prep "$n"; : > "$ER.$n"
+refuses "L8c an empty error file" "$n" silent
+nn; n=$NN; prep "$n"; rm -f "$ER.$n"
+refuses "L8d a missing error file" "$n" silent
+nn; n=$NN; prep "$n"; printf 'xreview-rpc: reviewer turn failed: {"message": "x", "codexErrorInfo": {"usageLimitExceeded": {}}}\n' > "$ER.$n"
+refuses "L9 codexErrorInfo an object" "$n" silent
+nn; n=$NN; prep "$n"; limit "$ER.$n" "usageLimitExceeded "
+refuses "L9b the class with a trailing space" "$n" silent
+nn; n=$NN; prep "$n"; limit "$ER.$n"; sed -i.bak 's/$/ and more/' "$ER.$n"
+refuses "L9c text after the JSON object" "$n" silent
+nn; n=$NN; prep "$n"; limit "$ER.$n"; cat "$ER.$n" "$ER.$n" > "$ER.$n.2" && mv "$ER.$n.2" "$ER.$n"
+refuses "L9d the line twice" "$n" silent
+nn; n=$NN; prep "$n"; rm -f "$TD/$n"
+refuses "L10 the turn record missing" "$n" say
+nn; n=$NN; prep "$n"; printf 'th-1 tu-1 pre-merge\n' > "$TD/$n"
+refuses "L10b three fields" "$n" say
+nn; n=$NN; prep "$n"; printf 'th-1 tu-1 pre-merge feature extra\n' > "$TD/$n"
+refuses "L10c five fields" "$n" say
+nn; n=$NN; prep "$n"; printf 'th-1 tu-1 pre-merge feature\nth-1 tu-1 pre-merge feature\n' > "$TD/$n"
+refuses "L10d two lines" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 merge feature\n' > "$TD/$n"; tweak "$n" '.checkpoint = "merge"'
+refuses "L10e checkpoint merge" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 plan feature\n' > "$TD/$n"
+refuses "L10f a checkpoint that differs from the targets file's" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec feature\nX\n' > "$TD/$n"
+refuses "L10g a record with a trailing line" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec feature' > "$TD/$n"
+refuses "L10h a record without a final newline" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; printf 'th-1 tu-1 spec \n' > "$TD/$n"
+refuses "L10i a record with an empty field" "$n" say
+nn; n=xr.1; bare "$n" spec '[]'
+refuses "L10j a nonce that is not a plain name" "$n" say
+nn; n=$NN; prep "$n"; rm -f "$TD/$n.answered"
+refuses "L11 .answered missing" "$n" say
+nn; n=$NN; prep "$n"; printf 'th-1 tu-2\n' > "$TD/$n.answered"
+refuses "L11b .answered holds another turn id" "$n" say
+nn; n=$NN; prep "$n"; printf 'th-2 tu-1\n' > "$TD/$n.answered"
+refuses "L11c .answered holds another thread" "$n" say
+nn; n=$NN; prep "$n"; : > "$TD/$n.slices"
+refuses "L12 .slices exists" "$n" say
+nn; n=$NN; prep "$n"; : > "$TD/$n.merged"
+refuses "L12b .merged exists" "$n" say
+nn; n=$NN; prep "$n"; rm -f "$TD/$n.targets"
+refuses "L13 .targets missing" "$n" say
+nn; n=$NN; prep "$n"; printf 'nope\n' > "$TD/$n.targets"
+refuses "L13b .targets not JSON" "$n" say
+nn; n=$NN; prep "$n"; sed -i '' 's/^{/{"extra":NaN,/' "$TD/$n.targets"
+is "L13b2 fixture: the targets file holds NaN" "$(grep -c '"extra":NaN' "$TD/$n.targets")" 1
+refuses "L13b3 .targets holding NaN, which JSON does not have" "$n" say
+nn; n=$NN; prep "$n"; printf 'xreview-rpc: reviewer turn failed: {"message": "m", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": NaN}\n' > "$ER.$n"
+refuses "L13b4 the failed-turn object holding NaN is no usage limit" "$n" silent
+nn; n=$NN; prep "$n"; printf '[]\n' > "$TD/$n.targets"
+refuses "L13c .targets a list" "$n" say
+nn; n=$NN; prep "$n"; tweak "$n" '.nonce = "xr-else"'
+refuses "L13d .targets names another nonce" "$n" say
+nn; n=$NN; prep "$n"; tweak "$n" '.targets[0].packet = "slices"'
+refuses "L13e a target with packet slices" "$n" say
+nn; n=$NN; prep "$n"; tweak "$n" 'del(.targets[0].packet)'
+refuses "L13f a target with no packet" "$n" say
+nn; n=$NN; prep "$n"; tweak "$n" '.targets += [(.targets[0] | .repo = "/elsewhere/.git")]'
+refuses "L13g targets of two repositories" "$n" say
+nn; n=$NN; prep "$n"; tweak "$n" '.targets = []'
+refuses "L14 pre-merge with no targets" "$n" say
+nn; n=$NN; bare "$n" pre-merge "[$GTF]"
+refuses "L14b pre-merge with no pending entry" "$n" say
+nn; n=$NN; ok put "$n" pending "" pre-merge "$(printf '%s' "$GTF" | jq -c '.packet = "slices"')"; bare "$n" pre-merge "[$GTF]"
+refuses "L14c the pending entry's target says slices" "$n" say
+nn; n=$NN; ok put "$n" pending "" plan "$GTF"; bare "$n" pre-merge "[$GTF]"
+refuses "L14d the pending entry's checkpoint is plan" "$n" say
+nn; n=$NN; prep "$n"; ok put "$n" receipt approve
+refuses "L14e a receipt of the nonce on record" "$n" say
+nn; n=$NN; prep "$n"; dup="$(tail -n 1 "$(L path "$G")")"; printf '%s\n' "$dup" >> "$(L path "$G")"
+refuses "L14f the pending line written twice into the file" "$n" say
+nn; n=$NN; bare "$n" spec '[]'; ok put "$n" pending "" spec "$GT"
+refuses "L15 spec with a pending entry of the nonce" "$n" say
+nn; n=$NN; bare "$n" spec '[]'
+ok L append "$GC" "$(jq -nc --arg n "$n" --argjson t "$GT" '{v:2,kind:"receipt",nonce:$n,dispatched_at:"2026-12-01T10:00:00.000000Z",checkpoint:"spec",targets:[$t],verdict:"approve",findings:0,thread:"t",turn:"u",tier:""}')"
+before="$(ledsum)"
+refuses "L16 spec with a receipt of the nonce and no pending entry" "$n" say
+is "L16b and the ledger file is unchanged" "$(ledsum)" "$before"
+nn; n=$NN
+is "L17 append still takes a pending entry whose target is this repository" "$(L append "$GC" "$(entry pending "$n" "$GC")")" appended
+nn; n=$NN; before="$(ledsum)"
+L append "$GC" "$(entry pending "$n" "$GC" | jq -c '.kind = "unavailable"')" >/dev/null 2>&1; rc=$?
+is "L18 append refuses the unavailable kind, and writes nothing" "$rc/$([ "$(ledsum)" = "$before" ] && echo same || echo changed)" "1/same"
+
+echo "M. the creation-only opening (spec 2026-12-01-autonomous-runs-design, entry 7)"
+K=0; hm() { K=$((K + 1)); history "m$K"; }
+# dispatch <nonce> [dispatched_at] [target-json]: a pending pre-merge dispatch and its outage.
+dispatch() {
+  ok put "$1" pending "" pre-merge "${3:-$GTF}" "${2:-}"
+  bare "$1" pre-merge "[${3:-$GTF}]"; ok run "$1"
+}
+rawout() {
+  jq -nc --arg n "$1" --arg c "$2" --arg cp "$3" --arg at "$(L now)" \
+    '{v:2,kind:"unavailable",nonce:$n,checkpoint:$cp,branch:"feature",unavailable_at:$at,error_class:$c}' >> "$(L path "$G")"
+}
+hm; nn; n=$NN; dispatch "$n"
+is "M1 an outage of the change, dispatched now, opens creation only" "$(opening)" "false/$n"
+is "M1b the reason names the review and the marker" "$(reason | grep -cF "pre-merge/unavailable $n at ")/$(reason | grep -cF '[no Codex review]')" "1/1"
+hm; nn; n=$NN; dispatch "$n" "$(ago 23)"
+is "M2 dispatched 23 hours ago it still opens" "$(opening)" "false/$n"
+hm; nn; n=$NN; dispatch "$n" "$(ago 25)"
+is "M3 dispatched 25 hours ago it does not" "$(opening)" "false/null"
+is "M3b the reason says why" "$(reason | grep -cF 'its dispatch is not within the last 24 hours')" 1
+hm; nn; n=$NN; dispatch "$n" "$(ago -1)"
+is "M4 dispatched in the future it does not" "$(opening)" "false/null"
+hm; nn; n=$NN; ok put e1 pending; ok put e1 receipt changes; dispatch "$n"
+is "M5 an earlier changes receipt keeps it closed" "$(opening)" "false/null"
+is "M5b the reason names that receipt" "$(reason | grep -cF 'pre-merge/changes e1 at ')" 1
+hm; nn; n=$NN; ok put e1 pending; ok put e1 receipt approve; dispatch "$n"
+is "M6 an earlier approve does not" "$(opening)" "false/$n"
+hm; nn; n=$NN; ok put e1 pending; ok put e1 receipt maybe; dispatch "$n"
+is "M7 an earlier verdict that is not approve keeps it closed" "$(opening)" "false/null"
+hm; nn; n=$NN; ok put e1 pending
+ok L append "$GC" "$(jq -nc --arg at "$(cat "$ROOT/at.e1")" --argjson t "$GT" '{v:2,kind:"receipt",nonce:"e1",dispatched_at:$at,checkpoint:"pre-merge",targets:[$t],findings:0,thread:"t",turn:"u",tier:""}')"
+is "M8a the receipt with no verdict is on record" "$(L show "$G" | jq -c 'select(.kind == "receipt" and (has("verdict") | not))' | wc -l | tr -d ' ')" 1
+dispatch "$n"
+is "M8 an earlier receipt with no verdict keeps it closed" "$(opening)" "false/null"
+hm; nn; n=$NN; ok put e1 pending; ok put e1 receipt changes; ok put e2 pending; ok put e2 receipt approve; dispatch "$n"
+is "M9 changes then approve: the later receipt counts" "$(opening)" "false/$n"
+hm; nn; n=$NN; ok put e1 pending; ok put e1 receipt approve; ok put e2 pending; ok put e2 receipt changes; dispatch "$n"
+is "M10 approve then changes: the later receipt counts" "$(opening)" "false/null"
+hm; nn; n=$NN; ok put p1 pending; dispatch "$n"
+is "M11 an older dispatch still pending keeps it closed" "$(opening)" "false/null"
+is "M11b the reason names the pending nonce" "$(reason | grep -cF 'pre-merge/pending p1 at ')" 1
+hm; nn; n1=$NN; dispatch "$n1"; nn; n=$NN; dispatch "$n"
+is "M12 two dispatches each with an outage: the later one" "$(opening)" "false/$n"
+hm; nn; n=$NN; dispatch "$n"; ok put p2 pending
+is "M13 a newer pending dispatch closes it" "$(opening)" "false/null"
+hm; nn; n=$NN; dispatch "$n"; ok put p2 pending; ok put p2 receipt approve
+is "M14 a newer approving receipt allows, as before" "$(opening)" "true/null"
+hm; nn; n=$NN; dispatch "$n"; printf '{"v":2,\n' >> "$(L path "$G")"
+is "M15 one unreadable line keeps it closed" "$(opening)" "false/null"
+is "M15b the reason says a line cannot be read" "$(reason | grep -cF 'of the ledger cannot be read')" 1
+hm; nn; n=$NN; dispatch "$n"; printf 'null\n' >> "$(L path "$G")"
+is "M16 a line that is JSON null keeps it closed" "$(opening)" "false/null"
+hm; nn; n=$NN; dispatch "$n"; printf '[]\n' >> "$(L path "$G")"
+is "M16b and a line that is a list" "$(opening)" "false/null"
+hm; nn; n=$NN; dispatch "$n"; printf '{"v":NaN}\n' >> "$(L path "$G")"
+is "M16c and an object that holds NaN, which JSON does not have" "$(opening)" "false/null"
+hm; ok put r1 pending; ok put r1 receipt approve; printf '{"v":2,\n' >> "$(L path "$G")"
+is "M17 an approval with an unreadable line is judged as today" "$(opening)" "true/null"
+hm; nn; n=$NN; dispatch "$n"
+git -C "$G" switch -q feature; printf 'g\n' > "$G/g.txt"; commit "$G" "another commit"; git -C "$G" switch -q main
+is "M18 another commit after the outage closes it" "$(opening)" "false/null"
+is "M18b with no full-range review on record" "$(reason | grep -cF 'no full-range pre-merge review of this change is on record')" 1
+hm; nn; n=$NN; dispatch "$n"; git -C "$G" branch release main
+is "M19 another destination is closed" "$(opening release release)" "false/null"
+hm; nn; n=$NN; dispatch "$n" "" "$(printf '%s' "$GTF" | jq -c '.full = false')"
+is "M19b a partial target is closed" "$(opening)" "false/null"
+hm; nn; n=$NN; ok put "$n" pending "" pre-merge "$GTF"; rawout "$n" serverOverloaded pre-merge
+is "M20 an unavailable line of another class is no outage" "$(opening)" "false/null"
+is "M20b the review reads pending" "$(reason | grep -cF "pre-merge/pending $n at ")" 1
+hm; nn; n=$NN; ok put "$n" pending "" pre-merge "$GTF"; rawout "$n" usageLimitExceeded spec
+is "M20c nor is one of another checkpoint" "$(opening)" "false/null"
+is "M20d the review reads pending" "$(reason | grep -cF "pre-merge/pending $n at ")" 1
+hm; nn; n=$NN; dispatch "$n"
+is "M21 on_record lists the open case" "$(L decide "$G" main main feature --branch feature | jq -r '.on_record | join("|")' | grep -cF "pre-merge/unavailable $n at ")" 1
+is "M21b and on_record_branch" "$(L decide "$G" main main feature --branch feature | jq -r '.on_record_branch | join("|")' | grep -cF "pre-merge/unavailable $n at ")" 1
+hm; nn; n=$NN; ok put "$n" pending "" pre-merge "$GTF"; rawout "$n" usageLimitExceeded pre-merge; ok put "$n" receipt changes
+is "M22 a receipt of the nonce outranks its outage" "$(opening)" "false/null"
+
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))

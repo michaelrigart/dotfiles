@@ -19,8 +19,9 @@ docs/superpowers/specs/2026-10-25-xreview-review-packets-design.md, sections 3.4
   blob-patch     REPO PATH OLD NEW          the patch between two blobs of one path (OLD may be -)
   normalize      REPO RANGE                 one review target, as JSON
   now                                       the UTC time, to the microsecond
-  append         COMMON_DIR ENTRY_JSON      one v2 entry, locked, idempotent per (nonce, kind)
-  decide         REPO DEST DEST_REV TIP [--branch NAME]   the gate's decision, as JSON
+  append         COMMON_DIR ENTRY_JSON      one v2 pending or receipt entry, locked, idempotent per (nonce, kind)
+  outage         REPO TURNS_DIR NONCE ERR_FILE   the one writer of an unavailable entry (exit 1: none recorded)
+  decide         REPO DEST DEST_REV TIP [--branch NAME]   the gate's decision, as JSON (unavailable: the creation-only opening)
   show           REPO                       every line on record: the ledger, then the legacy file
 
 Exit codes: 0 ok (decide: allow), 1 failed (decide: deny), 2 usage, 3 empty change.
@@ -34,8 +35,13 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+OUTAGE_CLASS = "usageLimitExceeded"
+OUTAGE_HOURS = 24
+CHECKPOINTS = ("spec", "plan", "pre-merge")
+PLAIN_PACKETS = ("full", "delta")
+FAILED_TURN = "xreview-rpc: reviewer turn failed: "
 LOCK_WAIT = 5.0          # seconds an append waits for the ledger lock
 LOCK_STALE = 60.0        # a lock older than this was left by a crashed writer
 CALL_TIMEOUT = 20.0      # per git call; the guard lowers it to fit its own budget
@@ -61,8 +67,8 @@ USAGE = ("usage: xreview-ledger key COMMON_DIR | path REPO | default-branch REPO
          "default-range REPO | fingerprint REPO BASE TIP | "
          "diff REPO BASE TIP [--exclude PATH]... | blob-patch REPO PATH OLD NEW | "
          "normalize REPO RANGE | now | "
-         "append COMMON_DIR ENTRY_JSON | decide REPO DEST DEST_REV TIP [--branch NAME] | "
-         "show REPO")
+         "append COMMON_DIR ENTRY_JSON | outage REPO TURNS_DIR NONCE ERR_FILE | "
+         "decide REPO DEST DEST_REV TIP [--branch NAME] | show REPO")
 
 
 class Fail(Exception):
@@ -429,18 +435,24 @@ def legacy_file(repo):
                         "reviews.jsonl")
 
 
-def read_entries(path):
+def read_entries(path, skipped=None):
     """The JSON objects on record in path, one per line. A damaged line is skipped, as jq's
-    fromjson? skips it. Raises OSError when the file cannot be read."""
+    fromjson? skips it; when skipped is a list, the number of every line that is no JSON
+    object goes into it, one that holds NaN or Infinity included (Python reads those, JSON has
+    none). Raises OSError when the file cannot be read."""
     entries = []
     with open(path, "rb") as fh:
-        for line in fh:
+        for number, line in enumerate(fh, 1):
+            constants = []
             try:
-                entry = json.loads(line.decode("utf-8"))
+                entry = json.loads(line.decode("utf-8"),
+                                   parse_constant=lambda c: constants.append(c) or float(c))
             except ValueError:
-                continue
+                entry = None
             if isinstance(entry, dict):
                 entries.append(entry)
+            if skipped is not None and (constants or not isinstance(entry, dict)):
+                skipped.append(number)
     return entries
 
 
@@ -596,6 +608,11 @@ def append(common, entry):
             and isinstance(entry.get("targets"), list) and entry["targets"]
             and all(isinstance(t, dict) and t.get("repo") == common for t in entry["targets"])):
         raise Fail("not a v2 ledger entry for {}".format(common))
+    return write(common, entry)
+
+
+def write(common, entry):
+    """Append entry to common's ledger, under its lock, as append does."""
     path = ledger_file(common)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     note = os.path.join(os.path.dirname(path), "repo")
@@ -627,11 +644,104 @@ def append(common, entry):
         release(lock, token)
 
 
+# ------------------------------------------------------------------ the outage
+def is_outage(entry):
+    return (entry.get("v") == 2 and entry.get("kind") == "unavailable"
+            and isinstance(entry.get("nonce"), str) and bool(entry["nonce"])
+            and entry.get("error_class") == OUTAGE_CLASS)
+
+
+def slurp(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read().decode("utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def strict_json(text):
+    """text as JSON proper: ValueError also for NaN and Infinity, which Python would read."""
+    def constant(name):
+        raise ValueError(name)
+    return json.loads(text, parse_constant=constant)
+
+
+def usage_limit(err_file):
+    """True when err_file holds exactly one failed-turn line and its JSON object says
+    usageLimitExceeded. The message's wording is never read."""
+    failed = [line for line in (slurp(err_file) or "").split("\n") if line.startswith(FAILED_TURN)]
+    try:
+        info = strict_json(failed[0][len(FAILED_TURN):]) if len(failed) == 1 else None
+    except ValueError:
+        return False
+    return isinstance(info, dict) and info.get("codexErrorInfo") == OUTAGE_CLASS
+
+
+def plain(targets):
+    return (isinstance(targets, list) and all(isinstance(t, dict) and t.get("packet") in PLAIN_PACKETS
+                                              for t in targets))
+
+
+def outage(repo, turns, nonce, err_file):
+    """Record the outage of a dispatch whose reviewer turn failed on its usage limit: the one
+    writer of an unavailable entry, and only for a plain, intact dispatch (spec 2026-12-01
+    autonomous-runs, entry 7). None when err_file shows no usage limit; Fail naming the first
+    condition that does not hold; else write's "appended" or "present"."""
+    if not usage_limit(err_file):
+        return None
+    if not re.match(r"\A[A-Za-z0-9_-]+\Z", nonce):
+        raise Fail("the nonce is not a plain name")
+    base = os.path.join(turns, nonce)
+    if os.path.lexists(base + ".slices") or os.path.lexists(base + ".merged"):
+        raise Fail("the round was sliced")
+    record = slurp(base) or ""
+    fields = record[:-1].split(" ")
+    if not (record.count("\n") == 1 and record.endswith("\n") and len(fields) == 4
+            and all(fields) and fields[2] in CHECKPOINTS):
+        raise Fail("the turn record is not one line of thread, turn, checkpoint and branch")
+    checkpoint = fields[2]
+    if slurp(base + ".answered") != "{} {}\n".format(fields[0], fields[1]):
+        raise Fail("the turn start was not answered with this turn's id")
+    try:
+        data = strict_json(slurp(base + ".targets") or "")
+    except ValueError:
+        data = None
+    targets = data.get("targets") if isinstance(data, dict) else None
+    if not (isinstance(data, dict) and data.get("nonce") == nonce
+            and data.get("checkpoint") == checkpoint and plain(targets)):
+        raise Fail("the targets file is not that of a plain dispatch of this nonce")
+    repos = [t.get("repo") for t in targets]
+    if (not all(isinstance(r, str) and r for r in repos) or len(set(repos)) > 1
+            or (checkpoint == "pre-merge" and not repos)):
+        raise Fail("the dispatch does not name exactly one repository")
+    common = repos[0] if checkpoint == "pre-merge" else common_dir(repo)
+    path = ledger_file(common)
+    try:
+        entries = read_entries(path) if os.path.lexists(path) else []
+    except OSError as e:
+        raise Fail("the ledger cannot be read ({})".format(e.strerror or e))
+    mine = [e for e in entries if e.get("v") == 2 and e.get("nonce") == nonce]
+    pending = [e for e in mine if e.get("kind") == "pending"]
+    if any(e.get("kind") == "receipt" for e in mine):
+        raise Fail("the ledger holds a receipt of this nonce")
+    if checkpoint != "pre-merge" and pending:
+        raise Fail("the ledger holds a pending entry of this nonce")
+    if checkpoint == "pre-merge" and not (
+            len(pending) == 1 and pending[0].get("checkpoint") == "pre-merge"
+            and pending[0].get("targets") and plain(pending[0]["targets"])):
+        raise Fail("the ledger does not hold one plain pending entry of this nonce")
+    return write(common, {"v": 2, "kind": "unavailable", "nonce": nonce, "checkpoint": checkpoint,
+                          "branch": fields[3], "unavailable_at": now(),
+                          "error_class": OUTAGE_CLASS})
+
+
 # ------------------------------------------------------------------ the decision
 def states_of(entries, match):
     """Each review's state - its receipt if one exists, otherwise its pending entry - for
     the v2 entries with a target that satisfies match, oldest dispatch first. Reviews
-    dispatched in the same microsecond keep the order they reached the ledger."""
+    dispatched in the same microsecond keep the order they reached the ledger. A pending
+    entry whose nonce has an outage entry among entries reads as kind unavailable."""
+    out = {e["nonce"] for e in entries if is_outage(e)}
     first, state = {}, {}
     for index, entry in enumerate(entries):
         if entry.get("v") != 2 or entry.get("kind") not in ("pending", "receipt"):
@@ -646,6 +756,9 @@ def states_of(entries, match):
         held = state.get(nonce)
         if held is None or (held["kind"] == "pending" and entry["kind"] == "receipt"):
             state[nonce] = entry
+    for nonce in out.intersection(state):
+        if state[nonce]["kind"] == "pending":
+            state[nonce] = dict(state[nonce], kind="unavailable")
     return sorted(state.values(), key=lambda e: (e["dispatched_at"], first[e["nonce"]]))
 
 
@@ -653,7 +766,7 @@ def describe(entry):
     if entry.get("v") != 2:
         return "{}/{} (v1, never opens the gate)".format(entry.get("checkpoint") or "unrecorded",
                                                           entry.get("verdict") or "")
-    state = entry.get("verdict") if entry.get("kind") == "receipt" else "pending"
+    state = entry.get("verdict") if entry.get("kind") == "receipt" else entry.get("kind")
     return "{}/{} {} at {}".format(entry.get("checkpoint"), state or "", entry.get("nonce"),
                                    entry.get("dispatched_at"))
 
@@ -849,12 +962,35 @@ def whole(entries, receipt, target, repo):
     return True, "whole"
 
 
+def outage_closed(reviews, skipped):
+    """Why an outage as the latest of reviews opens nothing, or None when it opens creation."""
+    latest = reviews[-1]
+    if skipped:
+        return "line {} of the ledger cannot be read".format(skipped[0])
+    try:
+        at = datetime.strptime(latest["dispatched_at"], "%Y-%m-%dT%H:%M:%S.%fZ")
+        age = datetime.now(timezone.utc) - at.replace(tzinfo=timezone.utc)
+        if not timedelta(0) <= age <= timedelta(hours=OUTAGE_HOURS):
+            raise ValueError
+    except ValueError:
+        return "its dispatch is not within the last {} hours".format(OUTAGE_HOURS)
+    for review in reviews[:-1]:
+        if review["kind"] == "pending":
+            return "{} is still open".format(describe(review))
+    receipts = [r for r in reviews if r["kind"] == "receipt"]
+    if receipts and receipts[-1].get("verdict") != "approve":
+        return "the latest verdict on this change is {}".format(describe(receipts[-1]))
+    return None
+
+
 def decide(repo, dest, dest_rev, tip, branch=None):
     """The gate's decision for the change tip would land on dest, whose commit is dest_rev,
-    in the repository repo is in. A dict: allow, reason (no final period), repo, dest, tip,
-    base, fingerprint, on_record (this change's reviews) and on_record_branch."""
-    out = {"allow": False, "reason": "", "repo": None, "dest": dest, "tip": None,
-           "base": None, "fingerprint": None, "on_record": [], "on_record_branch": []}
+    in the repository repo is in. A dict: allow, reason (no final period), unavailable (the
+    nonce of the outage that opens creation only, else None; allow stays False), repo, dest,
+    tip, base, fingerprint, on_record (this change's reviews) and on_record_branch."""
+    out = {"allow": False, "reason": "", "unavailable": None, "repo": None, "dest": dest,
+           "tip": None, "base": None, "fingerprint": None, "on_record": [],
+           "on_record_branch": []}
     try:
         common = common_dir(repo)
     except Fail as e:
@@ -883,8 +1019,9 @@ def decide(repo, dest, dest_rev, tip, branch=None):
         out["reason"] = "the change is empty: {} holds nothing that {} lacks".format(tip, dest)
         return out
     path = ledger_file(common)
+    skipped = []
     try:
-        entries = read_entries(path) if os.path.lexists(path) else []
+        entries = read_entries(path, skipped) if os.path.lexists(path) else []
     except OSError as e:
         out["reason"] = "the review ledger {} is unreadable ({})".format(path, e.strerror or e)
         return out
@@ -914,6 +1051,15 @@ def decide(repo, dest, dest_rev, tip, branch=None):
     elif reviews:
         out["reason"] = "the latest review of this change is {}, not an approval".format(
             describe(reviews[-1]))
+        if reviews[-1]["kind"] == "unavailable":
+            why = outage_closed(reviews, skipped)
+            if why:
+                out["reason"] += ", and the outage opens nothing: " + why
+            else:
+                out["unavailable"] = reviews[-1]["nonce"]
+                out["reason"] += ("; Codex was out of usage, so gh pr create, glab mr create and "
+                                  "az repos pr create pass with a title that starts with "
+                                  "[no Codex review], and no merge does")
     else:
         out["reason"] = "no full-range pre-merge review of this change is on record"
     return out
@@ -981,6 +1127,16 @@ def main(argv):
                 raise Fail("the entry is not JSON")
             print(append(args[0], entry))
             return 0
+        if cmd == "outage" and len(args) == 4:
+            try:
+                result = outage(*args)
+            except Fail as e:
+                result = None
+                print("xreview-ledger: Codex reports its usage limit, but no outage is recorded "
+                      "for {}: {}".format(args[2], e), file=sys.stderr)
+            if result:
+                print(result)
+            return 0 if result else 1
         if cmd == "show" and len(args) == 1:
             return 0 if show(args[0]) else 1
         if cmd == "decide" and (len(args) == 4 or (len(args) == 6 and args[4] == "--branch")):

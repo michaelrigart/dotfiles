@@ -151,7 +151,7 @@ is_safe_id() {
 }
 
 # A nonce is xr-<epoch>-<hex>. turns/ also holds <nonce>.targets, .shown, .shown.all, .slices,
-# .merged, .answer, .raw and .known files, which pass the id check and -f, so a dot is never part of a nonce.
+# .merged, .answered, .answer, .raw and .known files, which pass the id check and -f, so a dot is never part of a nonce.
 is_nonce() {
   case "$1" in
     *.*) return 1 ;;
@@ -1102,6 +1102,8 @@ _dispatch_turn() {
     # not on the thread before, exactly as after an exit 6.
     if { printf '%s %s %s %s\n' "$thread" "$turn" "$checkpoint" "$branch" > "$dir/turns/$nonce.tmp" \
          && mv -f "$dir/turns/$nonce.tmp" "$dir/turns/$nonce"; } 2>/dev/null; then
+      # What xreview-ledger outage reads at collect: the turn id turn/start itself answered.
+      { printf '%s %s\n' "$thread" "$turn" > "$dir/turns/$nonce.answered"; } 2>/dev/null || true
       rm -f "$(known_file "$thread")" || true
     else
       rm -f "$dir/turns/$nonce.tmp" 2>/dev/null || true
@@ -1310,7 +1312,7 @@ cmd_dispatch() {
   out="$dir/turns/$nonce.packets"
   mkdir -p "$out" || die "cannot create $out; no review was started"
   cleanup="rm -rf $(printf '%q' "$out") $(printf '%q' "$dir/turns/$nonce")"
-  for s in targets shown slices; do cleanup+=" $(printf '%q' "$dir/turns/$nonce.$s")"; done
+  for s in targets shown slices answered; do cleanup+=" $(printf '%q' "$dir/turns/$nonce.$s")"; done
   trap "$cleanup" EXIT
   local framing_on=0 needs_thread=0 pinned=0 plan plan_cap
   plan="$(packet_plan 2>/dev/null)" || plan=""
@@ -1456,7 +1458,8 @@ Michael's call: report this and stop."
 # The budget is a patience limit, not a verdict. A turn still running when it runs out has
 # demonstrably not been lost, so collecting again is correct and safe (exit 3). Only a nonce
 # with no turn on record is ambiguous, and that one must not be re-dispatched. The slices of a
-# sliced round share one budget: it bounds the whole collect.
+# sliced round share one budget: it bounds the whole collect. Exit 7 is a Codex usage limit that
+# xreview-ledger's outage rule recorded as unavailable.
 COLLECT_BUDGET_DEFAULT=2700
 
 # _resolve_record <thread> <turn> - in an unsliced round, the turn found for <thread>'s ? goes
@@ -1543,6 +1546,10 @@ _collect_wait() {
 # _collect_fail - the end of a collect whose wait did not answer, at whichever turn of the round
 # it was. Nothing is recorded for that turn.
 _collect_fail() {
+  if [ "$rc" = 1 ] && ledger outage "$(pwd)" "$dir/turns" "$nonce" "$werr" >/dev/null; then
+    printf 'xreview: Codex is out of usage for %s: recorded as unavailable in the ledger. Do NOT retry the dispatch now; the cross-review skill'"'"'s "Codex out of usage" says what follows.\n' "$nonce" >&2
+    exit 7
+  fi
   case "$rc" in
     3) printf 'xreview: still running - the budget of %ss is used up; turn on record for %s.\nWait longer with: xreview collect %s <secs>\n' \
          "$budget" "$nonce" "$nonce" >&2
@@ -2114,7 +2121,8 @@ usage: xreview [-C <checkout>] <command> [args]
   dispatch --checkpoint spec|plan|pre-merge [--diff [<repo-path>:]<range>]... <body-file>
                           start a review turn; prints its nonce
   collect <nonce> [budget]
-                          wait for the reviewer's answer (budget in whole seconds)
+                          wait for the reviewer's answer (budget in whole seconds); exits 7
+                          when Codex is out of usage and that is recorded as unavailable
   apply <nonce>           open the apply window for that review's findings
   apply --done            close the apply window
   round [--reset]         print the round counter; --reset drops the cached thread and pin

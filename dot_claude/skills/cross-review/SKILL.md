@@ -89,6 +89,8 @@ one for a big diff. **Exit 3 — the turn is on record and still running.** Not 
 failure: run `xreview collect <nonce> <secs>` again; it resumes the wait and does not
 re-dispatch or cost another turn.
 
+**Exit 7 — Codex is out of usage,** and the ledger says so: see Codex out of usage.
+
 With `fit` on in `~/.config/xreview/packets.conf`, the packet is xreview's to build, and
 dispatch never refuses on size, except on a thread Michael pinned (`xreview init` or
 `XREVIEW_THREAD`). A very large change is reviewed in slices, each on its own fresh thread.
@@ -215,12 +217,47 @@ disagreement. The escalation list above is unchanged outside a run.
 A refusal marked `Michael's call: report this and stop.`, or a daemon `codex-daemon ensure` does not
 start, parks the review in such a run: the line finishes what does not need it, pushes the branch
 and ends without a PR; the way past it is never `XREVIEW_GUARD=off`. With the PR already open, the
-report names it and the review it is owed, and a stacked PR keeps its hold. Codex being out of
-usage parks it the same way, and a child whose spec review cannot run waits.
+report names it and the review it is owed, and a stacked PR keeps its hold. A child whose spec
+review cannot run waits. What follows a Codex outage that collect has recorded (exit 7) is under
+Codex out of usage, below.
 
 A child's spec review under a mandate carries the parent's mandate section, taken from the signed
 commit, inline in the dispatch, and the constraint that the child serves that goal, stays inside
 `May touch` and widens nothing.
+
+## Codex out of usage
+
+- **The entry.** `xreview collect` exits 7 when the reviewer turn failed on Codex's usage limit and
+  it has recorded that: an `unavailable` entry for the nonce in the ledger. Only `xreview` writes
+  one, and only from Codex's own error: never bring an outage about, and never write an entry by
+  hand. It records only a plain dispatch: at most one repository (none for a dispatch with no
+  diff), not sliced, a turn that `turn/start` answered. Anything else exits 1 like every failed
+  turn, and the review is parked as "In a run" says. What follows applies in a run (under a
+  mandate, or a small change from its brief).
+- **Pre-merge.** The `sp-architect` whole-range review stands in and is declared to `merge-state`.
+  For 24 hours from the dispatch the gate lets `gh pr create`, `glab mr create` and `az repos pr
+  create` through for exactly that change and destination, only with a literal `--title` that
+  starts with `[no Codex review]`, and never with gh's `--editor`. It still denies every merge and
+  every REST create. It stays closed while Codex's latest verdict on that same change is not an
+  approval or another dispatch of it is pending: an outage never clears findings, and the review
+  is then parked as "In a run" says. For the marked PR `merge-state` reads `check first` and names
+  the ledger's reason. The way past the gate is never `XREVIEW_GUARD=off`. With the PR already open (a fix after its
+  CI, a stacked PR's fresh review), put the marker on its title instead (`gh pr edit <n> --title
+  "[no Codex review] …"`, `glab mr update <n> --title …`; on Azure hand Michael the command) and
+  run `merge-state` again; a stacked PR keeps its hold.
+- **When Codex is back.** Retry the pre-merge dispatch on a background timer, hourly, for at most 24
+  hours. Findings of a round that runs are fixed as always. When a round approves the head, remove
+  the title marker (`gh pr edit <n> --title …`, `glab mr update <n> --title …`; on Azure hand
+  Michael the command) and run `merge-state` again, pasting its three fields. After 24 hours stop:
+  the PR's title and merge state still say what is owed, and the final report names it.
+- **A spec or plan checkpoint.** Only when the line's own dispatch for that checkpoint ended in an
+  `unavailable` entry, `sp-architect` reviews in its place, cold. The substitute is bound to that
+  dispatch: name its nonce, which `xreview receipts` shows with that checkpoint and branch; another
+  line's outage is not this line's. Record it under "Decisions made without you", so the PR is
+  `check first`. A child's spec then carries `**Sign-off:** delegated under that mandate; Codex out
+  of usage (xreview <nonce>, unavailable); sp-architect review of <40-character commit> approved
+  its fit`, and the child's PR says so. Any other Codex failure does not open this route: the child
+  waits.
 
 ## Consultation is not review
 

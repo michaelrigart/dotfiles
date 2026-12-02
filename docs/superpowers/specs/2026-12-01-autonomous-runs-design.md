@@ -1,8 +1,8 @@
 # Autonomous runs: one interview, a signed mandate, no questions until the PR
 
-**Status:** In progress — increment 1 merged as PR #65 and was applied on 2026-12-01 (its
-`autonomous-run` skill was deployed at 08:54); increment 2 is the pull request from branch
-`feat/autonomous-runs-stop-guard`
+**Status:** Implemented — increment 1 merged as PR #65 and was applied on 2026-12-01 (its
+`autonomous-run` skill was deployed at 08:54); increment 2 merged as PR #67; increment 3, the
+last, is the pull request from branch `feat/autonomous-runs-codex-outage-2`
 **Sign-off:** Michael, 2026-12-01, in the line's own pane: "It looks all correct, except" the
 targets, which he corrected (inside a run the target is zero), then "ok, go".
 **Review:** Codex's spec review ran six rounds (10, 5, 2, 0, 2 and 0 findings). It approved in
@@ -807,6 +807,127 @@ measured, because a headless session cannot show them, and they rest on the docu
 model (the PR lists one look for it under `Check by hand`); and `/clear` cannot be sent, so the
 design does not depend on it: `mandate start` in the new session binds it either way. An
 interactive session was not measured.
+
+Taken for increment 3, on 2026-12-01, by its restart line
+(`feat/autonomous-runs-codex-outage-2`), before any code. Codex checked entry 7 at a `spec`
+review, which approved in its fourth round (4, 1, 1 and 0 findings, `xr-1796145209-62bdd0aa`);
+the findings are folded in. The plan review that followed did not converge on one point, how
+the guard treats a title the shell may expand (9, 4, 2 and 2 findings); Michael then decided
+that point himself (entry 7, Accepted limits), and the line went on from there:
+
+6. **Increment 3 was restarted once from the spec** (your expected decision 5).
+   - *What came up.* Its first line (`feat/autonomous-runs-codex-outage`, pushed, head
+     `0e89eadd9201efebcd1e47244a5542db64bd782b`) ran twelve Codex rounds, nine of them
+     pre-merge (6, 3, 2, 1 and 1 findings; a structural option; then 3, 2, 1 and 1), was never
+     approved, and reached 335 lines of code against 200 estimated. Each round found one more
+     lost, damaged or substituted input of the outage entry: the ledger line, the targets
+     file, the state of a sliced round.
+   - *Taken.* The driver restarted it in this line. None of the first line's code is used;
+     entry 7 is what it taught.
+   - *To reverse.* Nothing to undo: the first branch stays at origin, unmerged.
+
+7. **An outage is recorded only for a plain, intact dispatch, by one rule in the ledger.
+   Everything else behaves as it did before this increment: the PR creation parks.**
+   - *What came up.* "Codex out of usage" says `xreview` writes the entry when Codex reports
+     its usage limit, with "the targets with their fingerprints". It does not say what happens
+     when the state the entry would be built from is lost, damaged or partial, when the round
+     is sliced, or when it spans repositories. Answering those one by one is what did not
+     converge.
+   - *Options.* (a) A repair path and a test per input, as the first line built. (b) One rule
+     that fails closed: an outage is recorded only for the simplest kind of dispatch with
+     everything as `xreview` wrote it; in every other case nothing is recorded and the run
+     ends as it does today, with the branch pushed and no PR. (c) Drop the increment.
+   - *Taken.* (b). Failing closed to today's behaviour is always safe here, so no input needs
+     a repair path. The rule is one function, `outage`, in `xreview-ledger.py`, the only
+     writer of an `unavailable` entry (the `append` command refuses that kind). `xreview
+     collect` calls it when its wait for the turn exits 1, and exits 7 when it recorded the
+     outage. It records only when all of this holds:
+     1. *The error.* The wait's error output holds exactly one line `xreview-rpc: reviewer
+        turn failed: …`, and the rest of that line is one JSON object whose `codexErrorInfo`
+        is exactly the string `usageLimitExceeded`. That is the shape of all 170 usage-limit
+        failures in the session transcripts from 2026-11-04 to 12-01; the 4 other failed
+        turns there carry `serverOverloaded`. The message's wording is never read.
+     2. *The turn record.* `turns/<nonce>` is one line of four fields (thread, turn,
+        checkpoint, branch) and its checkpoint is `spec`, `plan` or `pre-merge`. The turn's
+        id is the one `turn/start` answered at dispatch: `turns/<nonce>.answered`, a file
+        dispatch writes only then (new in this increment), holds that same thread and turn.
+        Without it the id was found later, as the first turn new on the thread, and that turn
+        may be another dispatch's.
+     3. *Not sliced.* Neither `turns/<nonce>.slices` nor `turns/<nonce>.merged` exists, and
+        `turns/<nonce>.targets` is one JSON object that names this nonce and checkpoint,
+        whose targets each record the packet `full` or `delta`, and whose targets name at
+        most one repository (none, for a dispatch with no diff). A sliced round never records
+        an outage: the answers of its earlier slices reach the ledger only when the round
+        ends, so the ledger cannot know that none of them held findings.
+     4. *The ledger.* For a `pre-merge` dispatch: the targets name one repository, and its
+        ledger holds exactly one `pending` entry of this nonce, with the checkpoint
+        `pre-merge` and the packet `full` or `delta` on every target, and no receipt of the
+        nonce. For a `spec` or `plan` dispatch: the ledger is that of the repository `xreview`
+        runs in, where `xreview receipts` reads, and it holds no `pending` entry and no
+        receipt of the nonce.
+   - *The entry holds no targets.* It is `{v, kind: "unavailable", nonce, checkpoint, branch,
+     unavailable_at, error_class}` and names its dispatch by nonce alone. This departs from
+     the signed sentence ("the targets with their fingerprints"): for a `pre-merge` dispatch
+     the gate reads the targets, the fingerprints and the dispatch time from the `pending`
+     entry of the same nonce, which `xreview` wrote at dispatch. Nothing is rebuilt at collect,
+     and no second copy exists that could differ from the first.
+   - *The gate.* `decide` gains one field, `unavailable`: the nonce when the creation-only
+     opening applies, else `null`. It applies only when every line of the ledger file reads
+     as a JSON object: for an approval a damaged line is skipped, as today, but for an outage
+     it may be the receipt that held findings, so one such line keeps creation closed. Then
+     it applies when the latest full-range `pre-merge` state of
+     exactly this change and destination is a `pending` entry that has an `unavailable` entry;
+     that dispatch is at most 24 hours old and not in the future; no other dispatch of the
+     change is pending without an `unavailable` entry of its own; and the latest receipt of
+     the change, if there is one, is `approve`. Two points are stricter than the signed text:
+     the 24 hours count from the dispatch, not from the entry (the dispatch comes first, and a
+     collect run late cannot start a new 24 hours), and the latest receipt must be `approve`,
+     not merely "not `changes`". `allow` stays `false` for an outage, so every caller that
+     reads only `allow` (each merge form, each REST create, `merge-state`) is untouched.
+   - *The guard.* `gh pr create`, `glab mr create` and `az repos pr create` pass on that
+     field when the `--title` value the guard reads from the command (`-t` too, for gh and
+     glab) is literal and starts with `[no Codex review]`, and never with gh's `--editor`,
+     whose editor session writes the title anew. The guard checks that value and nothing
+     about how the shell will expand it (Accepted limits). No other command reads the field.
+   - *Accepted limits.*
+     - A sliced round, a dispatch across repositories, a dispatch whose `turn/start` went
+       unanswered, and a refusal at dispatch time (no turn started) record nothing. The transcripts hold no usage-limit refusal at
+       `turn/start`, so `dispatch` itself never records an outage (your expected decision 3).
+     - A `spec` or `plan` dispatch leaves no `pending` entry, so its `unavailable` entry
+       rests on the turn's own files. It never opens the gate; it only lets `sp-architect`
+       stand in at that checkpoint, which the PR then lists.
+     - A targets file that lost a repository of a multi-repository dispatch reads as a
+       single-repository one. The outage is then recorded for the repository it still names,
+       where it is true; the other keeps its `pending` entry and stays closed.
+     - The marker is read from the command's `--title`. glab's `--draft` publishes the title
+       as `Draft: [no Codex review] …`, and a draft cannot be merged on GitLab either.
+       Nothing gates a later title edit, before this increment or after it. The marker makes
+       the missing review visible when the PR is created, provided the line quotes the title
+       as the skills say (the next limit); what keeps the change from landing
+       is that every merge by an agent is still denied.
+     - The guard reads the command's words after the shell's quoting is gone. An unquoted
+       title is a shell pattern, because of its brackets, and where a path matches it the
+       shell hands the CLI that path in place of the title: the PR then opens without the
+       marker. The guard does not check for that; the skills tell the line to quote the
+       title. Michael chose this on 2026-12-01, in the line's pane, after three ways of
+       checking it were each found wanting at the plan review (its rounds 2 to 4): it is the
+       same limit as a later title edit, and no merge by an agent passes either way.
+     - A round dispatched before this increment is applied has no `.answered` file and
+       records nothing.
+     - The rule defends against loss and damage, not against a writer. The turn records,
+       the targets files and the ledgers all lie in one directory, `xreview`'s state under
+       `$XDG_STATE_HOME/xreview`; the error output of the wait is a private temporary file of
+       that collect, in `TMPDIR`. A process that writes a usage-limit line into that file in
+       the moment between a turn failing for another reason and the rule reading it gets the
+       creation-only opening and nothing more: the marked title, and no merge. Whoever can put one dispatch's turn record in place of
+       another's, so that a collect waits on the other's turn, can as easily write an
+       approving receipt, which opens more than an outage does. Nothing in a failed turn
+       names the nonce it was dispatched under, so the turn record is the only link between
+       the two, as it is for every receipt today. That is the gate's limit today, and this
+       increment does not move it.
+   - *To reverse.* Each narrowing is one condition: to record sliced or multi-repository
+     outages, extend `outage`; to count the 24 hours from the entry, compare `unavailable_at`
+     in `decide`; to keep the targets in the entry, copy them from the `pending` entry there.
 
 Not decisions, recorded for the same reader:
 
