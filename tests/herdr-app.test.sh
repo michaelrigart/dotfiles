@@ -903,9 +903,18 @@ end"
     facts_out=$(facts $fr/w-urlb $fr/w-urlb $fr/w-clean $fr/w-clean)
     check "an origin URL of ${(qqq)u} gives one line per pair, none gone, and an empty URL field" one_line_each "$facts_out"
   done
+  # An origin's credentials never leave the machine: only a scheme URL's userinfo goes, an scp-style user and an `@` in a path stay.
+  url_line() { g -C $fr/w-urlb config remote.origin.url $1; facts_out=$(facts $fr/w-urlb $fr/w-urlb) }
+  url_is() { url_line $1; [[ ${#${(@f)facts_out}} -eq 2 && $(print -r -- ${${(@f)facts_out}[1]} | awk -F'\t' '{print NF, $6}') == "7 $2" ]] }
+  url_line https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git
+  check "an origin URL with credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*someone}" = "$facts_out"
+  check "an origin URL with credentials gives one 7-field line whose URL field has no userinfo" url_is https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git https://gitlab.example/Org/repo.git
+  for u in https://gitlab.example/Org/repo.git git@gitlab.example:Org/repo.git https://gitlab.example/Org/re@po.git; do
+    check "an origin URL of $u is printed as it is" url_is $u $u
+  done
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=28; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
+  skipped+=33; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one

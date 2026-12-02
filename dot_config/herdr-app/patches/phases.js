@@ -50,6 +50,7 @@ const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
 // and each prints at most one line, then "end". No field can hold a tab or a newline: a URL or a
 // worktree folder (the last field of a wt line, the checkout's identity) that does is printed empty.
+// A scheme URL is printed without its userinfo (https://user:token@host/... never leaves the machine).
 export const FACTS = `n=0
 while [ $# -ge 2 ]; do
   n=$((n + 1)); made=$1; at=$2; shift 2
@@ -61,7 +62,7 @@ while [ $# -ge 2 ]; do
   case $top in "$HOME/.herdr/worktrees/"*) printf '%s\\tnot wt\\n' "$n"; continue ;; esac
   branch=$(git symbolic-ref --short -q HEAD) || continue
   raw=$(git remote get-url origin 2>/dev/null; echo .)
-  url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n 1p)
+  url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n '1s|^\\([A-Za-z][A-Za-z0-9+.-]*://\\)[^/]*@|\\1|;1p')
   case $url in *"$(printf '\\t')"*) url= ;; esac
   tp=$top; [ "$(printf '%s\\n' "$top" | wc -l)" -eq 1 ] || tp=
   case $tp in *"$(printf '\\t')"*) tp= ;; esac
@@ -226,7 +227,7 @@ export class Phases {
 
   // One step per other machine with spaces: read it when due, or work its rows out again from what
   // it last said when a forge answer they came from has moved. Each machine has its own `busy`, for its
-  // call only, so a read never waits for the forge. A redraw, after a read or alone, is `drawing`; one
+  // call only, so a read never waits for the forge, nor a due forge refresh for a read. A redraw, after a read or alone, is `drawing`; one
   // that a newer answer of the machine has outdated draws nothing (`gen`).
   lookThere(cx) {
     this.far ??= Object.create(null);
@@ -243,8 +244,9 @@ export class Phases {
     for (const [m, items] of Object.entries(by)) {
       const st = (this.far[m] ??= { at: 0, busy: false, drawing: false, gen: 0, ok: false, facts: {}, applied: {}, keys: new Set(), seen: null, forced: false, ids: [] });
       const seen = JSON.stringify(items);
-      const read = st.forced || seen !== st.seen || now - st.at >= REMOTE;
-      if (st.busy || !(read || (st.ok && !st.drawing && this.stale(st.applied, now)))) continue;
+      const read = !st.busy && (st.forced || seen !== st.seen || now - st.at >= REMOTE);
+      // A read in flight does not hold back a due forge refresh: what the last settled read said (`ok`) is drawn again.
+      if (!read && !(st.ok && !st.drawing && this.stale(st.applied, now))) continue;
       // The 30 s count from when the read was sent, however long the call then takes.
       if (read) { st.busy = true; st.seen = seen; st.forced = false; st.at = now; } else st.drawing = true;
       cx.spawn(async (cx) => {
