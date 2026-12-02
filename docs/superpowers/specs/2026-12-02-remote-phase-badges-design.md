@@ -201,3 +201,30 @@ After the merge, on each machine where the app runs (fenrir, and hercules when i
 own screen): `chezmoi apply`, then `~/.config/herdr-app/bin/respaces` with the app's window open.
 Then done when 1 and 2 are one look each. A machine that only hosts spaces needs nothing new: it
 already has `folder-gone` from its own apply.
+
+## Decisions made without you
+
+1. **The size is 228 lines, not about 95, and it stays one increment.**
+   - *What came up.* `change-facts` counts 228 lines of non-test code (+186 −42), more than half
+     again over the estimate. The estimate missed three things: comment lines (about 40), the
+     lines `row()` loses and regains when its phase rule and its "made outside wt" warning become
+     functions the remote rows share (about 45), and the bookkeeping of which forge answer each
+     look's rows came from, which the spec review added after the estimate was made.
+   - *Options.* Split it into two increments (the script and its tests; then the look), or keep
+     one.
+   - *Taken.* One increment. The script alone does nothing in the app, each half would be about a
+     hundred lines, and a second line costs a second review round and a second merge for no
+     smaller risk: the whole is still well under the few hundred lines an increment aims for.
+   - *To reverse.* Merge commits `4c483a4` and `28b231e` (the script, unreferenced) first as their
+     own pull request, then the rest.
+2. **`mrs()` stores a forge answer as part of the lookup itself.**
+   - *What came up.* The plan said `mrs()` stays as it is. With two looks sharing the cache, every
+     caller waiting on one lookup stored the answer again under a slightly later time, so each look
+     saw the other's answer as "replaced" and redrew for ever; and a caller arriving between the
+     lookup's end and the store asked the forge a second time.
+   - *Options.* Keep the store in each caller and compare answers by content, or store once in the
+     lookup.
+   - *Taken.* Store once in the lookup: one lookup, one stored answer, one time. For local spaces
+     alone the answers and their timing are the same.
+   - *To reverse.* Restore `mrs()` from `28b231e` and give the "replaced" test another identity
+     for an answer than its time.
