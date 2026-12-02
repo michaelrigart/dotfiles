@@ -112,7 +112,8 @@ neither is skipped. For each pair, in order, the script prints at most one line:
 It ends with `end`. The git reads are the ones `row()` makes, `--no-optional-locks` included.
 No field can hold a tab or a newline: a branch name cannot, an origin URL that holds one is
 printed empty (no forge, so no MR), and a top-level folder that holds one is printed empty (its
-space's pushes are then not told), so no line can pose as another space's. A moved ref in "When"
+space's pushes are then not told; a newline at the path's very end is dropped by the shell
+instead, see decision 4), so no line can pose as another space's. A moved ref in "When"
 is told by the `top` field: decision 4 under "Decisions made without you".
 
 The answer counts only when the call exits 0 and the last line is `end`. Otherwise the machine
