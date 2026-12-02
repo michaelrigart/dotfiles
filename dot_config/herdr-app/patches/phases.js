@@ -42,6 +42,34 @@ const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
   open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch draft pipelines(first: 1) { nodes { status } } } }
   merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch } } } }`;
 
+// What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
+// and each prints at most one line, then "end". No field can hold a tab or a newline.
+export const FACTS = `n=0
+while [ $# -ge 2 ]; do
+  n=$((n + 1)); made=$1; at=$2; shift 2
+  if [ -n "$made" ] && "$HOME/.config/herdr-app/bin/folder-gone" "$made" 2>/dev/null; then printf '%s\\tgone\\n' "$n"; continue; fi
+  cd "$at" 2>/dev/null || continue
+  top=$(git rev-parse --path-format=absolute --show-toplevel 2>/dev/null) || continue
+  dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+  [ "$dir" = "$top/.git" ] && continue
+  case $top in "$HOME/.herdr/worktrees/"*) printf '%s\\tnot wt\\n' "$n"; continue ;; esac
+  branch=$(git symbolic-ref --short -q HEAD) || continue
+  raw=$(git remote get-url origin 2>/dev/null; echo .)
+  url=; [ "$(printf '%s\\n' "$raw" | wc -l)" -eq 2 ] && url=$(printf '%s\\n' "$raw" | sed -n 1p)
+  case $url in *"$(printf '\\t')"*) url= ;; esac
+  pushed=$(git rev-parse --verify --quiet "origin/$branch")
+  work=0
+  if [ -n "$(git --no-optional-locks status --porcelain 2>/dev/null)" ]; then work=1
+  else
+    from=$(git symbolic-ref --short -q refs/remotes/origin/HEAD) || from=origin/main
+    [ -n "$pushed" ] && from=origin/$branch
+    [ "$(git rev-list --count "$from..HEAD" 2>/dev/null || echo 0)" -gt 0 ] && work=1
+  fi
+  [ -n "$pushed" ] || pushed=-
+  printf '%s\\twt\\t%s\\t%s\\t%s\\t%s\\n' "$n" "$work" "$pushed" "$branch" "$url"
+done
+echo end`;
+
 const out = (r) => (r.code === 0 ? r.stdout.replace(/\n$/, "") : null);
 const json = (r) => {
   if (r.code !== 0) return null;

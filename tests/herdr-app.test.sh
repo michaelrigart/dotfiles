@@ -843,8 +843,53 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $t test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   done
+  # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
+  print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
+  $jsc -m $d/facts.js > $d/facts.sh
+  fr=$root/facts; fh=$fr/home; fh2=$fr/home-bare; T=$'\t'
+  mkdir -p $fh/.config/herdr-app/bin $fh/.herdr/worktrees $fh2 $fr/plain
+  print -r -- '#!/bin/sh
+case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.config/herdr-app/bin/folder-gone
+  chmod 755 $fh/.config/herdr-app/bin/folder-gone
+  g() { HOME=$fh GIT_CONFIG_GLOBAL=/dev/null git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@" }
+  g init -q --bare -b main $fr/origin.git
+  g init -q -b main $fr/main
+  g -C $fr/main commit -q --allow-empty -m one
+  g -C $fr/main remote add origin $fr/origin.git
+  g -C $fr/main push -q origin main
+  for b in clean dirty ahead urlb; do g -C $fr/main worktree add -q -b $b $fr/w-$b; g -C $fr/w-$b push -q origin $b; done
+  g -C $fr/main worktree add -q -b fresh $fr/w-fresh
+  g -C $fr/main worktree add -q --detach $fr/w-det
+  g -C $fr/main worktree add -q -b nw $fh/.herdr/worktrees/nw
+  print x > $fr/w-dirty/new.txt
+  g -C $fr/w-ahead commit -q --allow-empty -m two
+  facts() { HOME=$fh /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
+  sha=$(g -C $fr/w-clean rev-parse origin/clean)
+  check "jsc prints the FACTS script from the stubbed phases.js" grep -q '^echo end$' $d/facts.sh
+  check "a clean linked worktree whose branch is pushed prints its wt line" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git
+end"
+  check "a dirty worktree has work 1" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a worktree with an unpushed commit has work 1" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a never pushed worktree with no commit has work 0 and no pushed commit" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4)" = "1${T}wt${T}0${T}-"
+  check "the main checkout prints no line" test "$(facts $fr/main $fr/main)" = end
+  check "a folder that is no repository prints no line" test "$(facts $fr/plain $fr/plain)" = end
+  check "a detached HEAD prints no line" test "$(facts $fr/w-det $fr/w-det)" = end
+  check "a space folder that is gone prints gone and reads no git" test "$(facts $fr/gone-dir $fr/w-clean)" = "1${T}gone
+end"
+  check "a terminal folder that is gone prints no line, never gone" test "$(facts $fr/w-clean $fr/gone-dir)" = end
+  check "folder-gone answering 2 is never gone" test "$(facts $fr/unknown $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
+  check "no folder-gone at all is never gone" test "$(HOME=$fh2 /bin/sh -c "$(<$d/facts.sh)" sh $fr/w-clean $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
+  check "a checkout under HOME/.herdr/worktrees is not wt" test "$(facts $fh/.herdr/worktrees/nw $fh/.herdr/worktrees/nw)" = "1${T}not wt
+end"
+  one_line_each() { [[ ${#${(@f)1}} -eq 3 && $1 != *gone* && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($6 == "")}') == "6 1" ]] }
+  for u in $'u\n2\tgone' $'u\n' $'u\tv'; do
+    g -C $fr/w-urlb config remote.origin.url $u
+    facts_out=$(facts $fr/w-urlb $fr/w-urlb $fr/w-clean $fr/w-clean)
+    check "an origin URL of ${(qqq)u} gives one line per pair, none gone, and an empty URL field" one_line_each "$facts_out"
+  done
+  check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=4; print -u2 -- "SKIP: no jsc here; the rows, phases and usage checks did not run"
+  skipped+=21; print -u2 -- "SKIP: no jsc here; the rows, phases, usage and remote read script checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one
