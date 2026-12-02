@@ -236,3 +236,18 @@ already has `folder-gone` from its own apply.
    - *After the reviews.* A pre-merge round found that a time is no identity (two answers can be
      stored in one millisecond), so each stored answer now carries a serial number and
      "replaced" compares those. The store stays in the lookup.
+3. **The local watch now remembers a moved remote ref in two cases where it forgot it.**
+   - *What came up.* Pre-merge findings on the remote read: a moved ref seen while no forge answer
+     was cached was lost, and a forge lookup already in flight when the move was seen stored its
+     older answer as fresh. The same two gaps are in the local watch on main, which keeps "moved"
+     inside the cached answer.
+   - *Options.* Fix them for remote spaces only, with a second mechanism beside the watch's; or
+     keep one record of a moved ref per repository that the watch and the remote read share.
+   - *Taken.* One shared record. So for local spaces, in those two cases only, the forge is asked
+     more than on main: one extra lookup after a push seen during a lookup, and the 15 s pace for
+     two minutes after a push seen before any answer was cached (measured against main's file
+     under the same stubs: 13 lookups against 12, and 11 against 6 over 200 s). Every other local
+     sequence measured was identical call for call. This goes past "the watch stays untouched" in
+     this spec's Design; done when 5 holds as written (the existing cases pass unchanged).
+   - *To reverse.* Have `watch()` set the cached answer's `at` and a `hot` deadline itself, as on
+     main, and call `moves()` from the remote read alone.
