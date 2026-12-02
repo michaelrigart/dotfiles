@@ -662,3 +662,20 @@ is("31: ...and the dropped redraw leaves the machine free", [s.p.far.otherbox.bu
 reads.otherbox = says(wt(1, "b-gh", { url: GH }));
 await tick(s, 30000);
 is("31: when the machine answers again its badge follows the new facts", show(s.p, R(1)), "review #9");
+
+// --- a space that changed branch is not a moved remote ref ----------------------------------------------------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "a", status: "success" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "a", { pushed: "aaa" }));
+s = await boot();
+is("32: the first look asks the forge once", forgeCalls("glab").length, 1);
+reads.otherbox = says(wt(1, "b", { pushed: "bbb" }));
+await tick(s, 30000);
+is("32: the space switched to another pushed branch: the machine was read and the forge not asked again", [readsOf().length, forgeCalls("glab").length], [2, 1]);
+await tick(s, 15000);
+is("32: ...nor 15 s later: the repository is not hot", forgeCalls("glab").length, 1);
+await tick(s, 15000);
+is("32: ...it is asked 60 s after the first look", forgeCalls("glab").length, 2);
+await tick(s, 15000);
+is("32: ...and then not at 15 s", forgeCalls("glab").length, 2);
