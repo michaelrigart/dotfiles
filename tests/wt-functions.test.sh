@@ -2837,13 +2837,20 @@ eq "$(<$SLOG)" $'0.5\n0.5\n0.5' "removal proceeds after exactly three 0.5 s poll
 setup
 run "$REPO" wt grace-stays
 GS="$HOME/Code/Org/repo-grace-stays"
-export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 5150 node_repl "$GS")"
+export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 5150 node_repl "$GS" 5151 "Google Chrome H" "$GS/log")"
 : > "$SLOG"
 : > "$LLOG"
 run "$REPO" wt-rm grace-stays
 rc_is 1 "a process still there after the grace period blocks removal"
 has "still in use by a running process after waiting 5 s" "the refusal says it waited"
 has "Herdr's workspaces and app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
+# He pastes these two lines, so each stands alone and the kill carries every listed pid.
+hasline "    5151 Google Chrome H" "the refusal lists a command with spaces whole"
+has "wt-rm does not stop them" "the refusal says stopping them is his to do"
+has ".worktreehook teardown" "the refusal keeps the teardown hint"
+hasline "        kill 5150 5151" "the refusal gives one kill command with every pid"
+hasline "        wt-rm grace-stays" "the refusal gives the retry command on its own line"
+eq "$(( $(oline "        wt-rm grace-stays") - $(oline "        kill 5150 5151") ))" "1" "the retry follows the kill command"
 eq "$(wc -l < "$SLOG" | tr -d ' ')" "10" "it polled exactly ten times"
 eq "$(sort -u "$SLOG")" "0.5" "every poll sleeps 0.5 s"
 eq "$(grep -c . "$LLOG")" "11" "it scans once more after the last sleep"
