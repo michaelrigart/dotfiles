@@ -218,6 +218,8 @@ already has `folder-gone` from its own apply.
      smaller risk: the whole is still well under the few hundred lines an increment aims for.
    - *To reverse.* Merge commits `4c483a4` and `28b231e` (the script, unreferenced) first as their
      own pull request, then the rest.
+   - *After the reviews.* The final review and three pre-merge rounds added fixes; the branch
+     ends at 267 lines (+220 −47). The decision stands for the same reasons.
 2. **`mrs()` stores a forge answer as part of the lookup itself.**
    - *What came up.* The plan said `mrs()` stays as it is. With two looks sharing the cache, every
      caller waiting on one lookup stored the answer again under a slightly later time, so a look
@@ -231,3 +233,6 @@ already has `folder-gone` from its own apply.
    - *To reverse.* Move the store back into each caller as in `28b231e`, keeping the record of
      which answer each look consumed (on a cache hit and after a lookup alike), and give the
      "replaced" test another identity for an answer than its time.
+   - *After the reviews.* A pre-merge round found that a time is no identity (two answers can be
+     stored in one millisecond), so each stored answer now carries a serial number and
+     "replaced" compares those. The store stays in the lookup.
