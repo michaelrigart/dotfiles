@@ -37,8 +37,13 @@ export const div = () => builder("div");
 export const h_flex = () => builder("h_flex");
 export const svg = (path) => builder("svg", [path]);
 
-export const spaces = () => [];
-export const panes = () => [];
+// The spaces and panes Herdr lists, as a test sets them.
+let listedSpaces = [];
+let listedPanes = [];
+export const spaces = () => listedSpaces;
+export const setSpaces = (s) => { listedSpaces = s; };
+export const panes = () => listedPanes;
+export const setPanes = (p) => { listedPanes = p; };
 export const run = () => {};
 // What exec answers and which machines Herdr lists, as a test sets them.
 let answer = async () => ({ code: 1, stdout: "", stderr: "" });
@@ -50,8 +55,14 @@ export const setMachines = (m) => { listed = m; };
 export const home = () => "/home";
 export const appHome = () => "/app";
 export const notify = () => {};
-export const nextCommand = () => new Promise(() => {});
-export const watchFolder = () => new Promise(() => {});
+// A key's command reaches the newest waiter: each Phases keeps one pending.
+const waiting = [];
+export const nextCommand = () => new Promise((r) => waiting.push(r));
+export const sendCommand = (c) => waiting.pop()?.(c);
+// A watch never ends on its own; a test delivers the paths that changed under a folder with fireWatch.
+const watchers = {};
+export const watchFolder = (dir) => new Promise((r) => (watchers[dir] ??= []).push(r));
+export const fireWatch = (dir, paths) => { for (const r of watchers[dir]?.splice(0) ?? []) r(paths); };
 export const theme = () => new Proxy({}, { get: (_, k) => String(k) });
 export class View {}
 

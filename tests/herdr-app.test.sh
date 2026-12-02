@@ -824,7 +824,7 @@ fi
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,rows-stubs}.js; do
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -833,18 +833,91 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,rows-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js $d/
   check "rows.js, phases.js and the usage mod import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js)"
-  for t in rows hidden usage; do
+  for t in rows hidden usage remote; do
     js_out=$($jsc -m $d/$t.test.js 2>&1); js_rc=$?
     print -r -- $js_out
     js_pass=$(print -r -- $js_out | grep -c '^  PASS:'); js_fail=$(print -r -- $js_out | grep -c '^  FAIL:')
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $t test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   done
+  # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
+  print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
+  $jsc -m $d/facts.js > $d/facts.sh; facts_rc=$?
+  fr=$root/facts; fh=$fr/home; fh2=$fr/home-bare; T=$'\t'
+  mkdir -p $fh/.config/herdr-app/bin $fh/.herdr/worktrees $fh2 $fr/plain
+  print -r -- '#!/bin/sh
+case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.config/herdr-app/bin/folder-gone
+  chmod 755 $fh/.config/herdr-app/bin/folder-gone
+  g() { HOME=$fh GIT_CONFIG_GLOBAL=/dev/null git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@" }
+  g init -q --bare -b main $fr/origin.git
+  g init -q -b main $fr/main
+  g -C $fr/main commit -q --allow-empty -m one
+  g -C $fr/main remote add origin $fr/origin.git
+  g -C $fr/main push -q origin main
+  for b in clean dirty ahead urlb; do g -C $fr/main worktree add -q -b $b $fr/w-$b; g -C $fr/w-$b push -q origin $b; done
+  mkdir $fr/w-clean/sub
+  odd=("tab:$fr/w${T}tab" "newline:$fr/w"$'\n'"nl")
+  for p in $odd; do g -C $fr/main worktree add -q -b odd-${p%%:*} "${p#*:}"; done
+  g -C $fr/main worktree add -q -b fresh $fr/w-fresh
+  g -C $fr/main worktree add -q -b landed $fr/w-landed
+  g -C $fr/main worktree add -q -b local $fr/w-local
+  g -C $fr/main worktree add -q --detach $fr/w-det
+  g -C $fr/main worktree add -q -b nw $fh/.herdr/worktrees/nw
+  print x > $fr/w-dirty/new.txt
+  g -C $fr/w-ahead commit -q --allow-empty -m two
+  g -C $fr/w-landed commit -q --allow-empty -m three
+  g -C $fr/w-landed push -q origin landed
+  g -C $fr/w-local commit -q --allow-empty -m four
+  facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
+  sha=$(g -C $fr/w-clean rev-parse origin/clean)
+  check "jsc exported the FACTS script from the stubbed phases.js (exit $facts_rc, a non-empty script)" test $facts_rc -eq 0 -a -s $d/facts.sh
+  check "a clean linked worktree whose branch is pushed prints its wt line, ending on its resolved top-level folder" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git${T}${fr:A}/w-clean
+end"
+  check "a pair whose git folder is a subdirectory of the worktree prints the worktree's top-level folder, not the subdirectory" test "$(facts $fr/w-clean $fr/w-clean/sub | sed -n 1p | cut -f7)" = "${fr:A}/w-clean"
+  last_field_empty() { [[ ${#${(@f)1}} -eq 2 && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($7 == "")}') == "7 1" ]] }
+  for p in $odd; do
+    check "a worktree whose path holds a ${p%%:*} prints an empty last field: seven fields on one line, then end" last_field_empty "$(facts ${p#*:} ${p#*:})"
+  done
+  check "a dirty worktree has work 1" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a worktree with an unpushed commit has work 1" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a never pushed worktree with no commit has work 0 and no pushed commit" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4)" = "1${T}wt${T}0${T}-"
+  check "a pushed branch with a commit beyond the default branch and nothing unpushed has work 0" test "$(facts $fr/w-landed $fr/w-landed | sed -n 1p | cut -f1-3)" = "1${T}wt${T}0"
+  check "a never pushed branch with a local commit has work 1 and no pushed commit" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4)" = "1${T}wt${T}1${T}-"
+  check "the main checkout prints no line" test "$(facts $fr/main $fr/main)" = end
+  check "a folder that is no repository prints no line" test "$(facts $fr/plain $fr/plain)" = end
+  check "a detached HEAD prints no line" test "$(facts $fr/w-det $fr/w-det)" = end
+  check "a space folder that is gone prints gone and reads no git" test "$(facts $fr/gone-dir $fr/w-clean)" = "1${T}gone
+end"
+  check "a terminal folder that is gone prints no line, never gone" test "$(facts $fr/w-clean $fr/gone-dir)" = end
+  check "folder-gone answering 2 is never gone" test "$(facts $fr/unknown $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
+  check "no folder-gone at all is never gone" test "$(HOME=$fh2 PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh $fr/w-clean $fr/w-clean | sed -n 1p | cut -f1-2)" = "1${T}wt"
+  check "a checkout under HOME/.herdr/worktrees is not wt" test "$(facts $fh/.herdr/worktrees/nw $fh/.herdr/worktrees/nw)" = "1${T}not wt
+end"
+  check "an empty git folder prints no line and does not read the previous pair's folder" test "$(facts $fr/w-clean $fr/w-clean '' '' | cut -f1-2 | tr '\t\n' ' ')" = "1 wt end "
+  one_line_each() { [[ ${#${(@f)1}} -eq 3 && $1 != *gone* && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($6 == ""), ($7 != "")}') == "7 1 1" ]] }
+  for u in $'u\n2\tgone' $'u\n' $'u\tv'; do
+    g -C $fr/w-urlb config remote.origin.url $u
+    facts_out=$(facts $fr/w-urlb $fr/w-urlb $fr/w-clean $fr/w-clean)
+    check "an origin URL of ${(qqq)u} gives one line per pair, none gone, and an empty URL field" one_line_each "$facts_out"
+  done
+  # An origin's credentials never leave the machine: only a scheme URL's userinfo goes, an scp-style user and an `@` in a path stay.
+  url_line() { g -C $fr/w-urlb config remote.origin.url $1; facts_out=$(facts $fr/w-urlb $fr/w-urlb) }
+  url_is() { url_line $1; [[ ${#${(@f)facts_out}} -eq 2 && $(print -r -- ${${(@f)facts_out}[1]} | awk -F'\t' '{print NF, $6}') == "7 $2" ]] }
+  url_line https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git
+  check "an origin URL with credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*someone}" = "$facts_out"
+  check "an origin URL with credentials gives one 7-field line whose URL field has no userinfo" url_is https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git https://gitlab.example/Org/repo.git
+  for u in https://gitlab.example/Org/repo.git git@gitlab.example:Org/repo.git https://gitlab.example/Org/re@po.git; do
+    check "an origin URL of $u is printed as it is" url_is $u $u
+  done
+  url_line $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git'
+  check "an origin URL with a tab in its credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*some}" = "$facts_out"
+  check "...and gives one 7-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
+  check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=4; print -u2 -- "SKIP: no jsc here; the rows, phases and usage checks did not run"
+  skipped+=35; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one
