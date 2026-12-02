@@ -129,7 +129,7 @@ export class Phases {
     this.warned = new Set(); // spaces already reported as made outside wt
     this.dirty = false;
     this.seen = "";
-    this.far = Object.create(null); // machine -> { at, busy, ok, facts, applied, seen, forced, ids }: its last read and the rows drawn from it
+    this.far = Object.create(null); // machine -> { at, busy, ok, facts, applied, keys, seen, forced, ids }: its last read and the rows drawn from it
     this.applied = {}; // "host/slug" -> the forge answer's `at` the local rows were worked out from
     this.at = 0;
     this.defaults = {}; // git common dir -> { at, branch }: origin's default branch, null when unknown
@@ -198,7 +198,7 @@ export class Phases {
         this.applied = this.used.took;
         // Repositories no space shows any more: no watch, no forge lookups. A machine's last answer still uses its own.
         for (const dir of this.watching) if (!this.used.dirs.has(dir)) this.watching.delete(dir);
-        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key) && !far.some((m) => key in m.applied)) delete this.forge[key];
+        for (const key of Object.keys(this.forge)) if (!this.used.keys.has(key) && !far.some((m) => key in m.applied || m.keys.has(key))) delete this.forge[key];
         if (forced) notify({ title: "Phases refreshed", timeout: 1500 });
       } finally {
         this.at = Date.now();
@@ -220,14 +220,16 @@ export class Phases {
       if (at) (by[s.machine] ??= []).push({ id: s.id, made: s.folder ?? "", at });
     }
     // A machine being read keeps its state, or its spaces coming back would start a second read.
-    for (const m of Object.keys(this.far)) if (!by[m] && !this.far[m].busy) delete this.far[m];
+    // Its rows go with its state: nothing else would clear them if the machine comes back answering less.
+    for (const m of Object.keys(this.far)) if (!by[m] && !this.far[m].busy) { for (const id of this.far[m].ids) delete this.by[id]; delete this.far[m]; }
     for (const [m, items] of Object.entries(by)) {
-      const st = (this.far[m] ??= { at: 0, busy: false, ok: false, facts: {}, applied: {}, seen: null, forced: false, ids: [] });
+      const st = (this.far[m] ??= { at: 0, busy: false, ok: false, facts: {}, applied: {}, keys: new Set(), seen: null, forced: false, ids: [] });
       const seen = JSON.stringify(items);
       const read = st.forced || seen !== st.seen || now - st.at >= REMOTE;
       if (st.busy || !(read || (st.ok && this.stale(st.applied, now)))) continue;
       st.busy = true;
-      if (read) { st.seen = seen; st.forced = false; }
+      // The 30 s count from when the read was sent, however long the call then takes.
+      if (read) { st.seen = seen; st.forced = false; st.at = now; }
       cx.spawn(async (cx) => {
         try {
           if (!read || (await this.read(m, st, items))) await this.redraw(m, st);
@@ -243,7 +245,7 @@ export class Phases {
   // "end"; anything else changes nothing, and never says "gone".
   async read(m, st, items) {
     const r = await exec("/bin/sh", ["-c", FACTS, "sh", ...items.flatMap((i) => [i.made, i.at])], { on: m, timeout: CALL }).catch(() => null);
-    st.at = Date.now();
+    const arrived = Date.now();
     const lines = r?.code === 0 ? r.stdout.replace(/\n$/, "").split("\n") : [];
     st.ok = lines.pop() === "end";
     if (!st.ok) return false;
@@ -258,10 +260,12 @@ export class Phases {
         // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no before.
         const before = st.facts[i.id]?.pushed;
         const fo = this.forge[remote(f[5])?.key];
-        if (fo && before !== undefined && before !== f[3]) { fo.at = 0; fo.hot = st.at + AFTER_PUSH; }
+        if (fo && before !== undefined && before !== f[3]) { fo.at = 0; fo.hot = arrived + AFTER_PUSH; }
       }
     }
     st.facts = facts;
+    // Kept so the local look does not prune an answer this machine's redraw has used but not yet published in `applied`.
+    st.keys = new Set(Object.values(facts).map((f) => remote(f.url)?.key).filter(Boolean));
     return true;
   }
 

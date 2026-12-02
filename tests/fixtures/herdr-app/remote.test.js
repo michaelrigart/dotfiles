@@ -23,7 +23,8 @@ let calls, reads, gl, gh, locals, gate;
 // reads[machine]: the script's stdout; a raw exec result; "reject"; "hang"; or a function of the arguments.
 // gl["Org/repo"] and gh["github.com/Org/other"]: { open: [{ iid|number, branch, draft?, status? }], merged: [...] }.
 // locals[cwd]: { branch, url } for a local linked worktree; `gate.git` holds all its git calls and
-// `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup.
+// `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup;
+// `gate.gh` holds every gh call.
 setExec(async (command, args, options) => {
   calls.push({ command, args, options });
   if (options?.on) {
@@ -42,6 +43,7 @@ setExec(async (command, args, options) => {
       merged: nodes(g.merged ?? [], () => ({})) } } }));
   }
   if (command === "gh") {
+    if (gate.gh) await gate.gh;
     const g = gh[args[args.indexOf("-R") + 1]];
     if (!g) return { code: 1, stdout: "", stderr: "" };
     const open = args[args.indexOf("--state") + 1] === "open";
@@ -113,7 +115,7 @@ s = await boot();
 is("2: one exec on the machine for all its spaces", readsOf().length, 1);
 is("2: it runs the script with each space's folder and its terminal's folder, a space with neither left out",
   readsOf()[0].args, ["-c", FACTS, "sh", "/checkout", "/other", "/gh", "/gh"]);
-check("2: the read has a timeout", readsOf()[0].options.timeout > 0, readsOf()[0].options);
+is("2: the read has the 20 s call timeout", readsOf()[0].options.timeout, 20000);
 check("2: glab and both gh pr list calls ran, none with on, all from the home folder",
   forgeCalls("glab").length === 1 && forgeCalls("gh").length === 2
     && [...forgeCalls("glab"), ...forgeCalls("gh")].every((c) => c.options.on === undefined && c.options.cwd === "/home"),
@@ -409,3 +411,68 @@ release(ok(says(wt(1, "b-review"))));
 await flush();
 await tick(s, 2000);
 is("17: when the read ends the machine has been read once and its space has its badge", [readsOf().length, show(s.p, R(1))], [1, "review !7"]);
+
+// --- the interval counts from when a read was sent, not from when it ended ---------------------------------------------------
+for (const [what, settle] of [["answers", (r) => r(ok(says(wt(1, "b-review"))))], ["is rejected", (r, j) => j(new Error("unreachable"))]]) {
+  reset();
+  gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review" }] };
+  setSpaces([far(1)]);
+  let fail;
+  reads.otherbox = () => new Promise((r, j) => { release = r; fail = j; });
+  s = await boot();
+  clock.now += 20000;
+  settle(release, fail);
+  await flush();
+  await tick(s, 9000);
+  is(`19: a read sent at 0 s that ${what} at 20 s: at 29 s the machine is not read`, readsOf().length, 1);
+  await tick(s, 1000);
+  is(`19: ...and at 30 s, 30 s after it was sent, it is read again`, readsOf().length, 2);
+}
+
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }] };
+setSpaces([far(1)]);
+reads.otherbox = says(wt(1, "b-review", { pushed: "aaa" }));
+s = await boot();
+reads.otherbox = () => new Promise((r) => { release = r; });
+await tick(s, 30000);
+clock.now += 20000;
+reads.otherbox = says(wt(1, "b-review", { pushed: "bbb" }));
+release(ok(says(wt(1, "b-review", { pushed: "bbb" }))));
+await flush();
+for (let i = 0; i < 7; i++) await tick(s, 15000);
+is("20: a push seen in an answer that arrived at 50 s keeps the repository hot for two minutes from then, to 170 s", forgeCalls("glab").length, 9);
+await tick(s, 15000);
+is("20: ...and from 170 s it is asked only every 60 s", forgeCalls("glab").length, 9);
+
+// --- a repository another look consumed is not pruned while the machine's redraw is still waiting -----------------------------
+reset();
+gl["Org/repo"] = { open: [{ iid: 7, branch: "b-one", status: "running" }] };
+gh["github.com/Org/other"] = { open: [{ number: 9, branch: "b-two" }] };
+setSpaces([far(1), far(2)]);
+reads.otherbox = says(wt(1, "b-one"), wt(2, "b-two", { url: GH }));
+gate.gh = new Promise((r) => { release = r; });
+s = await boot();
+is("21: the first repository answered while the second lookup hangs, the machine's redraw not ended", [forgeCalls("glab").length, s.p.far.otherbox.busy], [1, true]);
+gl["Org/repo"].open[0].status = "success";
+s.p.dirty = true;
+await tick(s, 1000);
+check("21: a local look started and finished in between", s.p.busy === false && s.p.at === clock.now, [s.p.busy, s.p.at, clock.now]);
+release();
+await flush();
+is("21: the second answer ends the redraw", [show(s.p, R(1)), show(s.p, R(2))], ["review !7 run", "review #9"]);
+await tick(s, 15000);
+is("21: 16 s after the first answer that repository is asked again and its mark follows", [forgeCalls("glab").length, show(s.p, R(1))], [2, "review !7 ok"]);
+
+// --- a machine whose spaces vanish for a tick takes its rows with it -----------------------------------------------------------
+reset();
+setSpaces([far(1)]);
+reads.otherbox = says("1\tgone");
+s = await boot();
+is("22: the space shows gone before", show(s.p, R(1)), "gone");
+setSpaces([]);
+await tick(s, 2000);
+setSpaces([far(1)]);
+reads.otherbox = says();
+await tick(s, 2000);
+is("22: the machine's spaces gone for a tick and back before any local look, its answer naming none: no badge", [show(s.p, R(1)), badges(s.p, R(1))], ["none", 0]);

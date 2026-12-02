@@ -845,7 +845,7 @@ if [[ -x $jsc ]]; then
   done
   # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
   print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
-  $jsc -m $d/facts.js > $d/facts.sh
+  $jsc -m $d/facts.js > $d/facts.sh; facts_rc=$?
   fr=$root/facts; fh=$fr/home; fh2=$fr/home-bare; T=$'\t'
   mkdir -p $fh/.config/herdr-app/bin $fh/.herdr/worktrees $fh2 $fr/plain
   print -r -- '#!/bin/sh
@@ -870,7 +870,7 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/w-local commit -q --allow-empty -m four
   facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
   sha=$(g -C $fr/w-clean rev-parse origin/clean)
-  check "jsc prints the FACTS script from the stubbed phases.js" grep -q '^echo end$' $d/facts.sh
+  check "jsc exported the FACTS script from the stubbed phases.js (exit $facts_rc, a non-empty script)" test $facts_rc -eq 0 -a -s $d/facts.sh
   check "a clean linked worktree whose branch is pushed prints its wt line" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git
 end"
   check "a dirty worktree has work 1" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
