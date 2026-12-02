@@ -38,7 +38,7 @@ cat > "$BIN/weekly-research-proxy" <<EOF
 #!/bin/bash
 echo \$\$ >> "$T/proxy.pids"
 h="$T/proxy.held/\$(/usr/bin/grep -c . "$T/proxy.pids")"
-/usr/bin/mkfifo "\$h" && exec 7<>"\$h"
+{ /usr/bin/mkfifo "\$h" && exec 7<>"\$h"; } || exit 1
 exec "$BIN/proxy.real" "\$@"
 EOF
 chmod 755 "$BIN/weekly-research" "$BIN/weekly-research-proxy" "$BIN/proxy.real"
@@ -1181,7 +1181,7 @@ ok "and neither starts a run" absent "$SD/claude.argv"
 TODAY=2026-11-23
 echo "K. No stray process"
 ok "the suite started proxies, each with a fifo of its own" test "$(proxies_started)" -gt 0 -a "$(proxies_started)" = "$(grep -c . "$T/proxy.pids")"
-ok "none of them is left running" is "$(held_proxies 2>&1)" ""
+ok "none of them is left running" is "$(held_proxies 2>&1; echo "probe exit $?")" "probe exit 0"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
