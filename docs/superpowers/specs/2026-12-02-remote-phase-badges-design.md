@@ -219,12 +219,14 @@ already has `folder-gone` from its own apply.
      own pull request, then the rest.
 2. **`mrs()` stores a forge answer as part of the lookup itself.**
    - *What came up.* The plan said `mrs()` stays as it is. With two looks sharing the cache, every
-     caller waiting on one lookup stored the answer again under a slightly later time, so each look
-     saw the other's answer as "replaced" and redrew for ever; and a caller arriving between the
-     lookup's end and the store asked the forge a second time.
+     caller waiting on one lookup stored the answer again under a slightly later time, so a look
+     that had recorded an earlier time saw the answer as "replaced" and redrew once more for
+     nothing after every lookup; and a caller arriving between the lookup's end and the store
+     asked the forge a second time.
    - *Options.* Keep the store in each caller and compare answers by content, or store once in the
      lookup.
    - *Taken.* Store once in the lookup: one lookup, one stored answer, one time. For local spaces
      alone the answers and their timing are the same.
-   - *To reverse.* Restore `mrs()` from `28b231e` and give the "replaced" test another identity
-     for an answer than its time.
+   - *To reverse.* Move the store back into each caller as in `28b231e`, keeping the record of
+     which answer each look consumed (on a cache hit and after a lookup alike), and give the
+     "replaced" test another identity for an answer than its time.
