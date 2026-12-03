@@ -230,8 +230,8 @@ done
 # ---- Sections 2 to 5: provisioning coverage. Each check is a function of a source root, run against
 # the real repository and against a throwaway tree with one negative fixture.
 IDS=$(grep -v '^#' "$LISTFILE" | cut -f1 | grep -v '^[[:space:]]*$')
-# ids a spec's **Provisioning:** line may still name after the row was retired, one id per line
-RETIRED_IDS=herdr-plugins
+# <spec file name>:<id> pairs: a retired row a spec's **Provisioning:** line may still name, one per line
+RETIRED_IDS=2026-11-22-complete-provisioning-design.md:herdr-plugins
 
 echo "== 2: new specs declare their provisioning"
 # check_specs <root>: one "<spec>: problem" per finding; status 1 when there is one. A spec dated
@@ -257,7 +257,7 @@ check_specs(){
           echo "$name: **Provisioning:** is none — <reason> or backticked ids"; bad=1; continue
         fi
         for id in $ids; do
-          case $'\n'"$IDS"$'\n'"$RETIRED_IDS"$'\n' in *$'\n'"$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
+          case $'\n'"$IDS"$'\n'"$RETIRED_IDS"$'\n' in *$'\n'"$id"$'\n'*|*$'\n'"$name:$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
         done ;;
     esac
   done
@@ -286,7 +286,8 @@ spec_case "a heading of the activation kind needs it too" 2026-12-01-x-design.md
 for h in "After the merge" "After Michael's apply" "After merging" "Post-merge steps"; do
   spec_case "a heading '$h' needs it too" 2026-12-01-x-design.md "$(printf '# T\n\n## %s\nx' "$h")" 1 "no **Provisioning:** line"
 done
-spec_case "a retired id passes" 2026-11-22-x-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 0 ""
+spec_case "a retired id passes" 2026-11-22-complete-provisioning-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 0 ""
+spec_case "a retired id in another spec fails" 2026-11-22-x-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 1 "herdr-plugins is not in the checklist"
 spec_case "a known id passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`\n\n## Rollout\nx' "$FIRST_ID")" 0 ""
 spec_case "a line that continues on the next line passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`,\n`%s`\n\n## Rollout\nx' "$FIRST_ID" "$FIRST_ID")" 0 ""
 spec_case "none with a reason passes" 2026-11-22-x-design.md $'# T\n**Provisioning:** none — no machine setup\n\n## Rollout\nx' 0 ""

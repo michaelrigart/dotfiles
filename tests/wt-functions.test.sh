@@ -1220,9 +1220,10 @@ has "does not exist" "absent target error is specific"
 setup
 run "$REPO" wt n1
 print -r -- "a.env" > "$REPO/.worktreeinclude"; print -r -- "A" > "$REPO/a.env"
-: > "$HLOG"; : > "$DLOG"
+: > "$HLOG"; : > "$DLOG"; : > "$OLOG"
 run "$REPO" wt-prepare n1
 rc_is 0 "prepare succeeds"
+[[ -s "$OLOG" ]] && _fail "prepare opens no app space" || _pass "prepare opens no app space"
 [[ -f "$HOME/Code/Org/repo-n1/a.env" ]] && _pass "missing file is copied" || _fail "missing file is copied"
 # Assert both logs are EMPTY. A needle-based `hunlogged` would be vacuous here: the
 # stubs log their argv, and the question is whether either ran at all.
@@ -1338,9 +1339,11 @@ print -r -- "a.env" > "$REPO/.worktreeinclude"; print -r -- "A" > "$REPO/a.env"
 mkhook "$REPO" '#!/bin/sh
 exit 0'
 app_spaces_stub 0 0
-: > "$HLOG"; : > "$DLOG"
+: > "$HLOG"; : > "$DLOG"; : > "$OLOG"
 run "$REPO" wt-prepare n7
 rc_is 0 "prepare succeeds against an active workspace"
+[[ -s "$OLOG" ]] && _fail "prepare opens no app space even with an active workspace" \
+                 || _pass "prepare opens no app space even with an active workspace"
 [[ -f "$HOME/Code/Org/repo-n7/a.env" ]] && _pass "prepare still copies with a workspace live" \
                                         || _fail "prepare still copies with a workspace live"
 [[ -s "$HLOG" || -s "$DLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls even with an active workspace" \

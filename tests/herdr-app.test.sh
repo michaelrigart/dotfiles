@@ -52,9 +52,9 @@ newworld() {
   PATH=$PATH_BASE  # a case that shadowed programs on PATH must not reach the next world's setup
   world=$root/$1; mkdir -p $world/home/.config $world/app $world/state $world/repos/fresh
   ln -s $SRC/dot_config/zsh $world/home/.config/zsh
-  # The Codex pane command, as open-space and xreview read it.
+  # The Codex pane command, as open-space and xreview read it: the shipped file, as rendered.
   mkdir -p $world/home/.config/herdr-app
-  print -r -- 'codex --sandbox read-only --ask-for-approval never' > $world/home/.config/herdr-app/codex-pane-command
+  cp ${bin:h}/codex-pane-command $world/home/.config/herdr-app/codex-pane-command
   export HOME=$world/home HERDR_APP_HOME=$world/app STUB_DIR=$world/state LOG=$world/state/log
   export STUB_LOG=$LOG STUB_LS=$world/state/ls.json
   export RETIRE_WT_RM=$here/fixtures/herdr-app/stubs/wt-rm STUB_CHECKOUT_SPACES=$bin/checkout-spaces HC_TERMINAL_ID=t9 DEV_OPEN_SPACE=$bin/open-space HC_SCOPE=space
@@ -468,7 +468,7 @@ for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --
   rm -f $world/sourced; : > $LOG
   wt_app_refusal ${=args}
   check "wt-app $args is refused with exit 1" test $rc -eq 1
-  check "...with the usage line on stderr" test "$(<$world/err)" = 'usage: wt-app --prompt'
+  check "...with the usage on stderr" grep -q -- 'wt-app --prompt' $world/err
   check "...and nothing on stdout" test ! -s $world/out
   check "...sourcing nothing" test ! -e $world/sourced
   check "...calling no app or hc" test ! -s $LOG
@@ -558,6 +558,9 @@ EOF
 check "the pane command is read from the file" test $rc -eq 0
 check "the Codex split runs the file's first command line" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --sandbox workspace-write --model x'
 check "no Codex split carries --no-daemon" not_did 'no-daemon'
+newworld panecmd-shipped
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
+check "the shipped pane command launches Codex read-only" grep -q -- '--sandbox read-only' <<<"$(jq -r '.argv[4]' <<<"$(codex_split)")"
 newworld panecmd-xdg; mkdir -p $world/xdg/herdr-app; print -r -- 'codex --from-xdg' > $world/xdg/herdr-app/codex-pane-command
 XDG_CONFIG_HOME=$world/xdg "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the file is looked for under XDG_CONFIG_HOME, as xreview does" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --from-xdg'

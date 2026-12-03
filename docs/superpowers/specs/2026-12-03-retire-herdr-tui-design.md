@@ -1,6 +1,6 @@
 # Retire the Herdr TUI
 
-**Status:** Approved
+**Status:** In progress
 
 **Sign-off:** Michael, 2026-12-03: "sign-off" (after Codex spec review xr-1796310816-6db3210a approved)
 
