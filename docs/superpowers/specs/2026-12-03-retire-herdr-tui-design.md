@@ -271,8 +271,10 @@ On `true` and `jq exit: 0`, remove the file:
 rm ~/.codex/hooks.json
 ```
 
-On anything else (`false`, a parse error, another exit status), the file holds something that is
-not chezmoi's: take the two Herdr registrations out of it by hand and keep the rest. Then
+When the file is not there (jq says it cannot open it), there is nothing to remove: go on to
+`chezmoi apply`. That is also the state after a removal whose apply failed, so the sequence can
+be run again. On anything else (`false`, a parse error), the file holds something that is not
+chezmoi's: take the two Herdr registrations out of it by hand and keep the rest. Then
 `chezmoi apply`.
 
 Only after `chezmoi apply` has succeeded there (until then the deployed app still reads
