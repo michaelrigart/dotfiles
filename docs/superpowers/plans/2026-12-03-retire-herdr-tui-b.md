@@ -94,7 +94,9 @@ items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herd
   `git -C <its last argument> worktree list --porcelain` to a file when it is entered, and K2
   asserts the checkout already carries the lifecycle lock in that file. Update the header's
   section list.
-- [ ] `tests/wt-functions.test.sh`: remove the `layout.sh` stub, `DEV_LAYOUT`, `MOCK_LAYOUT_RC`
+- [ ] `tests/wt-functions.test.sh`: one existing successful `wt` case (the T `--no-focus` one)
+  runs with `HERDR_ENV=1 HERDR_PANE_ID=w1:p2` set and asserts the `open-space` stub got the
+  checkout (review focus 4: `wt` itself, not only `dev`). Remove the `layout.sh` stub, `DEV_LAYOUT`, `MOCK_LAYOUT_RC`
   where only the stub read it, and the `HERDR_PANE_ID=w0:p0` default; the cases that read the
   layout log (`$DLOG`: T `--no-focus`, Z1, Z4 and any other) read the `open-space` stub's log for
   the same facts (the flag first, the checkout path, nothing after a usage error). The per-case
@@ -104,8 +106,8 @@ items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herd
 - [ ] Check: both suites pass; `rg 'HERDR_ENV|HERDR_PANE_ID|DEV_LAYOUT|layout\.sh'
   dot_config/zsh/functions` prints nothing; `rg 'DEV_LAYOUT|layout\.sh' tests/dev.test.sh
   tests/wt-functions.test.sh` prints nothing; `rg 'HERDR_ENV|HERDR_PANE_ID'` over the two suites
-  prints only the K4 fixture, the opening `unset` lines and the `env -u` lines of the remote
-  fakes, and the report lists them. Revert check, which must never reach the deployed
+  prints only the K4 fixture, that one `wt` case, the opening `unset` lines and the `env -u`
+  lines of the remote fakes, and the report lists them. Revert check, which must never reach the deployed
   `~/.config/herdr/layout.sh`: write a sentinel script in the scratch directory that appends its
   arguments to a file and exits 1, restore the old `dev()`, run
   `DEV_LAYOUT=<sentinel> ./tests/dev.test.sh`, see K4 fail and the sentinel's file name the
@@ -134,10 +136,15 @@ Safety boundary (review tooling): this task gets the per-task review.
   envelope xreview takes for a closed pane), and the `terminal_title_stripped` comment so it no
   longer names `herdr-codex-pane-map.py` or the TUI; state the stripping rule itself.
 - [ ] `tests/xreview.test.sh`: the pane stub is written as `$STUB/xreview-app-pane` and logs
-  `app-pane <args>`; the `sed` copy goes. A second stub `$STUB/herdr` only appends its arguments
-  to `$ROOT/herdr.sentinel`; the suite's last assertion is that this file is empty or absent
-  (review focus 1). Remove the `HERDR_PANE_ID=w0:p0` default. Every `herdr pane …` in an
-  assertion on the call log (a `called` pattern, the P3 block regex) becomes `app-pane pane …`;
+  `app-pane <args>` with the `DISPATCH_ID` prefix as today; the `sed` copy goes. A second stub
+  `$STUB/herdr` only appends its arguments to `$HERDR_SENTINEL`, an absolute path under `$ROOT`
+  that the suite exports and creates empty before the first dispatch (`ROOT` itself is not
+  exported, so the stub must not read it); the suite's last assertion is that this file exists
+  and is empty (review focus 1). Remove the `HERDR_PANE_ID=w0:p0` default. Every `herdr pane …` in an
+  assertion on the call log (a `called` pattern, the P3 block regex) becomes `app-pane pane …`,
+  and so does every loop that waits on the log before going on (`^a herdr pane send-keys` near
+  line 1599, `^B herdr pane list` near line 3423: left as they are they time out); after the
+  edit `rg -n 'herdr pane|\^herdr |[aAbBc] herdr ' tests/xreview.test.sh` prints nothing;
   an assertion on a refusal's text names the installed command, as xreview prints it:
   `(xreview-app-pane pane process-info)` in S8 and its like, `(xreview-app-pane pane get)` in
   S20 and its `refusal_msg` key. Pane ids stay
@@ -274,10 +281,10 @@ ending in the inset.
   re-pointed to where the case now sits, as increment a's task 7 did.
 - [ ] Check: `./tests/test-audit.test.sh` passes (about 100 s), and these print nothing:
   - `rg 'HERDR_ENV|HERDR_PANE_ID' dot_config/zsh dot_local dot_claude` (done-when 3)
-  - `rg -l 'herdr-agent-state|herdr-codex-pane-map|herdr-phase-refresh' AGENTS.md README.md
-    .chezmoitemplates .scripts dot_claude dot_codex dot_config dot_local dot_zshrc Library tests
-    private_dot_ssh` (done-when 2; `.chezmoiremove` and `.chezmoiignore`'s tombstones are its
-    named exceptions and are not searched)
+  - `git ls-files -z -- . ':!docs' ':!.chezmoiremove' | xargs -0 rg -n
+    'herdr-agent-state|herdr-codex-pane-map|herdr-phase-refresh'` prints only `.chezmoiignore`
+    lines, and each of those is a `!` re-include under the tombstone comment (done-when 2: every
+    tracked file outside `docs/`, `.chezmoiremove` and those tombstones).
 
 ## After the last task (controller)
 
@@ -291,8 +298,10 @@ ending in the inset.
   the forge tokens of the deployed `settings.json`. `command chezmoi --source <checkout> status`
   lists target paths and their state only: the edited targets are modified and nothing is
   deleted beyond what increment a's `.chezmoiremove` already lists (this increment retires no
-  deployed file: done-when 8). `command chezmoi --source <checkout> cat ~/.local/bin/xreview`
-  piped to `rg -c 'PANE_CLI|FRONT_END'` counts 0. `zsh -c 'source dot_config/zsh/functions;
+  deployed file: done-when 8). `command chezmoi --source <checkout> apply --dry-run` with its
+  output sent to `/dev/null` exits 0 (the spec's dry-run apply, without the content).
+  `command chezmoi --source <checkout> cat ~/.local/bin/xreview > <scratch file>` exits 0; the
+  file holds `xreview-app-pane pane list` and no `PANE_CLI` or `FRONT_END`. `zsh -c 'source dot_config/zsh/functions;
   DEV_OPEN_SPACE=/usr/bin/true dev .'` from this checkout returns 0 with `HERDR_PANE_ID` set.
 - `change-facts origin/chore/retire-herdr-tui...HEAD`: the estimate is 180 non-test lines; over
   270 is a split at a suite boundary, recorded in the spec (mandate decision 4).
