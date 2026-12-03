@@ -70,8 +70,8 @@ fi
 # ~/.codex/hooks.json goes only while it holds exactly the two Herdr registrations chezmoi wrote:
 # a hook registered after the retirement is not chezmoi's to delete.
 # The two retired scripts are named by their own entries, so this suite adds no mention of them.
-state_hook=$(grep -m1 '^\.codex/.*\.sh$' "$REMOVE")
-map_hook=$(grep -m1 '^\.codex/.*\.py$' "$REMOVE")
+state_hook=$(grep -m1 '^\.codex/.*-state\.sh$' "$REMOVE")
+map_hook=$(grep -m1 '^\.codex/.*-pane-map\.py$' "$REMOVE")
 retired_hooks() {
   cat <<JSON
 {
