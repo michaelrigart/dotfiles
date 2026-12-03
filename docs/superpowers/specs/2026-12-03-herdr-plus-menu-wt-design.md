@@ -63,6 +63,15 @@ design choice.
   6. The suite cannot run the row helper headless with the stubs it has: the stub file gains the
      missing names; no new test runner.
 
+## Decisions made without you
+
+1. **The Open row's anchor, as written.** The table under "The edits" showed the Open row's
+   label with a literal ellipsis; Herdr's source spells it with the escape `\u2026`, which the
+   sentence beside it already said. Options: leave the table and let the plan carry the right
+   spelling, or correct the table. Taken: the table is corrected (2026-12-03, found by Codex's
+   plan review `xr-1796335912-64cbfeaf`), because the spec is what a later fix line reads. It
+   changes nothing that is built. To reverse: nothing to reverse.
+
 ## Why
 
 Michael, 2026-12-03, on the improvements proposed after Herdr 0.1.20: "I sometimes use the "+"
@@ -124,7 +133,7 @@ exactly once, as now.
 |---|---|
 | `} from "herdr";\n` | the same, then `import { plusRow } from "./worktree-actions.js";\n` |
 | `"New worktree…", () => openOverlay(` | `"New worktree…", ...plusRow("new", space), () => openOverlay(` |
-| `"Open worktree…", () => openOverlay(` (the escape as Herdr writes it) | `"Open worktree…", ...plusRow("open", space), () => openOverlay(` |
+| `"Open worktree\u2026", () => openOverlay(` (the six-character escape, as Herdr writes it) | `"Open worktree\u2026", ...plusRow("open", space), () => openOverlay(` |
 
 The menu's `row(id, icon, name, action, hint, enabled)` reads six arguments. `plusRow` returns
 the last three, so Herdr's own action, hint and enabled flag follow as a seventh to ninth

@@ -69,11 +69,13 @@ Read its Design, Failure and fallback, and Tests sections before a task.
     `mod: "new-menu"` left;
   - patched `new-menu`: contains `import { plusRow } from "./worktree-actions.js";`,
     `"New worktree…", ...plusRow("new", space), () => openOverlay(` and
-    `"Open worktree…", ...plusRow("open", space), () => openOverlay(` (the six characters
-    `…` literally, as in Herdr's file);
+    `"Open worktree\u2026", ...plusRow("open", space), () => openOverlay(` (the six characters
+    `\u2026` literally, as in Herdr's file);
   - a `new-menu` copy with `New worktree…` replaced by `New worktree` : exit non-zero, file
     unchanged (`cmp`), output has `new-menu edit 2 matches 0 times`;
-  - the skip count for a machine without the app follows the number of checks added.
+  - the skip count for a machine without the app follows the number of checks added, and so
+    does the no-`jsc` branch's count; the installed-mod `jsc` test is counted in one of the two
+    skips, not both, when both prerequisites are missing.
 
   In the `jsc` block, two new tests, each printing `  PASS:`/`  FAIL:` lines and counted as the
   existing four are:
@@ -107,8 +109,12 @@ Read its Design, Failure and fallback, and Tests sections before a task.
   Update the usage string and the header comment.
 - [ ] **Step 4: `plusRow`** in `worktree-actions.js`, with the comment from the spec; the header
   comment names both clones.
-- [ ] **Step 5:** `./tests/run.sh herdr-app` passes. Revert check: undo Step 3's `new-menu`
-  list, see the new checks fail, restore.
+- [ ] **Step 5:** `./tests/run.sh herdr-app` passes. Revert checks, one at a time, each
+  restored after its own assertions are seen to fail: empty the `tabs` edit list (the `tabs`
+  checks); empty the `new-menu` list (the `new-menu` text checks and `newmenu.test.js`); make
+  `plusRow` return `true` as its flag (`plus.test.js` and `newmenu.test.js`, the `otherbox`
+  assertions); in a scratch copy of the patched menu, move `...plusRow("new", space),` behind
+  Herdr's own three arguments (`newmenu.test.js`, arguments 4 and 6).
 
 ### Task 2: `respaces` builds four clones, seeded
 
@@ -144,7 +150,8 @@ Read its Design, Failure and fallback, and Tests sections before a task.
   - failure c: all four present from a clean run, then the miss in `new-menu`: exit non-zero;
     `michael-tabs` opens `michael-new-menu`, whose `main.js` exists without `plusRow`.
   - failure d: all four present, the miss in `spaces` (the `} from "herdr";` line removed):
-    exit non-zero; `michael-new-menu` still holds `plusRow` and `michael-tabs` still opens it.
+    exit non-zero; `michael-new-menu` still holds `plusRow` and `michael-tabs` still opens it;
+    the log, emptied before this run, has no `mod.clone` of `new-menu` or `tabs`.
   - the two existing cases (app not reachable, lock held) still make no `mod.clone`.
 - [ ] **Step 2:** run `./tests/run.sh herdr-app`; the new cases fail.
 - [ ] **Step 3: the stub** as in Interfaces.
@@ -154,8 +161,11 @@ Read its Design, Failure and fallback, and Tests sections before a task.
   `patches/worktree-actions.js`, `patch-mod new-menu`, `herdr-app check`), then `michael-tabs`
   (clone `tabs`, `patch-mod tabs`, `herdr-app check`). Rewrite the header comment for four
   clones, the order and the seed.
-- [ ] **Step 5:** `./tests/run.sh herdr-app` passes. Revert check: move the seed below the
-  `michael-menu` block, see failure a fail, restore.
+- [ ] **Step 5:** `./tests/run.sh herdr-app` passes. Revert checks, one at a time, each
+  restored after its own assertions are seen to fail: move the seed below the `michael-menu`
+  block (failure a); drop the seed's "is not a directory" test (the clean run with
+  `michael-tabs` present); swap the two new blocks (the clean run's order); let the run go on
+  after a failed `patch-mod spaces` (failure d's log assertion).
 
 ### Task 3: the layout, the guard, the words
 
@@ -174,10 +184,13 @@ Read its Design, Failure and fallback, and Tests sections before a task.
     rendered `layouts/michael.json`;
   - every mod the rendered layout names with a `michael-` prefix is one `respaces` builds
     (compare against the `as` names in the clean run's log from Task 2);
-  - the checklist row `herdr-app` verify names all four clone folders (`grep` on the row).
+  - the checklist row `herdr-app`: its fifth field, run with `HOME` set to a scratch home
+    (`/bin/zsh -f -c`), succeeds when `shared.json` holds `{"layout":"michael"}` and all four
+    clone folders exist, and fails with either `michael-new-menu` or `michael-tabs` removed.
+    It reads only `$HOME`; the real home is never touched.
 - [ ] **Step 2:** run `./tests/run.sh herdr-app`; they fail.
 - [ ] **Step 3:** make the edits. Guard: the header comment names four clones; the success
-  title reads `Herdr ${version}: the michael-* clones rebuilt`; the plain-version sentence reads
+  title reads `Herdr ${version}: sidebar, space menu, "+" menu and tab bar rebuilt`; the plain-version sentence reads
   ` The space menu, sidebar, "+" menu or tab bar are Herdr's plain versions until bin/patch-mod
   is updated; ask Claude to do it.` Words: `AGENTS.md`'s herdr-app rule, `AGENTS.local.md`'s
   clone bullet and README step 10 name `michael-new-menu` and `michael-tabs` with the two
@@ -185,5 +198,21 @@ Read its Design, Failure and fallback, and Tests sections before a task.
 - [ ] **Step 4:** find suites that pin what changed: `rg -l 'michael-menu|michael-spaces|herdr-app' tests/*.test.sh tests/fixtures/test-audit`
   and run each by name with `./tests/run.sh <names>` (at least `herdr-app`, `provisioning`,
   `provision`, `agent-instructions`); bring a pinned text up to date, never weaken an assertion.
-- [ ] **Step 5:** all of them pass. Preview: `command chezmoi --source <checkout> cat
-  ~/.config/herdr-app/layouts/michael.json` shows `michael-tabs`.
+- [ ] **Step 5:** all of them pass. Revert checks, one at a time, each restored after its own
+  assertion is seen to fail: the layout line back to `tabs` (both layout checks); the row's
+  verify back to two folders (the checklist check).
+
+### Task 4: closeout (the controller)
+
+**Depends on:** Tasks 1 to 3
+
+- [ ] **Step 1:** preview as the user will see it: `command chezmoi --source <checkout> cat
+  ~/.config/herdr-app/layouts/michael.json` shows `michael-tabs`, and `command chezmoi --source
+  <checkout> apply --dry-run --verbose` lists only this change's files under `herdr-app`.
+- [ ] **Step 2:** `./tests/run.sh --changed` on the final commit passes (done-when 5); record
+  the totals as passed/total and the `needs: heavy` lines.
+- [ ] **Step 3:** `change-facts origin/main...feat/herdr-plus-menu-wt`; compare with the spec's
+  estimate.
+- [ ] **Step 4:** set the spec's Status for the PR; the PR's `After merge` gives Michael the
+  hand-off for done-when 6: `chezmoi apply`, then `~/.config/herdr-app/bin/respaces` with the
+  app's window open, then one look at both rows.
