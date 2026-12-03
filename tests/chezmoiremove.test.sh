@@ -149,6 +149,9 @@ printf 'not json\n' >"$T/home/.codex/hooks.json"
 hooks_case "a hooks.json that is not JSON stays, and the apply does not fail" kept
 rm -f "$T/home/.codex/hooks.json"; mkdir "$T/home/.codex/hooks.json"
 hooks_case "a directory of that name stays, and the apply does not fail" kept
+rmdir "$T/home/.codex/hooks.json"; retired_hooks >"$T/hooks.backup"
+ln -s "$T/hooks.backup" "$T/home/.codex/hooks.json"
+hooks_case "a link to a copy of the retired registrations stays" kept
 
 echo
 echo "passed: $pass  failed: $fail"

@@ -1340,7 +1340,7 @@ mkhook "$REPO" '#!/bin/sh
 exit 0'
 app_spaces_stub 0 0
 : > "$HLOG"; : > "$DLOG"; : > "$OLOG"
-run "$REPO" wt-prepare n7
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-prepare n7
 rc_is 0 "prepare succeeds against an active workspace"
 [[ -s "$OLOG" ]] && _fail "prepare opens no app space even with an active workspace" \
                  || _pass "prepare opens no app space even with an active workspace"

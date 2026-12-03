@@ -92,7 +92,7 @@ Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist
     ]
   }
 }` .chezmoi.homeDir }}
-{{- $found := stat $hooks }}
+{{- $found := lstat $hooks }}
 {{- if and $found (eq (get $found "type") "file") }}
 {{-   if eq (include $hooks | trim) $retired }}
 .codex/hooks.json
