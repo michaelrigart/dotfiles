@@ -279,3 +279,39 @@ apply of item 8, the focused suites of the files it edits, and `./tests/run.sh -
 its pre-merge review. The safety pins in deleted suites (`herdr-clear-pane` is in the audit's
 `SAFETY_SUITES`) are dropped only with the code they guard; a pin whose rule outlives the TUI is
 moved to a kept suite.
+
+## Decisions made without you
+
+1. **The remote `wt` handover (increment a).** `wt` on a machine that is not the project's home
+   ran `wt-app --no-focus <branch>` on the home machine, and a retires that form of `wt-app`.
+   Options: keep a `--no-focus` branch form in `wt-app` for this one caller; or have the remote
+   call `wt --no-focus "$@" || exit 1`, which `wt-app` only wrapped. Taken: the second, because
+   done-when 4 has the `--no-focus` form of `wt-app` gone in a. Cost: the handover works only
+   between two machines that both have the apply; an unapplied machine calling an applied one
+   fails with `wt-app`'s usage line. Reverse: restore the branch form in
+   `dot_config/herdr-app/bin/executable_wt-app` and the old remote tail in
+   `dot_config/zsh/functions`.
+2. **`dev.test.sh`'s layout sections go in a, not b.** The Design gives a only the cases that
+   load `layout.sh`, `tab-goto.sh` or `config.toml`, and leaves sections C, D, E, F0/F1, G, J,
+   L-native-worktree, N, Q and P to b. Those sections execute `layout.sh`, which a deletes, so
+   they cannot pass once a has merged alone. Options: keep `layout.sh` until b; or remove the
+   sections in a. Taken: remove them in a (492 cases to 157), because the Design deletes the
+   script in a. b's share of that suite shrinks to what still reads `dev()`'s front-end test.
+   Reverse: nothing to restore; the sections tested deleted code.
+3. **Done-when 8's dry run runs on a fixture source.** A dry-run apply of the whole source renders
+   the 1Password templates, which an agent's sandbox cannot. Options: skip the check; or run it on
+   a fixture source that holds `.chezmoiremove` and `.chezmoiignore` against a seeded and an empty
+   destination. Taken: the fixture (seeded: exactly the seventeen removals, a bystander
+   `~/.config/herdr/session.json` untouched; empty: none). The whole-source preview is Michael's
+   step before each apply, in After merge. Reverse: none needed.
+4. **A retired checklist id stays valid for the spec that named it.** `tests/provisioning.test.sh`
+   requires every id a spec's `**Provisioning:**` line names to be a checklist row, and the
+   2026-11-22 complete-provisioning spec names `herdr-plugins`, which a removes. Options: edit
+   that spec, which May touch forbids; or let the test accept a retired id for the spec that
+   named it. Taken: `RETIRED_IDS` in the test, one `<spec file name>:<id>` line per exception; any
+   other spec naming the id fails. A later increment that removes a row an old spec names adds a
+   line. Reverse: delete `RETIRED_IDS` and its two cases.
+5. **`wt-app --prompt` with further arguments is refused.** The Design says any other argument
+   prints the usage and exits 1; before a, arguments after `--prompt` were ignored. Options: keep
+   ignoring them; or refuse. Taken: refuse, as the Design reads; both callers (the popup mod and
+   `keys.json`) pass `--prompt` alone. Reverse: relax the guard at the top of `wt-app`.
