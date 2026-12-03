@@ -1,5 +1,7 @@
 # The "+" menu's worktree rows through `wt`: implementation plan
 
+> **Completed 2026-12-03** on branch `feat/herdr-plus-menu-wt`; do not run it again.
+>
 > **For agentic workers:** run by its controller with the `plan-run` skill. Steps use checkbox
 > (`- [ ]`) syntax for tracking.
 

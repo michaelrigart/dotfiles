@@ -1,6 +1,7 @@
 # The tab bar's "+" menu opens worktrees through `wt`
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/herdr-plus-menu-wt`; done when 6 is a
+look at the deployed app, after the merge
 
 **Sign-off:** Michael, 2026-12-03, in the line's own pane: "I follow your recommendations. go", to the
 spec as presented at `81afe4e`, after Codex's spec review `xr-1796331035-9657aec1` approved it.
@@ -71,6 +72,12 @@ design choice.
    spelling, or correct the table. Taken: the table is corrected (2026-12-03, found by Codex's
    plan review `xr-1796335912-64cbfeaf`), because the spec is what a later fix line reads. It
    changes nothing that is built. To reverse: nothing to reverse.
+2. **Subject-map rows.** The Tests section said the subject map needs no new row. The tests the
+   same section asks for load three new fixture files and read the machine checklist, and
+   `tests/AGENTS.md` requires a row for each. Options: fold the tests into existing fixture
+   files to keep the sentence true, or add the rows. Taken: the rows are added and the
+   sentence corrected (2026-12-03), because the repository rule outranks the sentence and
+   separate fixtures keep the tests readable. To reverse: nothing to reverse.
 
 ## Why
 
@@ -220,7 +227,9 @@ In `tests/herdr-app.test.sh`, test first:
   `spaces`: both "+" clones are untouched and still patched.
 - The deployed layout fixture names `michael-tabs`.
 
-The subject map `tests/subjects/herdr-app.tsv` needs no new row: no new file is loaded.
+The subject map `tests/subjects/herdr-app.tsv` gains a row for each file the suite newly loads:
+the three test fixtures and `.scripts/machine-checklist.tsv` (decision 2 under "Decisions made
+without you").
 
 ## After merge
 
