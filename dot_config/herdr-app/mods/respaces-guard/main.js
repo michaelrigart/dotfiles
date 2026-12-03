@@ -15,7 +15,7 @@ import { exec, readTextFile, writeTextFile, machines, updates, appHome, shared, 
 
 const KEY = "respaces.version"; // the Herdr version bin/respaces last finished on
 const POLL = 1500; // how often it looks whether this computer's layout has loaded
-const RUN_MS = 600000; // the most exec allows: it clones twice and checks both
+const RUN_MS = 600000; // the most exec allows: it clones four times (five on a first run) and checks four
 const SHOWN = 8000; // a success is news for a moment
 // A failure must outlast a glance. herdr.d.ts documents no "until dismissed" for notify, so
 // this is the longest timeout the app documents anywhere; a click dismisses it sooner.

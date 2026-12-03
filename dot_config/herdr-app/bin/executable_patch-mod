@@ -76,6 +76,10 @@ EDITS = {
         # 3. Open worktree the same; Herdr spells its ellipsis as an escape.
         ('"Open worktree\\u2026", () => openOverlay(',
          '"Open worktree\\u2026", ...plusRow("open", space), () => openOverlay('),
+        # 4. Nothing is changed: the spread in edits 2 and 3 relies on row reading exactly these
+        #    six arguments in this order, so the line only has to be there, once.
+        ('  row(id, icon, name, action, hint = "", enabled = true) {\n',
+         '  row(id, icon, name, action, hint = "", enabled = true) {\n'),
     ],
     "tabs": [
         # 1. The "+" button opens the clone of the "+" menu.

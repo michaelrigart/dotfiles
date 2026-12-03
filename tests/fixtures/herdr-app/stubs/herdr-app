@@ -6,6 +6,7 @@
 #   $STUB_DIR/closefail-<id> `space.close` of that space prints {"error":"stub"} and exits 1
 #   $STUB_SHIPPED            when set, `mod.clone` copies $STUB_SHIPPED/<name> to $HERDR_APP_HOME/mods/<as>, and
 #                            prints {"error":"stub"} and exits 1 when that exists or the source is missing
+#   $STUB_DIR/clonefail-<as> `mod.clone` to that name prints {"error":"stub"} and exits 1, whatever else holds
 echo "herdr-app $*" >> "$STUB_LOG"
 case "$1" in
   status) [ -z "$STUB_DOWN" ] || exit 1; echo '{"errors":[]}' ;;
@@ -32,6 +33,7 @@ EOT
       mod.clone)
         if [ -z "${STUB_SHIPPED:-}" ]; then echo '{}'; exit 0; fi
         name=$(printf '%s' "$3" | jq -r .name); as=$(printf '%s' "$3" | jq -r .as)
+        if [ -f "$STUB_DIR/clonefail-$as" ]; then echo '{"error":"stub"}'; exit 1; fi
         if [ -e "$HERDR_APP_HOME/mods/$as" ] || [ ! -d "$STUB_SHIPPED/$name" ]; then echo '{"error":"stub"}'; exit 1; fi
         mkdir -p "$HERDR_APP_HOME/mods" && cp -R "$STUB_SHIPPED/$name" "$HERDR_APP_HOME/mods/$as" || exit 1
         echo '{}' ;;

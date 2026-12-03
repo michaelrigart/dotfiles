@@ -78,6 +78,26 @@ design choice.
    files to keep the sentence true, or add the rows. Taken: the rows are added and the
    sentence corrected (2026-12-03), because the repository rule outranks the sentence and
    separate fixtures keep the tests readable. To reverse: nothing to reverse.
+3. **A fourth `new-menu` entry that changes nothing.** The final review showed that the two row
+   edits rely on Herdr's `row(id, icon, name, action, hint = "", enabled = true)` reading six
+   arguments in that order, and that no edit would stop if Herdr changed that line: the rows
+   would break with `respaces` reporting success. Options: accept it; or add an entry to the
+   `new-menu` list that matches that signature line once and replaces it with itself, as the
+   `gitTail` digest guards the sidebar. Taken: the entry is added as edit 4 (2026-12-03), so a
+   changed signature stops `patch-mod` with the usual message and the "+" menu falls back to
+   Herdr's. It is one more line a Herdr update can break, loudly. To reverse: delete the entry
+   and its test.
+4. **`respaces` puts a clone back when its replacement is not made.** Codex's pre-merge review
+   (`xr-1796339088-bc800cc3`) showed that `clone` moves the earlier clone aside before
+   `mod.clone`, so an app that closes mid-run leaves the layout naming a tab bar that is gone.
+   That was already so for the sidebar. Options: leave it and reword the comment; or restore
+   the earlier clone when the new one is not there. Taken: the restore (2026-12-03), for all
+   four clones, because the spec's promise is a tab bar that never disappears. The run still
+   ends non-zero. To reverse: drop the restore in `clone` and its two test cases.
+5. **A missing `new-menu` or `tabs` mod fails the suite.** With the app installed, the patch
+   checks ran only when all four shipped mods were present, so a Herdr update that renamed one
+   would have skipped them. Taken: the checks are gated on the two mods that mean "the app is
+   installed" (`menu`, `spaces`), as before this change (2026-12-03). To reverse: gate on four.
 
 ## Why
 

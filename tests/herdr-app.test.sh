@@ -773,8 +773,8 @@ check "folder-gone: an unreadable parent is unknown, not gone" test $rc_unknown 
 
 # --- respaces ------------------------------------------------------------------------------
 # The edits, against copies of the shipped mods' main.js (Herdr's own, read-only here). They need
-# the installed app's mods; on a machine without them the 33 checks are skipped, not failed.
-have_shipped() { [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js && -f $shipped/new-menu/main.js && -f $shipped/tabs/main.js ]] }
+# the installed app's mods; on a machine without them the 37 checks are skipped, not failed.
+have_shipped() { [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]] }
 if have_shipped; then
 for mod in menu spaces new-menu tabs; do
   newworld patch-$mod; d=$world/$mod; mkdir -p $d; cp $shipped/$mod/main.js $d/main.js
@@ -797,6 +797,14 @@ $bin/patch-mod new-menu $d >$world/out 2>&1; rc=$?
 check "patch-mod stops when a row's label changed" test $rc -ne 0
 check "a changed label leaves the clone unpatched" cmp -s $d/main.js $world/changed.js
 check "a changed label is reported as matching 0 times in edit 2" grep -q 'new-menu edit 2 matches 0 times' $world/out
+newworld patch-signature; d=$world/new-menu; mkdir -p $d
+sed 's/^  row(id, icon, name, action, hint = "", enabled = true) {$/  row(id, icon, name, action, hint = "", enabled = false) {/' $shipped/new-menu/main.js > $d/main.js
+check "the signature case differs from the shipped mod by that one line" test "$(diff $shipped/new-menu/main.js $d/main.js | grep -c '^>')" -eq 1
+cp $d/main.js $world/changed.js
+$bin/patch-mod new-menu $d >$world/out 2>&1; rc=$?
+check "patch-mod stops when row's signature changed" test $rc -ne 0
+check "a changed row signature leaves the clone unpatched" cmp -s $d/main.js $world/changed.js
+check "a changed row signature is reported as matching 0 times in edit 4" grep -q 'new-menu edit 4 matches 0 times' $world/out
 anchor='} from "herdr";'
 newworld patch-missing; d=$world/spaces; mkdir -p $d; grep -v -F "$anchor" $shipped/spaces/main.js > $d/main.js
 $bin/patch-mod spaces $d >$world/out 2>&1; rc=$?
@@ -833,7 +841,7 @@ check "patch-mod stops when gitTail is present twice" test $rc -ne 0
 check "a duplicated gitTail leaves the clone unpatched" cmp -s $d/main.js $world/twice.js
 check "a duplicated gitTail is reported as found 2 times, naming rows.tail" grep -q 'gitTail: its signature line is found 2 times.*rows\.tail' $world/out
 else
-  skipped+=33; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 33 patch-mod checks did not run"
+  skipped+=37; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 37 patch-mod checks did not run"
 fi
 
 # --- rows.js, phases.js and the usage mod: what the spaces pane draws, what waits while hidden ----
@@ -868,14 +876,14 @@ if [[ -x $jsc ]]; then
   }
   for t in rows hidden usage remote plus; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
-  if [[ -f $shipped/new-menu/main.js ]]; then
+  if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
     stubbed $d/nm/main.js menu-stubs.js > $d/new-menu.js
     check "the patched new-menu imports only what menu-stubs.js stands in for, and the row helper" \
       test -z "$(grep -h '^import .* from "[^.]' $d/new-menu.js)" -a -n "$(grep -F 'import { plusRow } from "./worktree-actions.js";' $d/new-menu.js)"
     jstest newmenu
   else
-    skipped+=2; print -u2 -- "SKIP: no installed new-menu mod in $shipped; the 2 patched new-menu checks did not run"
+    skipped+=2; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 2 patched new-menu checks did not run"
   fi
   # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
   print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
@@ -974,7 +982,7 @@ check "respaces makes no clone when locked" not_did 'mod.clone'
 
 # respaces against copies of Herdr's four mods: the stub's mod.clone copies $STUB_SHIPPED/<name> to
 # mods/<as> and refuses an existing destination, as the app does. The cases need the installed
-# app's mods; on a machine without them the 21 checks are skipped, not failed.
+# app's mods; on a machine without them the 26 checks are skipped, not failed.
 respaces_world() { # <name> [clone...]: the rendered patches, Herdr's four mods, and these clones as plain folders
   newworld $1; shift
   mkdir -p $HERDR_APP_HOME/patches $HERDR_APP_HOME/mods $world/tmp
@@ -1037,8 +1045,24 @@ if have_shipped; then
   check "...before new-menu or tabs is cloned" not_did 'mod.clone.*"name":"\(new-menu\|tabs\)"'
   check "...so michael-new-menu still holds the row helper" clone_has michael-new-menu plusRow
   check "...and michael-tabs still opens it" test "$(opens)" = michael-new-menu
+
+  # A clone the app refuses to replace is put back: the sidebar and the tab bar keep a mod to open.
+  respaces_world respaces-clonefail-tabs
+  run_respaces
+  : > $STUB_DIR/clonefail-michael-tabs
+  run_respaces; rc=$?
+  check "a failed michael-tabs clone stops respaces" test $rc -ne 0
+  check "...and the earlier michael-tabs is put back" test -f $HERDR_APP_HOME/mods/michael-tabs/main.js
+  check "...still opening michael-new-menu" test "$(opens)" = michael-new-menu
+
+  respaces_world respaces-clonefail-new-menu
+  run_respaces
+  : > $STUB_DIR/clonefail-michael-new-menu
+  run_respaces; rc=$?
+  check "a failed michael-new-menu clone stops respaces" test $rc -ne 0
+  check "...and the earlier michael-new-menu is put back, still holding the row helper" clone_has michael-new-menu plusRow
 else
-  skipped+=21; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 21 respaces build checks did not run"
+  skipped+=26; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 26 respaces build checks did not run"
 fi
 
 # --- the layout ----------------------------------------------------------------------------
