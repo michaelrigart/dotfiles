@@ -44,6 +44,7 @@ at() { local n; n=$(grep -n -m1 -- "$1" "$LOG" | cut -d: -f1); print -r -- ${n:-
 did() { grep -q -- "$1" "$LOG" }
 not_did() { ! did "$1" }
 differs() { ! cmp -s "$@" }
+lacks() { ! grep -qF -- "$1" "$2" }
 before() { local a b; a=$(at "$1"); b=$(at "$2"); (( a > 0 && b > a )) }
 
 # --- one scratch world per case ------------------------------------------------------------
@@ -772,14 +773,29 @@ check "folder-gone: an unreadable parent is unknown, not gone" test $rc_unknown 
 
 # --- respaces ------------------------------------------------------------------------------
 # The edits, against copies of the shipped mods' main.js (Herdr's own, read-only here). They need
-# the installed app's mods; on a machine without them the 21 checks are skipped, not failed.
-if [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]]; then
-for mod in menu spaces; do
+# the installed app's mods; on a machine without them the 33 checks are skipped, not failed.
+if [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js && -f $shipped/new-menu/main.js && -f $shipped/tabs/main.js ]]; then
+for mod in menu spaces new-menu tabs; do
   newworld patch-$mod; d=$world/$mod; mkdir -p $d; cp $shipped/$mod/main.js $d/main.js
   $bin/patch-mod $mod $d >/dev/null 2>&1; rc=$?
   check "patch-mod $mod applies to the shipped mod" test $rc -eq 0
   check "patch-mod $mod changed it" differs $shipped/$mod/main.js $d/main.js
 done
+# The "+" button opens the clone of the "+" menu, whose last two rows run wt's actions. The Open
+# row's label is spelled with the six-character escape in Herdr's file, the New row's with the
+# character itself.
+check "the patched tabs opens michael-new-menu" grep -qF 'mod: "michael-new-menu", kind: "popup"' $root/patch-tabs/tabs/main.js
+check "...and no longer opens new-menu" lacks 'mod: "new-menu"' $root/patch-tabs/tabs/main.js
+nm=$root/patch-new-menu/new-menu/main.js
+check "the patched new-menu imports plusRow" grep -qF 'import { plusRow } from "./worktree-actions.js";' $nm
+check "...and spreads it into the New worktree row" grep -qF '"New worktree…", ...plusRow("new", space), () => openOverlay(' $nm
+check "...and into the Open worktree row" grep -qF '"Open worktree\u2026", ...plusRow("open", space), () => openOverlay(' $nm
+newworld patch-label; d=$world/new-menu; mkdir -p $d; sed 's/New worktree…/New worktree/' $shipped/new-menu/main.js > $d/main.js
+cp $d/main.js $world/changed.js
+$bin/patch-mod new-menu $d >$world/out 2>&1; rc=$?
+check "patch-mod stops when a row's label changed" test $rc -ne 0
+check "a changed label leaves the clone unpatched" cmp -s $d/main.js $world/changed.js
+check "a changed label is reported as matching 0 times in edit 2" grep -q 'new-menu edit 2 matches 0 times' $world/out
 anchor='} from "herdr";'
 newworld patch-missing; d=$world/spaces; mkdir -p $d; grep -v -F "$anchor" $shipped/spaces/main.js > $d/main.js
 $bin/patch-mod spaces $d >$world/out 2>&1; rc=$?
@@ -816,34 +832,50 @@ check "patch-mod stops when gitTail is present twice" test $rc -ne 0
 check "a duplicated gitTail leaves the clone unpatched" cmp -s $d/main.js $world/twice.js
 check "a duplicated gitTail is reported as found 2 times, naming rows.tail" grep -q 'gitTail: its signature line is found 2 times.*rows\.tail' $world/out
 else
-  skipped+=21; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 21 patch-mod checks did not run"
+  skipped+=33; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 33 patch-mod checks did not run"
 fi
 
 # --- rows.js, phases.js and the usage mod: what the spaces pane draws, what waits while hidden ----
 # Run headless under JavaScriptCore (the runtime herdr-app-resume uses): the modules' imports are
 # pointed at fixtures/herdr-app/rows-stubs.js in a scratch copy, so the sources stay as they ship.
+# The "+" menu's rows run the same way, against fixtures/herdr-app/menu-stubs.js.
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js; do
+         $SRC/dot_config/herdr-app/patches/worktree-actions.js \
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
   d=$root/rows-js; mkdir -p $d
-  stubbed() { sed -e 's|from "gpui-kit"|from "./rows-stubs.js"|' -e 's|from "gpui-base"|from "./rows-stubs.js"|' -e 's|from "herdr"|from "./rows-stubs.js"|' $1 }
+  stubbed() { sed -e "s|from \"gpui-kit\"|from \"./${2:-rows-stubs.js}\"|" -e "s|from \"gpui-base\"|from \"./${2:-rows-stubs.js}\"|" -e "s|from \"herdr\"|from \"./${2:-rows-stubs.js}\"|" $1 }
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js $d/
+  stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
   check "rows.js, phases.js and the usage mod import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js)"
-  for t in rows hidden usage remote; do
-    js_out=$($jsc -m $d/$t.test.js 2>&1); js_rc=$?
+  check "worktree-actions.js imports only what menu-stubs.js stands in for" \
+    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js)"
+  jstest() {
+    js_out=$($jsc -m $d/$1.test.js 2>&1); js_rc=$?
     print -r -- $js_out
     js_pass=$(print -r -- $js_out | grep -c '^  PASS:'); js_fail=$(print -r -- $js_out | grep -c '^  FAIL:')
     (( passed += js_pass, total += js_pass + js_fail ))
-    check "the $t test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
-  done
+    check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
+  }
+  for t in rows hidden usage remote plus; do jstest $t; done
+  # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
+  if [[ -f $shipped/new-menu/main.js ]]; then
+    mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
+    stubbed $d/nm/main.js menu-stubs.js > $d/new-menu.js
+    check "the patched new-menu imports only what menu-stubs.js stands in for, and the row helper" \
+      test -z "$(grep -h '^import .* from "[^.]' $d/new-menu.js)" -a -n "$(grep -F 'import { plusRow } from "./worktree-actions.js";' $d/new-menu.js)"
+    jstest newmenu
+  else
+    skipped+=2; print -u2 -- "SKIP: no installed new-menu mod in $shipped; the 2 patched new-menu checks did not run"
+  fi
   # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
   print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
   $jsc -m $d/facts.js > $d/facts.sh; facts_rc=$?
@@ -918,7 +950,7 @@ end"
   check "...and gives one 7-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=35; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
+  skipped+=39; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, plus row and patched new-menu checks did not run"
 fi
 
 # With the window closed nothing may be moved: the old clone would be gone and the new one

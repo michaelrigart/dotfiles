@@ -1,13 +1,13 @@
 #!/usr/bin/python3 -I
-# patch-mod <menu|spaces> <mod folder> — apply bin/respaces' edits to the main.js of a clone
-# of Herdr's `menu` or `spaces` mod. Each edit must match exactly once: if Herdr changed one
-# of those lines this stops with a message and the clone stays unpatched. The spaces mod's
-# gitTail method is also checked against a digest (below).
+# patch-mod <menu|spaces|new-menu|tabs> <mod folder> — apply bin/respaces' edits to the main.js
+# of a clone of Herdr's `menu`, `spaces`, `new-menu` or `tabs` mod. Each edit must match exactly
+# once: if Herdr changed one of those lines this stops with a message and the clone stays
+# unpatched. The spaces mod's gitTail method is also checked against a digest (below).
 import hashlib
 import sys
 
-if len(sys.argv) != 3 or sys.argv[1] not in ("menu", "spaces"):
-    sys.exit("usage: patch-mod <menu|spaces> <mod folder>")
+if len(sys.argv) != 3 or sys.argv[1] not in ("menu", "spaces", "new-menu", "tabs"):
+    sys.exit("usage: patch-mod <menu|spaces|new-menu|tabs> <mod folder>")
 shipped, path = sys.argv[1], sys.argv[2] + "/main.js"
 text = open(path, encoding="utf-8").read()
 
@@ -62,6 +62,25 @@ EDITS = {
          '        this.git = this.plan ? git : null;\n'
          '        const own = space.machine || !space.folder ? null : await checkout(space.folder, null).catch(() => null);\n'
          '        this.retirePlan = own === "linked" ? await checkoutPlan(space.folder).catch(() => null) : null;\n'),
+    ],
+    "new-menu": [
+        # 1. Load the row helper.
+        ('} from "herdr";\n',
+         '} from "herdr";\nimport { plusRow } from "./worktree-actions.js";\n'),
+        # 2. New worktree runs wt's action. row(id, icon, name, action, hint, enabled) reads six
+        #    arguments and plusRow gives the last three, so Herdr's own action, hint and flag
+        #    follow as arguments row never reads. The match stops at the call it opens, so a
+        #    change to the dialog's size or props does not break it.
+        ('"New worktree…", () => openOverlay(',
+         '"New worktree…", ...plusRow("new", space), () => openOverlay('),
+        # 3. Open worktree the same; Herdr spells its ellipsis as an escape.
+        ('"Open worktree\\u2026", () => openOverlay(',
+         '"Open worktree\\u2026", ...plusRow("open", space), () => openOverlay('),
+    ],
+    "tabs": [
+        # 1. The "+" button opens the clone of the "+" menu.
+        ('openOverlay({ mod: "new-menu", kind: "popup"',
+         'openOverlay({ mod: "michael-new-menu", kind: "popup"'),
     ],
 }[shipped]
 

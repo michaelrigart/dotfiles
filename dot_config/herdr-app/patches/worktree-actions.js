@@ -1,9 +1,11 @@
 // What the michael-menu clone does for a space's worktree items: New worktree, Open worktree
-// and Retire worktree. New worktree opens mods/popup's wt prompt; Open and Retire run one of
+// and Retire worktree, and the michael-new-menu clone for the "+" menu's New and Open rows
+// (plusRow). New worktree opens mods/popup's wt prompt; Open and Retire run one of
 // ~/.config/herdr-app/bin's scripts in a tab, where its prompt and its output stay readable.
 //
 // Source of truth: ~/.config/herdr-app/patches/worktree-actions.js. bin/respaces copies it
-// into the michael-menu clone of Herdr's `menu` mod; edit it here, then run respaces.
+// into the michael-menu and michael-new-menu clones of Herdr's `menu` and `new-menu` mods; edit
+// it here, then run respaces.
 //
 // The menu closes itself the moment an item is chosen, and an overlay's unfinished tasks end
 // with it. So nothing here waits: checkoutPlan() runs while the menu is open, and worktree()
@@ -44,6 +46,13 @@ export function worktree(args, plan) {
   // its space forward, and its prompt is what the person is waiting for.
   run("tab.new", { space: space.id, folder: plan.top, name: "open worktree", argv: [bin("open-space"), "--pick"] });
   run("space.select", { id: space.id });
+}
+
+// A "+" menu row: [action, hint, enabled] for row(). The space is the active one, so its own
+// folder is the checkout and nothing is looked up. Off on another machine: the scripts are not there.
+export function plusRow(action, space) {
+  const here = Boolean(space && !space.machine && space.folder);
+  return [() => worktree({ space: space.id, action }, { top: space.folder }), "", here];
 }
 
 // The retire tab goes in the main checkout's space, else in a new space at the main checkout:
