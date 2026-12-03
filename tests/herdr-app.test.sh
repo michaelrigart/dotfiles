@@ -558,7 +558,7 @@ check "the Codex split runs the file's first command line" test "$(jq -r '.argv[
 check "no Codex split carries --no-daemon" not_did 'no-daemon'
 newworld panecmd-shipped
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
-check "the shipped pane command launches Codex read-only" grep -q -- '--sandbox read-only' <<<"$(jq -r '.argv[4]' <<<"$(codex_split)")"
+check "the shipped pane command launches Codex read-only, never asking" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --sandbox read-only --ask-for-approval never'
 newworld panecmd-xdg; mkdir -p $world/xdg/herdr-app; print -r -- 'codex --from-xdg' > $world/xdg/herdr-app/codex-pane-command
 XDG_CONFIG_HOME=$world/xdg "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the file is looked for under XDG_CONFIG_HOME, as xreview does" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --from-xdg'
