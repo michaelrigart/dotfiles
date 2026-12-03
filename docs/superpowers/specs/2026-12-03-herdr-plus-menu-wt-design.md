@@ -2,7 +2,8 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-03, in the line's own pane: "I follow your recommendations. go", to the
+spec as presented at `81afe4e`, after Codex's spec review `xr-1796331035-9657aec1` approved it.
 
 **Size:** about 75 lines of non-test code: `bin/patch-mod` about 20 (two new edit lists, the
 usage line), `bin/respaces` about 17, `patches/worktree-actions.js` about 15,
