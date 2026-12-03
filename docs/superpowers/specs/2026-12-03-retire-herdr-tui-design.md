@@ -1,0 +1,257 @@
+# Retire the Herdr TUI
+
+**Status:** Approved
+
+**Sign-off:** pending
+
+**Size:** about 3,400 lines of non-test code, nearly all deleted: increment a about 2,950 (2,780 of
+them twelve whole files), b about 400, c about 60. It rests on `wc -l` of the files named below and
+on the regions read for this spec at `f542ac3`. Tests: about 6,000 lines deleted, and
+`tests/xreview.test.sh` and `tests/live-codex-daemon.test.sh` re-pointed to the app.
+
+**Provisioning:** none — this change removes machine setup (the plugin-link step and its checklist
+row, the Homebrew formula) and adds none; the after-merge commands only clean machines already set up
+
+## Mandate
+
+- **Goal.** Remove everything in the dotfiles that exists only for the Herdr TUI (config, scripts,
+  hooks, plugins, LaunchAgent, provisioning, tests, instructions), so the app is the only front
+  end. `dev`, `wt`, `wt-rm`, `xreview` and the Codex daemon keep working unchanged in the app.
+- **Done when.**
+  1. `dot_config/herdr/` no longer exists in the source: `config.toml`, `layout.sh`,
+     `tab-goto.sh`, `phase.sh`, `clear-pane.sh` and both plugins are deleted, and
+     `codex-pane-command` and `usage.sh` live under `dot_config/herdr-app/` with every caller
+     pointing there. `git ls-files dot_config/herdr` prints nothing. (a)
+  2. The phase-refresh LaunchAgent, the Claude and Codex `herdr-agent-state` hooks, the Codex
+     pane-map hook and the `hooks.json` template are deleted, with their settings entries.
+     `rg 'herdr-agent-state|herdr-codex-pane-map|herdr-phase-refresh'` over the source outside
+     `docs/`, `.chezmoiremove` and the tombstone lines of `.chezmoiignore` prints nothing. (a)
+  3. No front-end branch is left: `dev` always opens an app space, `xreview` always uses
+     `xreview-app-pane`, `wt-rm` only closes app spaces.
+     `rg 'HERDR_ENV|HERDR_PANE_ID|HERDR_SESSION|HERDR_SOCKET_PATH|HERDR_WORKSPACE_ID'` over the
+     source outside `docs/` and `tests/fixtures/test-audit/pins/` prints nothing. (b; the last
+     mentions, in `codex-daemon` and the Codex config comments, go in c)
+  4. The retirement list of spec 2026-11-14-herdr-app-native-tools §5.7 is carried out:
+     `xreview-app`, `claude-app`, `claude-settings.json` and the plain and `--no-focus` forms of
+     `wt-app` are gone, and `"herdr *"` is no longer in `sandbox.excludedCommands`. (a)
+  5. Provisioning no longer installs the TUI: `brew "herdr"`, the plugin-link step of
+     `provision.sh` and the `herdr-plugins` checklist row are removed. (a)
+  6. Tests follow the code: the suites `herdr-phase`, `herdr-config`, `herdr-clear-pane`,
+     `herdr-agent-rows`, `herdr-codex-pane-map`, `dev-topology`, `dev-integrations` and
+     `herdr-app-xreview` and their subject maps are deleted (a); the TUI sections of `dev`,
+     `wt-functions` and `xreview-rpc` are removed and `xreview.test.sh` runs against the app stub
+     (b); `live-codex-daemon` drives an app terminal (c). `./tests/run.sh --changed` passes on
+     every increment.
+  7. `AGENTS.md`, `tests/AGENTS.md`, `README.md`, the agent fragments and the skills no longer
+     describe the TUI, and their pinned rules are updated. Old specs and plans stay as written. (c;
+     a rule a suite pins against a file or setting an earlier increment removes changes there)
+  8. `.chezmoiremove` deletes the deployed TUI files at the next apply
+     (`command chezmoi --source <checkout> apply --dry-run --verbose` lists each as deleted), and
+     each PR lists the one-off commands for what chezmoi cannot undo, for both machines. (a, and
+     each later increment for what it retires)
+- **May touch.** This repository, and the queue folder in the vault. As the last step of
+  increment c, the two Terminal IDE notes in the vault. Nothing in `~/.config`, `~/.claude`,
+  `~/.codex`, `~/Library` or Homebrew: deployed files change only at Michael's apply. Not
+  `docs/superpowers/` records of other changes, not `tests/fixtures/herdr-app/tui-shapes.json`,
+  not Codex's own `tui.*` settings.
+- **Increments.** Three, see Increments.
+- **Dependencies.** none
+- **Pre-authorised actions.** none
+- **Decisions I expect to make without you.**
+  1. Something the inventory calls TUI-only turns out to be read by the app or by a kept script:
+     it stays, moved under `herdr-app/` if it sat in `dot_config/herdr/`, and the spec records it.
+  2. A kept function or variable carries a TUI name (`_wt_prepare_for_herdr`,
+     `_wt_herdr_lock_reason`, `_wt_ensure_herdr_lock`, `report_to_herdr`, `herdr-usage.test.sh`):
+     not renamed. Herdr is also the app's name, and a rename is churn outside the goal.
+  3. A suite still needs a TUI stub after its TUI cases are gone (`xr_herdr` in `wt-functions`,
+     the `herdr` stub in `xreview.test.sh`): the cases move to the app stub; a case that only
+     pins TUI behaviour is deleted; a safety pin is kept against the app or replaced, never just
+     dropped.
+  4. An increment's real size passes its estimate by half: a is signed as not splittable (below);
+     b or c is split at a suite boundary and the split recorded.
+  5. `codex-daemon check` keeps refusing a daemon that is not a Codex process and loses only the
+     `HERDR_*` scan. A review asks to scan for `HC_*` instead: declined as a new feature, recorded
+     as a possible follow-up.
+  6. The unpinned smart-splits.nvim does not load with the present key maps: the pin moves to the
+     newest tag that does, with a comment that no longer names the Herdr plugin.
+  7. The canary cannot be rebuilt on an app terminal without a capability `hc` or `herdr-app`
+     lacks: it keeps every case that needs none, the others are listed in the PR as dropped with
+     the reason, and the suite stays. It is not deleted.
+  8. A review asks to keep a retired shim for old recorded sessions: declined, you accepted that
+     cost.
+  9. A vault note describes TUI behaviour the app has no equivalent for: the passage is removed,
+     not rewritten into a guess about the app.
+
+## Why
+
+Michael, 2026-12-03: "We switched over to the herdr-app. I haven't used the TUI anymore, and
+honestly, I wont be using it anymore. I'm fully going on the herdr-app route. So you can cleanup
+everything related to the TUI that is not used anywhere else."
+
+The app does not use the `herdr` binary, its server or its socket: its mods import the app's own
+`herdr` module, and its scripts call `hc` and `herdr-app`. App terminals carry `HC_TERMINAL_ID`,
+`HC_SCOPE` and `HC_TERMINAL_SOCKET` and no `HERDR_*` variable (read in this line's own terminal).
+
+## What recon settled
+
+- **`.chezmoiremove` skips ignored targets** (measured with chezmoi 2.74.2 in a scratch source: an
+  entry under an ignored `.claude/*` or `.codex/*` is not removed; the same entry with its `!`
+  re-include is). So every removed file under an allowlist tree keeps its `!` line in
+  `.chezmoiignore` as a tombstone, as `.claude/subagent-statusline.sh` already does.
+- **`features.hooks`** is pinned only for Herdr's Codex hook. The deployed `~/.codex/hooks.json`
+  holds exactly the two Herdr entries. The pin becomes `deleteValueAtPath "features.hooks"`,
+  because the template carries every key it does not name.
+- **`SSH_AUTH_SOCK` in `zshenv`** stays: the code points every shell at the native agent whether or
+  not Herdr is involved. Only its comment loses the sentence about herdr's proxy.
+- **`codex-daemon check`**: the `HERDR_*` scan guarded the Herdr hook that ran inside the daemon.
+  With the hook gone a pane's variables in the daemon change nothing, so the scan goes (c) and
+  xreview's two refusals that cite it are reworded.
+- **tagteam:** no effect. tagteam is not called by any file this change removes; the statusline's
+  tagteam segment was hidden only inside a TUI pane and now always shows, as it already does in
+  the app.
+- **`wt-rm` after a:** `_wt_stop_herdr_workspaces` returns at once when `herdr` is not installed,
+  and otherwise still works against the binary, so `wt-rm` is correct with or without
+  `brew uninstall herdr` until b removes the function.
+- **`dev` and `xreview` after a:** both pick the TUI only when `HERDR_ENV` or `HERDR_PANE_ID` is
+  set, which no app terminal has. Their TUI branches are unreachable from the app and are removed
+  in b.
+
+## Design
+
+### Increment a: files, hooks, provisioning
+
+Moved (`git mv`, content unchanged but for paths in comments):
+`dot_config/herdr/codex-pane-command` and `executable_usage.sh` to `dot_config/herdr-app/`, with
+two `!` lines in `.chezmoiignore`. Callers: `xreview` (`PANE_CMD_FILE`), `open-space`,
+`mods/usage/main.js`, and the subject maps of `xreview`, `dev`, `live-codex-daemon` and
+`herdr-usage`.
+
+Deleted whole: `dot_config/herdr/config.toml`, `executable_layout.sh`, `executable_tab-goto.sh`,
+`executable_phase.sh`, `executable_clear-pane.sh`, `plugin-phase/`, `plugin-agent-rows/`;
+`Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist.tmpl`;
+`dot_claude/hooks/executable_herdr-agent-state.sh`; `dot_codex/executable_herdr-agent-state.sh`,
+`executable_herdr-codex-pane-map.py`, `modify_private_hooks.json`;
+`dot_config/herdr-app/bin/executable_xreview-app`, `executable_claude-app`,
+`claude-settings.json.tmpl`.
+
+Edited:
+- `dot_claude/modify_private_settings.json`: the `herdr_hook` argument and its SessionStart entry
+  go; `"herdr *"` leaves `excludedCommands`, and the comments above it stop naming herdr.
+- `dot_codex/modify_private_config.toml`: `features.hooks` as above.
+- `wt-app`: only `--prompt` is left; any other argument prints the usage and exits 1.
+- `dot_zshrc`: `TRAPURG` and its comment go (only `clear-pane.sh` sent the signal); the Alt-k
+  widget stays. `dot_config/ghostty/config`: the comment loses `clear-pane.sh`.
+- `Brewfile.tmpl`: `brew "herdr"` goes; the font comment stops citing `phase.sh`.
+- `provision.sh`: the plugin-link step goes and section 12b is Neovim only;
+  `machine-checklist.tsv`: the `herdr-plugins` row goes and the `acceptance` row loses its TUI
+  clause. `smart-splits.lua`: the tag pin and its comment go.
+- `.chezmoitemplates/agents/claude-code.md`: `herdr` leaves the excluded-tools list;
+  `autonomous-run/SKILL.md`: the `herdr notification show` sentence goes (`ar-notify`). Both in
+  this increment because they describe the exclusion this increment removes.
+- `.chezmoiignore`: the `!` lines of the removed `~/.claude`, `~/.codex` and
+  `herdr-app/claude-settings.json` files stay, under a tombstone comment.
+- `.chezmoiremove`, each path by name, never the folder (TUI state in `~/.config/herdr` is
+  Michael's to delete): `.config/herdr/config.toml`, `layout.sh`, `tab-goto.sh`, `phase.sh`,
+  `clear-pane.sh`, `usage.sh`, `codex-pane-command`, `plugin-phase`, `plugin-agent-rows`;
+  `Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist`;
+  `.claude/hooks/herdr-agent-state.sh`; `.codex/herdr-agent-state.sh`,
+  `.codex/herdr-codex-pane-map.py`, `.codex/hooks.json`; `.config/herdr-app/bin/xreview-app`,
+  `bin/claude-app`, `claude-settings.json`.
+
+Tests: the eight suites of done-when 6 and their subject maps are deleted; the TUI rows and cases
+leave `hook-path`, `claude-settings` (three SessionStart hooks), `codex-config`, `provision`,
+`provisioning`, `load-launchagents`, `zshrc` (the SIGURG half), `herdr-app` (the shim cases) and
+the test-audit metadata (`audit.py`, `targeted.jsonl`, `pinned-rules.tsv`, `rules.tsv`). `dev.tsv`
+loses its rows for the deleted files; the cases in `dev.test.sh` that load `layout.sh` or
+`tab-goto.sh` go with them here, the rest of its TUI sections in b.
+
+Between a and c the `live-codex-daemon` canary still drives a TUI tab, so it cannot run on a
+machine where `herdr` is uninstalled. It is a gated suite that no default run includes; c rebuilds
+it.
+
+### Increment b: one front end
+
+- `dev()`: the front-end test, both `layout.sh` calls and `DEV_LAYOUT` go; a linked checkout takes
+  the lock and `open-space` runs. Header comment rewritten.
+- `dot_config/zsh/functions`: `_wt_herdr_read`, `_wt_herdr_label`, `_wt_herdr_classify`,
+  `_wt_stopped_herdr_has_checkout` and `_wt_stop_herdr_workspaces` go; `_wt_close_front_ends`
+  checks and closes app spaces only; `wt-rm`'s messages stop naming Herdr workspaces.
+- `xreview`: `FRONT_END` and `PANE_CLI` go, every pane call names `xreview-app-pane`, the TUI
+  wording of the refusals and `warn_pane_map_untrusted` go. `report_to_herdr` stays (the helper
+  answers it with a no-op, and removing the call changes the dispatch path for nothing).
+  `xreview-rpc`: `hooks-status` goes.
+- `usage.sh`: the no-argument tab-bar mode and the Braille inset go; `main.js` stops stripping it.
+- `session-running`: the read of `~/.config/herdr/session.json` goes.
+- `statusline.sh`: the three `HERDR_PANE_ID` conditions go (always true in the app).
+- `claude-code.md` lines 12-13: `xreview` and `wt` act on the app's space.
+- Tests: `dev.test.sh` sections C, D, E, F0/F1, G, J, L-native-worktree, M, N, Q and P;
+  `wt-functions.test.sh` section U and the TUI half of T; `xreview-rpc.test.sh`'s `hooks-status`
+  cases; `xreview.test.sh` runs every case against the app stub, and FE2, FE3, the TUI half of
+  FE6 and the PM section go; `statusline`, `herdr-usage` and `zshenv` follow.
+
+### Increment c: the canary, then the words
+
+- `tests/live-codex-daemon.test.sh` drives a scratch app terminal through `xreview-app-pane`, `hc`
+  and `herdr-app` instead of a TUI tab; the AGENTS.md row and the checklist rows that describe
+  how to run it follow.
+- `codex-daemon`: the `HERDR_*` scan and its wording go; `codex-daemon.test.sh` and
+  `codex-launcher.test.sh` follow. The comments in the Codex config template, the daemon plist
+  and `provision.sh` are reworded.
+- `AGENTS.md` (the `layout.sh` rule `a-herdr-bare`, the gated-suite table, the layout tree),
+  `tests/AGENTS.md` (the `herdr-phase` gotcha, the `HERDR_SESSION` history), `README.md`,
+  `global.md` if its wording still implies the TUI, the `wt-line` skill, `herdr-app/AGENTS.local.md`,
+  and the pinned rules that quote them.
+- Last: the two Terminal IDE notes in the vault.
+
+## Increments
+
+| | Delivers | Non-test lines | `main` works after it alone because |
+|---|---|---|---|
+| a `chore/retire-herdr-tui` | the two shared files moved; TUI files, hooks, LaunchAgent, shims, provisioning and their suites gone | about 2,950 | the app reads the two files from their new place in the same apply, and no app terminal reaches the TUI branches left in `dev`, `xreview` and `wt-rm` |
+| b, stacked on a | `dev`, `wt-rm`, `xreview` have one front end | about 400 | it only removes branches that a made unreachable |
+| c, after a has merged | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
+
+**Increment a is over the 2,000-line ceiling and is not split.** About 2,780 of its lines are
+twelve files deleted whole, which a reviewer reads as a list of names; the edited lines are about
+170. Splitting the deletions over two increments would add a merge and a review round and leave
+`main` in between with half a TUI. This exception is part of what Michael signs.
+
+Each increment is its own line. This line runs a; the driver opens b and c.
+
+## Safety
+
+- **Boundaries this change touches**, declared to `merge-state` with `--boundary`: the sandbox's
+  `excludedCommands` (one entry fewer, so strictly narrower), the Claude and Codex SessionStart
+  hook registrations (removed), and `.chezmoiremove` (it deletes files in `$HOME` at apply).
+- `.chezmoiremove` names files and the two plugin folders chezmoi itself deployed, never
+  `~/.config/herdr` itself, so no state the TUI wrote is deleted by an apply.
+- `.codex/hooks.json` is removed whole. It holds only the two Herdr entries on fenrir; the PR's
+  after-merge list gives the one command that shows the same on hercules before the apply there.
+- Apply when no review is running: xreview reads the pane command at dispatch, from the old path
+  before the apply and the new one after.
+
+## After merge (in each PR, for fenrir and hercules)
+
+After a, before or after `chezmoi apply`:
+
+```
+launchctl bootout gui/$(id -u)/be.netronix.herdr-phase-refresh
+```
+```
+brew uninstall herdr
+```
+```
+rm -r ~/.config/herdr ~/.local/state/herdr-layout
+```
+
+The exact list (other TUI state under `~/.cache` and `~/.local/state`) is fixed in the PR from
+what the deleted scripts wrote. An old Claude Code session recorded with `claude-app`,
+`xreview-app` or `claude-settings.json` no longer resumes by itself: start it again with `claude`.
+
+## Tests
+
+No new behaviour, so no new suite. Each increment's check is the done-when greps above, the dry-run
+apply of item 8, the focused suites of the files it edits, and `./tests/run.sh --changed` before
+its pre-merge review. The safety pins in deleted suites (`herdr-clear-pane` is in the audit's
+`SAFETY_SUITES`) are dropped only with the code they guard; a pin whose rule outlives the TUI is
+moved to a kept suite.
