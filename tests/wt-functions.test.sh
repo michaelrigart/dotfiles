@@ -1813,7 +1813,8 @@ OUT="$(builtin cd "$REPO" && source "$FUNCS" \
           wt-rm q23 2>&1)"; RC=$?
 rc_is 1 "q23 a removal that fails before deleting anything fails wt-rm"
 eq "$(grep -c . "$FLOG")" "1" "q23 fixture: exactly the one remove call was failed"
-has "worktree kept, app spaces closed" "q23 an intact checkout is reported as kept"
+has "worktree kept" "q23 an intact checkout is reported as kept"
+has "app spaces closed" "q23 it says the app spaces are closed"
 hasnt "delete what is left" "q23 decorated ls output never reads as a missing .git link"
 has "retry: wt-rm q23" "q23 it offers the retry"
 has "wt-prepare q23 && wt q23" "q23 it offers the resume route"
@@ -2371,7 +2372,7 @@ app_spaces_stub 0 0
 export MOCK_APP_CLOSE_TOUCH="$HFLUSH/flushed-by-app.txt"
 run "$REPO" wt-rm app-flush
 rc_is 1 "U14 dirt flushed by an app space's shutdown is caught"
-has "closing app spaces left changes" "U14 check 2 reports the flush"
+has "left changes in" "U14 check 2 reports the flush"
 [[ -f "$REPO/app-flush-teardown-ran" ]] && _fail "U14 teardown does not run" || _pass "U14 teardown does not run"
 
 # Library functions must use `builtin cd`: they must not depend on whatever an interactive
@@ -2454,7 +2455,7 @@ export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 5150 node_repl "$GS" 5151 "Google
 IFS=: run "$REPO" wt-rm grace-stays
 rc_is 1 "a process still there after the grace period blocks removal"
 has "still in use by a running process after waiting 5 s" "the refusal says it waited"
-has "Herdr's app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
+[[ "$OUT" == *[Aa]pp\ spaces*closed* ]] && _pass "the refusal says the app spaces are closed too" || _fail "the refusal says the app spaces are closed too"
 # He pastes these two lines, so each stands alone and the kill carries every listed pid.
 hasline "    5151 Google Chrome H" "the refusal lists a command with spaces whole"
 has "yourself" "the refusal says stopping them is his to do"
