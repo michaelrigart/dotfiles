@@ -40,20 +40,23 @@ items 1, 2, 3, 4, 5, 6 and 8 as tagged `(a)`).
 ## Review focus
 
 1. `wt-rm` from an app terminal with `herdr` installed and a stopped TUI session that remembers
-   the checkout: it must not run `herdr` at all (task 5 pins: the `herdr` stub is gone from the
-   suite's `PATH` and the run still succeeds).
+   the checkout: it must not run `herdr` at all (task 5 pins: a recording `herdr` sentinel is on
+   `PATH` and its log stays empty through a successful teardown).
 2. `wt-rm` when `checkout-spaces check` or `close` fails: nothing is removed (U4c, U4d kept, task 5).
 3. An apply on a machine where `~/.codex/hooks.json` or a `~/.claude` hook is ignored by the
    allowlist: the file must still be removed (task 7's seeded dry run).
 4. An apply on a clean machine: `.chezmoiremove` lists nothing (task 7's empty dry run).
 5. `wt-app` called in a retired form by an old recorded session: usage and exit 1, no space
    opened (task 4).
+6. `wt` for a project homed on another machine: the remote command no longer goes through
+   `wt-app --no-focus`, and still opens without focus (task 5).
 
 ---
 
 ### Task 1: Move `codex-pane-command` and `usage.sh` under `herdr-app/`
 
-**Depends on:** none
+**Depends on:** 2 (`layout.sh` and `dev.test.sh` read the pane command by a path relative to
+`layout.sh`; task 2 removes both readers first)
 
 **Files:**
 - Move (`git mv`): `dot_config/herdr/codex-pane-command` → `dot_config/herdr-app/codex-pane-command`;
@@ -66,45 +69,55 @@ items 1, 2, 3, 4, 5, 6 and 8 as tagged `(a)`).
 - Tests: `tests/xreview.test.sh` (its copy and the missing-file case), `tests/herdr-usage.test.sh`
   (`SCRIPT`), `tests/live-codex-daemon.test.sh` (`PCMD` only), `tests/herdr-app.test.sh`
   (pane-command fixtures), `tests/fixtures/herdr-app/usage.test.js`; subject maps
-  `xreview.tsv`, `dev.tsv` (only the rows of the two moved files), `live-codex-daemon.tsv`,
-  `herdr-usage.tsv`, and any other map that names either file
+  `xreview.tsv`, `live-codex-daemon.tsv`, `herdr-usage.tsv`, and any other map that names
+  either file (`dev.tsv`: the row follows only if `dev.test.sh` still loads the file after
+  task 2, otherwise it is already gone)
 
 - [ ] Step 1: `git mv` both; edit every caller and test to `~/.config/herdr-app/…`
       (`dot_config/herdr-app/…` in the source).
 - [ ] Step 2: `rg -n 'config/herdr/(codex-pane-command|usage\.sh)|dot_config/herdr/(codex-pane-command|executable_usage)' dot_config dot_local dot_claude dot_codex tests .scripts`
       prints nothing outside `tests/fixtures/test-audit/pins/` and `.scripts/test-audit/` (task 7).
+      Also `rg -n 'codex-pane-command|usage\.sh' dot_config dot_local tests` and read every hit
+      that builds the path relatively (`${0:A:h}`, `${LAYOUT:h}`, `dirname`): none points at
+      `dot_config/herdr`.
 - [ ] Step 3: `command chezmoi --source <checkout> cat ~/.config/herdr-app/usage.sh` and
-      `… cat ~/.config/herdr-app/codex-pane-command` both render.
-- [ ] Step 4: `./tests/run.sh herdr-usage herdr-app xreview-app-pane` passes. (The controller
+      `… cat ~/.config/herdr-app/codex-pane-command` both render; `git ls-files dot_config/herdr`
+      prints nothing.
+- [ ] Step 4: `./tests/run.sh herdr-usage herdr-app xreview-app-pane dev` passes. (The controller
       runs `xreview`, heavy, at the batch end.)
 
 ### Task 2: Delete the TUI's config, scripts, plugins and LaunchAgent
 
-**Depends on:** 1
+**Depends on:** none
 
 **Files:**
-- Delete: `dot_config/herdr/` (everything left: `config.toml`, `executable_layout.sh`,
+- Delete: in `dot_config/herdr/`, `config.toml`, `executable_layout.sh`,
   `executable_tab-goto.sh`, `executable_phase.sh`, `executable_clear-pane.sh`, `plugin-phase/`,
-  `plugin-agent-rows/`); `Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist.tmpl`
+  `plugin-agent-rows/` (`codex-pane-command` and `executable_usage.sh` stay for task 1); `Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist.tmpl`
 - Delete suites and maps: `tests/herdr-phase.test.sh`, `herdr-config`, `herdr-clear-pane`,
   `herdr-agent-rows`, `dev-topology`, `dev-integrations`, each with `tests/subjects/<suite>.tsv`
   and any fixture directory only they load
 - Modify: `dot_zshrc` (`TRAPURG` and its comment go; the Alt-k widget stays);
   `dot_config/ghostty/config` (the comment loses `clear-pane.sh`);
   `dot_config/nvim/lua/plugins/smart-splits.lua` (the tag pin and its comment go; nothing else);
-  `tests/subjects/dev.tsv` (rows of the deleted files); `tests/dev.test.sh` (only the cases that
-  load `layout.sh`, `tab-goto.sh` or `config.toml`: the startup guard, and section M's TUI
-  navigation bindings and tag pin; M's checks of the Neovim maps that still ship stay; every
-  other TUI section stays for b); `tests/zshrc.test.sh` (the SIGURG half);
+  `tests/subjects/dev.tsv` (it lists exactly what `dev.test.sh` still loads);
+  `tests/dev.test.sh`: every case that executes or sources `$LAYOUT` or `$TABGOTO` or reads
+  `$CONFIG` goes, with the helpers and mocks only those cases use: the startup guard's three
+  entries, sections C, D, E, F0, F1, G, J, the first L (native worktree), N, Q and P, and section
+  M's TUI bindings and tag pin (M's checks of the Neovim maps that still ship stay). Sections A,
+  B, K and the second L (project homes) stay: they test `dev()` against stubs they write
+  themselves (`DEV_LAYOUT`, `DEV_OPEN_SPACE`), and b owns them; `tests/zshrc.test.sh` (the SIGURG half);
   `tests/load-launchagents.test.sh` and `tests/subjects/load-launchagents.tsv` (the phase-refresh
   row and cases); `tests/run.sh`, `tests/run.test.sh` only where they name a deleted suite as a
   gated or zsh suite
 - Not here: `.chezmoiignore`, `.chezmoiremove`, test-audit metadata (task 7); provisioning (task 6)
 
 - [ ] Step 1: delete and edit as listed. `dev.test.sh` must not lose a case that tests `dev()`
-      without loading a deleted file; where a case stubs `layout.sh` on a path it writes itself,
-      it stays (b removes it).
-- [ ] Step 2: `git ls-files dot_config/herdr` prints nothing.
+      without loading a deleted file. Report each removed section with its case count, and the
+      suite's totals before and after.
+- [ ] Step 2: `git ls-files dot_config/herdr` prints only `codex-pane-command` and
+      `executable_usage.sh`; `rg -n 'LAYOUT"|TABGOTO|\$CONFIG' tests/dev.test.sh` shows no read
+      of a deleted file.
 - [ ] Step 3: `./tests/run.sh dev zshrc-reload load-launchagents run` passes; report `zshrc`
       (unsandboxed, gated) as the controller's to run.
 
@@ -148,7 +161,8 @@ Safety boundary: hook registration, `sandbox.excludedCommands`. Gets a per-task 
 
 ### Task 4: Retire the app shims
 
-**Depends on:** 1 (shares `tests/herdr-app.test.sh`)
+**Depends on:** 1 (shares `tests/herdr-app.test.sh`), 5 (the remote `wt` command must stop
+calling `wt-app --no-focus` before that form goes)
 
 **Files:**
 - Delete: `dot_config/herdr-app/bin/executable_xreview-app`, `executable_claude-app`,
@@ -182,22 +196,30 @@ Safety boundary: deletion tooling. Gets a per-task review.
   `_wt_close_front_ends` keeps its two-phase shape (check, then close) on `checkout-spaces`
   alone, with the same return codes and the same refusal on a failed check or close; `wt-rm`'s
   messages and comments say "app spaces", not "Herdr workspaces and app spaces". `dev()` is not
-  touched.
+  touched. The remote command `_code_*` builds for `wt` (line 305) ends in `wt --no-focus "$@"`
+  instead of `"$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"`: the snippet has already
+  sourced the functions file, and its guard above stays word for word.
 - Tests: `tests/wt-functions.test.sh`: the TUI cases of sections T and U and the `herdr` stub go.
   U4c and U4d stay with their TUI setup removed. Every case elsewhere that reads a logged
   `herdr workspace close` to pin teardown order (around lines 650, 1604, 1791, 2029; the
   interrupted-run control included) reads the `checkout-spaces` stub's log instead, in both
   directions. Section X's `xr_herdr`: a case that pins app behaviour moves to the app stub, a
-  TUI-only one goes. `tests/subjects/wt-functions.tsv` follows.
+  TUI-only one goes. `tests/subjects/wt-functions.tsv` follows. The cases that pin the remote
+  `wt` command (`rg -n 'wt-app' tests`) expect `wt --no-focus` and still pin the primary-checkout
+  guard. In place of the `herdr` stub, a recording sentinel named `herdr` is on the suite's
+  `PATH` for every `wt-rm` case; one assertion after a successful app teardown, and one after
+  U4c, reads its log as empty.
 
 - [ ] Step 1: re-point the ordering assertions to the `checkout-spaces` log first; they pass
       before any deletion (both front ends still close).
 - [ ] Step 2: revert check: with `_wt_close_front_ends`'s app close commented out, the "closed
       before teardown" assertions fail; restore.
-- [ ] Step 3: delete the five functions and the TUI cases and stub.
+- [ ] Step 3: add the sentinel assertion and see it fail (the TUI close still calls `herdr`);
+      delete the five functions and the TUI cases and stub; see it pass. Change the remote
+      command and its cases.
 - [ ] Step 4: `rg -n '_wt_herdr_(read|label|classify)|_wt_stopped_herdr|_wt_stop_herdr|command herdr|herdr workspace' dot_config/zsh/functions`
       prints only what `dev()` still holds (report the lines).
-- [ ] Step 5: `./tests/run.sh wt-functions wt-teardown` passes (exact names lift the heavy gate).
+- [ ] Step 5: `./tests/run.sh wt-functions wt-teardown dev` passes (exact names lift the heavy gate).
       Report each removed case as TUI-only, moved or re-pointed.
 
 ### Task 6: Provisioning no longer installs the TUI
@@ -245,12 +267,16 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
 - Any suite that pins `.chezmoiremove` or the allowlist (`rg -l 'chezmoiremove|chezmoiignore' tests`)
 
 - [ ] Step 1: edit as listed.
-- [ ] Step 2: seeded check. In `$TMPDIR/undeploy/seeded`, create each of the seventeen paths
-      (a file, or a folder with one file for the two plugins). Run
-      `command chezmoi --source <checkout> --config $TMPDIR/undeploy/c.toml --cache $TMPDIR/undeploy/cache --persistent-state $TMPDIR/undeploy/state.boltdb --destination $TMPDIR/undeploy/seeded apply --dry-run --verbose`
-      (`c.toml` empty) and keep only its `diff --git` and `deleted file` lines (`rg`), never the
-      body: all seventeen are deleted. Against `$TMPDIR/undeploy/empty`: none is.
-      If the dry run cannot render without 1Password, report it; do not escape the sandbox.
+- [ ] Step 2: seeded check. The whole source cannot render in the sandbox (measured: the first
+      `onepasswordRead` template stops the dry run), so the check runs on a fixture source,
+      `$TMPDIR/undeploy/src`, holding copies of this checkout's `.chezmoiremove` and
+      `.chezmoiignore` and nothing else: those two files alone decide a removal. In
+      `$TMPDIR/undeploy/seeded`, create each of the seventeen paths (a file, or a folder with one
+      file for the two plugins) and one bystander, `.config/herdr/session.json`. Run
+      `command chezmoi --source $TMPDIR/undeploy/src --config $TMPDIR/undeploy/c.toml --cache $TMPDIR/undeploy/cache --persistent-state $TMPDIR/undeploy/state.boltdb --destination $TMPDIR/undeploy/seeded apply --dry-run --verbose`
+      (`c.toml` empty). Both runs must exit 0. Seeded: exactly the seventeen paths are listed as
+      removed, the bystander is not. Against `$TMPDIR/undeploy/empty`: nothing is listed. Paste
+      both commands, exit codes and path lists in the report.
 - [ ] Step 3: revert check: drop one tombstone `!` line, see its path missing from the seeded
       list, restore.
 - [ ] Step 4: `./tests/run.sh test-audit` passes (exact name lifts the heavy gate), with any suite
@@ -260,7 +286,10 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
 
 - `./tests/run.sh --changed` once; quote the heavy rows.
 - Done-when greps of the spec, items 1, 2 (the `git ls-files` half), 4, 5.
-- `command chezmoi --source <checkout> apply --dry-run --verbose`, filtered, as the user-path run.
+- As the user-path run: `command chezmoi --source <checkout> cat <target>` for the moved files,
+  `~/.claude/settings.json` (through the `jq` filter) and `~/.codex/config.toml`; task 7's
+  fixture check stands for the whole-source dry run, which needs 1Password and is Michael's
+  (`Check by hand` in the PR: `chezmoi apply --dry-run --verbose` before the apply).
 - `change-facts origin/main...chore/retire-herdr-tui`; the ceiling does not stop a (signed
   exception), half again over 3,170 does.
 - Final review on `sp-architect`, Codex pre-merge review, `merge-state` with `--boundary` for
