@@ -1,4 +1,4 @@
-# The command every Codex pane runs. Read by layout.sh, which builds the pane, and by xreview,
+# The command every Codex pane runs. Read by open-space, which builds the pane, and by xreview,
 # which restarts it on a review thread. Only the first non-comment line counts.
 #
 # Codex's documented role here is reviewer, not implementer, so its panes launch unable to

@@ -67,7 +67,6 @@ read_agent_tokens
 printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$agent_gitlab_token" jq \
   --arg op_state "$op_state" \
   --arg sl "/opt/homebrew/bin/bash $HOME/.claude/statusline.sh" \
-  --arg herdr_hook "/opt/homebrew/bin/bash '$HOME/.claude/hooks/herdr-agent-state.sh' session" \
   --arg home "$HOME" \
   --arg agent_socket "$HOME/.local/state/ssh-agent/agent.sock" \
   --arg op_agent_socket "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" \
@@ -345,24 +344,6 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
               }
             ]
           },
-          # The Herdr agent-state hook. Owned here rather than left to
-          # `herdr integration install claude`: that installer rewrites settings.json
-          # directly, so the two would fight on every `chezmoi apply`. Shape mirrors
-          # what the installer actually writes (observed, not guessed): a matcher,
-          # a session argument, timeout 10, and an absolute path.
-          #
-          # claude-settings.test.sh finds each hook by its command, not its position.
-          # No apostrophes in these comments: the program is one single-quoted string.
-          {
-            "matcher": "*",
-            "hooks": [
-              {
-                "type": "command",
-                "command": $herdr_hook,
-                "timeout": 10
-              }
-            ]
-          },
           # The memory health check (spec 2026-10-06 section 4). Silent when the project
           # memory index is healthy; otherwise it tells the agent what to fix. Read-only.
           {
@@ -530,17 +511,13 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
             { "path": "~/.config/bundler/config",              "mode": "deny" }
           ]
         },
-        # docker is here because it talks to its own socket. basecamp (macOS Keychain),
-        # herdr and xreview (the herdr unix socket) are the same shape and worse: sandboxed
+        # docker is here because it talks to its own socket. basecamp (macOS Keychain)
+        # and xreview (the herdr unix socket) are the same shape and worse: sandboxed
         # they do not fail visibly. basecamp auth status returns {"ok": true,
         # "authenticated": false} and xreview reports "no Codex pane" — confident wrong
         # answers with no error, so the global rule of escalating only on sandbox evidence
         # has nothing to fire on. Declaring them here is mechanical, unlike remembering to
         # pass dangerouslyDisableSandbox on every call.
-        #
-        # Deliberately narrower than allowlisting the herdr socket under network: that
-        # would let ANY sandboxed command drive herdr pane run, which is a sandbox escape.
-        # Excluding the herdr client only lets herdr itself out.
         #
         # review is here because it reads its API key with op (the 1Password app
         # integration) and writes its reports to ~/.local/state/review and the session it
@@ -548,11 +525,11 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # runs under its own sandbox.
         #
         # wt is here because it writes git configuration (git worktree add), drives the
-        # herdr socket through dev and layout.sh, and writes state under ~/.local/state
+        # herdr socket through dev, and writes state under ~/.local/state
         # (mise trust, the layout lock). Sandboxed it fails partway and can leave a branch
         # behind. Like the others it has no allow rule, so an unsandboxed wt still reaches
         # the classifier (spec 2026-11-03-driver-wt, section 1).
-        "excludedCommands": ["docker *", "basecamp *", "herdr *", "xreview *", "review *", "wt *"],
+        "excludedCommands": ["docker *", "basecamp *", "xreview *", "review *", "wt *"],
         "filesystem": {
           "allowRead": [
             "~/.ssh/config",

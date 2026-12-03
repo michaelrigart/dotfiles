@@ -1,4 +1,0 @@
-#!/bin/zsh
-# claude-app [claude args…] — plain `claude`. It stays for sessions recorded with its path (a
-# resume re-runs the recorded command), until the TUI is retired. New sessions start `claude`.
-exec claude "$@"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for dot_config/herdr/executable_usage.sh: the usage line in herdr's tab bar.
+# Tests for dot_config/herdr-app/executable_usage.sh: the usage line in herdr's tab bar.
 #
 # Claude's figure comes from `tagteam status --json` (a stub on PINNED_PATH that prints a fixture,
 # fails or hangs); Codex's from rollout files under a temp CODEX_HOME. HERDR_USAGE_NOW fixes the
@@ -9,7 +9,7 @@
 #   ./tests/herdr-usage.test.sh   (sandboxed is fine)
 set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$SRC/dot_config/herdr/executable_usage.sh"
+SCRIPT="$SRC/dot_config/herdr-app/executable_usage.sh"
 [ -f "$SCRIPT" ] || { echo "missing script under test: $SCRIPT" >&2; exit 2; }
 [ -x /usr/bin/python3 ] || { echo "no /usr/bin/python3" >&2; exit 2; }
 pass=0; fail=0

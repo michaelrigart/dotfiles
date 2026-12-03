@@ -756,15 +756,15 @@ done
 # arbitrary socket added later, and "contains docker *" would admit extra excluded
 # commands — each a hole in the boundary this layer exists to draw.
 #
-# Six entries, each because the tool reaches a resource the sandbox blocks: docker its
-# own socket, basecamp the macOS Keychain, herdr and xreview the herdr unix socket, review
-# the 1Password integration (op) and its state and session directories, wt git configuration
-# (git worktree add), the herdr socket and ~/.local/state. The middle three earn it for a
+# Five entries, each because the tool reaches a resource the sandbox blocks: docker its
+# own socket, basecamp the macOS Keychain, xreview the herdr unix socket, review the
+# 1Password integration (op) and its state and session directories, wt git configuration
+# (git worktree add), the herdr socket and ~/.local/state. basecamp and xreview earn it for a
 # second reason — sandboxed they return confident wrong answers rather than failing, so the
-# "escalate only on sandbox evidence" rule has nothing to fire on. Adding a seventh entry
+# "escalate only on sandbox evidence" rule has nothing to fire on. Adding a sixth entry
 # should require the same justification, which is why this is pinned rather than open-ended.
-jq_is '.sandbox.excludedCommands == ["docker *", "basecamp *", "herdr *", "xreview *", "review *", "wt *"]' true \
-      "excludedCommands is exactly the six socket/keychain/state tools"
+jq_is '.sandbox.excludedCommands == ["docker *", "basecamp *", "xreview *", "review *", "wt *"]' true \
+      "excludedCommands is exactly the five socket/keychain/state tools"
 x_match() { # x_match <command> -> how many excludedCommands patterns match it
   printf '%s' "$OUT" | jq -r --arg c "$1" "$MATCHES"' [.sandbox.excludedCommands[] | ("Bash(" + . + ")") | select(hit($c))] | length'
 }
@@ -944,16 +944,15 @@ done
 jq_is '[.hooks[][]?.hooks[]? | select(has("onFailure"))] | length' 3 "no other hook sets onFailure"
 # The SessionStart hooks must survive alongside them — adding PreToolUse replaced the
 # whole hooks object once during development.
-jq_is '.hooks.SessionStart | length' 4 "all four SessionStart hooks present"
+jq_is '.hooks.SessionStart | length' 3 "all three SessionStart hooks present"
 jq_is '[.hooks.SessionStart[] | select(has("matcher") | not) | .hooks[]
         | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/memory-health.sh" and .timeout == 10)] | length' 1 \
       "the memory health hook: no matcher, timeout 10"
 jq_is '[.hooks.SessionStart[] | select(has("matcher") | not) | .hooks[]
         | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/project-home.sh" and .timeout == 10)] | length' 1 \
       "the project home hook: no matcher, timeout 10"
-jq_is "[.hooks.SessionStart[] | select(.matcher == \"*\") | .hooks[]
-        | select(.command == \"/opt/homebrew/bin/bash '$HOME/.claude/hooks/herdr-agent-state.sh' session\" and .timeout == 10)] | length" 1 \
-      "the herdr agent-state hook: absolute path, session arg, installer matcher and timeout"
+jq_is '[.hooks.SessionStart[].hooks[].command | select(test("herdr"; "i"))] | length' 0 \
+      "no SessionStart hook command names herdr"
 
 echo "O. basecamp is allowlisted read-only"
 # `basecamp auth token` prints the live OAuth token and `basecamp projects delete` trashes a

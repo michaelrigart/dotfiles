@@ -1,7 +1,6 @@
 .chezmoiignore	data	-
 dot_config/herdr-app/AGENTS.local.md	data	-
 dot_config/herdr-app/bin/executable_checkout-spaces	zsh	own,guard
-dot_config/herdr-app/bin/executable_claude-app	zsh	own
 dot_config/herdr-app/bin/executable_close-own-tab	zsh	own
 dot_config/herdr-app/bin/executable_edit-scrollback	zsh	own
 dot_config/herdr-app/bin/executable_folder-gone	py	own
@@ -12,9 +11,9 @@ dot_config/herdr-app/bin/executable_retire	zsh	own,guard
 dot_config/herdr-app/bin/executable_session-running	sh	-
 dot_config/herdr-app/bin/executable_session-written	sh	own
 dot_config/herdr-app/bin/executable_wt-app	zsh	own
-dot_config/herdr-app/bin/executable_xreview-app	zsh	-
-dot_config/herdr-app/claude-settings.json.tmpl	data	own
+dot_config/herdr-app/codex-pane-command	data	own
 dot_config/herdr-app/create_settings.json	data	-
+dot_config/herdr-app/executable_usage.sh	bash	-
 dot_config/herdr-app/keys.json.tmpl	data	-
 dot_config/herdr-app/layouts/michael.json	data	-
 dot_config/herdr-app/mods/nav/link.js	data	-
@@ -42,7 +41,6 @@ tests/fixtures/herdr-app/render.zsh	zsh	-
 tests/fixtures/herdr-app/rows-stubs.js	data	-
 tests/fixtures/herdr-app/rows.test.js	data	-
 tests/fixtures/herdr-app/usage.test.js	data	-
-tests/fixtures/herdr-app/stubs/claude	sh	-
 tests/fixtures/herdr-app/stubs/fzf	sh	-
 tests/fixtures/herdr-app/stubs/hc	sh	-
 tests/fixtures/herdr-app/stubs/herdr-app	sh	-

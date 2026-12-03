@@ -311,18 +311,6 @@ echo "nvim-path-head ${PATH%%:*}" >> "$CALLS"
 [ -e "$SBX_ROOT/fail-nvim" ] && exit 1
 exit 0
 NV
-# `herdr plugin list` prints the file $T/herdr-list (the linked plugins); `plugin link` can fail.
-cat > "$T/bin/herdr" <<'H'
-#!/usr/bin/env bash
-echo "herdr $*" >> "$CALLS"
-case "$1 $2" in
-  "plugin list") [ -e "$SBX_ROOT/read-stdin-herdr-list" ] && { read -r _ || exit 1; }
-                 [ -e "$SBX_ROOT/fail-herdr-list" ] && exit 1; cat "$SBX_ROOT/herdr-list" 2>/dev/null; exit 0 ;;
-  "plugin link") [ -e "$SBX_ROOT/read-stdin-herdr-link" ] && { read -r _ || exit 1; }
-                 [ -e "$SBX_ROOT/fail-herdr-link" ] && exit 1; exit 0 ;;
-esac
-exit 0
-H
 # kern.hv_vmm_present is 1 inside a VM; $HV chooses.
 printf '#!/usr/bin/env bash\necho "sysctl $*" >> "$CALLS"\necho "${HV:-0}"\n' > "$T/bin/sysctl"
 # chezmoi also logs the marker provisioning sets for its apply; fail-chezmoi-apply fails the apply.
@@ -884,43 +872,17 @@ rm -f "$T/fail-netbird"
 rc_is 0 "a failing NetBird install does not end the run"
 has "sudo netbird service install && sudo netbird service start" "and the warning names the two commands"
 
-echo "O. Neovim plugins and Herdr plugin links"
-CFG="$T/home/.config"; NVL="$T/home/.local/share/nvim/lazy/smart-splits.nvim"
-mkdir -p "$CFG/herdr/plugin-a" "$CFG/herdr/plugin-b" "$CFG/herdr/plugin-c" "$NVL"
-: > "$CFG/herdr/plugin-a/herdr-plugin.toml"; : > "$CFG/herdr/plugin-b/herdr-plugin.toml"; : > "$NVL/herdr-plugin.toml"
-printf '2 plugins installed:\n- b (B) enabled [local:%s/herdr/plugin-b]\n  config: x\n' "$CFG" > "$T/herdr-list"
+echo "O. Neovim plugins"
 reset; run 'hercules\ny\n'
 called "nvim --headless +Lazy! install +luafile $T/home/.cache/dotfiles-run/provision." "Neovim installs its plugins headless (on this provisioned machine, the script from a fresh clone)"
 called "/src/.scripts/nvim-finish-install.lua +cq 2" "then waits for Mason's tools and the parsers"
 called "nvim-path-head $T/home/.local/share/mise/shims" "with mise's shims first on PATH, so Mason's Ruby tools get mise's Ruby"
-called "herdr plugin link $CFG/herdr/plugin-a" "an unlinked plugin folder is linked"
-called "herdr plugin link $NVL" "smart-splits.nvim's bundled plugin is linked"
-not_called "herdr plugin link $CFG/herdr/plugin-b" "a folder whose [local:<dir>] is already listed is not linked again"
-not_called "herdr plugin link $CFG/herdr/plugin-c" "a folder without a manifest is not linked"
-nl=$(grep -n '^nvim ' "$CALLS" | head -1 | cut -d: -f1); hl=$(grep -n '^herdr plugin link' "$CALLS" | head -1 | cut -d: -f1)
-{ [ -n "$nl" ] && [ -n "$hl" ] && [ "$nl" -lt "$hl" ]; } && _pass "Neovim installs before the links" || _fail "Neovim installs before the links"
-ml=$(grep -n '^mise ' "$CALLS" | head -1 | cut -d: -f1)
-{ [ -n "$ml" ] && [ "$ml" -lt "$nl" ]; } && _pass "and after mise" || _fail "and after mise"
-printf '3 plugins installed:\n- a (A) enabled [local:%s/herdr/plugin-a]\n- b (B) enabled [local:%s/herdr/plugin-b]\n- s (S) enabled [local:%s]\n' "$CFG" "$CFG" "$NVL" > "$T/herdr-list"
-reset; run 'hercules\ny\n'
-not_called "herdr plugin link" "every plugin already listed: no link at all"
-printf '0 plugins installed\n' > "$T/herdr-list"; rm -rf "$NVL"
-reset; : > "$T/fail-herdr-link"; run 'hercules\ny\n'
-rm -f "$T/fail-herdr-link"
-rc_is 0 "a failing link does not end the run"
-has "herdr plugin link $CFG/herdr/plugin-a" "and the warning names the command to re-run"
-called "herdr plugin link $CFG/herdr/plugin-b" "and the next plugin is still tried"
-not_called "herdr plugin link $NVL" "a smart-splits.nvim that was never installed is not linked"
+nl=$(grep -n '^nvim ' "$CALLS" | head -1 | cut -d: -f1); ml=$(grep -n '^mise ' "$CALLS" | head -1 | cut -d: -f1)
+{ [ -n "$ml" ] && [ "$ml" -lt "$nl" ]; } && _pass "Neovim installs after mise" || _fail "Neovim installs after mise"
 reset; : > "$T/fail-nvim"; run 'hercules\ny\n'
 rm -f "$T/fail-nvim"
 rc_is 0 "a failing Neovim install does not end the run"
 has "neovim: not everything installed" "and it warns"
-called "herdr plugin link $CFG/herdr/plugin-a" "and the links still happen"
-reset; : > "$T/fail-herdr-list"; run 'hercules\ny\n'
-rm -f "$T/fail-herdr-list"
-rc_is 0 "a herdr that cannot list plugins does not end the run"
-not_called "herdr plugin link" "and links nothing it cannot check"
-rm -rf "$CFG/herdr" "$T/herdr-list" "$T/home/.local/share/nvim"
 
 echo "P. the Codex pin runs only on a machine with no daemon package"
 PKG="$T/home/.codex/packages/app-server-daemon"
@@ -1029,28 +991,24 @@ echo "T. no new step can hang the unattended run on stdin"
 # Each stub below reads a line of stdin and fails on EOF; the run is fed spare lines, so a step
 # that left stdin open would read one and succeed, and its warning would be missing.
 SPARE='hercules\ny\nx\nx\nx\nx\nx\nx\n'
-CFG="$T/home/.config"; mkdir -p "$CFG/herdr/plugin-a"; : > "$CFG/herdr/plugin-a/herdr-plugin.toml"
-printf '0 plugins installed\n' > "$T/herdr-list"
 rm -rf "$T/home/.codex"
-for t in netbird nvim herdr-link codex machine-check; do : > "$T/read-stdin-$t"; done
+for t in netbird nvim codex machine-check; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
 has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
-has "herdr plugin not linked" "herdr plugin link reads /dev/null"
 has "codex daemon not pinned — run: $T/codexbin/codex" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
-for t in netbird nvim herdr-link codex machine-check; do rm -f "$T/read-stdin-$t"; done
+for t in netbird nvim codex machine-check; do rm -f "$T/read-stdin-$t"; done
 rm -rf "$T/home/.codex"
-for t in herdr-list codex-daemon netbird; do : > "$T/read-stdin-$t"; done
+for t in codex-daemon netbird; do : > "$T/read-stdin-$t"; done
 echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"
 reset; run "$SPARE"
-rc_is 0 "and neither do the list, real-bin and start reads"
-has "herdr plugins: could not list them" "herdr plugin list reads /dev/null"
+rc_is 0 "and neither do the real-bin and start reads"
 has "codex-daemon real-bin found no codex" "codex-daemon real-bin reads /dev/null"
 has "NetBird daemon installed but not started" "the NetBird start reads /dev/null"
-for t in herdr-list codex-daemon netbird; do rm -f "$T/read-stdin-$t"; done
-rm -f "$T/lc-stopped"; lc_reset; rm -rf "$CFG/herdr" "$T/herdr-list" "$T/home/.codex"
+for t in codex-daemon netbird; do rm -f "$T/read-stdin-$t"; done
+rm -f "$T/lc-stopped"; lc_reset; rm -rf "$T/home/.codex"
 # The preflight's reads: a read that left stdin open would take a spare line and find its item.
 : > "$T/read-stdin-op"
 reset; fresh_steps; items_all; run "$SPARE"

@@ -94,7 +94,6 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/themes/tokyo-night.json
 !.claude/hooks/
 .claude/hooks/*
-!.claude/hooks/herdr-agent-state.sh
 !.claude/hooks/prompt-audit.sh
 !.claude/hooks/memory-health.sh
 !.claude/hooks/project-home.sh
@@ -137,9 +136,6 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.codex/themes/
 .codex/themes/*
 !.codex/themes/tokyo-night.tmTheme
-!.codex/herdr-agent-state.sh
-!.codex/hooks.json
-!.codex/herdr-codex-pane-map.py
 
 # Herdr desktop app: allowlist-only, like the blocks above. The tree mixes Michael's
 # authored files with app state (view.json and shared.json hold repo paths and session
@@ -151,9 +147,10 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.config/herdr-app/patches
 !.config/herdr-app/keys.json
 !.config/herdr-app/programs.json
-!.config/herdr-app/claude-settings.json
 !.config/herdr-app/settings.json
 !.config/herdr-app/AGENTS.local.md
+!.config/herdr-app/codex-pane-command
+!.config/herdr-app/usage.sh
 !.config/herdr-app/layouts/
 .config/herdr-app/layouts/*
 !.config/herdr-app/layouts/michael.json
@@ -169,6 +166,13 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.config/herdr-app/mods/popup
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json
+
+# Tombstones: re-included only so .chezmoiremove can reach them (chezmoi skips removing an
+# ignored target). The source files are gone.
+!.claude/hooks/herdr-agent-state.sh
+!.codex/herdr-agent-state.sh
+!.codex/herdr-codex-pane-map.py
+!.config/herdr-app/claude-settings.json
 
 # Neovim plugin lockfile. lazy.nvim rewrites it on every plugin update, so managing it
 # here means routine maintenance leaves the source and the target out of sync until

@@ -302,7 +302,7 @@ _code_home() {
 _code_script() {
   emulate -L zsh
   case "$1" in
-    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; "$HOME/.config/herdr-app/bin/wt-app" --no-focus "$@"' ;;
+    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; wt --no-focus "$@" || exit 1' ;;
     dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
     *) return 1 ;;
   esac
@@ -1247,104 +1247,6 @@ _wt_assert_worktree() {
   fi
 }
 
-# _wt_herdr_read <is-default> <session> — load one running session's workspace and pane
-# lists into _WT_HWS and _WT_HPANES. 0 loaded, 3 server not running, 1 unusable answer.
-_wt_herdr_read() {
-  emulate -L zsh
-  local session="$2" kind out rc
-  # Always --session, the default included: a bare call follows HERDR_SOCKET_PATH or
-  # HERDR_SESSION, which can name another session than the one being read.
-  local -a hargs=(--session "$session")
-  for kind in workspace pane; do
-    out="$(command herdr $hargs $kind list 2>&1)"; rc=$?
-    if (( rc )) || ! print -r -- "$out" | jq -e . >/dev/null 2>&1; then
-      print -ru2 -- "wt-rm: Herdr session '$session' returned an invalid $kind list — refusing."
-      return 1
-    fi
-    print -r -- "$out" | jq -e 'type == "object" and .error.code? == "server_not_running"' \
-      >/dev/null 2>&1 && return 3
-    if ! print -r -- "$out" | jq -e --arg k "${kind}s" \
-        'type == "object" and (.result[$k] | type == "array") and (has("error") | not)' \
-        >/dev/null 2>&1; then
-      print -ru2 -- "wt-rm: Herdr session '$session' returned an unexpected $kind list — refusing."
-      return 1
-    fi
-    if [[ "$kind" == workspace ]]; then typeset -g _WT_HWS="$out"; else typeset -g _WT_HPANES="$out"; fi
-  done
-  return 0
-}
-
-_wt_herdr_label() {
-  print -r -- "$_WT_HWS" | jq -r --arg w "$1" \
-    '[.result.workspaces[] | select(.workspace_id == $w) | (.label // "")][0] // ""' 2>/dev/null
-}
-
-# _wt_herdr_classify <dest> — from the loaded session, _WT_OWN is every workspace whose
-# provenance is exactly <dest>; _WT_FOREIGN describes every other pane or workspace in it.
-# Pane cwd follows `cd`, so it never makes a workspace own.
-_wt_herdr_classify() {
-  emulate -L zsh
-  local dest="$1" i
-  local -a recs
-  typeset -ga _WT_OWN _WT_FOREIGN
-  _WT_OWN=() _WT_FOREIGN=()
-  recs=( ${(0)"$(print -r -- "$_WT_HWS" | jq -j '
-    .result.workspaces[]
-    | select((.worktree.checkout_path? | type) == "string" and (.worktree.checkout_path | length) > 0)
-    | (.workspace_id | if type == "string" and length > 0 then . else error("workspace without id") end),
-      "\u0000", .worktree.checkout_path, "\u0000"')"} ) || return 1
-  (( ${#recs} % 2 == 0 )) || return 1
-  for (( i = 1; i <= ${#recs}; i += 2 )); do
-    if [[ "${recs[i+1]:A}" == "$dest" ]]; then
-      _WT_OWN+=( "${recs[i]}" )
-    elif [[ "${recs[i+1]:A}" == "$dest"/* ]]; then
-      _WT_FOREIGN+=( "workspace ${recs[i]} '$(_wt_herdr_label "${recs[i]}")' is for ${recs[i+1]}, inside the checkout" )
-    fi
-  done
-  recs=( ${(0)"$(print -r -- "$_WT_HPANES" | jq -j --arg d "$dest" '
-    .result.panes[]
-    | select((.cwd | type) == "string" and (.cwd == $d or (.cwd | startswith($d + "/"))))
-    | (.workspace_id | if type == "string" and length > 0 then . else error("pane without workspace id") end),
-      "\u0000", (.pane_id // "?" | tostring), "\u0000", .cwd, "\u0000"')"} ) || return 1
-  (( ${#recs} % 3 == 0 )) || return 1
-  for (( i = 1; i <= ${#recs}; i += 3 )); do
-    (( ${_WT_OWN[(Ie)${recs[i]}]} )) && continue
-    _WT_FOREIGN+=( "pane ${recs[i+1]} of workspace ${recs[i]} '$(_wt_herdr_label "${recs[i]}")' is at ${recs[i+2]}" )
-  done
-  return 0
-}
-
-# A stopped session's session.json can restore panes into the checkout later. Herdr's
-# versioned state is never rewritten here: detect a reference and require the session
-# to be started so the public close API can remove it. Return 0 match, 1 no match or
-# no state, 2 unreadable or unknown schema.
-_wt_stopped_herdr_has_checkout() {
-  emulate -L zsh
-  local session="$1" session_dir="$2" dest="${3:A}" n
-  # Own line: a `local` expands all its arguments before assigning any, so on the line
-  # above `$session_dir` would be the caller's.
-  local state="$session_dir/session.json"
-  [[ -e "$state" ]] || return 1
-  if [[ ! -r "$state" ]] || ! jq -e \
-      'type == "object" and .version == 3 and (.workspaces | type == "array")' \
-      "$state" >/dev/null 2>&1; then
-    print -ru2 -- "wt-rm: stopped Herdr session '$session' has unreadable or unknown persisted state — refusing."
-    return 2
-  fi
-  n="$(jq -r --arg d "$dest" '
-    [.workspaces[]
-      | select([.. | objects | (.cwd?, .checkout_path?)
-                | select(type == "string" and (. == $d or startswith($d + "/")))]
-               | length > 0)]
-    | length
-  ' "$state")" || {
-    print -ru2 -- "wt-rm: could not inspect stopped Herdr session '$session' — refusing."
-    return 2
-  }
-  (( n > 0 )) && return 0
-  return 1
-}
-
 # The Herdr desktop app's spaces for a checkout: check refuses or passes, close closes them.
 # Skipped when the app's helper is not deployed. Spec: docs/superpowers/specs/2026-11-15-wt-rm-app-spaces-design.md §3.
 _wt_app_spaces() {
@@ -1353,131 +1255,14 @@ _wt_app_spaces() {
   "$helper" "$1" "$2"
 }
 
-# Both front ends' close, in the one order wt-rm and its registration path share: check the app's
-# spaces, close the TUI workspaces (which refuse first if anything else is in them), then close
-# the app's spaces. Non-zero on any refusal; <qb> is the quoted branch for the retry hint.
+# The app's spaces' close, in the one order wt-rm and its registration path share: check, then
+# close. Non-zero on any refusal; <qb> is the quoted branch for the retry hint.
 _wt_close_front_ends() {
   local dest="$1" qb="$2"
   _wt_app_spaces check "$dest" || { print -ru2 -- "wt-rm: nothing was closed or removed."; return 1 }
-  _wt_stop_herdr_workspaces "$dest" || return 1
   _wt_app_spaces close "$dest" || {
-    print -ru2 -- "wt-rm: the Herdr app's spaces for $dest are not all closed (its Herdr workspaces are) — nothing was removed. Retry: wt-rm $qb"
+    print -ru2 -- "wt-rm: the Herdr app's spaces for $dest are not all closed — nothing was removed. Retry: wt-rm $qb"
     return 1 }
-}
-
-# Close the checkout's own Herdr workspaces, after refusing if anything else is in it.
-# Spec: docs/superpowers/specs/2026-10-01-herdr-wt-simplification-design.md §1.
-_wt_stop_herdr_workspaces() {
-  emulate -L zsh
-  setopt local_options pipe_fail
-  (( $+commands[herdr] )) || return 0
-  (( $+commands[jq] )) || {
-    print -ru2 -- "wt-rm: jq is unavailable, so Herdr workspace state cannot be verified — refusing."
-    return 1
-  }
-  local dest="${1:A}" listing rc count i name is_default running session_dir sock caller="" default_name="" state id close_out f
-  local -a tname tdefault trunning tdir hargs
-  local -A own
-  listing="$(command herdr session list --json 2>&1)"; rc=$?
-  if (( rc )) || ! print -r -- "$listing" | jq -e \
-      'type == "object" and (.sessions | type == "array") and
-       all(.sessions[]; (.name | type == "string" and length > 0) and
-                        (.default | type == "boolean") and
-                        (.running | type == "boolean") and
-                        (.session_dir | type == "string" and length > 0) and
-                        ((.socket_path // "") | type == "string"))' \
-      >/dev/null 2>&1; then
-    print -ru2 -- "wt-rm: Herdr returned an invalid session list — refusing."
-    return 1
-  fi
-  count="$(print -r -- "$listing" | jq -r '.sessions | length')" || return 1
-  for (( i = 0; i < count; i++ )); do
-    name="$(print -r -- "$listing" | jq -er --argjson i "$i" '.sessions[$i].name')" || return 1
-    is_default="$(print -r -- "$listing" | jq -r --argjson i "$i" '.sessions[$i].default | tostring')" || return 1
-    running="$(print -r -- "$listing" | jq -r --argjson i "$i" '.sessions[$i].running | tostring')" || return 1
-    session_dir="$(print -r -- "$listing" | jq -er --argjson i "$i" '.sessions[$i].session_dir')" || return 1
-    sock="$(print -r -- "$listing" | jq -r --argjson i "$i" '.sessions[$i].socket_path // ""')" || return 1
-    if [[ "$is_default" != true && "$name" != "${HERDR_SESSION:-}" ]]; then
-      print -ru2 -- "wt-rm: Herdr session '$name' exists, and wt-rm handles only the default session — refusing."
-      print -ru2 -- "    Stop and delete it (herdr session delete $(_wt_q "$name")), then retry command wt-rm."
-      return 1
-    fi
-    [[ "$is_default" == true ]] && default_name="$name"
-    [[ -n "${HERDR_SOCKET_PATH:-}" && "$sock" == "$HERDR_SOCKET_PATH" ]] && caller="$name"
-    tname+=( "$name" ); tdefault+=( "$is_default" ); trunning+=( "$running" ); tdir+=( "$session_dir" )
-  done
-  [[ -n "$caller" ]] || caller="$default_name"
-
-  # Pass 1: every refusal is decided before anything closes.
-  for (( i = 1; i <= ${#tname}; i++ )); do
-    name="${tname[i]}"
-    if [[ "${trunning[i]}" != true ]]; then
-      _wt_stopped_herdr_has_checkout "$name" "${tdir[i]}" "$dest"; state=$?
-      case "$state" in
-        0)
-          print -ru2 -- "wt-rm: stopped Herdr session '$name' still remembers $dest — refusing."
-          if [[ "${tdefault[i]}" == true ]]; then
-            print -ru2 -- "    Start it with: herdr    then retry command wt-rm."
-          else
-            print -ru2 -- "    Start it with: herdr session attach $(_wt_q "$name")    then retry command wt-rm."
-          fi
-          return 1 ;;
-        1) continue ;;
-        *) return 1 ;;
-      esac
-    fi
-    _wt_herdr_read "${tdefault[i]}" "$name"; state=$?
-    if (( state == 3 )); then
-      print -ru2 -- "wt-rm: Herdr session '$name' reported running but its API is unreachable — refusing."
-      return 1
-    fi
-    (( state == 0 )) || return 1
-    _wt_herdr_classify "$dest" || {
-      print -ru2 -- "wt-rm: could not read Herdr workspace state in session '$name' — refusing."
-      return 1
-    }
-    if (( ${#_WT_FOREIGN} )); then
-      print -ru2 -- "wt-rm: other Herdr workspaces in session '$name' are using $dest — refusing."
-      for f in $_WT_FOREIGN; do print -ru2 -- "    $f"; done
-      print -ru2 -- "    Move them out of the checkout or close them, then retry command wt-rm."
-      return 1
-    fi
-    if [[ "$name" == "$caller" && -n "${HERDR_WORKSPACE_ID:-}" ]] \
-       && (( ${_WT_OWN[(Ie)$HERDR_WORKSPACE_ID]} )); then
-      print -ru2 -- "wt-rm: this shell runs in Herdr workspace $HERDR_WORKSPACE_ID, which belongs to $dest — run wt-rm from another workspace."
-      return 1
-    fi
-    own[$name]="${(j: :)_WT_OWN}"
-  done
-
-  # Pass 2: close the own workspaces, then confirm nothing is left in the checkout.
-  for (( i = 1; i <= ${#tname}; i++ )); do
-    [[ "${trunning[i]}" == true ]] || continue
-    name="${tname[i]}"
-    hargs=(--session "$name")
-    for id in ${(s: :)own[$name]}; do
-      close_out="$(command herdr $hargs workspace close "$id" 2>&1)"; rc=$?
-      if (( rc )) \
-        || { [[ -n "$close_out" ]] && ! print -r -- "$close_out" | jq -e . >/dev/null 2>&1; } \
-        || { [[ -n "$close_out" ]] && print -r -- "$close_out" | jq -e \
-               'type == "object" and has("error")' >/dev/null 2>&1; }; then
-        print -ru2 -- "wt-rm: could not close Herdr workspace '$id' in session '$name' — refusing to remove $dest."
-        return 1
-      fi
-    done
-    _wt_herdr_read "${tdefault[i]}" "$name"; state=$?
-    if (( state == 3 )); then
-      print -ru2 -- "wt-rm: Herdr session '$name' became unreachable before workspace closure could be verified — refusing."
-      return 1
-    fi
-    (( state == 0 )) || return 1
-    _wt_herdr_classify "$dest" || return 1
-    if (( ${#_WT_OWN} || ${#_WT_FOREIGN} )); then
-      print -ru2 -- "wt-rm: Herdr session '$name' still has workspace(s) at $dest after close — refusing."
-      return 1
-    fi
-  done
-  return 0
 }
 
 # _wt_patch_ids <main> <rev-list-arg>... — one `<patch-id> <commit>` line per non-merge
@@ -1803,9 +1588,9 @@ _wt_rm_registration() {
 #   1. check 1 (_wt_clean), hook validation and the lock classification, then the mise trust
 #      carry (_wt_mise_trust, unless the repository has no hook): all before anything is
 #      disrupted, the carry last because it is the one that writes
-#   2. check the Herdr app's spaces for the checkout, close the TUI's workspaces, then close the
-#      app's (spec 2026-11-15 §3): a live process holding the directory open is how a husk
-#      is left behind, so this must come first
+#   2. check the Herdr app's spaces for the checkout, then close them (spec 2026-11-15 §3): a
+#      live process holding the directory open is how a husk is left behind, so this must come
+#      first
 #   3. check 2, because shutdown can flush files (a live app writing on exit)
 #   4. the mise trust re-check (_wt_mise_show, read-only, unless the repository has no hook),
 #      because shutdown can also rewrite a git-ignored mise config check 2 cannot see;
@@ -1817,7 +1602,7 @@ _wt_rm_registration() {
 #   7. check 4 (`wt-teardown scan`), last before Git deletes files: it reads the OS,
 #      which Git and Herdr cannot see. After teardown because stopping project
 #      services is what teardown is for. It re-scans every 0.5 s for up to 5 s, since
-#      some processes exit only after their workspace closes. A heuristic, not a proof.
+#      some processes exit only after their space closes. A heuristic, not a proof.
 #   8. archive the checkout's review threads (`xreview-rpc archive-checkout`), after Git has
 #      removed it and the branch step and the recreated-files warning have run. Cosmetic: a
 #      failed or unconfirmed archive prints the retry command and never changes wt-rm's order,
@@ -1879,7 +1664,7 @@ wt-rm() {
       *) return 1 ;;
     esac
 
-    # Mise trust, last of the checks that write nothing and before the first Herdr call: the
+    # Mise trust, last of the checks that write nothing and before the first app-space call: the
     # teardown hook runs mise in $dest, and a config nobody has looked at must not load
     # there. Carries what an already-trusted checkout vouches for; refuses the rest.
     if (( hook_rc != 2 )) && ! _wt_mise_trust "$main" "$dest"; then
@@ -1887,24 +1672,24 @@ wt-rm() {
       return 1
     fi
 
-    # Check the app's spaces, then close both front ends (spec 2026-11-15 §3).
+    # Check the app's spaces, then close them (spec 2026-11-15 §3).
     _wt_close_front_ends "$dest" "$qb" || return 1
 
-    # Check 2 — closing the workspaces can flush files into the checkout.
+    # Check 2 — closing the app's spaces can flush files into the checkout.
     _wt_clean "$dest"
     case $? in
       0) ;;
-      1) print -ru2 -- "wt-rm: closing Herdr workspaces and app spaces left changes in $dest — inspect it, then retry."; return 1 ;;
-      *) print -ru2 -- "wt-rm: cannot determine whether $dest is clean after closing Herdr workspaces and app spaces — refusing."; return 1 ;;
+      1) print -ru2 -- "wt-rm: closing app spaces left changes in $dest — inspect it, then retry."; return 1 ;;
+      *) print -ru2 -- "wt-rm: cannot determine whether $dest is clean after closing app spaces — refusing."; return 1 ;;
     esac
 
-    # Mise trust again, read-only: closing the workspaces can rewrite a git-ignored mise config
+    # Mise trust again, read-only: closing the app's spaces can rewrite a git-ignored mise config
     # that check 2 does not see, and the hook must not run against one nobody has trusted.
     if (( hook_rc != 2 )); then
       local mise_line mise_shown
       local -a mise_untrusted
       if ! mise_shown="$(_wt_mise_show "$dest")"; then
-        print -ru2 -- "wt-rm: cannot read mise's trust status for $(_wt_tilde "$dest") — teardown not run, Herdr workspaces and app spaces closed."
+        print -ru2 -- "wt-rm: cannot read mise's trust status for $(_wt_tilde "$dest") — teardown not run, app spaces closed."
         print -ru2 -- "    Review the mise config, then retry: wt-rm $qb"
         return 1
       fi
@@ -1912,14 +1697,14 @@ wt-rm() {
         [[ "$mise_line" == untrusted$'\t'* ]] && mise_untrusted+=( "${mise_line#untrusted$'\t'}" )
       done
       if (( $#mise_untrusted )); then
-        print -ru2 -- "wt-rm: $(_wt_tilde "$dest") has untrusted mise config (${(j:, :)mise_untrusted}) — teardown not run, Herdr workspaces and app spaces closed."
+        print -ru2 -- "wt-rm: $(_wt_tilde "$dest") has untrusted mise config (${(j:, :)mise_untrusted}) — teardown not run, app spaces closed."
         print -ru2 -- "    Review the mise config, then retry: wt-rm $qb"
         return 1
       fi
     fi
 
     if ! _wt_hook_run "$main" "$dest" "$branch" "$slug" teardown; then
-      print -ru2 -- "wt-rm: .worktreehook teardown failed — $dest kept, Herdr workspaces and app spaces closed."
+      print -ru2 -- "wt-rm: .worktreehook teardown failed — $dest kept, app spaces closed."
       print -ru2 -- "    Fix it and retry: wt-rm $qb    (teardown is idempotent)"
       print -ru2 -- "    Or resume work with: wt-prepare $qb && wt $qb"
       return 1
@@ -1994,7 +1779,7 @@ wt-rm() {
         print -ru2 -- "    $line"
         [[ "${line%% *}" == <1-> ]] && busy_pids+=( "${line%% *}" )
       done
-      print -ru2 -- "    Herdr's workspaces and app spaces for this checkout are closed already; these are still in it."
+      print -ru2 -- "    Herdr's app spaces for this checkout are closed already; these are still in it."
       print -ru2 -- "    wt-rm does not stop them. Stop them yourself — from .worktreehook teardown if the project starts them — then retry:"
       (( ${#busy_pids} )) && print -ru2 -- "        kill ${(j: :)busy_pids}"
       print -ru2 -- "        wt-rm $qb"
@@ -2037,23 +1822,23 @@ wt-rm() {
         fi
       fi
       if (( reg == 2 )); then
-        print -ru2 -- "wt-rm: removing $dest failed, and Git's state cannot be read to tell what remains. Herdr workspaces and app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed, and Git's state cannot be read to tell what remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Check $dest and \`git worktree list\` yourself before retrying."
       elif (( reg == 0 && working )); then
-        print -ru2 -- "wt-rm: removing $dest failed — worktree kept, Herdr workspaces and app spaces closed. Resources may already be reclaimed."
+        print -ru2 -- "wt-rm: removing $dest failed — worktree kept, app spaces closed. Resources may already be reclaimed."
         print -ru2 -- "    Fix the obstruction and retry: wt-rm $qb    (teardown is idempotent)"
         print -ru2 -- "    Or resume work with: wt-prepare $qb && wt $qb"
       elif (( reg == 0 && left )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is partly deleted and no longer a working checkout, but Git's registration of it remains. Herdr workspaces and app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is partly deleted and no longer a working checkout, but Git's registration of it remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Fix the obstruction Git reported above, delete what is left in $dest yourself, then finish with: wt-rm $qb"
       elif (( reg == 0 )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is deleted, but Git's registration of it remains. Herdr workspaces and app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is deleted, but Git's registration of it remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Fix the obstruction Git reported above, then finish with: wt-rm $qb"
       elif (( left )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, but the directory remains and is no longer a worktree. Herdr workspaces and app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, but the directory remains and is no longer a worktree. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Inspect what is left in $dest and delete it yourself, then delete the branch if its work is merged: git branch -d $qb"
       else
-        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, and nothing is left at $dest. Herdr workspaces and app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, and nothing is left at $dest. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Delete the branch if its work is merged: git branch -d $qb"
       fi
       return 1

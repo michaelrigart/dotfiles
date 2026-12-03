@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Tests for bin/checkout-spaces, bin/retire, wt-app and open-space (--no-focus), and for what
+# Tests for bin/checkout-spaces, bin/retire, wt-app --prompt and open-space (--no-focus), and for what
 # `chezmoi add` leaves alone in the app's folder, on dot_config/herdr-app as chezmoi renders it. Run:
 # ./tests/herdr-app.test.sh
 #
-# herdr-app, hc, fzf, claude, wt-rm, ps and lsof are stubs (tests/fixtures/herdr-app/stubs) first on PATH and
+# herdr-app, hc, fzf, wt-rm, ps and lsof are stubs (tests/fixtures/herdr-app/stubs) first on PATH and
 # linked into the scratch HOME's .local/bin, the first folder of the PATH open-space and
 # close-own-tab pin; every call lands in one log, so the order of calls is what is asserted. The repositories are real, in a
 # scratch folder, and so is dot_config/zsh/functions (linked into a scratch HOME): retire's own
@@ -17,8 +17,8 @@ SRC=${0:A:h:h}
 # The installed Herdr app's own mods, which the patch-mod checks read; taken before any
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
-for f in dot_config/herdr-app/bin/executable_{checkout-spaces,claude-app,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
-         dot_config/herdr-app/{claude-settings,programs}.json.tmpl dot_config/zsh/functions; do
+for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
+         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
 source $here/fixtures/herdr-app/render.zsh
@@ -52,16 +52,16 @@ newworld() {
   PATH=$PATH_BASE  # a case that shadowed programs on PATH must not reach the next world's setup
   world=$root/$1; mkdir -p $world/home/.config $world/app $world/state $world/repos/fresh
   ln -s $SRC/dot_config/zsh $world/home/.config/zsh
-  # The TUI's pane command, as open-space and xreview read it.
-  mkdir -p $world/home/.config/herdr
-  print -r -- 'codex --sandbox read-only --ask-for-approval never' > $world/home/.config/herdr/codex-pane-command
+  # The Codex pane command, as open-space and xreview read it: the shipped file, as rendered.
+  mkdir -p $world/home/.config/herdr-app
+  cp ${bin:h}/codex-pane-command $world/home/.config/herdr-app/codex-pane-command
   export HOME=$world/home HERDR_APP_HOME=$world/app STUB_DIR=$world/state LOG=$world/state/log
   export STUB_LOG=$LOG STUB_LS=$world/state/ls.json
   export RETIRE_WT_RM=$here/fixtures/herdr-app/stubs/wt-rm STUB_CHECKOUT_SPACES=$bin/checkout-spaces HC_TERMINAL_ID=t9 DEV_OPEN_SPACE=$bin/open-space HC_SCOPE=space
   # open-space and close-own-tab pin their PATH, whose first folder is $HOME/.local/bin: the
   # trusted stubs are there, whatever the caller's PATH holds.
   mkdir -p $world/home/.local/bin
-  local s; for s in herdr-app hc fzf claude wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
+  local s; for s in herdr-app hc fzf wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
   unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE CODEX_HOME XDG_CONFIG_HOME
   : > $LOG; : > $STUB_DIR/closed
   main=$world/repos/proj; wt=$world/repos/proj-feat
@@ -414,15 +414,13 @@ print | "$bin/retire" $wt >$world/out 2>&1
 check "a wt-rm that closed nothing offers no reopen" not_did 'space.new'
 grep -q 'Enter reopens' $world/out; check "...and does not ask" test $? -ne 0
 
-# --- wt-app and open-space --no-focus ------------------------------------------------------
+# --- open-space --no-focus -----------------------------------------------------------------
 # sp-main is active, so it is what focus must come back to.
 newworld focus
-mkdir -p $world/hooks
-( cd $main && "$bin/wt-app" --no-focus newbranch ) >$world/out 2>&1; rc=$?
-check "wt-app --no-focus succeeds" test $rc -eq 0
-check "wt-app --no-focus makes the space for the new checkout" did 'space.new.*"folder":"'$world'/repos/proj-newbranch"'
-check "wt-app --no-focus made the checkout through wt" test -e $world/repos/proj-newbranch/.git
-check "wt-app --no-focus gives focus back to the active space" did 'space.select {"id":"sp-main"}'
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
+check "open-space --no-focus succeeds" test $rc -eq 0
+check "open-space --no-focus makes the space for the new folder" did 'space.new.*"folder":"'$world'/repos/fresh"'
+check "open-space --no-focus gives focus back to the active space" did 'space.select {"id":"sp-main"}'
 check "the focus comes back after the space is made" before 'space.new' 'space.select {"id":"sp-main"}'
 check "the focus is the last thing that moves" test "$(grep '^herdr-app do' $LOG | tail -1)" = 'herdr-app do space.select {"id":"sp-main"}'
 
@@ -459,12 +457,21 @@ check "...says to press Enter" grep -q 'Press Enter to close.' $world/out
 check "...and was still waiting for it when released" test -e $world/held
 check "...and keeps its tab" not_did 'tab.close'
 
-# --prompt is wt-prompt, which has no --no-focus.
-newworld prompt-nofocus
-( cd $main && "$bin/wt-app" --prompt --no-focus </dev/null ) >$world/out 2>&1; rc=$?
-check "wt-app --prompt --no-focus is refused" test $rc -ne 0
-check "...with the usage line" grep -q '^usage: wt-app' $world/out
-check "...and makes no space" not_did 'space.new'
+# Only --prompt is left: any other argument list (none, a branch, --no-focus, --prompt with more)
+# is a form retired with the TUI. It prints the usage and exits 1 before sourcing anything, so no
+# checkout and no space is made.
+newworld wt-app-retired
+mkdir -p $world/marker/.config/zsh
+print -r -- ": > $world/sourced" > $world/marker/.config/zsh/functions
+wt_app_refusal() { ( cd $main && HOME=$world/marker "$bin/wt-app" "$@" </dev/null ) >$world/out 2>$world/err; rc=$? }
+for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt"; do
+  rm -f $world/sourced
+  wt_app_refusal ${=args}
+  check "wt-app $args is refused with exit 1" test $rc -eq 1
+  check "...with the usage on stderr" grep -q -- 'wt-app --prompt' $world/err
+  check "...and nothing on stdout" test ! -s $world/out
+  check "...sourcing nothing" test ! -e $world/sourced
+done
 
 # --- edit-scrollback ------------------------------------------------------------------------
 # The terminal's text goes to Neovim in a temp file, cursor on the last line, and the file goes
@@ -492,9 +499,9 @@ check "edit-scrollback reports a failing nvim" test $rc -eq 1 -a "$(grep -c 'nvi
 check "...and holds the popup open until it is read" test -e $world/held
 
 newworld nofocus-off
-( cd $main && "$bin/wt-app" other ) >$world/out 2>&1; rc=$?
-check "wt-app without the flag succeeds" test $rc -eq 0
-check "wt-app without the flag leaves focus to the new space" not_did 'space.select'
+"$bin/open-space" $world/repos/fresh >/dev/null 2>&1; rc=$?
+check "open-space without the flag succeeds" test $rc -eq 0
+check "open-space without the flag leaves focus to the new space" not_did 'space.select'
 
 newworld existing
 "$bin/open-space" --no-focus $wt >/dev/null 2>&1; rc=$?
@@ -538,7 +545,7 @@ fi
 # Codex runs the TUI's pane command, read from the file the way xreview reads it: the first line
 # that is neither a comment nor empty. Nothing of it is kept in open-space.
 newworld panecmd
-cat > $HOME/.config/herdr/codex-pane-command <<'EOF'
+cat > $HOME/.config/herdr-app/codex-pane-command <<'EOF'
 # a comment
 
   # an indented comment
@@ -549,28 +556,31 @@ EOF
 check "the pane command is read from the file" test $rc -eq 0
 check "the Codex split runs the file's first command line" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --sandbox workspace-write --model x'
 check "no Codex split carries --no-daemon" not_did 'no-daemon'
-newworld panecmd-xdg; mkdir -p $world/xdg/herdr; print -r -- 'codex --from-xdg' > $world/xdg/herdr/codex-pane-command
+newworld panecmd-shipped
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
+check "the shipped pane command launches Codex read-only, never asking" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --sandbox read-only --ask-for-approval never'
+newworld panecmd-xdg; mkdir -p $world/xdg/herdr-app; print -r -- 'codex --from-xdg' > $world/xdg/herdr-app/codex-pane-command
 XDG_CONFIG_HOME=$world/xdg "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the file is looked for under XDG_CONFIG_HOME, as xreview does" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --from-xdg'
 
 # A file that is missing, empty or only comments is no command: refused before the app is asked
 # anything, so nothing is half-built.
-newworld panecmd-missing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-missing; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >$world/out 2>&1; rc=$?
 check "a missing pane command file is refused" test $rc -ne 0
-check "...naming the file" grep -q "$HOME/.config/herdr/codex-pane-command" $world/out
+check "...naming the file" grep -q "$HOME/.config/herdr-app/codex-pane-command" $world/out
 check "...nothing half-built: no tab made either" not_did 'tab.new'
 check "...and makes no space" not_did 'space.new'
-newworld panecmd-empty; : > $HOME/.config/herdr/codex-pane-command
+newworld panecmd-empty; : > $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "an empty pane command file is refused" test $rc -ne 0
 check "...and makes no space" not_did 'space.new'
-newworld panecmd-comments; printf '# only\n\n# comments\n' > $HOME/.config/herdr/codex-pane-command
+newworld panecmd-comments; printf '# only\n\n# comments\n' > $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "a pane command file of comments is refused" test $rc -ne 0
 check "...and makes no space" not_did 'space.new'
 # Focusing a space that exists needs no pane command: only making one does.
-newworld panecmd-existing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-existing; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" $wt >/dev/null 2>&1; rc=$?
 check "an existing space is focused without the pane command file" test $rc -eq 0
 check "...it is selected" did 'space.select {"id":"sp-wt"}'
@@ -580,13 +590,13 @@ newworld panecmd-pick; git init -q $world/repos/fresh
 ( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick with the pane command file there makes the space" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
 check "--pick closes its own tab when it has made the space" did 'tab.close {"id":"tb-r","confirmed":true}'
-newworld panecmd-pick-missing; git init -q $world/repos/fresh; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-pick-missing; git init -q $world/repos/fresh; rm $HOME/.config/herdr-app/codex-pane-command
 ( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick without the pane command file is refused" test $rc -ne 0
-check "...naming the file" grep -q "$HOME/.config/herdr/codex-pane-command" $world/out
+check "...naming the file" grep -q "$HOME/.config/herdr-app/codex-pane-command" $world/out
 check "...makes no space" not_did 'space.new'
 check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
-newworld panecmd-pick-existing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-pick-existing; rm $HOME/.config/herdr-app/codex-pane-command
 ( cd $main && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick of an existing space needs no pane command file" test $rc -eq 0
 check "...and closes its own tab" did 'tab.close {"id":"tb-r","confirmed":true}'
@@ -679,29 +689,20 @@ homeworld home-notpick $cfg_other
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
 
 # --codex-cmd names the command itself, so the file is not needed then.
-newworld panecmd-given; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus --codex-cmd 'codex resume x' $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "--codex-cmd does not need the pane command file" test $rc -eq 0
 check "...and runs that command" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex resume x'
 
-# Claude starts as plain claude. claude-app stays only for sessions recorded with its path, and
-# passes everything on untouched. claude is a stub on PATH.
+# Claude starts as plain claude.
 newworld claude-app
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the Claude tab starts plain claude" did 'space.new.*"argv":\["claude"\]'
-check "...and no tab starts claude-app" not_did '"argv":\["[^"]*claude-app'
-: > $LOG; "$bin/claude-app" --x y >/dev/null 2>&1; rc=$?
-check "claude-app runs claude" test $rc -eq 0
-check "claude-app passes its arguments and adds none" test "$(<$STUB_DIR/claude-argv)" = $'--x\ny'
-: > $LOG; "$bin/claude-app" >/dev/null 2>&1
-check "claude-app without arguments starts bare claude" test -z "$(<$STUB_DIR/claude-argv)" -a "$(grep -c '^claude-args' $LOG)" -eq 1
-# The settings file stays as it was, for the sessions that recorded it; programs.json no longer
-# overrides how the app's own menus start Claude.
-check "the settings still exclude xreview-app and wt-app by their full paths, with arguments" \
-  jq -e --arg c "${bin:h}/bin/xreview-app *" --arg w "${bin:h}/bin/wt-app *" '. == {sandbox: {excludedCommands: [$c, $w]}}' ${bin:h}/claude-settings.json >/dev/null
+# programs.json no longer overrides how the app's own menus start Claude.
 check "programs.json has no claude override" \
   jq -e '.programs | has("claude") | not' ${bin:h}/programs.json >/dev/null
 check "AGENTS.local.md, the notes the app has agents read, reaches the app's folder" test -s ${bin:h}/AGENTS.local.md
+check "usage.sh reaches the app's folder, executable" test -x ${bin:h}/usage.sh
 # The app names a key by the character the layout types: on ABC-AZERTY the digit row types
 # & é " ' ( § è ! ç à, and only Shift makes it a digit. Each digit-row binding has both spellings.
 azerty=$'&é"\'(§è!ç'

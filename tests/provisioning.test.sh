@@ -5,8 +5,8 @@
 # per rule, so each check is shown able to fail. The structural rules are the ones machine-check.sh
 # enforces: the fixtures that break them must also make machine-check.sh exit 2, and the real list
 # (every verify swapped for `true`) must pass it. No verify command of the real list ever runs here.
-# Sections 2 to 5 check the repository's coverage: new specs name their provisioning, every setup
-# script, LaunchAgent and Herdr plugin is reached by it; each against the real tree and a throwaway one.
+# Sections 2 to 4 check the repository's coverage: new specs name their provisioning, every setup
+# script and LaunchAgent is reached by it; each against the real tree and a throwaway one.
 # Run: ./tests/provisioning.test.sh
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -230,6 +230,8 @@ done
 # ---- Sections 2 to 5: provisioning coverage. Each check is a function of a source root, run against
 # the real repository and against a throwaway tree with one negative fixture.
 IDS=$(grep -v '^#' "$LISTFILE" | cut -f1 | grep -v '^[[:space:]]*$')
+# <spec file name>:<id> pairs: a retired row a spec's **Provisioning:** line may still name, one per line
+RETIRED_IDS=2026-11-22-complete-provisioning-design.md:herdr-plugins
 
 echo "== 2: new specs declare their provisioning"
 # check_specs <root>: one "<spec>: problem" per finding; status 1 when there is one. A spec dated
@@ -255,7 +257,8 @@ check_specs(){
           echo "$name: **Provisioning:** is none — <reason> or backticked ids"; bad=1; continue
         fi
         for id in $ids; do
-          case $'\n'"$IDS"$'\n' in *$'\n'"$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
+          case $'\n'"$IDS"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
+          case $'\n'"$RETIRED_IDS"$'\n' in *$'\n'"$name:$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
         done ;;
     esac
   done
@@ -284,6 +287,9 @@ spec_case "a heading of the activation kind needs it too" 2026-12-01-x-design.md
 for h in "After the merge" "After Michael's apply" "After merging" "Post-merge steps"; do
   spec_case "a heading '$h' needs it too" 2026-12-01-x-design.md "$(printf '# T\n\n## %s\nx' "$h")" 1 "no **Provisioning:** line"
 done
+spec_case "a retired id passes" 2026-11-22-complete-provisioning-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 0 ""
+spec_case "a retired id in another spec fails" 2026-11-22-x-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 1 "herdr-plugins is not in the checklist"
+spec_case "the exception's own key is not an id" 2026-11-22-x-design.md $'# T\n**Provisioning:** `2026-11-22-complete-provisioning-design.md:herdr-plugins`\n\n## Rollout\nx' 1 "2026-11-22-complete-provisioning-design.md:herdr-plugins is not in the checklist"
 spec_case "a known id passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`\n\n## Rollout\nx' "$FIRST_ID")" 0 ""
 spec_case "a line that continues on the next line passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`,\n`%s`\n\n## Rollout\nx' "$FIRST_ID" "$FIRST_ID")" 0 ""
 spec_case "none with a reason passes" 2026-11-22-x-design.md $'# T\n**Provisioning:** none — no machine setup\n\n## Rollout\nx' 0 ""
@@ -390,41 +396,7 @@ rc_is 1 "a plist with no label fails"
 rm -rf "$T/la"; mkdir -p "$T/la/Library/LaunchAgents"; OUT=$(check_labels "$T/la"); RC=$?
 rc_is 1 "an empty directory fails (not a vacuous pass)"
 
-echo "== 5: every Herdr plugin is linked by provisioning"
-# check_plugins <root>: provision.sh links the folders its non-comment `herdr/plugin-*` glob reaches;
-# each dot_config/herdr/*/herdr-plugin.toml must sit in a folder that matches that glob.
-check_plugins(){
-  local root=$1 bad=0 f dir name n=0
-  grep -v '^[[:space:]]*#' "$root/.scripts/provision.sh" | grep -Fq 'herdr/plugin-*' \
-    || { echo "provision.sh has no herdr/plugin-* glob"; bad=1; }
-  for f in "$root"/dot_config/herdr/*/herdr-plugin.toml; do
-    [ -f "$f" ] || continue
-    n=$((n + 1)); dir=$(dirname "$f"); name=$(basename "$dir")
-    case "$name" in plugin-*) ;; *) echo "$name is not reached by provision.sh's plugin-* glob"; bad=1 ;; esac
-  done
-  [ "$n" -gt 0 ] || { echo "no Herdr plugin found"; bad=1; }
-  return "$bad"
-}
-OUT=$(check_plugins "$SRC"); RC=$?
-rc_is 0 "every real plugin sits in a folder provision.sh links"
-[ -z "$OUT" ] && _pass "the check reports nothing for them" || _fail "the check reports nothing for them (got: $OUT)"
-plug_fx(){ # plug_fx <folder>: a tree with provision.sh and one plugin
-  rm -rf "$T/pl"; mkdir -p "$T/pl/.scripts" "$T/pl/dot_config/herdr/$1"
-  cp "$SRC/.scripts/provision.sh" "$T/pl/.scripts/provision.sh"; : > "$T/pl/dot_config/herdr/$1/herdr-plugin.toml"
-}
-plug_fx plugin-x; OUT=$(check_plugins "$T/pl"); RC=$?
-rc_is 0 "a plugin-* folder passes"
-plug_fx other-x; OUT=$(check_plugins "$T/pl"); RC=$?
-rc_is 1 "a plugin in a folder the glob does not reach fails"
-says "other-x is not reached" "a folder outside the glob: the check names it"
-plug_fx plugin-x; sed -i.bak 's#herdr/plugin-\*#herdr/gone-*#g' "$T/pl/.scripts/provision.sh"; OUT=$(check_plugins "$T/pl"); RC=$?
-rc_is 1 "a provision.sh without the glob fails"
-says "no herdr/plugin-* glob" "no glob: the check names it"
-rm -rf "$T/pl"; mkdir -p "$T/pl/.scripts" "$T/pl/dot_config/herdr"; cp "$SRC/.scripts/provision.sh" "$T/pl/.scripts/provision.sh"
-OUT=$(check_plugins "$T/pl"); RC=$?
-rc_is 1 "no plugin at all fails (not a vacuous pass)"
-
-echo "== 6: plugins.conf declares the marketplace of its official plugins"
+echo "== 5: plugins.conf declares the marketplace of its official plugins"
 # A fresh Claude Code lists no marketplace, not even claude-plugins-official, until one is added, so
 # a plugin from it installs at provisioning only when plugins.conf declares that marketplace.
 # check_official <plugins.conf>: one problem line and status 1 when it declares such a plugin without it.

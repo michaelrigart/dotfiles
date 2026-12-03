@@ -11,7 +11,7 @@ export PYTHONDONTWRITEBYTECODE=1
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 RPCF="$SRC/dot_local/bin/executable_xreview-rpc"
 SCHEMA="$SRC/dot_config/xreview/findings.schema.json"
-PCMD="$SRC/dot_config/herdr/codex-pane-command"
+PCMD="$SRC/dot_config/herdr-app/codex-pane-command"
 for f in "$RPCF" "$SCHEMA" "$PCMD"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
@@ -119,14 +119,6 @@ case "$verdict" in
   approve|changes) _pass "with a schema-valid verdict ($verdict)" ;;
   *) _fail "with a schema-valid verdict" "$verdict" ;;
 esac
-
-echo "the pane-map hook tells herdr the pane's thread after its first turn"
-s=""
-for _ in $(seq 15); do
-  s="$(herdr pane get "$pane" | jq -r '.result.pane.agent_session.value // empty')"
-  [ "$s" = "$thread" ] && break; sleep 1
-done
-is "herdr knows the scratch pane's thread" "$s" "$thread"
 
 echo "F22: codex resume on a thread with a turn already running replays it, then streams live"
 # The exact scenario xreview dispatch now relies on (spec 7.3 steps 3-5): quit the pane's

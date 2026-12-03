@@ -44,3 +44,26 @@
 # The hercules CI runner's Lima VM config, dropped 2026-11-21 for a runner on Viu More's k1
 # cluster before any VM was created.
 .config/ci-runner
+
+# The Herdr TUI, retired 2026-12-03: the app is the only front end. Each path by name, never
+# .config/herdr itself, which holds TUI state that is not chezmoi's to delete. The two plugin
+# folders go with their contents. codex-pane-command and usage.sh now live in
+# .config/herdr-app, so only their old copies are removed here.
+# ~/.codex/hooks.json is not listed: an entry here stays for good, and a hooks file made later is
+# not chezmoi's to delete. Its two Herdr registrations go by hand, once (the retirement spec, After merge).
+.config/herdr/config.toml
+.config/herdr/layout.sh
+.config/herdr/tab-goto.sh
+.config/herdr/phase.sh
+.config/herdr/clear-pane.sh
+.config/herdr/usage.sh
+.config/herdr/codex-pane-command
+.config/herdr/plugin-phase
+.config/herdr/plugin-agent-rows
+Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist
+.claude/hooks/herdr-agent-state.sh
+.codex/herdr-agent-state.sh
+.codex/herdr-codex-pane-map.py
+.config/herdr-app/bin/xreview-app
+.config/herdr-app/bin/claude-app
+.config/herdr-app/claude-settings.json

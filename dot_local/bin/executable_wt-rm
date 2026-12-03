@@ -12,8 +12,8 @@ emulate -L zsh
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-# zshenv is not optional: without it a bare zsh has no XDG variables and no herdr on
-# PATH, which wt-rm needs. Re-sourcing it is harmless in a process that exits
+# zshenv is not optional: without it a bare zsh has no XDG variables and no ~/.local/bin or
+# Homebrew on PATH, which wt-rm needs. Re-sourcing it is harmless in a process that exits
 # immediately. No `set -u`: zshenv tests unset variables by design.
 for f in zshenv functions; do
   [[ -r "$conf/zsh/$f" ]] || {

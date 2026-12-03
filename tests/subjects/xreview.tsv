@@ -1,6 +1,6 @@
 dot_claude/xreview-ledger.py	py	-
 dot_claude/xreview-packet.py	py	-
-dot_config/herdr/codex-pane-command	data	-
+dot_config/herdr-app/codex-pane-command	data	-
 dot_config/xreview/findings.framed.schema.json	data	-
 dot_config/xreview/findings.schema.json	data	-
 dot_config/xreview/packets.conf	data	-
