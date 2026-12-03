@@ -70,7 +70,9 @@ items 1, 2, 3, 4, 5, 6 and 8 as tagged `(a)`).
   (`SCRIPT`), `tests/live-codex-daemon.test.sh` (`PCMD` only), `tests/herdr-app.test.sh`
   (pane-command fixtures), `tests/fixtures/herdr-app/usage.test.js`; subject maps
   `xreview.tsv`, `live-codex-daemon.tsv`, `herdr-usage.tsv`, and any other map that names
-  either file (`dev.tsv`: the row follows only if `dev.test.sh` still loads the file after
+  either file; `herdr-app.tsv` and `herdr-app-xreview.tsv` each gain a row for both new paths,
+  because `tests/fixtures/herdr-app/render.zsh` copies the whole `dot_config/herdr-app` tree (
+`dev.tsv`: the row follows only if `dev.test.sh` still loads the file after
   task 2, otherwise it is already gone)
 
 - [ ] Step 1: `git mv` both; edit every caller and test to `~/.config/herdr-app/…`
@@ -219,7 +221,8 @@ Safety boundary: deletion tooling. Gets a per-task review.
       command and its cases.
 - [ ] Step 4: `rg -n '_wt_herdr_(read|label|classify)|_wt_stopped_herdr|_wt_stop_herdr|command herdr|herdr workspace' dot_config/zsh/functions`
       prints only what `dev()` still holds (report the lines).
-- [ ] Step 5: `./tests/run.sh wt-functions wt-teardown dev` passes (exact names lift the heavy gate).
+- [ ] Step 5: `./tests/run.sh wt-functions wt-teardown` passes (not `dev`: task 2 rewrites it in
+      the same batch, and the controller runs it at the batch end) (exact names lift the heavy gate).
       Report each removed case as TUI-only, moved or re-pointed.
 
 ### Task 6: Provisioning no longer installs the TUI
@@ -289,9 +292,16 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
 - As the user-path run: `command chezmoi --source <checkout> cat <target>` for the moved files,
   `~/.claude/settings.json` (through the `jq` filter) and `~/.codex/config.toml`; task 7's
   fixture check stands for the whole-source dry run, which needs 1Password and is Michael's
-  (`Check by hand` in the PR: `chezmoi apply --dry-run --verbose` before the apply).
+  (`Check by hand` in the PR, before the apply, the paths and operations only, since a verbose
+  diff of `~/.claude/settings.json` can show the forge tokens:
+  `chezmoi apply --dry-run --verbose 2>&1 | rg '^(diff --git|deleted file mode)'`).
 - `change-facts origin/main...chore/retire-herdr-tui`; the ceiling does not stop a (signed
   exception), half again over 3,170 does.
 - Final review on `sp-architect`, Codex pre-merge review, `merge-state` with `--boundary` for
   `excludedCommands`, the hook registrations and `.chezmoiremove`, then the PR with the
   after-merge commands for fenrir and hercules.
+- The PR's `Check by hand` also carries, for hercules before its apply, the read-only command
+  that shows `~/.codex/hooks.json` holds only the two retired registrations
+  (`jq -r '.. | .command? // empty' ~/.codex/hooks.json` prints two lines, both naming
+  `herdr-agent-state.sh` or `herdr-codex-pane-map.py`), and says not to apply there if it
+  prints anything else; and that remote `wt` between the two machines needs both applied.
