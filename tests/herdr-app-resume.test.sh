@@ -37,7 +37,9 @@ f="$HOME/.codex/sessions/2026/11/15/rollout-2026-11-15T00-00-00-$x.jsonl"; : > "
 exec 3<"$f"
 check "a Codex session whose rollout is held open is running" test "$(rc codex $x)" = 0
 exec 3<&-
-check "...and is not once it is closed" test "$(rc codex $x)" = 1
+mkdir -p "$HOME/.config/herdr"
+printf '{"workspaces":[{"tabs":[{"panes":[{"agent_session":{"agent":"codex","kind":"id","source":"herdr:codex","value":"%s"}}]}]}]}' "$x" > "$HOME/.config/herdr/session.json"
+check "...and is not once it is closed, whatever a leftover TUI session file says" test "$(rc codex $x)" = 1
 
 # --- decide.js ------------------------------------------------------------------------------
 mkdir -p "$root/decide"
