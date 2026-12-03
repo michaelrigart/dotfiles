@@ -1,4 +1,4 @@
-# Sourced by tests/herdr-app.test.sh and tests/herdr-app-xreview.test.sh; $SRC is the repository.
+# Sourced by tests/herdr-app.test.sh; $SRC is the repository.
 #
 # herdr_app_source <root>: a scratch chezmoi source at <root>/src holding what the Herdr app
 #   tree is deployed from: .chezmoiignore (the allowlist) and dot_config/herdr-app.

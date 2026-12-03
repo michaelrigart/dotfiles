@@ -6,7 +6,7 @@ works; where a change goes is decided here and in the repository's own `AGENTS.m
 the rest (previews, tests, the allowlist).
 
 - **Never edit a managed file here,** this one included. They come from `dot_config/herdr-app/`
-  in the repository (`keys.json`, `programs.json` and `claude-settings.json` from `.tmpl`
+  in the repository (`keys.json` and `programs.json` from `.tmpl`
   templates), so a lasting note goes in `dot_config/herdr-app/AGENTS.local.md`. Change the source in a `wt` checkout of the repository, never in the main checkout; it
   deploys once Michael merges it and runs `chezmoi apply`, which overwrites an edit made here.
 - **A new file or mod** goes in the source too, with its own `!` re-include in the

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Tests for bin/checkout-spaces, bin/retire, wt-app and open-space (--no-focus), and for what
+# Tests for bin/checkout-spaces, bin/retire, wt-app --prompt and open-space (--no-focus), and for what
 # `chezmoi add` leaves alone in the app's folder, on dot_config/herdr-app as chezmoi renders it. Run:
 # ./tests/herdr-app.test.sh
 #
@@ -17,8 +17,8 @@ SRC=${0:A:h:h}
 # The installed Herdr app's own mods, which the patch-mod checks read; taken before any
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
-for f in dot_config/herdr-app/bin/executable_{checkout-spaces,claude-app,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
-         dot_config/herdr-app/{claude-settings,programs}.json.tmpl dot_config/zsh/functions; do
+for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
+         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
 source $here/fixtures/herdr-app/render.zsh
@@ -414,15 +414,13 @@ print | "$bin/retire" $wt >$world/out 2>&1
 check "a wt-rm that closed nothing offers no reopen" not_did 'space.new'
 grep -q 'Enter reopens' $world/out; check "...and does not ask" test $? -ne 0
 
-# --- wt-app and open-space --no-focus ------------------------------------------------------
+# --- open-space --no-focus -----------------------------------------------------------------
 # sp-main is active, so it is what focus must come back to.
 newworld focus
-mkdir -p $world/hooks
-( cd $main && "$bin/wt-app" --no-focus newbranch ) >$world/out 2>&1; rc=$?
-check "wt-app --no-focus succeeds" test $rc -eq 0
-check "wt-app --no-focus makes the space for the new checkout" did 'space.new.*"folder":"'$world'/repos/proj-newbranch"'
-check "wt-app --no-focus made the checkout through wt" test -e $world/repos/proj-newbranch/.git
-check "wt-app --no-focus gives focus back to the active space" did 'space.select {"id":"sp-main"}'
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
+check "open-space --no-focus succeeds" test $rc -eq 0
+check "open-space --no-focus makes the space for the new folder" did 'space.new.*"folder":"'$world'/repos/fresh"'
+check "open-space --no-focus gives focus back to the active space" did 'space.select {"id":"sp-main"}'
 check "the focus comes back after the space is made" before 'space.new' 'space.select {"id":"sp-main"}'
 check "the focus is the last thing that moves" test "$(grep '^herdr-app do' $LOG | tail -1)" = 'herdr-app do space.select {"id":"sp-main"}'
 
@@ -459,12 +457,23 @@ check "...says to press Enter" grep -q 'Press Enter to close.' $world/out
 check "...and was still waiting for it when released" test -e $world/held
 check "...and keeps its tab" not_did 'tab.close'
 
-# --prompt is wt-prompt, which has no --no-focus.
-newworld prompt-nofocus
-( cd $main && "$bin/wt-app" --prompt --no-focus </dev/null ) >$world/out 2>&1; rc=$?
-check "wt-app --prompt --no-focus is refused" test $rc -ne 0
-check "...with the usage line" grep -q '^usage: wt-app' $world/out
-check "...and makes no space" not_did 'space.new'
+# Only --prompt is left: any other argument list (none, a branch, --no-focus, --prompt with more)
+# is a form retired with the TUI. It prints the usage and exits 1 before sourcing anything, so no
+# checkout and no space is made.
+newworld wt-app-retired
+mkdir -p $world/marker/.config/zsh
+print -r -- ": > $world/sourced" > $world/marker/.config/zsh/functions
+wt_app_refusal() { ( cd $main && HOME=$world/marker "$bin/wt-app" "$@" </dev/null ) >$world/out 2>$world/err; rc=$? }
+for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt"; do
+  rm -f $world/sourced; : > $LOG
+  wt_app_refusal ${=args}
+  check "wt-app $args is refused with exit 1" test $rc -eq 1
+  check "...with the usage line on stderr" test "$(<$world/err)" = 'usage: wt-app --prompt'
+  check "...and nothing on stdout" test ! -s $world/out
+  check "...sourcing nothing" test ! -e $world/sourced
+  check "...calling no app or hc" test ! -s $LOG
+  check "...and making no checkout" test ! -e $world/repos/proj-newbranch
+done
 
 # --- edit-scrollback ------------------------------------------------------------------------
 # The terminal's text goes to Neovim in a temp file, cursor on the last line, and the file goes
@@ -492,9 +501,9 @@ check "edit-scrollback reports a failing nvim" test $rc -eq 1 -a "$(grep -c 'nvi
 check "...and holds the popup open until it is read" test -e $world/held
 
 newworld nofocus-off
-( cd $main && "$bin/wt-app" other ) >$world/out 2>&1; rc=$?
-check "wt-app without the flag succeeds" test $rc -eq 0
-check "wt-app without the flag leaves focus to the new space" not_did 'space.select'
+"$bin/open-space" $world/repos/fresh >/dev/null 2>&1; rc=$?
+check "open-space without the flag succeeds" test $rc -eq 0
+check "open-space without the flag leaves focus to the new space" not_did 'space.select'
 
 newworld existing
 "$bin/open-space" --no-focus $wt >/dev/null 2>&1; rc=$?
@@ -684,21 +693,11 @@ newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
 check "--codex-cmd does not need the pane command file" test $rc -eq 0
 check "...and runs that command" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex resume x'
 
-# Claude starts as plain claude. claude-app stays only for sessions recorded with its path, and
-# passes everything on untouched. claude is a stub on PATH.
+# Claude starts as plain claude. claude is a stub on PATH.
 newworld claude-app
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the Claude tab starts plain claude" did 'space.new.*"argv":\["claude"\]'
-check "...and no tab starts claude-app" not_did '"argv":\["[^"]*claude-app'
-: > $LOG; "$bin/claude-app" --x y >/dev/null 2>&1; rc=$?
-check "claude-app runs claude" test $rc -eq 0
-check "claude-app passes its arguments and adds none" test "$(<$STUB_DIR/claude-argv)" = $'--x\ny'
-: > $LOG; "$bin/claude-app" >/dev/null 2>&1
-check "claude-app without arguments starts bare claude" test -z "$(<$STUB_DIR/claude-argv)" -a "$(grep -c '^claude-args' $LOG)" -eq 1
-# The settings file stays as it was, for the sessions that recorded it; programs.json no longer
-# overrides how the app's own menus start Claude.
-check "the settings still exclude xreview-app and wt-app by their full paths, with arguments" \
-  jq -e --arg c "${bin:h}/bin/xreview-app *" --arg w "${bin:h}/bin/wt-app *" '. == {sandbox: {excludedCommands: [$c, $w]}}' ${bin:h}/claude-settings.json >/dev/null
+# programs.json no longer overrides how the app's own menus start Claude.
 check "programs.json has no claude override" \
   jq -e '.programs | has("claude") | not' ${bin:h}/programs.json >/dev/null
 check "AGENTS.local.md, the notes the app has agents read, reaches the app's folder" test -s ${bin:h}/AGENTS.local.md
