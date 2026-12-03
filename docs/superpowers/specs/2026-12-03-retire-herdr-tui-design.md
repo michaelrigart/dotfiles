@@ -255,7 +255,8 @@ greps assume b.
 
 ## After merge (in each PR, for fenrir and hercules)
 
-After a, before or after `chezmoi apply`:
+After a, on each machine, in this order and only after `chezmoi apply` has succeeded there (until
+then the deployed app still reads `codex-pane-command` and `usage.sh` from `~/.config/herdr`):
 
 ```
 launchctl bootout gui/$(id -u)/be.netronix.herdr-phase-refresh
