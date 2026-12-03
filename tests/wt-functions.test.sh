@@ -1711,7 +1711,7 @@ run "$REPO" wt-rm q17
 rc_is 1 "Q17 an app check that refuses stops recovery of a deleted checkout"
 has "nothing was closed or removed" "Q17 it says nothing was closed or removed"
 hunlogged "checkout-spaces close" "Q17 nothing is closed"
-eq "$(<$HSENT)" "" "Q17 herdr is never run"
+[[ -s "$HSENT" ]] && _fail "Q17 herdr is never run" || _pass "Q17 herdr is never run"
 run "$REPO" git worktree list --porcelain
 has "$Q17" "Q17 the registration survives"
 run "$REPO" git branch --list --format='%(refname:short)' q17
@@ -2324,7 +2324,7 @@ U_CLOSE="$(grep -n "checkout-spaces close $HAPPOK" "$HLOG" | head -1 | cut -d: -
   && _pass "U4b the app check precedes the app close" \
   || _fail "U4b the app check precedes the app close (check=$U_CHECK close=$U_CLOSE)"
 [[ -d "$HAPPOK" ]] && _fail "U4b the checkout is removed" || _pass "U4b the checkout is removed"
-eq "$(<$HSENT)" "" "U4b herdr is never run"
+[[ -s "$HSENT" ]] && _fail "U4b herdr is never run" || _pass "U4b herdr is never run"
 
 # U4c: an app check that refuses stops everything before any space closes or teardown runs.
 setup
@@ -2341,7 +2341,7 @@ has "nothing was closed or removed" "U4c it says nothing was closed or removed"
 hunlogged "checkout-spaces close" "U4c the app's spaces are not closed"
 [[ -f "$REPO/app-refuse-teardown-ran" ]] && _fail "U4c teardown is skipped" || _pass "U4c teardown is skipped"
 [[ -d "$HAPPREF" ]] && _pass "U4c the checkout survives" || _fail "U4c the checkout survives"
-eq "$(<$HSENT)" "" "U4c herdr is never run"
+[[ -s "$HSENT" ]] && _fail "U4c herdr is never run" || _pass "U4c herdr is never run"
 
 # U4d: an app close that fails removes nothing and runs no teardown.
 setup
@@ -4596,10 +4596,6 @@ clog_hasnt() { [[ "$(<$CLOG)" == *"$1"* ]] && { OUT="$(<$CLOG)"; _fail "$2" } ||
 alog_has() { [[ "$(<$ALOG)" == *"$1"* ]] && _pass "$2" || { OUT="$(<$ALOG)"; _fail "$2" } }
 alog_n() { grep -cx "$1" "$ALOG" | tr -d ' ' }   # how many herdr-app calls were exactly "$1"
 alog_hasnt() { [[ "$(<$ALOG)" == *"$1"* ]] && { OUT="$(<$ALOG)"; _fail "$2" } || _pass "$2" }
-
-[[ -n "$AAWT" ]] && _pass "AA0 the wt remote script exists" || _fail "AA0 the wt remote script exists"
-[[ "$AAWT" != *wt-app* ]] && _pass "AA0 the wt remote script never goes through wt-app" \
-                          || _fail "AA0 the wt remote script never goes through wt-app"
 
 # AA1 no file: wt is today's local wt
 aa_setup

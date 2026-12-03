@@ -3,7 +3,7 @@
 # `chezmoi add` leaves alone in the app's folder, on dot_config/herdr-app as chezmoi renders it. Run:
 # ./tests/herdr-app.test.sh
 #
-# herdr-app, hc, fzf, claude, wt-rm, ps and lsof are stubs (tests/fixtures/herdr-app/stubs) first on PATH and
+# herdr-app, hc, fzf, wt-rm, ps and lsof are stubs (tests/fixtures/herdr-app/stubs) first on PATH and
 # linked into the scratch HOME's .local/bin, the first folder of the PATH open-space and
 # close-own-tab pin; every call lands in one log, so the order of calls is what is asserted. The repositories are real, in a
 # scratch folder, and so is dot_config/zsh/functions (linked into a scratch HOME): retire's own
@@ -61,7 +61,7 @@ newworld() {
   # open-space and close-own-tab pin their PATH, whose first folder is $HOME/.local/bin: the
   # trusted stubs are there, whatever the caller's PATH holds.
   mkdir -p $world/home/.local/bin
-  local s; for s in herdr-app hc fzf claude wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
+  local s; for s in herdr-app hc fzf wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
   unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE CODEX_HOME XDG_CONFIG_HOME
   : > $LOG; : > $STUB_DIR/closed
   main=$world/repos/proj; wt=$world/repos/proj-feat
@@ -696,7 +696,7 @@ newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
 check "--codex-cmd does not need the pane command file" test $rc -eq 0
 check "...and runs that command" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex resume x'
 
-# Claude starts as plain claude. claude is a stub on PATH.
+# Claude starts as plain claude.
 newworld claude-app
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the Claude tab starts plain claude" did 'space.new.*"argv":\["claude"\]'

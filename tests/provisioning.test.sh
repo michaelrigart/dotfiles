@@ -257,7 +257,8 @@ check_specs(){
           echo "$name: **Provisioning:** is none — <reason> or backticked ids"; bad=1; continue
         fi
         for id in $ids; do
-          case $'\n'"$IDS"$'\n'"$RETIRED_IDS"$'\n' in *$'\n'"$id"$'\n'*|*$'\n'"$name:$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
+          case $'\n'"$IDS"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
+          case $'\n'"$RETIRED_IDS"$'\n' in *$'\n'"$name:$id"$'\n'*) ;; *) echo "$name: $id is not in the checklist"; bad=1 ;; esac
         done ;;
     esac
   done
@@ -288,6 +289,7 @@ for h in "After the merge" "After Michael's apply" "After merging" "Post-merge s
 done
 spec_case "a retired id passes" 2026-11-22-complete-provisioning-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 0 ""
 spec_case "a retired id in another spec fails" 2026-11-22-x-design.md $'# T\n**Provisioning:** `herdr-plugins`\n\n## Rollout\nx' 1 "herdr-plugins is not in the checklist"
+spec_case "the exception's own key is not an id" 2026-11-22-x-design.md $'# T\n**Provisioning:** `2026-11-22-complete-provisioning-design.md:herdr-plugins`\n\n## Rollout\nx' 1 "2026-11-22-complete-provisioning-design.md:herdr-plugins is not in the checklist"
 spec_case "a known id passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`\n\n## Rollout\nx' "$FIRST_ID")" 0 ""
 spec_case "a line that continues on the next line passes" 2026-11-22-x-design.md "$(printf '# T\n**Provisioning:** `%s`,\n`%s`\n\n## Rollout\nx' "$FIRST_ID" "$FIRST_ID")" 0 ""
 spec_case "none with a reason passes" 2026-11-22-x-design.md $'# T\n**Provisioning:** none — no machine setup\n\n## Rollout\nx' 0 ""

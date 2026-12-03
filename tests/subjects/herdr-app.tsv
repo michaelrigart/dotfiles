@@ -41,7 +41,6 @@ tests/fixtures/herdr-app/render.zsh	zsh	-
 tests/fixtures/herdr-app/rows-stubs.js	data	-
 tests/fixtures/herdr-app/rows.test.js	data	-
 tests/fixtures/herdr-app/usage.test.js	data	-
-tests/fixtures/herdr-app/stubs/claude	sh	-
 tests/fixtures/herdr-app/stubs/fzf	sh	-
 tests/fixtures/herdr-app/stubs/hc	sh	-
 tests/fixtures/herdr-app/stubs/herdr-app	sh	-
