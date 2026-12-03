@@ -6,8 +6,8 @@
 #   $STUB_DIR/closefail-<id> `space.close` of that space prints {"error":"stub"} and exits 1
 #   $STUB_SHIPPED            when set, `mod.clone` copies $STUB_SHIPPED/<name> to $HERDR_APP_HOME/mods/<as>, and
 #                            prints {"error":"stub"} and exits 1 when that exists or the source is missing
-#   $STUB_DIR/clonefail-<as> `mod.clone` to that name prints {"error":"stub"} and exits 1, whatever else holds
-#   $STUB_DIR/clonepartial-<as> the same, after making that name's folder with nothing in it
+#   $STUB_DIR/clonefail-<as> `mod.clone` to that name prints {"error":"stub"} over three lines and exits 1, whatever else holds
+#   $STUB_DIR/clonepartial-<as> `mod.clone` to that name makes its folder with nothing in it, answers {} and exits 0
 echo "herdr-app $*" >> "$STUB_LOG"
 case "$1" in
   status) [ -z "$STUB_DOWN" ] || exit 1; echo '{"errors":[]}' ;;
@@ -34,8 +34,8 @@ EOT
       mod.clone)
         if [ -z "${STUB_SHIPPED:-}" ]; then echo '{}'; exit 0; fi
         name=$(printf '%s' "$3" | jq -r .name); as=$(printf '%s' "$3" | jq -r .as)
-        if [ -f "$STUB_DIR/clonefail-$as" ]; then echo '{"error":"stub"}'; exit 1; fi
-        if [ -f "$STUB_DIR/clonepartial-$as" ]; then mkdir -p "$HERDR_APP_HOME/mods/$as"; echo '{"error":"stub"}'; exit 1; fi
+        if [ -f "$STUB_DIR/clonefail-$as" ]; then printf '{\n  "error": "stub"\n}\n'; exit 1; fi
+        if [ -f "$STUB_DIR/clonepartial-$as" ]; then mkdir -p "$HERDR_APP_HOME/mods/$as"; echo '{}'; exit 0; fi
         if [ -e "$HERDR_APP_HOME/mods/$as" ] || [ ! -d "$STUB_SHIPPED/$name" ]; then echo '{"error":"stub"}'; exit 1; fi
         mkdir -p "$HERDR_APP_HOME/mods" && cp -R "$STUB_SHIPPED/$name" "$HERDR_APP_HOME/mods/$as" || exit 1
         echo '{}' ;;

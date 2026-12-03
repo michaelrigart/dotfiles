@@ -1053,7 +1053,7 @@ if have_shipped; then
   check "a failed michael-tabs clone stops respaces" test $rc -ne 0
   check "...and the earlier michael-tabs is put back" test -f $HERDR_APP_HOME/mods/michael-tabs/main.js
   check "...still opening michael-new-menu" test "$(opens)" = michael-new-menu
-  check "...and respaces says which clone failed and that the earlier one is back" grep -q 'could not clone tabs as michael-tabs (the earlier one is put back)' $world/out
+  check "...and the last line respaces prints, the one the guard shows, says which clone failed" grep -q 'could not clone tabs as michael-tabs' <(tail -n 1 $world/out)
 
   respaces_world respaces-clonefail-new-menu
   run_respaces
@@ -1062,14 +1062,15 @@ if have_shipped; then
   check "a failed michael-new-menu clone stops respaces" test $rc -ne 0
   check "...and the earlier michael-new-menu is put back, still holding the row helper" clone_has michael-new-menu plusRow
 
-  # A clone that fails halfway leaves no folder a later run would take for a tab bar, and a
+  # A clone the app calls made but that has no main.js is not one: it leaves no folder a later
+  # run would take for a tab bar, and a
   # folder without its main.js is not one: the next run seeds again before the first edit.
   respaces_world respaces-clonepartial michael-menu michael-spaces
   : > $STUB_DIR/clonepartial-michael-tabs
   run_respaces; rc=$?
   check "a michael-tabs clone that fails halfway stops respaces" test $rc -ne 0
   check "...and leaves no michael-tabs folder behind" test ! -e $HERDR_APP_HOME/mods/michael-tabs
-  check "...and says which clone failed" grep -q 'could not clone tabs as michael-tabs:' $world/out
+  check "...and its last line says which clone failed" grep -q 'could not clone tabs as michael-tabs' <(tail -n 1 $world/out)
   rm $STUB_DIR/clonepartial-michael-tabs; mkdir $HERDR_APP_HOME/mods/michael-tabs
   grep -v -F 'function items(p, git) {' $shipped/menu/main.js > $world/shipped/menu/main.js
   run_respaces; rc=$?

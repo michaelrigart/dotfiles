@@ -46,7 +46,8 @@ clone() {
   if ! out=$(command herdr-app do mod.clone "$(jq -nc --arg name "$1" --arg as "$2" '{name: $name, as: $as}')" 2>&1) || [[ ! -f $mod/main.js ]]; then
     [[ ! -e $mod ]] || mv "$mod" "$(mktemp -d "${TMPDIR:-/tmp}/$2.failed.XXXXXX")/"
     [[ -z $aside ]] || mv "$aside/$2" "$mod"
-    print -ru2 -- "respaces: could not clone $1 as $2${aside:+ (the earlier one is put back)}: $out"
+    [[ -z $out ]] || print -ru2 -- "$out"
+    print -ru2 -- "respaces: could not clone $1 as $2${aside:+ (the earlier one is put back)}."
     return 1
   fi
 }
