@@ -306,8 +306,10 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
   after-merge commands for fenrir and hercules.
 - The PR's `Check by hand` also carries, for hercules before its apply, the read-only command
   that shows `~/.codex/hooks.json` is exactly what the deleted template wrote, whole file:
-  `jq -S --arg h "$HOME" 'walk(if type == "string" then gsub($h; "~") else . end)' ~/.codex/hooks.json | shasum -a 256`
-  must print the digest the PR quotes. The controller computes that digest before task 3 deletes
+  `jq -S -s --arg h "$HOME" 'if length == 1 then .[0] | walk(if type == "string" then gsub($h; "~") else . end) else error("not exactly one JSON document") end' ~/.codex/hooks.json | shasum -a 256; print "jq exit: $pipestatus[1]"`
+  must print the digest the PR quotes and end on `jq exit: 0`. `-s` reads the whole file before
+  it emits anything, so a file that does not parse to its end, or holds a second document,
+  gives a non-zero status and never the expected digest. The controller computes that digest before task 3 deletes
   the template: `modify_private_hooks.json` rendered on empty input the way
   `codex-config.test.sh` renders it, through the same `jq` filter, and checked against fenrir's
   deployed file (same digest, or the run records the difference and the PR tells Michael to
