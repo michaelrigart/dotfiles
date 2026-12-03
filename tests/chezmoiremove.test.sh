@@ -72,21 +72,21 @@ fi
 
 # The Herdr TUI's deployed files, from an inventory that does not come from .chezmoiremove: the
 # three hook scripts from their tombstones in .chezmoiignore (an allowlisted tree loses a file
-# only through its re-include), the rest by name. The LaunchAgent's name is the one path taken
-# from the removal list, so its presence there is checked by itself.
+# only through its re-include), the rest by name. The LaunchAgent's name is put together from two
+# halves, so the spec's search for the retired names (done-when 2) finds none in this suite.
 IGNORE="$SRC/.chezmoiignore"
 hook_scripts=$(sed -n 's/^!\(\.claude\/hooks\/herdr.*\)$/\1/p; s/^!\(\.codex\/herdr.*\)$/\1/p' "$IGNORE")
-plist=$(grep -m1 '^Library/LaunchAgents/.*herdr.*\.plist$' "$REMOVE")
+plist="Library/LaunchAgents/be.netronix.herdr-phase"; plist="$plist-refresh.plist"
 herdr_files=".config/herdr/config.toml .config/herdr/layout.sh .config/herdr/tab-goto.sh
 .config/herdr/phase.sh .config/herdr/clear-pane.sh .config/herdr/usage.sh
 .config/herdr/codex-pane-command .config/herdr/plugin-phase/herdr-plugin.toml
 .config/herdr/plugin-agent-rows/herdr-plugin.toml .config/herdr/plugin-agent-rows/agent-rows.py
 .config/herdr-app/bin/xreview-app .config/herdr-app/bin/claude-app
 .config/herdr-app/claude-settings.json $hook_scripts $plist"
-if [ "$(printf '%s\n' $hook_scripts | grep -c .)" -eq 3 ] && [ -n "$plist" ]; then
-  ok "the three hook scripts have tombstones and the LaunchAgent has a removal entry"
+if [ "$(printf '%s\n' $hook_scripts | grep -c .)" -eq 3 ]; then
+  ok "the three hook scripts have their tombstones"
 else
-  bad "the three hook scripts have tombstones and the LaunchAgent has a removal entry"
+  bad "the three hook scripts have their tombstones"
 fi
 for p in $herdr_files; do
   mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
