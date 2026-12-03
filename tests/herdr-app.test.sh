@@ -944,23 +944,24 @@ check "respaces makes no clone when locked" not_did 'mod.clone'
 # declare it has no such setting, and helpers can never start folded.
 layout=$SRC/dot_config/herdr-app/layouts/michael.json
 layout_has() { jq -e "$1" $layout >/dev/null 2>&1 }
-check "the pane header is Herdr's sheet-pane mod" \
-  layout_has '[.. | objects | select(.tab? == "active") | .pane.header.content.mod] == ["sheet-pane"]'
+check "the pane header is Herdr's sheet-pane mod, at the height Herdr gives it" \
+  layout_has '[.. | objects | select(.tab? == "active") | .pane.header | [.content.mod, .height]] == [["sheet-pane", 32]]'
 check "the agents block is sheet-side's agents part" \
   layout_has '[.. | objects | select(.id? == "agents") | .content] == [{mod: "sheet-side", props: {part: "agents"}}]'
-check "the layout declares the helpers choice sheet-side reads, shown or folded" \
+check "the layout declares the helpers choice sheet-side reads, shown until folded" \
   layout_has '.options.helpers | .kind == "choice" and (.label | length > 0)
-    and ([.choices[].value] | sort) == ["folded", "show"] and (.default | IN("folded", "show"))'
+    and ([.choices[].value] | sort) == ["folded", "show"] and .default == "show"'
 # Each mod is this repository's, a clone respaces makes, or Herdr's own: the last needs the
-# installed app, and without it the check is skipped, not failed.
-if [[ -d $shipped/workspace-chrome ]]; then
+# installed app, and without it the check is skipped, not failed. The app's type file says it
+# is installed: no mod the layout names does, since one of those going is what this looks for.
+if [[ -f ${shipped:h}/herdr.d.ts ]]; then
   absent=()
   for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings] | unique[]' $layout); do
     [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu) || -f $shipped/$m/main.js ]] || absent+=($m)
   done
   check "every mod the layout names exists: ${absent:-none} missing" test ${#absent} -eq 0
 else
-  skipped+=1; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the layout's mods were not looked up"
+  skipped+=1; print -u2 -- "SKIP: no installed Herdr app beside $shipped; the layout's mods were not looked up"
 fi
 
 # --- the allowlist: what chezmoi add leaves alone --------------------------------------------
