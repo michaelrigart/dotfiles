@@ -168,8 +168,8 @@ Edited:
   `clear-pane.sh`, `usage.sh`, `codex-pane-command`, `plugin-phase`, `plugin-agent-rows`;
   `Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist`;
   `.claude/hooks/herdr-agent-state.sh`; `.codex/herdr-agent-state.sh`,
-  `.codex/herdr-codex-pane-map.py`, `.codex/hooks.json`; `.config/herdr-app/bin/xreview-app`,
-  `bin/claude-app`, `claude-settings.json`.
+  `.codex/herdr-codex-pane-map.py`; `.config/herdr-app/bin/xreview-app`,
+  `bin/claude-app`, `claude-settings.json`. `.codex/hooks.json` is not listed (decision 6).
 
 Tests: the eight suites of done-when 6 and their subject maps are deleted; the TUI rows and cases
 leave `hook-path`, `claude-settings` (three SessionStart hooks), `codex-config`, `provision`,
@@ -248,9 +248,9 @@ greps assume b.
   hook registrations (removed), and `.chezmoiremove` (it deletes files in `$HOME` at apply).
 - `.chezmoiremove` names files and the two plugin folders chezmoi itself deployed, never
   `~/.config/herdr` itself, so no state the TUI wrote is deleted by an apply.
-- `.codex/hooks.json` is removed whole, and only while it holds exactly the two Herdr entries
-  chezmoi wrote (decision 6). It does on fenrir; the PR's after-merge list gives the one command
-  that shows whether it does on hercules before the apply there.
+- `.codex/hooks.json` is not removed by chezmoi (decision 6). Michael removes it by hand before
+  the apply, after the one command in the PR's after-merge list has shown that it holds only the
+  two Herdr entries.
 - Apply when no review is running: xreview reads the pane command at dispatch, from the old path
   before the apply and the new one after.
 
@@ -311,7 +311,7 @@ moved to a kept suite.
    an agent cannot give. Options: call the item met on a narrower run; or record what the run
    could show and leave the signed command to Michael before the merge. Taken: the second. Shown
    in the run, as partial evidence: with `--include remove` added, which applies `.chezmoiremove`
-   and renders no template, the command lists exactly the seventeen paths a adds to
+   and renders no template, the command lists exactly the sixteen paths a adds to
    `.chezmoiremove` against a destination seeded with them (a bystander
    `~/.config/herdr/session.json` is not listed) and prints nothing against an empty one, both
    exit 0. Outstanding: the two runs without that flag, against the seeded and the empty scratch
@@ -328,13 +328,17 @@ moved to a kept suite.
    prints the usage and exits 1; before a, arguments after `--prompt` were ignored. Options: keep
    ignoring them; or refuse. Taken: refuse, as the Design reads; both callers (the popup mod and
    `keys.json`) pass `--prompt` alone. Reverse: relax the guard at the top of `wt-app`.
-6. **`~/.codex/hooks.json` is removed by content, not by name alone.** Entries in
-   `.chezmoiremove` stay for good, so a plain entry would delete, at every later apply, a hooks
-   file Michael creates after the retirement (Codex's pre-merge finding). Options: a plain entry
-   and a note in the PR; a `modify_` template that strips the two registrations; or an entry
-   `.chezmoiremove` emits only while the file's text, surrounding blank space aside, is exactly
-   the two registrations the retired template wrote for this home path. Taken: the third. A file with anything else in it, or that is not JSON or not a regular file, stays and the
-   apply goes on; on a machine where it differs the Herdr registrations then stay too, pointing
-   at deleted scripts, and the PR's pre-apply check on hercules shows that before the apply so
-   they can be taken out by hand. `tests/chezmoiremove.test.sh` pins the cases. Reverse:
-   replace the template lines in `.chezmoiremove` with the plain path.
+6. **`~/.codex/hooks.json` is removed by hand, not by `.chezmoiremove`.** The Design listed it
+   among the removal entries. Entries there stay for good, so that entry would delete, at every
+   later apply, a hooks file Michael creates after the retirement (Codex's pre-merge finding).
+   Options: keep the plain entry and a note in the PR; an entry `.chezmoiremove` emits only
+   while the file's text is exactly the retired registrations; or no entry, and one command for
+   Michael. Tried: the second, through five review rounds; each found another state of the path
+   that the template either deleted wrongly or failed the whole apply on (a literal `~`, a
+   directory, a symlink, an unreadable file), and a template cannot catch a failed read. Taken:
+   the third. `.chezmoiremove` has no entry and `.chezmoiignore` no re-include for the file, so
+   chezmoi never touches it; `tests/chezmoiremove.test.sh` pins that an apply leaves it as it is.
+   The PR's after-merge list has Michael check the file's digest and remove it on each machine
+   before the apply, so Codex never runs registrations whose scripts are gone; a file with any
+   other digest he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
+   `.chezmoiignore`.

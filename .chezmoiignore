@@ -172,7 +172,6 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/hooks/herdr-agent-state.sh
 !.codex/herdr-agent-state.sh
 !.codex/herdr-codex-pane-map.py
-!.codex/hooks.json
 !.config/herdr-app/claude-settings.json
 
 # Neovim plugin lockfile. lazy.nvim rewrites it on every plugin update, so managing it

@@ -70,61 +70,20 @@ else
   bad "the CI runner config is gone from the source"
 fi
 
-# ~/.codex/hooks.json goes only while it holds exactly the two Herdr registrations chezmoi wrote:
-# a hook registered after the retirement is not chezmoi's to delete.
-# The two retired scripts are named by their own entries, so this suite adds no mention of them.
-state_hook=$(grep -m1 '^\.codex/.*-state\.sh$' "$REMOVE")
-map_hook=$(grep -m1 '^\.codex/.*-pane-map\.py$' "$REMOVE")
-retired_hooks() {
-  cat <<JSON
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "command": "/bin/bash '$HOME/$state_hook' session",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "command": "/usr/bin/python3 '$HOME/$map_hook'",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
-      }
-    ]
-  }
-}
-JSON
-}
-# hooks_case <label> <gone|kept> — applies to $T/home with the hooks.json the caller wrote
-hooks_case() {
-  local out
-  if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
-      --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
-    bad "$1 (apply failed: $out)"; return
-  fi
-  case "$2:$([ -e "$T/home/.codex/hooks.json" ] && echo kept || echo gone)" in
-    gone:gone|kept:kept) ok "$1" ;;
-    *) bad "$1" ;;
-  esac
-}
-# Every path of the Herdr TUI block, seeded beside the hooks file: the allowlisted trees
-# (.claude, .codex, .config/herdr-app) lose theirs only through their re-includes.
+# Every path of the Herdr TUI block, seeded: the allowlisted trees (.claude, .codex,
+# .config/herdr-app) lose theirs only through their re-includes. ~/.codex/hooks.json has no
+# entry: a hooks file is the owner's, whatever it holds.
 herdr_paths=$(grep -E '^[.A-Za-z][^ {}]*herdr[^ {}]*$' "$REMOVE")
 for p in $herdr_paths; do
   mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
 done
 echo kept >"$T/home/.config/herdr/session.json"
-mkdir -p "$T/home/.codex"
-retired_hooks >"$T/home/.codex/hooks.json"
-hooks_case "apply removes a hooks.json holding the retired Herdr registrations" gone
+echo '{"hooks":{}}' >"$T/home/.codex/hooks.json"
+if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
+    --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
+  echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
+  exit 2
+fi
 left=""
 for p in $herdr_paths; do [ -e "$T/home/$p" ] && left="$left $p"; done
 if [ -n "$herdr_paths" ] && [ -z "$left" ]; then
@@ -137,21 +96,11 @@ if [ -e "$T/home/.config/herdr/session.json" ]; then
 else
   bad "the TUI's own state beside them stays"
 fi
-{ retired_hooks; echo; } >"$T/home/.codex/hooks.json"
-hooks_case "...also with the trailing blank line the deployed file carries" gone
-retired_hooks | sed 's/"timeout": 10/"timeout": 11/' >"$T/home/.codex/hooks.json"
-hooks_case "a hooks.json that differs in one value stays" kept
-retired_hooks | sed "s|$HOME|~|g" >"$T/home/.codex/hooks.json"
-hooks_case "a hooks.json whose commands name a literal ~ stays" kept
-printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]}]}}\n' >"$T/home/.codex/hooks.json"
-hooks_case "a hook registered after the retirement stays" kept
-printf 'not json\n' >"$T/home/.codex/hooks.json"
-hooks_case "a hooks.json that is not JSON stays, and the apply does not fail" kept
-rm -f "$T/home/.codex/hooks.json"; mkdir "$T/home/.codex/hooks.json"
-hooks_case "a directory of that name stays, and the apply does not fail" kept
-rmdir "$T/home/.codex/hooks.json"; retired_hooks >"$T/hooks.backup"
-ln -s "$T/hooks.backup" "$T/home/.codex/hooks.json"
-hooks_case "a link to a copy of the retired registrations stays" kept
+if [ "$(cat "$T/home/.codex/hooks.json" 2>/dev/null)" = '{"hooks":{}}' ]; then
+  ok "a Codex hooks.json is left as it is"
+else
+  bad "a Codex hooks.json is left as it is"
+fi
 
 echo
 echo "passed: $pass  failed: $fail"

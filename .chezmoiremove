@@ -49,6 +49,8 @@
 # .config/herdr itself, which holds TUI state that is not chezmoi's to delete. The two plugin
 # folders go with their contents. codex-pane-command and usage.sh now live in
 # .config/herdr-app, so only their old copies are removed here.
+# ~/.codex/hooks.json is not listed: an entry here stays for good, and a hooks file made later is
+# not chezmoi's to delete. Its two Herdr registrations go by hand, once (the retirement spec, After merge).
 .config/herdr/config.toml
 .config/herdr/layout.sh
 .config/herdr/tab-goto.sh
@@ -65,36 +67,3 @@ Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist
 .config/herdr-app/bin/xreview-app
 .config/herdr-app/bin/claude-app
 .config/herdr-app/claude-settings.json
-# ~/.codex/hooks.json goes only while its text is exactly the two Herdr registrations chezmoi
-# wrote for this home (surrounding blank space aside): a hook registered since is not ours.
-{{- $hooks := joinPath .chezmoi.destDir ".codex/hooks.json" }}
-{{- $retired := printf `{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "command": "/bin/bash '%[1]s/.codex/herdr-agent-state.sh' session",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "command": "/usr/bin/python3 '%[1]s/.codex/herdr-codex-pane-map.py'",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
-      }
-    ]
-  }
-}` .chezmoi.homeDir }}
-{{- $found := lstat $hooks }}
-{{- if and $found (eq (get $found "type") "file") }}
-{{-   if eq (include $hooks | trim) $retired }}
-.codex/hooks.json
-{{-   end }}
-{{- end }}
