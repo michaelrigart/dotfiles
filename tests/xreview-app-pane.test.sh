@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Tests for dot_local/bin/executable_xreview-app-pane, the `pane …` calls ~/.local/bin/xreview makes
-# in the Herdr app (PANE_CLI), answered from the app. Run: ./tests/xreview-app-pane.test.sh
+# in the Herdr app, answered from the app. Run: ./tests/xreview-app-pane.test.sh
 #
 # hc, herdr-app and ps are stubs (tests/fixtures/herdr-app/stubs) first on PATH; every call lands in one log. The
 # contract tests run xreview's own jq filters over what the helper prints and assert what xreview
@@ -149,8 +149,7 @@ check "drift: pane_proc (check)" drift $f_proc_check
 check "drift: pane_proc (info)" drift "jq -c '$f_proc_info'"
 check "drift: proc_codex" drift $f_codex
 check "drift: proc_freed" drift $f_freed
-check "drift: pane_screen" drift "\"\$PANE_CLI\" pane read \"\$1\" $f_read"
-check "xreview drives the helper by the name it is installed under" drift 'PANE_CLI=xreview-app-pane'
+check "drift: pane_screen" drift "xreview-app-pane pane read \"\$1\" $f_read"
 
 # refuses <args...>: the shim fails loudly, prints nothing, calls nothing
 refuses() {
@@ -383,12 +382,10 @@ check "the suite itself is an app terminal" test "$HC_TERMINAL_ID,$HC_SCOPE" = t
 check "no hc call carries the caller's terminal or scope" test "$(grep '^hc ' $LOG | grep -vc ' id=unset scope=unset$')" -eq 0
 check "...a send in particular" did '^hc send t1 codex id=unset scope=unset$'
 
-# --- the session report is a successful no-op ----------------------------------------------
-: > $LOG
-runshim pane report-agent-session app:t1 --source herdr:codex --agent codex --agent-session-id 0123 --seq 1700000000000000000
-check "report-agent-session succeeds" test $rc -eq 0
-check "...and says nothing" test ! -s $world/out -a ! -s $world/err
-check "...and touches nothing" test ! -s $LOG
+# --- the session report is no longer answered ----------------------------------------------
+check "report-agent-session is refused" refuses pane report-agent-session app:t1 --source herdr:codex --agent codex --agent-session-id 0123 --seq 1700000000000000000
+check "...as unsupported, exit 2" test $rc -eq 2
+check "...and sends nothing to hc" not_did '^hc '
 
 # --- anything else fails loudly and does nothing -------------------------------------------
 newworld unsupported
@@ -420,9 +417,6 @@ refusal pane read app:t1 --format text --lines 12 --source visible
 refusal pane split app:t1
 refusal pane close app:t1
 refusal pane focus app:t1
-refusal pane report-agent-session app:t1
-refusal pane report-agent-session app:t1 --source herdr:claude --agent codex --agent-session-id 0123 --seq 1
-refusal pane report-agent-session wV:p2 --source herdr:codex --agent codex --agent-session-id 0123 --seq 1
 refusal workspace list
 refusal tab list
 refusal server stop

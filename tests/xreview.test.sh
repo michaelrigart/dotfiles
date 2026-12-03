@@ -3,7 +3,7 @@
 # Tests for dot_local/bin/executable_xreview on the Codex daemon (spec section 7).
 #
 # Every collaborator is stubbed on PATH:
-#   herdr         one Codex pane, w1:p2, whose title, agent, process argv, screen and daemon
+#   xreview-app-pane  one Codex pane, w1:p2, whose title, agent, process argv, screen and daemon
 #                 connection live in files under $P
 #   lsof          the daemon's own sockets, and the pane TUI's peer (connected or elsewhere)
 #   codex-daemon  ensure/check exit codes
@@ -44,8 +44,6 @@ export XREVIEW_POLL_SECS=0.05 XREVIEW_PANE_WAIT=2 XREVIEW_LEDGER="$LEDGER" XREVI
        XREVIEW_TEXT_SCAN="$SRC/dot_local/bin/executable_agent-text-scan" RPC_SRC
 unset XREVIEW_MAX_ROUNDS XREVIEW_PANE XREVIEW_THREAD XREVIEW_LEDGER_LOCK_WAIT \
       HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
-# The TUI unless a case clears it: outside both front ends is the app (spec 2026-11-15 section 1).
-export HERDR_PANE_ID=w0:p0
 PANE_CMD='codex --sandbox read-only --ask-for-approval never'
 
 mkdir -p "$ROOT/repo" && cd "$ROOT/repo" || exit 1
@@ -70,12 +68,12 @@ export NEW_UUID="$U1"
 # Codex truncates the title's thread-id item to 29 chars plus "..." once the thread is named
 # (F11/F21); a realistic stub title never carries more than that.
 trunc() { printf '%s...' "$(printf '%s' "$1" | cut -c1-29)"; }
-cat > "$STUB/herdr" <<'H'
+cat > "$STUB/xreview-app-pane" <<'H'
 #!/bin/sh
 # printf, not echo: some shells' builtin echo is XSI-compliant and silently turns a literal
 # \033/\007 in a logged argument into real ESC/BEL bytes, which would make the log stop
 # matching the literal text the launch command actually contains.
-printf '%sherdr %s\n' "${DISPATCH_ID:+$DISPATCH_ID }" "$*" >> "$CALLS"
+printf '%sapp-pane %s\n' "${DISPATCH_ID:+$DISPATCH_ID }" "$*" >> "$CALLS"
 agent_now() { # the pane's agent as this read sees it: "codex" while a TUI runs, else empty
   a="$(cat "$P/agent" 2>/dev/null)"
   # AGENT_EXIT_DELAY simulates the pane's OWN exit taking a few more reads to actually show
@@ -197,8 +195,13 @@ case "$1 $2" in
 esac
 exit 0
 H
-# The Herdr app's driver: the same pane, logged under its own name.
-sed 's/%sherdr %s/%sapp-pane %s/' "$STUB/herdr" > "$STUB/xreview-app-pane"
+# A `herdr` on PATH is never run: it only records that it was, in the sentinel the suite ends on.
+export HERDR_SENTINEL="$ROOT/herdr-sentinel"; : > "$HERDR_SENTINEL"
+cat > "$STUB/herdr" <<'H'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HERDR_SENTINEL"
+exit 0
+H
 cat > "$STUB/codex-daemon" <<'D'
 #!/bin/sh
 echo "codex-daemon $*" >> "$CALLS"
@@ -207,7 +210,7 @@ case "$1" in
           # ENSURE_WRITES_CONF: packets.conf is rewritten to this while the dispatch runs.
           [ -n "${ENSURE_WRITES_CONF:-}" ] && printf '%s\n' "$ENSURE_WRITES_CONF" > "$XDG_CONFIG_HOME/xreview/packets.conf"
           exit "${ENSURE_RC:-0}" ;;
-  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: carries a herdr pane's environment" >&2
+  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: carries a app-pane pane's environment" >&2
          exit "${CHECK_RC:-0}" ;;
 esac
 D
@@ -245,9 +248,6 @@ while [ "$#" -gt 0 ]; do
                --cwd) cwd="$2"; shift ;; --turn) turn="$2"; shift ;; --report) report="$2"; shift ;; --raw) raw="$2"; shift ;; esac; shift
 done
 case "$cmd" in
-  # HOOKS_STATUS: what the pane-map hook's trust status reads (unset: nothing), printed even when
-  # HOOKS_STATUS_RC makes the command exit non-zero afterwards.
-  hooks-status) [ -z "${HOOKS_STATUS:-}" ] || echo "$HOOKS_STATUS"; exit "${HOOKS_STATUS_RC:-0}" ;;
   health) [ -n "${RPC_SWITCH_BRANCH_EARLY:-}" ] && git checkout -q "$RPC_SWITCH_BRANCH_EARLY" 2>/dev/null
           [ -z "${RPC_HEALTH_FAIL:-}" ] || exit 5; exit 0 ;;
   thread-start) [ -n "${RPC_START_THREAD_FAIL:-}" ] && exit 1
@@ -392,7 +392,7 @@ fresh() { # a pane showing U0, idle, its TUI not connected to the daemon; clean 
         PROCINFO_FAIL PRESESSION GONE_AFTER_KEYS GONE_AFTER_RUN LSOF_FAIL READ_FAIL \
         RPC_STATUS_FAIL_FOR RPC_STATUS_NOBOOL_FOR CODEX_CHILD XREVIEW_RUNG_WAIT GET_FAIL PROCINFO_BAD RPC_RESOLVE_RC PROCINFO_FG \
         SNAP_LEDGER XREVIEW_LEDGER_LOCK_WAIT RPC_TURNS_FAIL RPC_COMPACTED RPC_REPORT_TURN LOCK_PROBE ENSURE_MARK \
-        ENSURE_WRITES_CONF HOOKS_STATUS HOOKS_STATUS_RC RPC_ARCHIVE_FAIL_FOR RPC_RESOLVE_OUT LIST_FAIL
+        ENSURE_WRITES_CONF RPC_ARCHIVE_FAIL_FOR RPC_RESOLVE_OUT LIST_FAIL
   export NEW_UUID="$U1"
   packets
   printf codex > "$P/agent"; printf '%s | t | d' "$(trunc "$U0")" > "$P/title"; echo idle > "$P/status"
@@ -411,10 +411,10 @@ fresh() { # a pane showing U0, idle, its TUI not connected to the daemon; clean 
   : > "$CALLS"
 }
 called() { grep -c -- "$1" "$CALLS" 2>/dev/null || true; }
-resumed() { called "herdr pane run w1:p2 $PANE_CMD -C .* resume $1"; }   # resumed <thread>: count
+resumed() { called "app-pane pane run w1:p2 $PANE_CMD -C .* resume $1"; }   # resumed <thread>: count
 first() { grep -n -- "$1" "$CALLS" | head -1 | cut -d: -f1; }
 untouched() { # nothing reached the pane or the reviewer
-  [ "$(called 'herdr pane send-keys')$(called 'herdr pane run')$(called 'xreview-rpc turn-start')" = 000 ] && echo yes || echo no
+  [ "$(called 'app-pane pane send-keys')$(called 'app-pane pane run')$(called 'xreview-rpc turn-start')" = 000 ] && echo yes || echo no
 }
 none_after() { # none_after <marker> <target>: <target> never appears in $CALLS on or after
   # the first line matching <marker> (C1: nothing may send-keys once the turn exists).
@@ -433,39 +433,20 @@ refusal_msg() { # refusal_msg <text> <output>: the message of the refusal whose 
     f { print }'
 }
 
-echo "FE. the front end follows the caller's environment (spec 2026-11-15 section 1)"
+echo "FE. every dispatch goes through the app's driver, whatever the caller's environment"
 fe_dispatch() { bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1; }   # fe_dispatch: env set by the caller
 fresh
-out="$(HERDR_PANE_ID= HC_TERMINAL_ID=t9 fe_dispatch)"
-is "FE1 an app terminal dispatches" "$(printf '%s' "$out" | grep -c '^xr-')" 1
-is "FE1 through the app's driver, never herdr" "$(called '^app-pane pane list')/$(called '^herdr ')" "1/0"
+out="$(HC_TERMINAL_ID=t9 fe_dispatch)"
+is "FE1 a dispatch goes through the app's driver" \
+   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^app-pane pane list')" "1/1"
 fresh
-out="$(HERDR_PANE_ID= HERDR_ENV=1 HC_TERMINAL_ID=t9 fe_dispatch)"
-is "FE2 HERDR_ENV outranks an app terminal: herdr, no app driver" \
-   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^herdr pane list')/$(called '^app-pane ')" "1/1/0"
+out="$(HERDR_ENV=1 HERDR_PANE_ID=w1:p2 HC_TERMINAL_ID=t9 fe_dispatch)"
+is "FE2 HERDR_ENV and HERDR_PANE_ID change nothing: the driver is called, herdr is not" \
+   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^app-pane pane list')/$([ -s "$HERDR_SENTINEL" ] && echo called || echo none)" "1/1/none"
 fresh
-out="$(HERDR_PANE_ID=w1:p2 HC_TERMINAL_ID=t9 fe_dispatch)"
-is "FE3 HERDR_PANE_ID outranks an app terminal: herdr, no app driver" \
-   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^herdr pane list')/$(called '^app-pane ')" "1/1/0"
-fresh
-out="$(HERDR_PANE_ID= fe_dispatch)"
-is "FE4 neither front end's variable is the app" \
-   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^app-pane pane list')/$(called '^herdr ')" "1/1/0"
-fresh
-out="$(HERDR_PANE_ID= HC_TERMINAL_ID=t9 LIST_FAIL=1 fe_dispatch)"; rc=$?
+out="$(HC_TERMINAL_ID=t9 LIST_FAIL=1 fe_dispatch)"; rc=$?
 is "FE5 an app whose panes cannot be listed refuses, naming the window" \
-   "$rc/$(printf '%s' "$out" | grep -c "cannot list the Herdr app's panes - is its window open?")/$(called '^herdr ')" "1/1/0"
-fresh
-HERDR_PANE_ID= HC_TERMINAL_ID=t9 HOOKS_STATUS=untrusted fe_dispatch >/dev/null
-is "FE6 the app path never asks about the pane-map hook" "$(called 'xreview-rpc hooks-status')" 0
-fresh
-HOOKS_STATUS=untrusted fe_dispatch >/dev/null
-is "FE6 the TUI path still does" "$(called 'xreview-rpc hooks-status')" 1
-fresh; : > "$P/agent"   # no Codex pane for the checkout
-out="$(HERDR_PANE_ID= HC_TERMINAL_ID=t9 fe_dispatch)"; rc=$?
-is "FE7 R5 an app terminal with no Codex pane refuses with the app's remedy, ending with the marker" \
-   "$rc/$(refusal_msg 'no Codex pane for' "$out" | grep -c "(open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE)")/$(refusal_msg 'no Codex pane for' "$out" | grep -c 'Michael applies the project layout')/$(refusal_msg 'no Codex pane for' "$out" | tail -n 1 | grep -c "$MARK_END")" "1/1/0/1"
-is "FE7 and no keystroke reaches any pane" "$(untouched)/$(called 'app-pane pane send-keys')" "yes/0"
+   "$rc/$(printf '%s' "$out" | grep -c "cannot list the Herdr app's panes - is its window open?")" "1/1"
 
 echo "A. rounds are not capped by default; XREVIEW_MAX_ROUNDS is an opt-in bound"
 fresh
@@ -565,9 +546,9 @@ is "C13 untouched" "$(untouched)" yes
 is "C13 no round consumed" "$(bash "$XREVIEW" round)" 0
 fresh; : > "$P/agent"; out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "C3 no Codex pane refuses" "$(printf '%s' "$out" | grep -c 'no Codex pane')" 1
-is "C3 R5 the message says the layout and XREVIEW_PANE are Michael's, and ends with the marker" \
-   "$(refusal_msg 'no Codex pane for' "$out" | grep -c "(Michael applies the project layout, or sets XREVIEW_PANE)")/$(refusal_msg 'no Codex pane for' "$out" | tail -n 1 | grep -c "$MARK_END")" "1/1"
-is "C3 untouched" "$(untouched)" yes
+is "C3 R5 the message gives the app's remedy and XREVIEW_PANE, and ends with the marker" \
+   "$(refusal_msg 'no Codex pane for' "$out" | grep -c "(open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE)")/$(refusal_msg 'no Codex pane for' "$out" | grep -c 'Michael applies the project layout')/$(refusal_msg 'no Codex pane for' "$out" | tail -n 1 | grep -c "$MARK_END")" "1/0/1"
+is "C3 untouched, and no keystroke reaches any pane" "$(untouched)/$(called 'app-pane pane send-keys')" "yes/0"
 fresh
 export EXTRA_PANES=",{\"agent\":\"codex\",\"agent_status\":\"idle\",\"cwd\":\"$CWD\",\"pane_id\":\"w9:p2\",\"terminal_title\":\"x\"}"
 out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
@@ -618,14 +599,13 @@ echo "D. the pane is freed before the turn, then best-effort resumed onto it (sp
 fresh
 nonce="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>/dev/null)"
 is "D1 a nonce is printed" "$(printf '%s' "$nonce" | grep -c '^xr-')" 1
-is "D1 the pane's session is ended" "$(called 'herdr pane send-keys w1:p2 ctrl+c')" 2
+is "D1 the pane's session is ended" "$(called 'app-pane pane send-keys w1:p2 ctrl+c')" 2
 is "D1 the pane is resumed onto the new thread" "$(resumed "$U1")" 1
-is "D1 herdr is told the pane's thread" \
-   "$(called "herdr pane report-agent-session w1:p2 --source herdr:codex --agent codex --agent-session-id $U1")" 1
+is "D1 no dispatch calls pane report-agent-session" "$(called 'pane report-agent-session')" 0
 is "D1 the checkpoint thread is recorded" "$(cat "$STATE/review-thread")" "$U1"
 is "D1 the nonce maps to thread and turn" "$(cat "$STATE/turns/$nonce")" "$U1 turn-$U1 plan $BR"
 # C1: nothing may ever send-keys to the pane once the turn exists.
-is "D1 no send-keys appears after turn-start" "$(none_after 'xreview-rpc turn-start' 'herdr pane send-keys')" 0
+is "D1 no send-keys appears after turn-start" "$(none_after 'xreview-rpc turn-start' 'app-pane pane send-keys')" 0
 
 echo "D3. a pane that moved off the checkpoint thread is resumed back onto it"
 printf '%s | t | d' "$(trunc "$U0")" > "$P/title"; : > "$CALLS"
@@ -660,15 +640,15 @@ echo "D8. a refused turn fails the dispatch - the pane was already freed, then r
 fresh; out="$(RPC_START_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "D8 a refused turn fails the dispatch" "$rc" 1
 is "D8 and records no nonce" "$(ls "$STATE/turns" 2>/dev/null | grep -c .)" 0
-is "D8 the pane was freed (two ctrl+c)" "$(called 'herdr pane send-keys')" 2
-is "D8 and relaunched as a fresh session" "$(called "^herdr pane run w1:p2 $PANE_CMD\$")" 1
+is "D8 the pane was freed (two ctrl+c)" "$(called 'app-pane pane send-keys')" 2
+is "D8 and relaunched as a fresh session" "$(called "^app-pane pane run w1:p2 $PANE_CMD\$")" 1
 
 echo "RC. a refusal after pane_free relaunches Codex in the pane (fix round 2/C)"
 fresh; out="$(RPC_START_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "RC1 it still refuses" "$rc" 1
-relaunch="^herdr pane run w1:p2 $PANE_CMD\$"
+relaunch="^app-pane pane run w1:p2 $PANE_CMD\$"
 is "RC1 the relaunch happens after both ctrl+c" \
-   "$([ "$(first 'herdr pane send-keys')" -lt "$(first "$relaunch")" ] && echo yes || echo no)" yes
+   "$([ "$(first 'app-pane pane send-keys')" -lt "$(first "$relaunch")" ] && echo yes || echo no)" yes
 is "RC1 and exactly once" "$(called "$relaunch")" 1
 fresh
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
@@ -733,8 +713,8 @@ fresh
 bash "$XREVIEW" init "$U0" >/dev/null    # the pin the pane's title already shows
 : > "$P/connected"; : > "$CALLS"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "D12 a matching, connected pin sends no keys" "$(called 'herdr pane send-keys')" 0
-is "D12 and starts no new pane session" "$(called 'herdr pane run')" 0
+is "D12 a matching, connected pin sends no keys" "$(called 'app-pane pane send-keys')" 0
+is "D12 and starts no new pane session" "$(called 'app-pane pane run')" 0
 fresh
 bash "$XREVIEW" init "$U0" >/dev/null    # the same pin, on a TUI with no daemon connection
 : > "$CALLS"
@@ -763,9 +743,9 @@ echo "T2. no keystroke ever reaches the pane once the turn exists (C1)"
 fresh
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "T2 the pane is freed (send-keys) before turn-start, not after" \
-   "$([ "$(first 'herdr pane send-keys')" -lt "$(first 'xreview-rpc turn-start')" ] && echo yes || echo no)" yes
+   "$([ "$(first 'app-pane pane send-keys')" -lt "$(first 'xreview-rpc turn-start')" ] && echo yes || echo no)" yes
 is "T2 and no send-keys ever appears after turn-start" \
-   "$(none_after 'xreview-rpc turn-start' 'herdr pane send-keys')" 0
+   "$(none_after 'xreview-rpc turn-start' 'app-pane pane send-keys')" 0
 # Confirmed with a scratch mutant (the ctrl+c moved to AFTER turn-start, mirroring the old
 # pane-first-then-ctrl+c bug this fix round closes): both assertions above go red under that
 # mutant, and D1's own send-keys-after-turn-start assertion does too - see task-16-report.md.
@@ -781,36 +761,6 @@ is "T3 and it warns the review is not shown" \
    "$(printf '%s' "$out" | grep -c 'running but not shown in pane w1:p2')" 1
 is "T3 the round was still consumed" "$(bash "$XREVIEW" round)" 1
 
-echo "PM. a pane-map hook Codex does not trust only warns; the review still runs"
-for st in modified untrusted missing disabled; do
-  case "$st" in
-    missing)  fix="not installed; run chezmoi apply" ;;
-    disabled) fix="disabled; run /hooks in a Codex pane and enable it" ;;
-    *)        fix="$st; run /hooks in a Codex pane and trust it" ;;
-  esac
-  fresh
-  out="$(HOOKS_STATUS=$st bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-  is "PM $st dispatch still exits 0" "$rc" 0
-  is "PM $st the turn still starts" "$(called "xreview-rpc turn-start --thread $U1")" 1
-  is "PM $st one line names the hook, its status and the fix" \
-     "$(printf '%s' "$out" | grep -cx "xreview: the herdr-codex-pane-map hook is $fix")" 1
-done
-for st in trusted managed ""; do
-  fresh
-  out="$(HOOKS_STATUS=$st bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-  is "PM '${st:-nothing}' dispatch exits 0 and says nothing about the hook" \
-     "$rc/$(printf '%s' "$out" | grep -c 'pane-map')" "0/0"
-done
-fresh
-out="$(HOOKS_STATUS=modified HOOKS_STATUS_RC=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "PM a failing hooks-status stays silent whatever it printed, and the review runs" \
-   "$rc/$(printf '%s' "$out" | grep -c 'pane-map')/$(called "xreview-rpc turn-start --thread $U1")" "0/0/1"
-is "PM the status is read once per dispatch" "$(called 'xreview-rpc hooks-status')" 1
-fresh
-out="$(HOOKS_STATUS=modified bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&-)"; rc=$?
-is "PM a warning that cannot be written (stderr closed) does not stop the dispatch" \
-   "$rc/$(called "xreview-rpc turn-start --thread $U1")" "0/1"
-
 echo "D. pane_resume must not type into a live TUI (fix round 2/D)"
 fresh
 out="$(RELIVE_DURING_TURN=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
@@ -820,7 +770,7 @@ is "D and prints the nonce" "$(printf '%s' "$nonce" | grep -c '^xr-')" 1
 is "D the turn is recorded" "$(cat "$STATE/turns/$nonce" 2>/dev/null)" "$U1 turn-$U1 plan $BR"
 is "D it warns instead of typing into the live TUI" \
    "$(printf '%s' "$out" | grep -c 'running but not shown in pane w1:p2')" 1
-is "D no pane run ever happens - nothing is typed into it" "$(called 'herdr pane run')" 0
+is "D no pane run ever happens - nothing is typed into it" "$(called 'app-pane pane run')" 0
 
 echo "T3b. a session that will not exit even after the ladder REFUSES, before any turn exists (C1)"
 # The old behaviour (warn, still exit 0) belonged to the OLD pane-first-then-turn design,
@@ -834,7 +784,7 @@ is "T3b with the exact line" \
    "$(printf '%s' "$out" | grep -cx "xreview: the Codex pane w1:p2 did not exit its session within 1s; no review was started. $MARK")" 1
 is "T3b R8 and the message ends with the marker" "$(refusal_msg 'did not exit its session' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
 is "T3b after at most three ctrl+c pairs" \
-   "$(called 'herdr pane send-keys' | awk '{print ($1 >= 2 && $1 <= 6) ? "yes" : "no ("$1")"}')" yes
+   "$(called 'app-pane pane send-keys' | awk '{print ($1 >= 2 && $1 <= 6) ? "yes" : "no ("$1")"}')" yes
 is "T3b no turn was ever started" "$(called 'xreview-rpc turn-start')" 0
 is "T3b and no nonce is printed" "$(printf '%s' "$out" | grep -c '^xr-')" 0
 
@@ -959,7 +909,7 @@ before_round="$(bash "$XREVIEW" round)"
 RPC_START_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "M6a the round counter is unchanged" "$(bash "$XREVIEW" round)" "$before_round"
 
-echo "M6b. a failing 'herdr pane run' after the turn starts warns and exits 0"
+echo "M6b. a failing 'app-pane pane run' after the turn starts warns and exits 0"
 fresh
 out="$(PANE_RUN_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 nonce="$(printf '%s' "$out" | grep '^xr-')"
@@ -984,16 +934,16 @@ fresh
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1   # the resumed TUI shows U1, connected
 : > "$CALLS"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "T7 no keys are sent on the fast path" "$(called 'herdr pane send-keys')" 0
-is "T7 and no new pane session is started" "$(called 'herdr pane run')" 0
+is "T7 no keys are sent on the fast path" "$(called 'app-pane pane send-keys')" 0
+is "T7 and no new pane session is started" "$(called 'app-pane pane run')" 0
 is "T7 the turn still starts on the cached thread" "$(called "xreview-rpc turn-start --thread $U1")" 1
 
 echo "S. observation, guard, ladder and screen (spec 2026-10-01 §4.3-§4.6)"
 fresh
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1; : > "$CALLS"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "S1 a matching, connected pane takes the fast path: no keys" "$(called 'herdr pane send-keys')" 0
-is "S1 and no resume" "$(called 'herdr pane run')" 0
+is "S1 a matching, connected pane takes the fast path: no keys" "$(called 'app-pane pane send-keys')" 0
+is "S1 and no resume" "$(called 'app-pane pane run')" 0
 : > "$CALLS"; LSOF_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "S2 an unreadable lsof is not observed: ladder, then resume" "$(resumed "$U1")" 1
 printf 'codex -c model=x resume %s' "$U1" > "$P/argv"; rm -f "$P/connected"; : > "$CALLS"
@@ -1001,8 +951,8 @@ bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "S3 an embedded TUI (no daemon connection) is re-pointed" "$(resumed "$U1")" 1
 fresh; PRESESSION=1 XREVIEW_RUNG_WAIT=0.3 XREVIEW_PANE_WAIT=5 bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/o" 2>&1; rc=$?
 is "S4 a pre-session screen is freed by the second pair" "$rc/$(grep -c '^xr-' "$ROOT/o")" "0/1"
-is "S4 with four ctrl+c" "$(called 'herdr pane send-keys')" 4
-is "S4 all before the turn" "$(none_after 'xreview-rpc turn-start' 'herdr pane send-keys')" 0
+is "S4 with four ctrl+c" "$(called 'app-pane pane send-keys')" 4
+is "S4 all before the turn" "$(none_after 'xreview-rpc turn-start' 'app-pane pane send-keys')" 0
 fresh; printf 'Update available! 0.160.0\n\033[31mpress enter\033[0m\n' > "$P/screen"
 out="$(STUCK_TUI=1 XREVIEW_RUNG_WAIT=0.1 XREVIEW_PANE_WAIT=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "S5 a pane that never quits refuses" "$rc" 1
@@ -1029,7 +979,7 @@ is "S6 and at most 1,000 bytes of screen" "$(printf '%s' "$out" | grep '^  | ' |
 is "S6 and the nonce is still printed, on a line of its own" "$(printf '%s' "$out" | grep -c '^xr-')" 1
 is "S6 the excerpt's last line is complete (ends in a newline)" \
    "$(printf '%s' "$out" | grep '^  | ' | tail -1 | grep -c 'xr-')" 0
-is "S6 and no key reaches the pane after the turn" "$(none_after 'xreview-rpc turn-start' 'herdr pane send-keys')" 0
+is "S6 and no key reaches the pane after the turn" "$(none_after 'xreview-rpc turn-start' 'app-pane pane send-keys')" 0
 # S6b: short rows, so the 12-line cap is the one that binds; trailing blank rows are dropped first.
 fresh; { for i in $(seq -w 1 30); do printf 'line %s\n' "$i"; done; printf '\n   \n\n'; } > "$P/screen"
 out="$(NO_TITLE=1 XREVIEW_PANE_WAIT=0.15 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
@@ -1054,7 +1004,7 @@ out="$(RPC_THREAD_RUNNING_FOR=$U2 bash "$XREVIEW" dispatch --checkpoint plan b.m
 is "S7 a pane resuming a running thread refuses as mid-turn" "$(printf '%s' "$out" | grep -c "thread $U2 is mid-turn")" 1
 is "S7 untouched" "$(untouched)" yes
 fresh; out="$(PROCINFO_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
-is "S8 an unreadable process refuses, naming the check" "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (herdr pane process-info); no review was started. $MARK")" 1
+is "S8 an unreadable process refuses, naming the check" "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (xreview-app-pane pane process-info); no review was started. $MARK")" 1
 is "S8 R11 and the message ends with the marker" "$(refusal_msg "cannot read the Codex pane w1:p2's process" "$out" | tail -n 1 | grep -c "$MARK_END")" 1
 is "S8 untouched" "$(untouched)" yes
 fresh; printf 'codex resume %s' "$U2" > "$P/argv"
@@ -1072,9 +1022,9 @@ out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
 is "S11 a flag value 'resume' is not a resume" "$(printf '%s' "$out" | grep -c '^xr-')" 1
 fresh; bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1; : > "$CALLS"
 CODEX_CHILD=1 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "S12 with a codex child in the group, the leader is judged: fast path" "$(called 'herdr pane send-keys')" 0
+is "S12 with a codex child in the group, the leader is judged: fast path" "$(called 'app-pane pane send-keys')" 0
 fresh; bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "S13 the resume pins the review root with -C" "$(called "herdr pane run w1:p2 $PANE_CMD -C $CWD resume $U1")" 1
+is "S13 the resume pins the review root with -C" "$(called "app-pane pane run w1:p2 $PANE_CMD -C $CWD resume $U1")" 1
 is "S14 nothing writes a pane record" "$([ -e "$STATE/pane" ] && echo yes || echo no)" no
 # Spec §4.3/§6: daemon.pid is the third read the fast path needs; unreadable, it is no
 # observation either. Same setup as S1, which takes the fast path with it.
@@ -1109,7 +1059,7 @@ is "S16c a token the byte cut would split shows no part of itself" \
 # The three-pair cap, with a bound far beyond three short rungs: the cap ends the ladder.
 fresh
 out="$(STUCK_TUI=1 XREVIEW_POLL_SECS=0.05 XREVIEW_RUNG_WAIT=0.1 XREVIEW_PANE_WAIT=10 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "S17 a pane that never quits gets exactly three ctrl+c pairs" "$(called 'herdr pane send-keys')" 6
+is "S17 a pane that never quits gets exactly three ctrl+c pairs" "$(called 'app-pane pane send-keys')" 6
 is "S17 then refuses with the exact line" \
    "$rc/$(printf '%s' "$out" | grep -cx "xreview: the Codex pane w1:p2 did not exit its session within 10s; no review was started. $MARK")" "1/1"
 is "S17 no turn" "$(called 'xreview-rpc turn-start')" 0
@@ -1144,8 +1094,8 @@ done
 for how in exit envelope; do
   fresh; out="$(GET_FAIL=$how bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
   is "S20 a failed pane read ($how) refuses, naming the check" \
-     "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2 (herdr pane get); no review was started. $MARK")" 1
-  is "S20 R9 $how: and the message ends with the marker" "$(refusal_msg 'herdr pane get' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
+     "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2 (xreview-app-pane pane get); no review was started. $MARK")" 1
+  is "S20 R9 $how: and the message ends with the marker" "$(refusal_msg 'xreview-app-pane pane get' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
   is "S20 $how: untouched" "$(untouched)" yes
 done
 P29="$(printf '%s' "$U0" | cut -c1-29)"   # the prefix the pane's title shows
@@ -1168,7 +1118,7 @@ is "S21 R15 and the message ends with the marker, untouched" \
 for bad in argv-empty argv-null argv-missing name-missing; do
   fresh; out="$(PROCINFO_BAD=$bad bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
   is "S22 a Codex process with $bad refuses as unreadable" \
-     "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (herdr pane process-info); no review was started. $MARK")" 1
+     "$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (xreview-app-pane pane process-info); no review was started. $MARK")" 1
   is "S22 $bad: untouched" "$(untouched)" yes
 done
 # A foreground group that is not the shell, with no Codex process to read, is no observation:
@@ -1178,7 +1128,7 @@ for fg in empty vim; do
   fresh; : > "$P/title"; rm -f "$P/status"
   out="$(PROCINFO_FG=$fg bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
   is "S23 a non-shell foreground with $fg and no Codex process refuses as unreadable" \
-     "$rc/$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (herdr pane process-info); no review was started. $MARK")" "1/1"
+     "$rc/$(printf '%s' "$out" | grep -cx "xreview: cannot read the Codex pane w1:p2's process (xreview-app-pane pane process-info); no review was started. $MARK")" "1/1"
   is "S23 R10 $fg: and the message ends with the marker" "$(refusal_msg "cannot read the Codex pane w1:p2's process" "$out" | tail -n 1 | grep -c "$MARK_END")" 1
   is "S23 $fg: untouched" "$(untouched)" yes
 done
@@ -1186,7 +1136,7 @@ done
 fresh
 out="$(PROCINFO_FG=shell bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "S24 the shell in the foreground proceeds, with a nonce" "$rc/$(printf '%s' "$out" | grep -c '^xr-')" "0/1"
-is "S24 with no key sent, and the resume" "$(called 'herdr pane send-keys')/$(resumed "$U1")" "0/1"
+is "S24 with no key sent, and the resume" "$(called 'app-pane pane send-keys')/$(resumed "$U1")" "0/1"
 
 echo "E. checkpoints and pins"
 fresh
@@ -1423,8 +1373,8 @@ is "no title-reset escape sequence in the code (the two-step reset is gone)" \
    "$(printf '%s' "$code" | grep -cF '2;xreview')" 0
 is "pane_prepare never calls thread-resolve any more (the thread is always already known)" \
    "$(awk '/^pane_prepare\(\)/{f=1} f{print} f && /^}/{exit}' "$XREVIEW" | grep -c 'thread-resolve')" 0
-is "the marker ends exactly the 25 lines of R1-R23, the app's R5 and the lock-name refusal (R26-R37 carry none, R34-R36 included)" \
-   "$(grep -c "Michael's call: report this and stop[.]" "$XREVIEW")" 25
+is "the marker ends exactly the 24 lines of R1-R23 (R5 is the app's) and the lock-name refusal (R26-R37 carry none, R34-R36 included)" \
+   "$(grep -c "Michael's call: report this and stop[.]" "$XREVIEW")" 24
 
 echo "I. a repository path with a space"
 mkdir -p "$ROOT/sp ace" && cd "$ROOT/sp ace" || exit 1
@@ -1454,10 +1404,6 @@ is "P1 R28 the message ends with its own step, never the marker" \
    "$(refusal_msg 'another dispatch is using' "$out" | tail -n 1 | grep -c 'wait for it, then dispatch again$')/$(refusal_msg 'another dispatch is using' "$out" | grep -cF "$MARK")" "1/0"
 is "P1 untouched" "$(untouched)" yes
 is "P1 and no round consumed" "$(bash "$XREVIEW" round)" 0
-: > "$CALLS"
-out="$(HERDR_PANE_ID= HC_TERMINAL_ID=t9 XREVIEW_LOCK_WAIT=0.5 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "P1b the app front end shares the checkout's lock" \
-   "$rc/$(printf '%s' "$out" | grep -c 'xreview: another dispatch is using the Codex pane w1:p2')" "1/1"
 kill -9 "$holder"; wait "$holder" 2>/dev/null
 : > "$CALLS"
 out="$(XREVIEW_LOCK_WAIT=2 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
@@ -1469,7 +1415,7 @@ for id in a b c; do
       bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/par.$id" 2>&1 ) &
 done
 wait
-blocks="$(grep -E '^[abc] (herdr pane (get|process-info|send-keys|run|read|report-agent-session)|xreview-rpc turn-start)' "$CALLS" \
+blocks="$(grep -E '^[abc] (app-pane pane (get|process-info|send-keys|run|read|report-agent-session)|xreview-rpc turn-start)' "$CALLS" \
           | awk '{print $1}' | uniq)"
 is "P3 every dispatch reached the pane section" "$(printf '%s\n' "$blocks" | sort -u | grep -c .)" 3
 is "P3 no two dispatches interleave inside it" "$(printf '%s\n' "$blocks" | sort | uniq -d | grep -c .)" 0
@@ -1596,15 +1542,15 @@ is "P9 every inline python3 in xreview is isolated with -I" "$bare" ""
 fresh
 ( DISPATCH_ID=a KEY_DELAY=1 RPC_RUNNING_AFTER_START=1 XREVIEW_LOCK_WAIT=30 \
     bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/par.a" 2>&1 ) &
-for _ in $(seq 200); do grep -q '^a herdr pane send-keys' "$CALLS" && break; sleep 0.05; done
+for _ in $(seq 200); do grep -q '^a app-pane pane send-keys' "$CALLS" && break; sleep 0.05; done
 ( DISPATCH_ID=b RPC_RUNNING_AFTER_START=1 XREVIEW_LOCK_WAIT=30 \
     bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/par.b" 2>&1 ) &
 wait
 is "P6 the first dispatch's review started" "$(grep -c '^xr-' "$ROOT/par.a")" 1
 is "P6 the waiter refuses as mid-turn once it gets the lock" "$(grep -c 'mid-turn' "$ROOT/par.b")" 1
 is "P6 and sends no key after the first's turn-start" \
-   "$(none_after '^a xreview-rpc turn-start' '^b herdr pane send-keys')" 0
-is "P6 nor any key at all" "$(called '^b herdr pane send-keys')" 0
+   "$(none_after '^a xreview-rpc turn-start' '^b app-pane pane send-keys')" 0
+is "P6 nor any key at all" "$(called '^b app-pane pane send-keys')" 0
 
 echo "Q. a harness worktree reviews in the pane of the worktree that holds it (spec 2026-10-01 §4.2)"
 cd "$CWD" || exit 1
@@ -1618,7 +1564,7 @@ is "Q1 the harness worktree finds its main checkout's pane" "$(printf '%s' "$non
 is "Q1 its thread starts in the harness worktree" "$(called "xreview-rpc thread-start --cwd $H1")" 1
 is "Q1 and its state is its own" "$(cat "$(hstate "$H1")/review-thread" 2>/dev/null)" "$U1"
 is "Q1 the owner's pane resumes it with -C <harness root> (spec §6)" \
-   "$(called "herdr pane run w1:p2 $PANE_CMD -C $H1 resume $U1")" 1
+   "$(called "app-pane pane run w1:p2 $PANE_CMD -C $H1 resume $U1")" 1
 cd "$CWD" || exit 1
 git worktree add -q "$ROOT/repo-sib" -b sib
 SIB="$(git -C "$ROOT/repo-sib" rev-parse --show-toplevel)"
@@ -1684,7 +1630,7 @@ fresh
 out="$(LC_ALL=nl_BE.UTF-8 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "K1 a dispatch under nl_BE.UTF-8 still succeeds" "$(printf '%s' "$out" | grep -c '^xr-')" 1
 is "K1 and exactly two ctrl+c were sent, not aborted after the first" \
-   "$(called 'herdr pane send-keys')" 2
+   "$(called 'app-pane pane send-keys')" 2
 
 echo "K2. N1: \$EPOCHREALTIME's locale radix never truncates a sub-second wait to whole seconds"
 # Under nl_BE, $EPOCHREALTIME itself reads "S,ssssss" - LC_ALL=C awk then parses only the
@@ -2401,10 +2347,10 @@ bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md > "$ROOT/o" 2>&1; rc=
 is "N2 the pane is resumed onto the new thread" "$(resumed $U1)" 1
 is "N2 and the old thread is archived once it shows it" "$(called "xreview-rpc thread-archive --thread $U2")/$([ -e "$STATE/superseded" ] && echo left || echo gone)" "1/gone"
 is "N2 the turn starts before the pane is resumed" \
-   "$([ "$(first 'xreview-rpc turn-start')" -lt "$(first "herdr pane run w1:p2 $PANE_CMD")" ] && echo yes || echo no)" yes
-is "N2 no keystroke after the turn exists (C1)" "$(none_after 'xreview-rpc turn-start' 'herdr pane send-keys')" 0
+   "$([ "$(first 'xreview-rpc turn-start')" -lt "$(first "app-pane pane run w1:p2 $PANE_CMD")" ] && echo yes || echo no)" yes
+is "N2 no keystroke after the turn exists (C1)" "$(none_after 'xreview-rpc turn-start' 'app-pane pane send-keys')" 0
 is "N2 the pane is freed before the turn" \
-   "$([ "$(first 'herdr pane send-keys')" -lt "$(first 'xreview-rpc turn-start')" ] && echo yes || echo no)" yes
+   "$([ "$(first 'app-pane pane send-keys')" -lt "$(first 'xreview-rpc turn-start')" ] && echo yes || echo no)" yes
 fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U2 20000 258400
 printf '%s\n' "$U2" > "$STATE/review-thread"
 bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md > "$ROOT/o" 2>&1
@@ -2452,11 +2398,11 @@ fresh; packets framing fit delta; rm -rf "$CODEX_HOME/sessions"; rollout $U2 200
 bash "$XREVIEW" dispatch --checkpoint pre-merge "${XD[@]}" b.md > "$ROOT/o" 2>&1
 is "thread-turns is asked for the checkpoint's thread at pre-merge when delta is in force" "$(called "xreview-rpc thread-turns --thread $U2")" 1
 is "and it is asked before the pane is looked at (the window to the ctrl+c stays short)" \
-   "$([ "$(first 'codex-daemon ensure')" -lt "$(first 'xreview-rpc thread-turns')" ] && [ "$(first 'xreview-rpc thread-turns')" -lt "$(first 'herdr pane')" ] && echo yes || echo no)" yes
+   "$([ "$(first 'codex-daemon ensure')" -lt "$(first 'xreview-rpc thread-turns')" ] && [ "$(first 'xreview-rpc thread-turns')" -lt "$(first 'app-pane pane')" ] && echo yes || echo no)" yes
 fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U2 250000 258400; printf '%s\n' "$U2" > "$STATE/review-thread"
 bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md > "$ROOT/o" 2>&1
 is "the packet is decided before the pane is looked at, and a thread started only after it" \
-   "$([ "$(first 'codex-daemon ensure')" -lt "$(first 'herdr pane')" ] && [ "$(first 'herdr pane')" -lt "$(first 'xreview-rpc thread-start')" ] && echo yes || echo no)" yes
+   "$([ "$(first 'codex-daemon ensure')" -lt "$(first 'app-pane pane')" ] && [ "$(first 'app-pane pane')" -lt "$(first 'xreview-rpc thread-start')" ] && echo yes || echo no)" yes
 fresh;for sw in "" "framing fit" "fit delta"; do
   fresh; packets $sw; rm -rf "$CODEX_HOME/sessions"; printf '%s\n' "$U2" > "$STATE/review-thread"
   bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/o" 2>&1
@@ -2587,7 +2533,7 @@ for how in turn-start mkdir rm; do
     mkdir) out="$(MKDIR_FAIL_SUFFIX=/turns bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md 2>&1)"; rc=$? ;;
     rm) out="$(RPC_START_FAIL=1 RM_FAIL_SUFFIX=.packets bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md 2>&1)"; rc=$? ;;
   esac
-  is "X8 ($how) refused once pane_free had quit the TUI" "$rc/$(called 'herdr pane send-keys')/$(printf '%s' "$out" | grep -c '^xr-')" "1/2/0"
+  is "X8 ($how) refused once pane_free had quit the TUI" "$rc/$(called 'app-pane pane send-keys')/$(printf '%s' "$out" | grep -c '^xr-')" "1/2/0"
   is "X8 ($how) the thread started for it is archived exactly once" "$(called "xreview-rpc thread-archive --thread $U1")" 1
   is "X8 ($how) the guard still starts a fresh Codex in the pane, ahead of the archive" \
      "$(called "$relaunch")/$([ "$(first "$relaunch")" -lt "$(first "xreview-rpc thread-archive --thread $U1")" ] && echo first)" "1/first"
@@ -3054,9 +3000,9 @@ is "SL1 slices 2 and 3 run on fresh threads of their own" \
    "$(called 'xreview-rpc thread-start')/$(grep 'xreview-rpc turn-start' "$CALLS" | sed 's/.*--thread \([^ ]*\).*/\1/' | tr '\n' ' ')" "2/$U3 $U4 "
 is "SL1 each slice's turn starts under the pane lock" "$(called 'lock-probe held')/$(called 'lock-probe free')" "2/0"
 is "SL1 the pane is freed for each slice, then follows it" \
-   "$(called 'herdr pane send-keys')/$(resumed "$U3")/$(resumed "$U4")" "4/1/1"
+   "$(called 'app-pane pane send-keys')/$(resumed "$U3")/$(resumed "$U4")" "4/1/1"
 is "SL1 no keystroke while a turn runs" \
-   "$(awk '/xreview-rpc turn-start/ {r = 1} /xreview-rpc turn-wait/ {r = 0} r && /herdr pane send-keys/ {c++} END {print c + 0}' "$CALLS")" 0
+   "$(awk '/xreview-rpc turn-start/ {r = 1} /xreview-rpc turn-wait/ {r = 0} r && /app-pane pane send-keys/ {c++} END {print c + 0}' "$CALLS")" 0
 is "SL1 one merged answer: changes, as one slice asked for them" "$(jq -r .verdict "$ROOT/out")/$(jq -c '[.findings[].summary]' "$ROOT/out")" 'changes/["s"]'
 is "SL1 with every slice's findings, and reviewed_files the union in first-seen order" \
    "$(jq -c '[(.findings | length), .reviewed_files]' "$ROOT/out")" '[1,["s1.txt","s2.txt","s3.txt"]]'
@@ -3420,7 +3366,7 @@ for how in failed started; do
   # second more: B is held at the lock meanwhile, so the wait costs nothing but certainty.
   DISPATCH_ID=B XREVIEW_LOCK_WAIT=60 bash "$XREVIEW" collect "$nonce" > "$ROOT/outB" 2> "$ROOT/errB" &
   collector_b=$!
-  for _ in $(seq 600); do grep -q '^B herdr pane list' "$CALLS" && break; sleep 0.1; done
+  for _ in $(seq 600); do grep -q '^B app-pane pane list' "$CALLS" && break; sleep 0.1; done
   sleep 0.5
   touch "$P/release"
   wait "$collector_a"; ra=$?; wait "$collector_b"; rb=$?
@@ -3450,7 +3396,7 @@ is "V2 slice 1 missing from the state is taken up from the record, never started
    "$rc/$(jq -r .verdict "$ROOT/out")/$(called "turn-start --thread $U1")/$(called "turn-wait --thread $U1 --turn turn-$U1 ")/$(called 'xreview-rpc thread-start')" \
    "0/approve/0/1/2"
 is "V2 and only under the pane lock: the pane is looked at before slice 1 is waited on" \
-   "$([ "$(first 'herdr pane list')" -lt "$(first "turn-wait --thread $U1")" ] && echo locked-first)" locked-first
+   "$([ "$(first 'app-pane pane list')" -lt "$(first "turn-wait --thread $U1")" ] && echo locked-first)" locked-first
 # A damaged record whose turn is no safe id names no turn: slice 2, which the state does not have,
 # is started afresh, and the record's thread is never waited on.
 sliced; approve_all "turn-$U3"
@@ -3724,9 +3670,9 @@ is "SL12 the state cannot be locked after slice 2's turn started: refused, namin
    "$rc/$(grep -c "cannot open $sl.lock" "$ROOT/err")/$(called "turn-start --thread $U3")" "1/1/1"
 is "SL12 without the stale word that the slice has not started" "$(grep -c 'has not started' "$ROOT/err")" 0
 is "SL12 and no bare Codex is launched into the pane once the turn exists" \
-   "$(awk -v t="turn-start --thread $U3" 'index($0, t) {f = 1} f && /herdr pane run/ && !/ resume / {c++} END {print c + 0}' "$CALLS")" 0
+   "$(awk -v t="turn-start --thread $U3" 'index($0, t) {f = 1} f && /app-pane pane run/ && !/ resume / {c++} END {print c + 0}' "$CALLS")" 0
 is "SL12 the pane follows the slice it started first: the refusal comes after the pane step" \
-   "$(resumed "$U3")/$([ "$(first "herdr pane run w1:p2 $PANE_CMD -C .* resume $U3")" -gt "$(first "turn-start --thread $U3")" ] && echo after)" "1/after"
+   "$(resumed "$U3")/$([ "$(first "app-pane pane run w1:p2 $PANE_CMD -C .* resume $U3")" -gt "$(first "turn-start --thread $U3")" ] && echo after)" "1/after"
 rm -f "$P/start_dir.$U3"; rmdir "$sl.lock"
 : > "$CALLS"
 bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
@@ -3750,7 +3696,7 @@ is "CK1 its thread starts in the checkout" "$(called "xreview-rpc thread-start -
 is "CK1 and its thread is recorded in the checkout's state, not the caller's" \
    "$(cat "$(ckstate)/review-thread" 2>/dev/null)/$([ -e "$STATE/review-thread" ] && echo caller || echo none)" "$U1/none"
 is "CK1 the checkout's pane is resumed with -C <checkout>" \
-   "$(called "herdr pane run w1:p2 $PANE_CMD -C $CK resume $U1")" 1
+   "$(called "app-pane pane run w1:p2 $PANE_CMD -C $CK resume $U1")" 1
 ckbranch=; [ -r "$(ckstate)/turns/$nonce" ] && read -r _ _ _ ckbranch < "$(ckstate)/turns/$nonce"
 is "CK3 the turn record names the checkout's branch" "$ckbranch" ck
 fresh; rm -rf "$(ckstate)"; export PANE_CWD="$CK"
@@ -3833,5 +3779,6 @@ unset PANE_CWD
 cd "$CWD" || exit 1
 git worktree remove --force "$ROOT/repo-ck"; git branch -q -D ck
 
+is "no program called herdr ran in the whole suite" "$([ -e "$HERDR_SENTINEL" ] && [ ! -s "$HERDR_SENTINEL" ] && echo empty || echo not-empty)" empty
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))

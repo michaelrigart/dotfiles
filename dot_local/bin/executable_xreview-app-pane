@@ -1,10 +1,9 @@
 #!/bin/zsh
 # xreview-app-pane — the `pane …` calls ~/.local/bin/xreview makes in the Herdr app, answered from it.
-# xreview runs this as "$PANE_CLI" (herdr for the TUI, this for the app); it is not a `herdr` on PATH.
+# xreview runs it as its only pane driver; it is not a `herdr` on PATH.
 #
-# A pane is "app:<terminal>" (app:t27): no TUI pane id looks like that. (xreview's lock is per
-# checkout, shared by both front ends on purpose, and does not depend on the id.) Every
-# call maps the id back to the core's terminal. Reads come from `herdr-app ls` (which terminal
+# A pane is "app:<terminal>" (app:t27). (xreview's lock is per checkout and does not depend on
+# the id.) Every call maps the id back to the core's terminal. Reads come from `herdr-app ls` (which terminal
 # is a local Codex, in which folder) and `hc get` (title, status, processes).
 #
 # Every hc call goes through hc_, which drops the caller's terminal identity (HC_TERMINAL_ID,
@@ -19,7 +18,6 @@
 #   pane send-keys <id> ctrl+c
 #   pane run <id> <text>
 #   pane read <id> --source visible --lines <n> --format text
-#   pane report-agent-session <id> --source herdr:codex --agent codex --agent-session-id <sid> --seq <n>
 #
 # Scope: `list` names only local terminals whose agent is Codex. The calls on one id also take
 # a terminal with no agent, as a Codex pane that xreview has just quit is one; a terminal of
@@ -31,7 +29,7 @@ unsupported() {
   print -ru2 -- "xreview-app-pane: unsupported: $*"
   exit 2
 }
-# The TUI's own envelope on stderr: xreview takes exactly this for a closed pane.
+# The envelope on stderr that xreview takes for a closed pane.
 not_found() { # <call> <id>
   jq -nc --arg c "$1" --arg i "$2" '{error: {code: "pane_not_found", message: "pane \($i) not found"}, id: "cli:pane:\($c)"}' >&2
   exit 1
@@ -84,10 +82,9 @@ list)
 get)
   (( $# == 2 )) || unsupported pane "$@"
   the_terminal get "$2"; the_core get "$2"
-  # terminal_title_stripped is the TUI's: control characters out, then the leading run of
-  # whitespace and non-ASCII spinner glyphs Codex puts before its thread id (as
-  # ~/.codex/herdr-codex-pane-map.py's RAW_LEAD_RE reads a raw title). No agent, no status:
-  # the TUI says "unknown" then.
+  # terminal_title_stripped is the title with control characters out, then the leading run of
+  # whitespace and non-ASCII spinner glyphs Codex puts before its thread id. No agent, no
+  # status: "unknown" then.
   jq -c --argjson r $row --arg id $2 '(.title // "") as $title | {id: "cli:pane:get", result: {type: "pane_info", pane: {
       pane_id: $id, terminal_id: $r.terminal,
       agent: $r.app,
@@ -144,12 +141,6 @@ read)
   the_terminal read "$2"
   # hc read gives the screen; the bottom of it is what `--lines` asks for.
   hc_ read $terminal | tail -n $6
-  ;;
-report-agent-session)
-  (( $# == 10 )) && [[ $3 == --source && $4 == herdr:codex && $5 == --agent && $6 == codex \
-    && $7 == --agent-session-id && $9 == --seq && $2 == app:* ]] || unsupported pane "$@"
-  # The app tracks its agents itself; xreview treats this call as best effort anyway.
-  exit 0
   ;;
 *) unsupported pane "$@" ;;
 esac

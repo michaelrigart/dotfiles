@@ -22,11 +22,6 @@ set -euo pipefail
 # stays first for the codex launcher; the sandbox cannot write it. PINNED_PATH is for the
 # suites only.
 PATH=${PINNED_PATH:-$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
-# The Herdr front end (spec 2026-11-15, section 1): a TUI pane (HERDR_ENV or HERDR_PANE_ID) gets
-# the TUI; anywhere else, plain terminals included, the app. The panes are driven through
-# PANE_CLI, which answers the same `pane` subcommands for both.
-if [ -n "${HERDR_ENV:-}" ] || [ -n "${HERDR_PANE_ID:-}" ]; then FRONT_END=tui; else FRONT_END=app; fi
-if [ "$FRONT_END" = app ]; then PANE_CLI=xreview-app-pane; else PANE_CLI=herdr; fi
 # Without this, a `die` inside a function called via $(...) from ANOTHER function that is
 # itself invoked via $(...) (pane_command from inside pane_prepare, say) silently loses its
 # exit status: bash historically runs command substitutions with -e off inside them unless
@@ -177,7 +172,7 @@ pane_root() {
 }
 
 # --- the Codex pane ----------------------------------------------------------------
-# The repository's one Herdr pane (TUI or app) running Codex in the pane root (the repository
+# The repository's one Herdr app pane running Codex in the pane root (the repository
 # root, or the main checkout's for a harness worktree under .claude/worktrees/). It is the reviewer's
 # screen: dispatch frees it before the turn starts, then best-effort resumes it onto the
 # review thread once the turn is running.
@@ -185,14 +180,11 @@ pane_root() {
 find_pane() {
   local root snap ids n
   root="$(pane_root)"
-  snap="$("$PANE_CLI" pane list 2>/dev/null || true)"
-  if [ -z "$snap" ]; then
-    if [ "$FRONT_END" = app ]; then die "cannot list the Herdr app's panes - is its window open?"; fi
-    die "cannot list herdr panes - is herdr running?"
-  fi
+  snap="$(xreview-app-pane pane list 2>/dev/null || true)"
+  [ -n "$snap" ] || die "cannot list the Herdr app's panes - is its window open?"
   ids="$(printf '%s' "$snap" | jq -r --arg cwd "$root" \
     '.result.panes[]? | select(.agent == "codex" and ((.cwd | type) == "string") and (.cwd == $cwd or (.cwd | startswith($cwd + "/.claude/worktrees/")))) | .pane_id' 2>/dev/null)" \
-    || { if [ "$FRONT_END" = app ]; then die "cannot read the Herdr app's pane list"; fi; die "cannot read herdr's pane list"; }
+    || die "cannot read the Herdr app's pane list"
   # XREVIEW_PANE picks AMONG the valid Codex panes for this root; it does not replace
   # validation. A typo or a stale id pointing at some other pane (the idle Claude Code
   # pane, say) would otherwise get up to three ctrl+c pairs and a `codex …` command typed into it.
@@ -205,14 +197,13 @@ find_pane() {
   n="$(printf '%s' "$ids" | grep -c . || true)"
   case "$n" in
     1) printf '%s\n' "$ids" ;;
-    0) if [ "$FRONT_END" = app ]; then die "no Codex pane for $root (open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE). Michael's call: report this and stop."; fi
-       die "no Codex pane for $root (Michael applies the project layout, or sets XREVIEW_PANE). Michael's call: report this and stop." ;;
+    0) die "no Codex pane for $root (open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE). Michael's call: report this and stop." ;;
     *) die "several Codex panes for $root: $(printf '%s' "$ids" | tr '\n' ' ' | sed 's/ $//'); Michael can set XREVIEW_PANE to one of them. Michael's call: report this and stop." ;;
   esac
 }
 
 pane_field() { # pane_field <pane> <jq-path>
-  "$PANE_CLI" pane get "$1" 2>/dev/null | jq -r ".result.pane | $2 // empty" 2>/dev/null || true
+  xreview-app-pane pane get "$1" 2>/dev/null | jq -r ".result.pane | $2 // empty" 2>/dev/null || true
 }
 
 title_id_from() { # title_id_from <raw-title>: the thread id PREFIX at its start, if any
@@ -224,12 +215,12 @@ pane_title_id() { # the thread id PREFIX at the start of the pane's title, if an
   title_id_from "$(pane_field "$1" '(.terminal_title_stripped // .terminal_title)')"
 }
 
-pane_obj() { # pane_obj <pane>: herdr's pane object, as compact JSON, on a genuinely successful
-  # read (exit 0). Exit 1: the READ ITSELF failed - herdr errored or printed nothing, or it
+pane_obj() { # pane_obj <pane>: the app driver's pane object, as compact JSON, on a genuinely successful
+  # read (exit 0). Exit 1: the READ ITSELF failed - the app driver errored or printed nothing, or it
   # exited 0 with an `{"error":…}` envelope or anything else that is not a pane. A failed
   # read is never an observation of anything (I-1).
   local out rc=0
-  out="$("$PANE_CLI" pane get "$1" 2>/dev/null)" || rc=$?
+  out="$(xreview-app-pane pane get "$1" 2>/dev/null)" || rc=$?
   [ "$rc" -eq 0 ] && [ -n "$out" ] || return 1
   printf '%s' "$out" | jq -ce '.result.pane | objects' 2>/dev/null || return 1
 }
@@ -240,7 +231,7 @@ title_of() { # title_of <pane-json>: the pane's raw title text, or nothing
 
 pane_raw_title() { # pane_raw_title <pane>: prints the raw title text on a genuinely
   # successful, non-empty read (exit 0). Exit 1: the READ ITSELF failed (pane_obj) - never an
-  # observation of anything (I-1): pane_resume's wait loop must not read a transient herdr
+  # observation of anything (I-1): pane_resume's wait loop must not read a transient driver
   # hiccup as "the title does not show the thread yet" and let it count against the wait.
   # Exit 2: the read SUCCEEDED and returned a pane, but its title reads back empty - a real
   # observation, distinct from exit 1. The wait loop treats 1 and 2 alike (both mean "no
@@ -252,11 +243,11 @@ pane_raw_title() { # pane_raw_title <pane>: prints the raw title text on a genui
   printf '%s\n' "$title"
 }
 
-pane_gone() { # pane_gone <pane>: true (exit 0) when herdr reports the pane closed, called
-  # after a failed read. herdr answers a closed pane with exit 1 and a `pane_not_found`
+pane_gone() { # pane_gone <pane>: true (exit 0) when the app driver reports the pane closed, called
+  # after a failed read. The app driver answers a closed pane with exit 1 and a `pane_not_found`
   # envelope on stderr - distinct from any other read failure, which just keeps waiting.
   local err
-  err="$("$PANE_CLI" pane get "$1" 2>&1 >/dev/null)" || true
+  err="$(xreview-app-pane pane get "$1" 2>&1 >/dev/null)" || true
   case "$err" in
     *'"pane_not_found"'*) return 0 ;;
   esac
@@ -264,13 +255,13 @@ pane_gone() { # pane_gone <pane>: true (exit 0) when herdr reports the pane clos
 }
 
 # --- observing the pane's process (spec 2026-10-01 §4.3/§4.4; G1, G3) -------------------
-pane_proc() { # pane_proc <pane>: herdr's process info for the pane, as compact JSON, on a
+pane_proc() { # pane_proc <pane>: the app driver's process info for the pane, as compact JSON, on a
   # genuinely successful read; exit 1 on any failure, which is never an observation. Every
   # foreground process must be fully described - an object with a name and a non-empty argv
   # - or the read failed too: a Codex process without them would be passed over by the
   # guard, which could then never check the thread it resumes.
   local out
-  out="$("$PANE_CLI" pane process-info --pane "$1" 2>/dev/null)" || return 1
+  out="$(xreview-app-pane pane process-info --pane "$1" 2>/dev/null)" || return 1
   printf '%s' "$out" | jq -e '.result.process_info
     | (.shell_pid | type == "number")
       and (.foreground_processes | type == "array"
@@ -350,14 +341,14 @@ thread_state_or_die() { # thread_state_or_die <pane> <thread>: die if <thread> i
 
 # pane_guard <pane> <proc-json> - spec 2026-10-01 §4.4 step 1, before any keystroke: every
 # thread the pane's TUI is on (its title) or about to open (its argv: a TUI held on a
-# pre-session screen has no title yet) must be known not to be running a turn. herdr's
+# pre-session screen has no title yet) must be known not to be running a turn. The app driver's
 # agent field never substitutes for an unreadable process.
 pane_guard() {
   local pane="$1" proc="$2" obj status prefix t rrc=0 codex target
   # One successful read serves both the status and the title: a read that fails is a check
   # that could not be completed, never an idle pane or an empty title.
   obj="$(pane_obj "$pane")" \
-    || die "cannot read the Codex pane $pane ($PANE_CLI pane get); no review was started. Michael's call: report this and stop."
+    || die "cannot read the Codex pane $pane (xreview-app-pane pane get); no review was started. Michael's call: report this and stop."
   status="$(printf '%s' "$obj" | jq -r '.agent_status // empty' 2>/dev/null)"
   case "$status" in
     working|blocked) die "the Codex pane $pane is mid-turn; wait for it to finish, then dispatch again" ;;
@@ -380,7 +371,7 @@ pane_guard() {
   # A foreground group that is not the shell and holds no Codex process is no observation: it
   # could be a TUI on a pre-session screen, resuming a thread the guard cannot read.
   if [ -z "$codex" ] && ! proc_freed "$proc"; then
-    die "cannot read the Codex pane $pane's process ($PANE_CLI pane process-info); no review was started. Michael's call: report this and stop."
+    die "cannot read the Codex pane $pane's process (xreview-app-pane pane process-info); no review was started. Michael's call: report this and stop."
   fi
   if [ -n "$codex" ]; then
     target="$(resume_target "$codex")" \
@@ -395,7 +386,7 @@ pane_screen() { # pane_screen <pane>: the bottom of the pane's visible screen - 
   # waiting - control characters stripped, trailing blank lines dropped, each line indented
   # under the message. Prints nothing when the read fails. Untrusted text: evidence only.
   local out text esc tail12
-  out="$("$PANE_CLI" pane read "$1" --source visible --lines 12 --format text 2>/dev/null)" || return 0
+  out="$(xreview-app-pane pane read "$1" --source visible --lines 12 --format text 2>/dev/null)" || return 0
   text="$(printf '%s\n' "$out" | LC_ALL=C tr -d '\000-\010\013-\037\177' \
       | awk '{ l[NR] = $0 } NF { last = NR } END { for (i = 1; i <= last; i++) print l[i] }' \
       | tail -n 12)" || text=""
@@ -431,22 +422,6 @@ warn_pane_unwatched() { # warn_pane_unwatched <pane>: pane_resume's one failure 
   # unknown screen that stopped the resume is named the first time it appears (§4.6).
   printf 'xreview: the review is running but not shown in pane %s\n' "$1" >&2
   pane_screen "$1" >&2
-}
-
-warn_pane_map_untrusted() { # Codex skips a SessionStart hook it does not trust, so the pane-map
-  # hook (the pane-to-thread link behind the live view) can be silently off after a changed
-  # definition, a fresh machine or a shifted hook index. Only the live view is at stake, never
-  # the review, so this warns and a status that cannot be read stays silent. It always
-  # succeeds: under errexit a failed write to a closed stderr must not stop the dispatch.
-  local st
-  st="$(xreview-rpc hooks-status 2>/dev/null)" || return 0
-  case "$st" in
-    ""|trusted|managed) ;;
-    missing) printf 'xreview: the herdr-codex-pane-map hook is not installed; run chezmoi apply\n' >&2 || true ;;
-    disabled) printf 'xreview: the herdr-codex-pane-map hook is disabled; run /hooks in a Codex pane and enable it\n' >&2 || true ;;
-    *) printf 'xreview: the herdr-codex-pane-map hook is %s; run /hooks in a Codex pane and trust it\n' "$st" >&2 || true ;;
-  esac
-  return 0
 }
 
 epoch_now() { # a wall-clock reading as plain seconds with a '.' radix, never the locale's
@@ -507,7 +482,7 @@ pane_free() {
 }
 
 pane_is_free() { # pane_is_free <pane>: 0 when the shell is back in the foreground. 1 when it
-  # is not, or the read failed (never "freed"). DIES when herdr reports the pane closed.
+  # is not, or the read failed (never "freed"). DIES when the app driver reports the pane closed.
   local proc
   if proc="$(pane_proc "$1")"; then proc_freed "$proc"; return; fi
   pane_gone "$1" && die "the Codex pane $1 closed while being freed; no review was started. Michael's call: report this and stop."
@@ -530,9 +505,9 @@ pane_quit() {
   start="$(epoch_now)"
   pane_is_free "$pane" && return 0
   for _rung in 1 2 3; do
-    "$PANE_CLI" pane send-keys "$pane" ctrl+c >/dev/null 2>&1 || true
+    xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1 || true
     sleep "$gap"
-    "$PANE_CLI" pane send-keys "$pane" ctrl+c >/dev/null 2>&1 || true
+    xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1 || true
     rstart="$(epoch_now)"
     while :; do
       pane_is_free "$pane" && return 0
@@ -564,7 +539,7 @@ pane_resume() {
   proc="$(pane_proc "$pane")" && proc_freed "$proc" || { warn_pane_unwatched "$pane"; return 1; }
   cmd="$(pane_command)" || { warn_pane_unwatched "$pane"; return 1; }
   start="$(epoch_now)"
-  "$PANE_CLI" pane run "$pane" "$cmd -C $(printf '%q' "$root") resume $thread" >/dev/null 2>&1 \
+  xreview-app-pane pane run "$pane" "$cmd -C $(printf '%q' "$root") resume $thread" >/dev/null 2>&1 \
     || { warn_pane_unwatched "$pane"; return 1; }
   while :; do
     raw=""; brc=0; now=""
@@ -577,7 +552,6 @@ pane_resume() {
       pane_gone "$pane" && { warn_pane_unwatched "$pane"; return 1; }
     fi
     if [ -n "$now" ] && prefix_is_of "$now" "$thread"; then
-      report_to_herdr "$pane" "$thread"
       return 0
     fi
     LC_ALL=C awk -v s="$start" -v e="$(epoch_now)" -v m="$wait" 'BEGIN{exit !(e-s<m)}' \
@@ -596,7 +570,7 @@ _dispatch_exit_guard() { # _dispatch_exit_guard <pane>: the EXIT trap armed whil
   # fails: errexit holds inside an EXIT trap, so a failing command there skips all that follows.
   local cmd
   cmd="$(pane_command 2>/dev/null)" || return 0
-  "$PANE_CLI" pane run "$1" "$cmd" >/dev/null 2>&1 || true
+  xreview-app-pane pane run "$1" "$cmd" >/dev/null 2>&1 || true
   return 0
 }
 
@@ -637,12 +611,6 @@ move_pane_to() {
   else
     archive_superseded "$thread"
   fi
-}
-
-report_to_herdr() { # report_to_herdr <pane> <thread>
-  "$PANE_CLI" pane report-agent-session "$1" --source herdr:codex --agent codex \
-    --agent-session-id "$2" --seq "$(/usr/bin/python3 -I -c 'import time; print(time.time_ns())')" \
-    >/dev/null 2>&1 || true
 }
 
 # --- one dispatch per checkout (spec 2026-11-14 §5.2; spec 2026-10-01 §4.9; G9) ----------
@@ -1333,7 +1301,6 @@ cmd_dispatch() {
   codex-daemon ensure || die "the Codex daemon is not running; no review was started. Michael's call: report this and stop."
   codex-daemon check || die "refusing to dispatch while the daemon carries a pane's environment (see above); its fix, codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it. Michael's call: report this and stop."
   xreview-rpc health || die "cannot reach the Codex daemon through xreview-rpc (see above); no review was started"
-  if [ "$FRONT_END" = tui ]; then warn_pane_map_untrusted; fi
   # With fit or delta on the decision depends on the thread (its context, its turns), and
   # reading them takes time: all of it is done BEFORE the pane is looked at, so the observation
   # that pane_free's ctrl+c acts on is as fresh as it ever was.
@@ -1358,8 +1325,8 @@ cmd_dispatch() {
   # The process is read once, here: the guard and pane_free's fast path judge this same
   # observation, and a dispatch that cannot read it refuses before any keystroke.
   proc="$(pane_proc "$pane")" \
-    || die "cannot read the Codex pane $pane's process ($PANE_CLI pane process-info); no review was started. Michael's call: report this and stop."
-  # A herdr-idle pane can still be mid-turn on the daemon side: a disconnected TUI keeps its
+    || die "cannot read the Codex pane $pane's process (xreview-app-pane pane process-info); no review was started. Michael's call: report this and stop."
+  # A pane the app driver reports idle can still be mid-turn on the daemon side: a disconnected TUI keeps its
   # title's thread id prefix, and a TUI on a pre-session screen is about to open the thread
   # its argv resumes. The guard refuses on either, or when it cannot tell.
   pane_guard "$pane" "$proc"
@@ -1949,7 +1916,7 @@ _slice_start() {
     return 0
   fi
   proc="$(pane_proc "$pane")" \
-    || die "cannot read the Codex pane $pane's process ($PANE_CLI pane process-info). Michael's call: report this and stop."
+    || die "cannot read the Codex pane $pane's process (xreview-app-pane pane process-info). Michael's call: report this and stop."
   pane_guard "$pane" "$proc"
   th="$(xreview-rpc thread-start --cwd "$(repo_root)" --started "$(state_dir)/started")" || die "could not start a new review thread"
   assert_id "$th"
