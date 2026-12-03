@@ -230,8 +230,8 @@ goes in a.
 |---|---|---|---|
 | a `chore/retire-herdr-tui` | the two shared files moved; TUI files, hooks, LaunchAgent, shims, provisioning, `wt-rm`'s TUI close and their suites gone | about 3,170 | the app reads the two files from their new place in the same apply, `wt-rm` no longer runs `herdr`, and no app terminal reaches the TUI branches left in `dev` and `xreview` |
 | b, stacked on a | `dev` and `xreview` have one front end | about 180 | it only removes branches that a made unreachable |
-| b2, after b (decision 7) | `usage.sh`, `session-running`, the statusline and the `zshenv` comment lose their TUI halves | about 85 | each is a script of its own that no file of b reads |
-| c, after a has merged; it merges after b | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
+| b2, after b (decision 7) | `usage.sh`, `session-running`, the statusline and the `zshenv` comment lose their TUI halves | about 85 | none of them changes what a file of b does (decision 7 names the one file a suite of b copies) |
+| c, after a has merged; it merges after b and b2 | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
 
 **Increment a is over the 2,000-line ceiling and is not split.** About 2,780 of its lines are
 twelve files deleted whole and about 220 are five functions deleted whole, which a reviewer
@@ -240,7 +240,9 @@ reads as a list of names; the edited lines are about 170. Splitting the deletion
 
 Each increment is its own line. This line runs a; the driver opens b and c. They merge in the
 order a, b, c: c is opened once a has merged, stacked on b while b is still open, and its done-when
-greps assume b.
+greps assume b. Since decision 7 the order is a, b, b2, c: once a has merged the driver opens b2,
+stacked on b while b is open, and c is opened after b2, stacked on b2 while it is open or on
+`main` once it has merged; c's done-when greps assume b and b2.
 
 ## Safety
 
@@ -388,12 +390,21 @@ moved to a kept suite.
    lines) takes the rest of the Design's b list: `usage.sh` with `mods/usage/main.js`,
    `session-running`, `statusline.sh`, the `zshenv` comment, and the suites `herdr-usage`,
    `herdr-app-resume`, `statusline` and `zshenv`, with the two `herdr-usage` rows of the audit's
-   `targeted.jsonl`. No file of b2 is read by a file of b, so `main` works after b alone. b2 is
-   already built and passed its suites: it is the difference between b's head and commit
-   `638e08eb` of this repository (the whole of b before the split, on a's `5bf1ef9`), in the
-   commits `3fcb82b`, `205741c`, `892dc14`, and the `zshenv` and `herdr-usage` parts of
-   `b26edb5` and `c0fd2ec`. Its line takes them from there, writes its own plan and has its own
-   reviews and PR; a stack is at most two deep, so it opens once a has merged, stacked on b
-   while b is open. Until b2 merges, done-when 3's search for b still prints the three
-   `HERDR_PANE_ID` conditions of `statusline.sh`; c is planned after b2, because its searches
-   assume all of b. Reverse: cherry-pick those commits onto b before it merges and close b2.
+   `targeted.jsonl`; and with `usage.sh` its fixture `tests/fixtures/herdr-app/usage.test.js` and
+   the `herdr-app` suite that runs it. No file of b2 changes what a file of b does, so `main`
+   works after b alone. One file of b2 is read from b: the `wt-functions` suite copies
+   `dot_config/zsh/zshenv` into its fixture homes, and b2 changes only a comment in it, so the
+   suite passes with the file as it is and as it will be. b2 is already built and passed its
+   suites. It is recovered from commit `638e08ee85da1d14a3472e8431c564463f821e3e` of this
+   repository (the whole of b before the split, on a's `5bf1ef9`; on no branch, so its line
+   takes it soon) by checking out from it exactly these paths, and nothing under `docs/`:
+   `dot_config/herdr-app/executable_usage.sh`, `dot_config/herdr-app/mods/usage/main.js`,
+   `dot_config/herdr-app/bin/executable_session-running`, `dot_claude/executable_statusline.sh`,
+   `dot_config/zsh/zshenv`, `tests/herdr-usage.test.sh`, `tests/fixtures/herdr-app/usage.test.js`,
+   `tests/herdr-app-resume.test.sh`, `tests/statusline.test.sh`, `tests/zshenv.test.sh` and
+   `.scripts/test-audit/targeted.jsonl`. Its line writes its own plan and has its own reviews
+   and PR; a stack is at most two deep, so it opens once a has merged, stacked on b while b is
+   open. Until b2 merges, done-when 3's search for b still prints the three `HERDR_PANE_ID`
+   conditions of `statusline.sh`; c is opened after b2 (Increments), because its searches
+   assume all of b. Reverse: check those paths out of that commit onto b
+   before it merges, and close b2.
