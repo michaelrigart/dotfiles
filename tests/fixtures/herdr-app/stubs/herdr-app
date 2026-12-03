@@ -4,6 +4,8 @@
 #   $STUB_DIR/ls-raw         when present, `ls` prints it verbatim and exits 0 (an answer that is no listing)
 #   $STUB_DIR/stuck-<id>     `space.close` of that space answers {} but the space stays listed
 #   $STUB_DIR/closefail-<id> `space.close` of that space prints {"error":"stub"} and exits 1
+#   $STUB_SHIPPED            when set, `mod.clone` copies $STUB_SHIPPED/<name> to $HERDR_APP_HOME/mods/<as>, and
+#                            prints {"error":"stub"} and exits 1 when that exists or the source is missing
 echo "herdr-app $*" >> "$STUB_LOG"
 case "$1" in
   status) [ -z "$STUB_DOWN" ] || exit 1; echo '{"errors":[]}' ;;
@@ -27,6 +29,12 @@ EOT
         echo '{}' ;;
       space.new) echo '{"space":"spNEW","tab":"tbNEW","terminal":"tNEW1"}' ;;
       tab.new) echo '{"space":"spNEW","tab":"tbNEW2","terminal":"tNEW2"}' ;;
+      mod.clone)
+        if [ -z "${STUB_SHIPPED:-}" ]; then echo '{}'; exit 0; fi
+        name=$(printf '%s' "$3" | jq -r .name); as=$(printf '%s' "$3" | jq -r .as)
+        if [ -e "$HERDR_APP_HOME/mods/$as" ] || [ ! -d "$STUB_SHIPPED/$name" ]; then echo '{"error":"stub"}'; exit 1; fi
+        mkdir -p "$HERDR_APP_HOME/mods" && cp -R "$STUB_SHIPPED/$name" "$HERDR_APP_HOME/mods/$as" || exit 1
+        echo '{}' ;;
       *) echo '{}' ;;
     esac ;;
   *) echo '{}' ;;
