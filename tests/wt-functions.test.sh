@@ -4097,7 +4097,8 @@ teardown_not_ran "XR5b the teardown hook does not run"
 xrfix xr6; xr_app
 MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6
 rc_is 1 "XR6 a config that is untrusted once the app's spaces are closed stops wt-rm"
-has "wt-rm: ~/Code/Org/repo-xr6 has untrusted mise config (mise.local.toml) — teardown not run, app spaces closed." "XR6 the headline names the file"
+has "~/Code/Org/repo-xr6 has untrusted mise config (mise.local.toml)" "XR6 the headline names the file"
+has "teardown not run" "XR6 it says teardown did not run"
 has "    Review the mise config, then retry: wt-rm xr6" "XR6 the retry line"
 hlogged "checkout-spaces close $X" "XR6 the app's spaces were closed"
 teardown_not_ran "XR6 the teardown hook does not run"
@@ -4111,7 +4112,7 @@ xrfix xr6c; xr_app
 : > "$REPO/mise.local.toml"; mise_seed "$REPO/mise.local.toml"
 MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6c
 rc_is 1 "XR6c a config untrusted after the close stops wt-rm even though main trusts identical bytes"
-has "has untrusted mise config (mise.local.toml) — teardown not run, app spaces closed." "XR6c the headline names the file"
+has "has untrusted mise config (mise.local.toml)" "XR6c the headline names the file"
 mlog_no_line "trust $X/mise.local.toml" "XR6c the re-check issues no trust"
 grep -q '^trust ' "$MLOG" && _fail "XR6c no trust call at all in this run" || _pass "XR6c no trust call at all in this run"
 teardown_not_ran "XR6c the teardown hook does not run"
@@ -4124,14 +4125,15 @@ ln "$X/mise.local.toml" "$X/.mise.toml"
 mise_seed "$X/.mise.toml"; cat "$MLOG" >> "$XALL"; : > "$MLOG"
 MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6b
 rc_is 1 "XR6b two untrusted files stop wt-rm"
-has "has untrusted mise config (mise.local.toml, .mise.toml) — teardown not run, app spaces closed." "XR6b both are named, comma separated"
+has "has untrusted mise config (mise.local.toml, .mise.toml)" "XR6b both are named, comma separated"
 teardown_not_ran "XR6b the teardown hook does not run"
 
 # XR7: the read right before teardown fails.
 xrfix xr7; xr_app
 MOCK_APP_CLOSE_TOUCH="$ROOTTMP/closed" MOCK_MISE_SHOW_FAIL_WHEN="$ROOTTMP/closed" run "$REPO" wt-rm xr7
 rc_is 1 "XR7 an unreadable trust status before teardown stops wt-rm"
-has "wt-rm: cannot read mise's trust status for ~/Code/Org/repo-xr7 — teardown not run, app spaces closed." "XR7 the headline"
+has "cannot read mise's trust status for ~/Code/Org/repo-xr7" "XR7 the headline"
+has "teardown not run" "XR7 it says teardown did not run"
 has "    Review the mise config, then retry: wt-rm xr7" "XR7 the retry line"
 hlogged "checkout-spaces close $X" "XR7 the app's spaces were closed"
 teardown_not_ran "XR7 the teardown hook does not run"

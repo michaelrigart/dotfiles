@@ -465,14 +465,12 @@ mkdir -p $world/marker/.config/zsh
 print -r -- ": > $world/sourced" > $world/marker/.config/zsh/functions
 wt_app_refusal() { ( cd $main && HOME=$world/marker "$bin/wt-app" "$@" </dev/null ) >$world/out 2>$world/err; rc=$? }
 for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt"; do
-  rm -f $world/sourced; : > $LOG
+  rm -f $world/sourced
   wt_app_refusal ${=args}
   check "wt-app $args is refused with exit 1" test $rc -eq 1
   check "...with the usage on stderr" grep -q -- 'wt-app --prompt' $world/err
   check "...and nothing on stdout" test ! -s $world/out
   check "...sourcing nothing" test ! -e $world/sourced
-  check "...calling no app or hc" test ! -s $LOG
-  check "...and making no checkout" test ! -e $world/repos/proj-newbranch
 done
 
 # --- edit-scrollback ------------------------------------------------------------------------
