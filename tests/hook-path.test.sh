@@ -212,7 +212,6 @@ while IFS= read -r cmd; do
     for input in "${inputs[@]}"; do
       bump "$r"
       out=$( cd "$r" && printf '%s' "$input" | env -i HOME="$T" XDG_STATE_HOME="$T/state" TMPDIR="$T" \
-        HERDR_ENV=1 HERDR_SOCKET_PATH="$T/no-herdr.sock" HERDR_PANE_ID=p1 \
         PATH="$HOSTILE:/usr/bin:/bin:/opt/homebrew/bin" /bin/sh -c "$cmd" 2>/dev/null )
       what=$(printf '%s' "$input" | jq -r '.tool_input.command // "statusline"')
       case $out in *"the secret scan ("*) noscan="$noscan[${r##*/}, $what] " ;; esac

@@ -759,7 +759,7 @@ done
 # Five entries, each because the tool reaches a resource the sandbox blocks: docker its
 # own socket, basecamp the macOS Keychain, xreview the herdr unix socket, review the
 # 1Password integration (op) and its state and session directories, wt git configuration
-# (git worktree add), the herdr socket and ~/.local/state. The middle two earn it for a
+# (git worktree add), the herdr socket and ~/.local/state. basecamp and xreview earn it for a
 # second reason — sandboxed they return confident wrong answers rather than failing, so the
 # "escalate only on sandbox evidence" rule has nothing to fire on. Adding a sixth entry
 # should require the same justification, which is why this is pinned rather than open-ended.
