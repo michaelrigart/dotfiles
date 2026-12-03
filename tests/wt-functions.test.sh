@@ -4014,17 +4014,13 @@ esac"
   [[ "$RC" == 0 ]] || _fail "xrfix $1: wt failed (rc=$RC)"
   cat "$MLOG" >> "$XALL"; : > "$HLOG"; : > "$MLOG"
 }
-# xr_app — the app's checkout-spaces stub, so a close that never happens cannot pass for one that did.
-xr_app() {
-  app_spaces_stub 0 0
-}
 teardown_ran()    { [[ -e "$ROOTTMP/teardown-ran" ]] && _pass "$1" || _fail "$1" }
 teardown_not_ran() { [[ -e "$ROOTTMP/teardown-ran" ]] && _fail "$1" || _pass "$1" }
 dir_there() { [[ -d "$1" ]] && _pass "$2" || _fail "$2" }
 dir_gone()  { [[ -d "$1" ]] && _fail "$2" || _pass "$2" }
 
 # XR1: an untrusted config stops step 1 before any app-space call, hook or removal.
-xrfix xr1; xr_app
+xrfix xr1; app_spaces_stub
 print -r -- 'b=2' > "$X/mise.local.toml"
 run "$REPO" wt-rm xr1
 rc_is 1 "XR1 a config that matches no trusted copy refuses wt-rm"
@@ -4038,7 +4034,7 @@ dir_there "$X" "XR1 the checkout still exists"
 mlog_no_line "trust $X/mise.local.toml" "XR1 nothing is trusted"
 
 # XR2: a config main vouches for is carried, then wt-rm goes through teardown and removal.
-xrfix xr2; xr_app
+xrfix xr2; app_spaces_stub
 mise_unseed "$X/mise.local.toml"
 run "$REPO" wt-rm xr2
 rc_is 0 "XR2 a config that main vouches for does not stop wt-rm"
@@ -4050,7 +4046,7 @@ teardown_ran "XR2 the teardown hook runs"
 dir_gone "$X" "XR2 the checkout is removed (a Herdr-owned lock, double force)"
 
 # XR3: main's own read fails and a sibling vouches: the cannot-vouch line, then the carry.
-xrfix xr3; xr_app
+xrfix xr3; app_spaces_stub
 mise_unseed "$X/mise.local.toml"
 xsib -b s-xr3 "$HOME/Code/Org/sib-xr3"
 print -r -- 'b=1' > "$HOME/Code/Org/sib-xr3/mise.local.toml"; mise_seed "$HOME/Code/Org/sib-xr3/mise.local.toml"
@@ -4062,7 +4058,7 @@ teardown_ran "XR3 the teardown hook runs"
 dir_gone "$X" "XR3 the checkout is removed"
 
 # XR4: the destination's own read fails: nothing is trusted and nothing is closed.
-xrfix xr4; xr_app
+xrfix xr4; app_spaces_stub
 MOCK_MISE_SHOW_FAIL_DIR="$X" run "$REPO" wt-rm xr4
 rc_is 1 "XR4 an unreadable destination refuses wt-rm"
 has "wt: cannot read mise's trust status for ~/Code/Org/repo-xr4 — trusting nothing." "XR4 the carry's own line"
@@ -4095,7 +4091,7 @@ eq "$(<$MLOG)" "" "XR5b mise is never called"
 teardown_not_ran "XR5b the teardown hook does not run"
 
 # XR6: the app's close leaves a config untrusted: wt-rm stops at the hook, app spaces closed.
-xrfix xr6; xr_app
+xrfix xr6; app_spaces_stub
 MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6
 rc_is 1 "XR6 a config that is untrusted once the app's spaces are closed stops wt-rm"
 has "~/Code/Org/repo-xr6 has untrusted mise config (mise.local.toml)" "XR6 the headline names the file"
@@ -4110,7 +4106,7 @@ grep -q '^trust ' "$MLOG" && _fail "XR6 the re-check trusts nothing" || _pass "X
 
 # XR6c: the re-check only reads. Main trusts an EMPTY copy, and the close leaves the worktree's
 # copy empty too, so a re-check that ran the carry would find a witness and trust it.
-xrfix xr6c; xr_app
+xrfix xr6c; app_spaces_stub
 : > "$REPO/mise.local.toml"; mise_seed "$REPO/mise.local.toml"
 MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6c
 rc_is 1 "XR6c a config untrusted after the close stops wt-rm even though main trusts identical bytes"
@@ -4121,7 +4117,7 @@ teardown_not_ran "XR6c the teardown hook does not run"
 
 # XR6b: every untrusted file is named, in mise's order. A hard link lets one truncation
 # untrust two names.
-xrfix xr6b; xr_app
+xrfix xr6b; app_spaces_stub
 print -r -- '.mise.toml' >> "$REPO/.git/info/exclude"
 ln "$X/mise.local.toml" "$X/.mise.toml"
 mise_seed "$X/.mise.toml"; cat "$MLOG" >> "$XALL"; : > "$MLOG"
@@ -4131,7 +4127,7 @@ has "has untrusted mise config (mise.local.toml, .mise.toml)" "XR6b both are nam
 teardown_not_ran "XR6b the teardown hook does not run"
 
 # XR7: the read right before teardown fails.
-xrfix xr7; xr_app
+xrfix xr7; app_spaces_stub
 MOCK_APP_CLOSE_TOUCH="$ROOTTMP/closed" MOCK_MISE_SHOW_FAIL_WHEN="$ROOTTMP/closed" run "$REPO" wt-rm xr7
 rc_is 1 "XR7 an unreadable trust status before teardown stops wt-rm"
 has "cannot read mise's trust status for ~/Code/Org/repo-xr7" "XR7 the headline"
@@ -4144,7 +4140,7 @@ dir_there "$X" "XR7 the checkout still exists"
 hasnt "has untrusted mise config" "XR7 a failed read is not reported as untrusted config"
 
 # XR8: another owner's lock is classified before the carry, so a refused removal makes no mise call.
-xrfix xr8; xr_app
+xrfix xr8; app_spaces_stub
 mise_unseed "$X/mise.local.toml"
 git -C "$REPO" worktree unlock "$X" 2>/dev/null
 git -C "$REPO" worktree lock --reason "user maintenance" "$X"
@@ -4155,7 +4151,7 @@ eq "$(<$MLOG)" "" "XR8 mise is not called before the lock is classified"
 eq "$(<$HLOG)" "" "XR8 no app space is checked or closed"
 
 # XR9: the uncommitted-changes check comes first as well.
-xrfix xr9; xr_app
+xrfix xr9; app_spaces_stub
 mise_unseed "$X/mise.local.toml"
 print -r -- 'wip' > "$X/dirty.txt"
 run "$REPO" wt-rm xr9
@@ -4165,7 +4161,7 @@ eq "$(<$MLOG)" "" "XR9 mise is not called before check 1"
 eq "$(<$HLOG)" "" "XR9 no app space is checked or closed"
 
 # XR10: a valid hook and no mise installed: wt-rm goes through and mise is never called.
-xrfix xr10; xr_app
+xrfix xr10; app_spaces_stub
 PATH="$(nomise_path)" run "$REPO" wt-rm xr10
 rc_is 0 "XR10 wt-rm succeeds where mise is not installed"
 teardown_ran "XR10 the teardown hook runs"
@@ -4173,7 +4169,7 @@ dir_gone "$X" "XR10 the checkout is removed"
 eq "$(<$MLOG)" "" "XR10 mise is never called"
 
 # XR11: an invalid hook is refused before any mise call.
-xrfix xr11; xr_app
+xrfix xr11; app_spaces_stub
 git -C "$REPO" update-index --chmod=-x .worktreehook
 run "$REPO" wt-rm xr11
 rc_is 1 "XR11 an invalid hook refuses wt-rm"
