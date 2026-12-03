@@ -34,28 +34,27 @@ touch "$home/.respaces.lock"
 zsystem flock -t 0 "$home/.respaces.lock" || { print -ru2 -- "respaces: another respaces is running. Nothing was changed."; exit 1 }
 
 # clone <shipped> <as> — a fresh clone; an earlier one is set aside, not deleted: nothing in
-# it is the only copy, but it costs nothing to keep. When the replacement is not made, the
-# earlier one is put back and this returns 1.
+# it is the only copy, but it costs nothing to keep. When the replacement is not made (no
+# main.js in it), what the attempt left is set aside too, the earlier one is put back and this
+# returns 1.
 clone() {
-  local mod=$home/mods/$2 aside=
+  local mod=$home/mods/$2 aside= out
   if [[ -d $mod ]]; then
     aside=$(mktemp -d "${TMPDIR:-/tmp}/$2.XXXXXX")
     mv "$mod" "$aside/"
   fi
-  if ! command herdr-app do mod.clone "$(jq -nc --arg name "$1" --arg as "$2" '{name: $name, as: $as}')" >/dev/null || [[ ! -d $mod ]]; then
-    if [[ -n $aside ]]; then
-      [[ ! -e $mod ]] || mv "$mod" "$aside/$2.failed"
-      mv "$aside/$2" "$mod"
-    fi
+  if ! out=$(command herdr-app do mod.clone "$(jq -nc --arg name "$1" --arg as "$2" '{name: $name, as: $as}')" 2>&1) || [[ ! -f $mod/main.js ]]; then
+    [[ ! -e $mod ]] || mv "$mod" "$(mktemp -d "${TMPDIR:-/tmp}/$2.failed.XXXXXX")/"
+    [[ -z $aside ]] || mv "$aside/$2" "$mod"
+    print -ru2 -- "respaces: could not clone $1 as $2${aside:+ (the earlier one is put back)}: $out"
     return 1
   fi
 }
 
-# Before anything is moved: a clone that fails with the window closed would leave the
-# sidebar opening a menu that is gone.
+# Before anything is moved: with the window closed no clone can be made, and this says why.
 command herdr-app status >/dev/null 2>&1 || { print -ru2 -- "respaces: the app's window is not reachable; open it first. Nothing was changed."; exit 1 }
 
-[[ -d $home/mods/michael-tabs ]] || clone tabs michael-tabs
+[[ -f $home/mods/michael-tabs/main.js ]] || clone tabs michael-tabs
 
 clone menu michael-menu
 cp "$home/patches/worktree-actions.js" "$home/mods/michael-menu/worktree-actions.js"

@@ -962,8 +962,7 @@ else
   skipped+=39; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, plus row and patched new-menu checks did not run"
 fi
 
-# With the window closed nothing may be moved: the old clone would be gone and the new one
-# never made.
+# With the window closed respaces stops before anything is moved, and says why.
 newworld respaces-down; mkdir -p $HERDR_APP_HOME/mods/michael-spaces; : > $HERDR_APP_HOME/mods/michael-spaces/marker
 export STUB_DOWN=1
 "$bin/respaces" >/dev/null 2>&1; rc=$?
@@ -982,13 +981,13 @@ check "respaces makes no clone when locked" not_did 'mod.clone'
 
 # respaces against copies of Herdr's four mods: the stub's mod.clone copies $STUB_SHIPPED/<name> to
 # mods/<as> and refuses an existing destination, as the app does. The cases need the installed
-# app's mods; on a machine without them the 26 checks are skipped, not failed.
+# app's mods; on a machine without them the 31 checks are skipped, not failed.
 respaces_world() { # <name> [clone...]: the rendered patches, Herdr's four mods, and these clones as plain folders
   newworld $1; shift
   mkdir -p $HERDR_APP_HOME/patches $HERDR_APP_HOME/mods $world/tmp
   cp ${bin:h}/patches/*.js $HERDR_APP_HOME/patches/
   local m; for m in menu spaces new-menu tabs; do mkdir -p $world/shipped/$m; cp $shipped/$m/main.js $world/shipped/$m/; done
-  for m in "$@"; do mkdir -p $HERDR_APP_HOME/mods/$m; : > $HERDR_APP_HOME/mods/$m/marker; done
+  for m in "$@"; do mkdir -p $HERDR_APP_HOME/mods/$m; : > $HERDR_APP_HOME/mods/$m/marker; : > $HERDR_APP_HOME/mods/$m/main.js; done
   export STUB_SHIPPED=$world/shipped
 }
 run_respaces() { TMPDIR=$world/tmp "$bin/respaces" >$world/out 2>&1 }
@@ -1054,6 +1053,7 @@ if have_shipped; then
   check "a failed michael-tabs clone stops respaces" test $rc -ne 0
   check "...and the earlier michael-tabs is put back" test -f $HERDR_APP_HOME/mods/michael-tabs/main.js
   check "...still opening michael-new-menu" test "$(opens)" = michael-new-menu
+  check "...and respaces says which clone failed and that the earlier one is back" grep -q 'could not clone tabs as michael-tabs (the earlier one is put back)' $world/out
 
   respaces_world respaces-clonefail-new-menu
   run_respaces
@@ -1061,8 +1061,21 @@ if have_shipped; then
   run_respaces; rc=$?
   check "a failed michael-new-menu clone stops respaces" test $rc -ne 0
   check "...and the earlier michael-new-menu is put back, still holding the row helper" clone_has michael-new-menu plusRow
+
+  # A clone that fails halfway leaves no folder a later run would take for a tab bar, and a
+  # folder without its main.js is not one: the next run seeds again before the first edit.
+  respaces_world respaces-clonepartial michael-menu michael-spaces
+  : > $STUB_DIR/clonepartial-michael-tabs
+  run_respaces; rc=$?
+  check "a michael-tabs clone that fails halfway stops respaces" test $rc -ne 0
+  check "...and leaves no michael-tabs folder behind" test ! -e $HERDR_APP_HOME/mods/michael-tabs
+  check "...and says which clone failed" grep -q 'could not clone tabs as michael-tabs:' $world/out
+  rm $STUB_DIR/clonepartial-michael-tabs; mkdir $HERDR_APP_HOME/mods/michael-tabs
+  grep -v -F 'function items(p, git) {' $shipped/menu/main.js > $world/shipped/menu/main.js
+  run_respaces; rc=$?
+  check "a michael-tabs folder without main.js is seeded again before a missed menu edit" test $rc -ne 0 -a "$(opens)" = new-menu
 else
-  skipped+=26; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 26 respaces build checks did not run"
+  skipped+=31; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 31 respaces build checks did not run"
 fi
 
 # --- the layout ----------------------------------------------------------------------------

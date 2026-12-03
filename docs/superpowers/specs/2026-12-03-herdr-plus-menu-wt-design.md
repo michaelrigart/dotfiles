@@ -93,7 +93,10 @@ design choice.
    That was already so for the sidebar. Options: leave it and reword the comment; or restore
    the earlier clone when the new one is not there. Taken: the restore (2026-12-03), for all
    four clones, because the spec's promise is a tab bar that never disappears. The run still
-   ends non-zero. To reverse: drop the restore in `clone` and its two test cases.
+   ends non-zero. A clone counts as made only when its `main.js` is there: what a failed
+   attempt left is set aside, the seed asks for `main.js` too, and the failure names the clone
+   on stderr, so the guard's notice says which one (Codex `xr-1796340544-2ed8ef90` and the
+   second whole-branch review). To reverse: drop the restore in `clone` and its test cases.
 5. **A missing `new-menu` or `tabs` mod fails the suite.** With the app installed, the patch
    checks ran only when all four shipped mods were present, so a Herdr update that renamed one
    would have skipped them. Taken: the checks are gated on the two mods that mean "the app is
