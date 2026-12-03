@@ -25,6 +25,9 @@ bad() { echo "  FAIL: $1"; fail=$((fail + 1)); }
 
 mkdir -p "$T/src" "$T/home/.local/bin" "$T/home/.config/ci-runner"
 cp "$REMOVE" "$T/src/.chezmoiremove"
+# With the real ignore rules: .chezmoiremove skips an ignored target, so a retired file under an
+# allowlisted tree goes only while its re-include stands.
+cp "$SRC/.chezmoiignore" "$T/src/.chezmoiignore"
 : >"$T/config.toml"
 echo retired >"$T/home/.local/bin/app-cleaner"
 echo retired >"$T/home/.config/ci-runner/lima.yaml"
@@ -112,9 +115,28 @@ hooks_case() {
     *) bad "$1" ;;
   esac
 }
+# Every path of the Herdr TUI block, seeded beside the hooks file: the allowlisted trees
+# (.claude, .codex, .config/herdr-app) lose theirs only through their re-includes.
+herdr_paths=$(sed -n '/^# The Herdr TUI, retired/,/^# ~\/\.codex\/hooks\.json/p' "$REMOVE" | grep -v '^#')
+for p in $herdr_paths; do
+  mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
+done
+echo kept >"$T/home/.config/herdr/session.json"
 mkdir -p "$T/home/.codex"
 retired_hooks >"$T/home/.codex/hooks.json"
 hooks_case "apply removes a hooks.json holding the retired Herdr registrations" gone
+left=""
+for p in $herdr_paths; do [ -e "$T/home/$p" ] && left="$left $p"; done
+if [ -n "$herdr_paths" ] && [ -z "$left" ]; then
+  ok "apply removes every path of the Herdr TUI block"
+else
+  bad "apply removes every path of the Herdr TUI block (left:${left:- none seeded})"
+fi
+if [ -e "$T/home/.config/herdr/session.json" ]; then
+  ok "the TUI's own state beside them stays"
+else
+  bad "the TUI's own state beside them stays"
+fi
 { retired_hooks; echo; } >"$T/home/.codex/hooks.json"
 hooks_case "...also with the trailing blank line the deployed file carries" gone
 retired_hooks | sed 's/"timeout": 10/"timeout": 11/' >"$T/home/.codex/hooks.json"
