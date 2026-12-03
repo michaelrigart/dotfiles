@@ -320,8 +320,7 @@ ending in the inset.
   `--diff origin/chore/retire-herdr-tui...chore/retire-herdr-tui-b`; `merge-state` with
   `--boundary` for xreview (review tooling) and
   `--hold "until #74 merges and this PR has a fresh review against the default branch"`.
-- The PR says for increment c: `AGENTS.md` and `tests/AGENTS.md` still describe `DEV_LAYOUT`,
-  `layout.sh` and the front-end rule; xreview's two `codex-daemon check` refusals are untouched;
+- The PR says for increment c: `AGENTS.md` and `tests/AGENTS.md` still name `layout.sh`; xreview's two `codex-daemon check` refusals are untouched;
   what `xreview.test.sh`'s stub is now called; and `tests/live-codex-daemon.test.sh` line 34 still
   sets `PANE_CLI=herdr` for functions it extracts from xreview, which no longer read it, so the
   canary cannot run until c rebuilds it (the spec already says so for a to c).

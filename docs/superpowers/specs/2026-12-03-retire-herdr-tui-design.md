@@ -238,10 +238,9 @@ twelve files deleted whole and about 220 are five functions deleted whole, which
 reads as a list of names; the edited lines are about 170. Splitting the deletions over two increments would add a merge and a review round and leave
 `main` in between with half a TUI. This exception is part of what Michael signs.
 
-Each increment is its own line. This line runs a; the driver opens b and c. They merge in the
-order a, b, c: c is opened once a has merged, stacked on b while b is still open, and its done-when
-greps assume b. Since decision 7 the order is a, b, b2, c, never more than two unmerged at a
-time: once a has merged the driver opens b2, stacked on b while b is open; once b has merged it
+Each increment is its own line. This line runs a; the driver opens b, b2 and c. As signed, the
+order was a, b, c, with c opened once a had merged, stacked on b; decision 7 replaces that. The
+order is a, b, b2, c, never more than two unmerged at a time: once a has merged the driver opens b2, stacked on b while b is open; once b has merged it
 opens c, stacked on b2 while b2 is open, or on `main` once b2 has merged. c's done-when greps
 assume b and b2.
 
