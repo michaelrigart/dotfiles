@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code status line — Tokyo Night, full width.
-# Segments: dir  git branch (both left out inside a Herdr pane, whose workspace shows
-# them)  model  tagteam (also left out inside a Herdr pane, whose tab bar shows the usage)
-# most-recent skill/plugin  plan progress, then a bar to the right edge. Receives the session JSON on stdin; terminal width from $COLUMNS.
+# Segments: dir  git branch  model  tagteam  most-recent skill/plugin  plan progress, then a bar
+# to the right edge. Receives the session JSON on stdin; terminal width from $COLUMNS.
 export LC_ALL=en_US.UTF-8   # count runes, not bytes, in ${#text} width math
 # Runs outside the sandbox, so it resolves nothing a sandboxed command can write (spec
 # 2026-10-16, sandbox write boundary). PINNED_PATH is for the suite only.
@@ -18,9 +17,9 @@ ctx=$(printf '%s' "$input"        | jq -r '.context_window.total_input_tokens | 
 cols="${COLUMNS:-120}"
 [ "$cols" -gt 0 ] 2>/dev/null || cols=120
 
-# --- git branch (only if cwd is a work tree; Herdr's workspace shows it inside a pane) ---
+# --- git branch (only if cwd is a work tree) ---
 branch=""
-if [ -z "${HERDR_PANE_ID:-}" ] && [ -n "$cwd" ] \
+if [ -n "$cwd" ] \
    && git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
   [ -z "$branch" ] && branch=$(git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
@@ -64,11 +63,10 @@ DASH=$(printf '\xe2\x80\x94')  # U+2014  — em dash (no-skill placeholder)
 DOT=$(printf '\xc2\xb7')       # U+00B7  · middot (model / effort separator)
 R=$'\033[0m'
 
-# --- tagteam: the live account and its usage. Left out inside a Herdr pane, whose tab bar
-# shows it (tagteam is not called). Empty when tagteam is missing, fails (it cannot open its
-# store inside the sandbox) or prints nothing; then no segment is shown. ---
+# --- tagteam: the live account and its usage. Empty when tagteam is missing, fails (it cannot
+# open its store inside the sandbox) or prints nothing; then no segment is shown. ---
 tt=""
-if [ -z "${HERDR_PANE_ID:-}" ] && command -v tagteam >/dev/null 2>&1; then
+if command -v tagteam >/dev/null 2>&1; then
   tt=$(tagteam --no-color statusline </dev/null 2>/dev/null) || tt=""
   tt=${tt%%$'\n'*}
   # Drop OSC sequences (BEL or ESC \ terminated, e.g. hyperlinks; an unterminated one runs
@@ -154,15 +152,12 @@ fi
 # segments: "fg|bg|text"  (';' is used inside colors, so '|' is a safe delimiter)
 # build_segs <tagteam 0|1> <plan 0|1>: 1 adds that segment. The tagteam segment goes after
 # the model and gives the skill segment the NIGHT shade; the plan segment goes last, in the
-# shade the skill segment does not use, so neighbouring backgrounds keep alternating. Inside
-# a Herdr pane the directory and branch segments are left out.
+# shade the skill segment does not use, so neighbouring backgrounds keep alternating.
 build_segs() {
   local skill_bg=$BGHL plan_bg
   segs=()
-  if [ -z "${HERDR_PANE_ID:-}" ]; then
-    segs+=("$BLUE|$NIGHT|$dir")
-    [ -n "$branch" ] && segs+=("$GREEN|$BGHL|$BR $branch")
-  fi
+  segs+=("$BLUE|$NIGHT|$dir")
+  [ -n "$branch" ] && segs+=("$GREEN|$BGHL|$BR $branch")
   segs+=("$CYAN|$NIGHT|$model_seg")
   if [ "$1" = 1 ]; then
     segs+=("$tt_fg|$BGHL|$tt")

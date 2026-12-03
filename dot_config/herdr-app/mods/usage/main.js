@@ -19,8 +19,7 @@ const DASH = "—";
 async function ask(command, args, on) {
   try {
     const r = await exec(command, args, { on, timeout: TIMEOUT });
-    // usage.sh ends on a Braille blank that insets the TUI's bar; it means nothing here.
-    return r.code === 0 ? r.stdout.replace(/[\s⠀]+$/, "") : null;
+    return r.code === 0 ? r.stdout.trimEnd() : null;
   } catch {
     return null;
   }

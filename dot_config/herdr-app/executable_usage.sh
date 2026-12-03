@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs outside the sandbox (a herdr tab bar command), so it resolves nothing a sandboxed command
-# can write (spec 2026-10-16, sandbox write boundary). PINNED_PATH is for the suites only.
-# One argument, `claude` or `codex`, prints that segment alone (the Herdr.app usage mod, which
-# shows Claude per machine); none prints the tab bar's line.
+# Runs outside the sandbox (the Herdr app's usage mod calls it, one segment a call), so it resolves
+# nothing a sandboxed command can write (spec 2026-10-16, sandbox write boundary). PINNED_PATH is
+# for the suites only. One argument, `claude` or `codex`, prints that segment alone; none, like an
+# unknown one, prints an empty line.
 PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
 exec /usr/bin/python3 -I - "$@" <<'PY'
 from __future__ import annotations
@@ -19,14 +19,8 @@ import time
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
-SEPARATOR = " · "
 WARN = " ⚠"
 DASH = "—"
-# One Braille blank (U+2800) closes a non-empty line: herdr draws the tab bar to the window
-# edge, and this keeps the last glyph one column inside the panes' right border. It is not
-# whitespace to herdr, which trims a trailing no-break space (U+00A0) from command output. An
-# empty line stays empty, or herdr would draw a separator before a lone blank.
-INSET = chr(0x2800)
 WARN_AT = 80
 MAX_PCT = 1000
 STALE_AFTER = 1800
@@ -296,19 +290,12 @@ def codex_segment(now: float) -> Optional[str]:
 def main() -> None:
     now = now_epoch()
     builders = {"claude": claude_segment, "codex": codex_segment}
-    asked = sys.argv[1:]
-    segments = []
-    for build in ([builders[a] for a in asked[:1] if a in builders] if asked else builders.values()):
-        try:
-            segment = build(now)
-        except Exception:
-            segment = None
-        if segment:
-            segments.append(segment)
-    line = SEPARATOR.join(segments)
-    if line:
-        line += INSET
-    sys.stdout.buffer.write((line + "\n").encode("utf-8"))
+    build = builders.get(sys.argv[1]) if len(sys.argv) > 1 else None
+    try:
+        segment = build(now) if build else None
+    except Exception:
+        segment = None
+    sys.stdout.buffer.write(((segment or "") + "\n").encode("utf-8"))
 
 
 try:
