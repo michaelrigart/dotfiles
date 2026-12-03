@@ -52,7 +52,7 @@ newworld() {
   PATH=$PATH_BASE  # a case that shadowed programs on PATH must not reach the next world's setup
   world=$root/$1; mkdir -p $world/home/.config $world/app $world/state $world/repos/fresh
   ln -s $SRC/dot_config/zsh $world/home/.config/zsh
-  # The TUI's pane command, as open-space and xreview read it.
+  # The Codex pane command, as open-space and xreview read it.
   mkdir -p $world/home/.config/herdr-app
   print -r -- 'codex --sandbox read-only --ask-for-approval never' > $world/home/.config/herdr-app/codex-pane-command
   export HOME=$world/home HERDR_APP_HOME=$world/app STUB_DIR=$world/state LOG=$world/state/log
@@ -701,6 +701,8 @@ check "the Claude tab starts plain claude" did 'space.new.*"argv":\["claude"\]'
 check "programs.json has no claude override" \
   jq -e '.programs | has("claude") | not' ${bin:h}/programs.json >/dev/null
 check "AGENTS.local.md, the notes the app has agents read, reaches the app's folder" test -s ${bin:h}/AGENTS.local.md
+check "the Codex pane command reaches the app's folder" test -s ${bin:h}/codex-pane-command
+check "usage.sh reaches the app's folder, executable" test -x ${bin:h}/usage.sh
 # The app names a key by the character the layout types: on ABC-AZERTY the digit row types
 # & é " ' ( § è ! ç à, and only Shift makes it a digit. Each digit-row binding has both spellings.
 azerty=$'&é"\'(§è!ç'

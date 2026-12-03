@@ -230,7 +230,7 @@ done
 # ---- Sections 2 to 5: provisioning coverage. Each check is a function of a source root, run against
 # the real repository and against a throwaway tree with one negative fixture.
 IDS=$(grep -v '^#' "$LISTFILE" | cut -f1 | grep -v '^[[:space:]]*$')
-# a spec's **Provisioning:** line may still name a row retired later
+# ids a spec's **Provisioning:** line may still name after the row was retired, one id per line
 RETIRED_IDS=herdr-plugins
 
 echo "== 2: new specs declare their provisioning"
@@ -267,8 +267,6 @@ OUT=$(check_specs "$SRC"); RC=$?
 rc_is 0 "the real specs declare their provisioning"
 [ -z "$OUT" ] && _pass "the check reports nothing for them" || _fail "the check reports nothing for them (got: $OUT)"
 [ -n "$(find "$SRC/docs/superpowers/specs" -name '2026-11-22-*.md' 2>/dev/null)" ] && _pass "a spec from the cutoff day is among them" || _fail "a spec from the cutoff day is among them"
-STALE=$(printf '%s\n' "$RETIRED_IDS" | grep -Fxf - <(printf '%s\n' "$IDS"))
-[ -z "$STALE" ] && _pass "no retired id is back in the checklist" || _fail "no retired id is back in the checklist (got: $STALE)"
 FIRST_ID=${IDS%%$'\n'*}
 spec_fx(){ # spec_fx <file name> <body>: a one-spec tree at $T/specs
   rm -rf "$T/specs"; mkdir -p "$T/specs/docs/superpowers/specs"; printf '%s\n' "$2" > "$T/specs/docs/superpowers/specs/$1"

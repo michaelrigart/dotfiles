@@ -1,7 +1,7 @@
 // Claude and Codex usage at the right end of the status bar: Claude's active tagteam account on
 // this computer, then on every other machine Herdr lists, each under its machine's name, then
-// Codex once, as this computer last saw it. The numbers come from the TUI's usage.sh, called
-// read-only one segment at a time, so the parsing rules live in one place.
+// Codex once, as this computer last saw it. The numbers come from ~/.config/herdr-app/usage.sh,
+// called read-only one segment at a time, so the parsing rules live in one place.
 // Not while the window is hidden: the first tick after it shows again refreshes what fell due.
 
 import { View } from "gpui-kit";

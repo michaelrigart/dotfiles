@@ -1,7 +1,5 @@
--- Seamless Ctrl-h/j/k/l navigation between Neovim splits and Herdr panes, via
--- smart-splits.nvim's bundled Herdr plugin and native backend. It forwards the
--- chord into Neovim, moves an editor split when possible, and hands off to the
--- surrounding pane at the edge.
+-- Ctrl-h/j/k/l moves between Neovim splits with smart-splits.nvim. The Herdr app's nav
+-- mod moves between its own panes at a split edge, so Neovim needs no multiplexer backend.
 --
 -- These maps override LazyVim's default <C-hjkl> window navigation. After install,
 -- verify with `:verbose map <C-h>` — it should resolve to smart-splits, not LazyVim.
