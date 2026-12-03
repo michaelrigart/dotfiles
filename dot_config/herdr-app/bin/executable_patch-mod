@@ -40,9 +40,8 @@ EDITS = {
     ],
     "menu": [
         # 1. Load the worktree actions.
-        ('import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";\n',
-         'import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";\n'
-         'import { worktree, checkoutPlan } from "./worktree-actions.js";\n'),
+        ('} from "herdr";\n',
+         '} from "herdr";\nimport { worktree, checkoutPlan } from "./worktree-actions.js";\n'),
         # 2. Remove becomes Retire, offered from `retire`: the checkout of the space's own
         #    folder, worked out below. New and Open stay on the shipped, live-folder rule.
         ('function items(p, git) {\n', 'function items(p, git, retire) {\n'),
