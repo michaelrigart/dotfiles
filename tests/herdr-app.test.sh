@@ -938,6 +938,32 @@ check "respaces stops when another run holds the lock" test $rc -ne 0
 check "respaces leaves the old clone in place when locked" test -e $HERDR_APP_HOME/mods/michael-spaces/marker
 check "respaces makes no clone when locked" not_did 'mod.clone'
 
+# --- the layout ----------------------------------------------------------------------------
+# michael.json names Herdr's own mods beside this repository's. sheet-side's agents part reads
+# the `helpers` choice of the shown layout (layoutOptions().helpers): a layout that does not
+# declare it has no such setting, and helpers can never start folded.
+layout=$SRC/dot_config/herdr-app/layouts/michael.json
+layout_has() { jq -e "$1" $layout >/dev/null 2>&1 }
+check "the pane header is Herdr's sheet-pane mod, at the height Herdr gives it" \
+  layout_has '[.. | objects | select(.tab? == "active") | .pane.header | [.content.mod, .height]] == [["sheet-pane", 32]]'
+check "the agents block is sheet-side's agents part" \
+  layout_has '[.. | objects | select(.id? == "agents") | .content] == [{mod: "sheet-side", props: {part: "agents"}}]'
+check "the layout declares the helpers choice sheet-side reads, shown until folded" \
+  layout_has '.options.helpers | .kind == "choice" and (.label | length > 0)
+    and ([.choices[].value] | sort) == ["folded", "show"] and .default == "show"'
+# Each mod is this repository's, a clone respaces makes, or Herdr's own: the last needs the
+# installed app, and without it the check is skipped, not failed. The app's type file says it
+# is installed: no mod the layout names does, since one of those going is what this looks for.
+if [[ -f ${shipped:h}/herdr.d.ts ]]; then
+  absent=()
+  for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings] | unique[]' $layout); do
+    [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu) || -f $shipped/$m/main.js ]] || absent+=($m)
+  done
+  check "every mod the layout names exists: ${absent:-none} missing" test ${#absent} -eq 0
+else
+  skipped+=1; print -u2 -- "SKIP: no installed Herdr app beside $shipped; the layout's mods were not looked up"
+fi
+
 # --- the allowlist: what chezmoi add leaves alone --------------------------------------------
 # The app writes its own state beside the files the repository manages, and its shipped mods sit
 # in mods/. `chezmoi add` of any of them must add nothing to the source, and of the whole folder

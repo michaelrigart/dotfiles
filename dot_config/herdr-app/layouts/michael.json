@@ -1,6 +1,24 @@
 {
   "id": "root",
   "type": "row",
+  "options": {
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ]
+    }
+  },
   "titlebar": "none",
   "traffic_lights": [
     12,
@@ -64,7 +82,10 @@
               },
               "min": 90,
               "content": {
-                "mod": "agents"
+                "mod": "sheet-side",
+                "props": {
+                  "part": "agents"
+                }
               }
             }
           ]
@@ -126,9 +147,9 @@
                   },
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "sheet-pane"
                     },
-                    "height": 30,
+                    "height": 32,
                     "position": "top",
                     "reveal": "always"
                   }
