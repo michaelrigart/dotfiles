@@ -114,6 +114,7 @@ MOCK_FZF_SELECT="ViuMore/curato" run_dev "curato"
 eq "$(<$OS_ARG)" "$R2" "A5 a picker selection resolves to the chosen repo"
 
 run_dev "--no-focus '$R1'"
+rc_is 0 "A6 a primary checkout opens"
 eq "$(<$OS_ARG)" "--no-focus
 $R1" "A6 a leading --no-focus reaches open-space first for a primary checkout"
 
@@ -132,6 +133,7 @@ OUT="$(<$OS_LOCKS)"
                                                           || _fail "B1 the checkout carried the lifecycle lock when open-space ran"
 
 run_dev "--no-focus '$WT'"
+rc_is 0 "B3 a linked checkout opens again"
 eq "$(<$OS_ARG)" "--no-focus
 ${WT:A}" "B3 a leading --no-focus reaches open-space before the checkout"
 
@@ -200,22 +202,6 @@ done
 # --- K: dev opens an app space ------------------------------------------------
 # Whatever the pane variables hold, dev ends in open-space.
 print -r -- "-- K: app space"
-# B1 already locked $WT; unlock it so K2 shows dev applying the lifecycle lock itself.
-git -C "$R1" worktree unlock "$WT"
-
-HC_TERMINAL_ID=t9 run_dev "--no-focus '$R1'"
-rc_is 0 "K1 the app opens a primary checkout"
-eq "$(<$OS_ARG)" "--no-focus
-$R1" "K1 open-space gets the flag and the repo, one per line"
-
-HC_TERMINAL_ID=t9 run_dev "--no-focus '$WT'"
-rc_is 0 "K2 the app opens a linked checkout"
-eq "$(<$OS_ARG)" "--no-focus
-${WT:A}" "K2 open-space gets the flag and the checkout"
-OUT="$(<$OS_LOCKS)"
-[[ "$OUT" == *"worktree ${WT:A}"*"locked $LOCK_REASON"* ]] && _pass "K2 the checkout carried the lifecycle lock when open-space ran" \
-                                                          || _fail "K2 the checkout carried the lifecycle lock when open-space ran"
-
 HERDR_ENV=1 HERDR_PANE_ID=w1:p2 run_dev "'$R1'"
 eq "$(<$OS_ARG)" "$R1" "K4 an old TUI pane's HERDR_ENV and HERDR_PANE_ID: open-space"
 

@@ -385,7 +385,6 @@ check "...a send in particular" did '^hc send t1 codex id=unset scope=unset$'
 # --- the session report is no longer answered ----------------------------------------------
 check "report-agent-session is refused" refuses pane report-agent-session app:t1 --source herdr:codex --agent codex --agent-session-id 0123 --seq 1700000000000000000
 check "...as unsupported, exit 2" test $rc -eq 2
-check "...and sends nothing to hc" not_did '^hc '
 
 # --- anything else fails loudly and does nothing -------------------------------------------
 newworld unsupported

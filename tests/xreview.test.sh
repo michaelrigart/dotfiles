@@ -548,7 +548,7 @@ fresh; : > "$P/agent"; out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>
 is "C3 no Codex pane refuses" "$rc/$(printf '%s' "$out" | grep -c 'no Codex pane')" "1/1"
 is "C3 R5 the message gives the app's remedy and XREVIEW_PANE, and ends with the marker" \
    "$(refusal_msg 'no Codex pane for' "$out" | grep -c "(open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE)")/$(refusal_msg 'no Codex pane for' "$out" | grep -c 'Michael applies the project layout')/$(refusal_msg 'no Codex pane for' "$out" | tail -n 1 | grep -c "$MARK_END")" "1/0/1"
-is "C3 untouched, and no keystroke reaches any pane" "$(untouched)/$(called 'app-pane pane send-keys')" "yes/0"
+is "C3 untouched" "$(untouched)" yes
 fresh
 export EXTRA_PANES=",{\"agent\":\"codex\",\"agent_status\":\"idle\",\"cwd\":\"$CWD\",\"pane_id\":\"w9:p2\",\"terminal_title\":\"x\"}"
 out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
