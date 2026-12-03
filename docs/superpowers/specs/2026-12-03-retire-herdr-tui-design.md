@@ -230,6 +230,7 @@ goes in a.
 |---|---|---|---|
 | a `chore/retire-herdr-tui` | the two shared files moved; TUI files, hooks, LaunchAgent, shims, provisioning, `wt-rm`'s TUI close and their suites gone | about 3,170 | the app reads the two files from their new place in the same apply, `wt-rm` no longer runs `herdr`, and no app terminal reaches the TUI branches left in `dev` and `xreview` |
 | b, stacked on a | `dev` and `xreview` have one front end | about 180 | it only removes branches that a made unreachable |
+| b2, after b (decision 7) | `usage.sh`, `session-running`, the statusline and the `zshenv` comment lose their TUI halves | about 85 | each is a script of its own that no file of b reads |
 | c, after a has merged; it merges after b | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
 
 **Increment a is over the 2,000-line ceiling and is not split.** About 2,780 of its lines are
@@ -376,3 +377,23 @@ moved to a kept suite.
    machine before the apply, so Codex never runs registrations whose scripts are gone; a file
    that differs he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
    `.chezmoiignore`.
+7. **Increment b is split in two (mandate decision 4).** Built whole, b measured 302 lines of
+   non-test code (`change-facts`: +71 -231) against its estimate of 180, over the half-again
+   limit of 270. The estimate missed `xreview-rpc`'s `hooks-status` code (77 lines) and the
+   comments reworded in `xreview`. Options: one PR over its estimate; or the split the mandate
+   names, at a suite boundary. Taken: the split. **b** (`chore/retire-herdr-tui-b`, 225 lines)
+   keeps what the Increments table says b delivers: `dev()`, `xreview`, `xreview-app-pane`,
+   `xreview-rpc`, the `claude-code.md` sentence, and the suites `dev`, `wt-functions`,
+   `xreview`, `xreview-app-pane`, `xreview-rpc` and `agent-instructions`. **b2** (about 85
+   lines) takes the rest of the Design's b list: `usage.sh` with `mods/usage/main.js`,
+   `session-running`, `statusline.sh`, the `zshenv` comment, and the suites `herdr-usage`,
+   `herdr-app-resume`, `statusline` and `zshenv`, with the two `herdr-usage` rows of the audit's
+   `targeted.jsonl`. No file of b2 is read by a file of b, so `main` works after b alone. b2 is
+   already built and passed its suites: it is the difference between b's head and commit
+   `638e08eb` of this repository (the whole of b before the split, on a's `5bf1ef9`), in the
+   commits `3fcb82b`, `205741c`, `892dc14`, and the `zshenv` and `herdr-usage` parts of
+   `b26edb5` and `c0fd2ec`. Its line takes them from there, writes its own plan and has its own
+   reviews and PR; a stack is at most two deep, so it opens once a has merged, stacked on b
+   while b is open. Until b2 merges, done-when 3's search for b still prints the three
+   `HERDR_PANE_ID` conditions of `statusline.sh`; c is planned after b2, because its searches
+   assume all of b. Reverse: cherry-pick those commits onto b before it merges and close b2.
