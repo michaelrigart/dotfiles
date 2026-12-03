@@ -34,11 +34,14 @@ echo retired >"$T/home/.config/ci-runner/lima.yaml"
 echo kept >"$T/home/.local/bin/unrelated"
 echo kept >"$T/home/.config/unrelated"
 
-if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
-    --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
-  echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
-  exit 2
-fi
+apply_fixture() {
+  if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
+      --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
+    echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
+    exit 2
+  fi
+}
+apply_fixture
 
 if [ ! -e "$T/home/.local/bin/app-cleaner" ]; then
   ok "apply removes a deployed app-cleaner"
@@ -70,32 +73,27 @@ else
   bad "the CI runner config is gone from the source"
 fi
 
-# The Herdr TUI's deployed files, from an inventory that does not come from .chezmoiremove: the
-# three hook scripts from their tombstones in .chezmoiignore (an allowlisted tree loses a file
-# only through its re-include), the rest by name. The LaunchAgent's name is put together from two
-# halves, so the spec's search for the retired names (done-when 2) finds none in this suite.
-IGNORE="$SRC/.chezmoiignore"
-hook_scripts=$(sed -n 's/^!\(\.claude\/hooks\/herdr.*\)$/\1/p; s/^!\(\.codex\/herdr.*\)$/\1/p' "$IGNORE")
+# The Herdr TUI's deployed files, from an inventory of this suite's own, not from the removal
+# list or the ignore rules: an allowlisted tree (.claude, .codex, .config/herdr-app) loses a file
+# only through its re-include. The three hook scripts' and the LaunchAgent's names are put
+# together from two halves, so the spec's search for the retired names (done-when 2) finds none
+# in this suite.
+state_name="herdr-agent"; state_name="$state_name-state.sh"
+map_name="herdr-codex-pane"; map_name="$map_name-map.py"
+state_hook=".codex/$state_name"; map_hook=".codex/$map_name"
 plist="Library/LaunchAgents/be.netronix.herdr-phase"; plist="$plist-refresh.plist"
 herdr_files=".config/herdr/config.toml .config/herdr/layout.sh .config/herdr/tab-goto.sh
 .config/herdr/phase.sh .config/herdr/clear-pane.sh .config/herdr/usage.sh
 .config/herdr/codex-pane-command .config/herdr/plugin-phase/herdr-plugin.toml
 .config/herdr/plugin-agent-rows/herdr-plugin.toml .config/herdr/plugin-agent-rows/agent-rows.py
 .config/herdr-app/bin/xreview-app .config/herdr-app/bin/claude-app
-.config/herdr-app/claude-settings.json $hook_scripts $plist"
-if [ "$(printf '%s\n' $hook_scripts | grep -c .)" -eq 3 ]; then
-  ok "the three hook scripts have their tombstones"
-else
-  bad "the three hook scripts have their tombstones"
-fi
+.config/herdr-app/claude-settings.json .claude/hooks/$state_name $state_hook $map_hook $plist"
 for p in $herdr_files; do
   mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
 done
 echo kept >"$T/home/.config/herdr/session.json"
 # ~/.codex/hooks.json has no entry: a hooks file is the owner's, whatever it holds, the two
 # registrations chezmoi once wrote included.
-state_hook=$(printf '%s\n' $hook_scripts | grep -m1 '^\.codex/.*\.sh$')
-map_hook=$(printf '%s\n' $hook_scripts | grep -m1 '^\.codex/.*\.py$')
 retired_hooks() {
   cat <<JSON
 {
@@ -123,13 +121,6 @@ retired_hooks() {
   }
 }
 JSON
-}
-apply_fixture() {
-  if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
-      --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
-    echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
-    exit 2
-  fi
 }
 retired_hooks >"$T/hooks.want"; cp "$T/hooks.want" "$T/home/.codex/hooks.json"
 apply_fixture
