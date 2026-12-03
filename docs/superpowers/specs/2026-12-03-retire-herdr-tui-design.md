@@ -286,9 +286,11 @@ moved to a kept suite.
    ran `wt-app --no-focus <branch>` on the home machine, and a retires that form of `wt-app`.
    Options: keep a `--no-focus` branch form in `wt-app` for this one caller; or have the remote
    call `wt --no-focus "$@" || exit 1`, which `wt-app` only wrapped. Taken: the second, because
-   done-when 4 has the `--no-focus` form of `wt-app` gone in a. Cost: the handover works only
-   between two machines that both have the apply; an unapplied machine calling an applied one
-   fails with `wt-app`'s usage line. Reverse: restore the branch form in
+   done-when 4 has the `--no-focus` form of `wt-app` gone in a. Cost, in one direction only: a
+   machine without the apply that hands over to a home machine with it still sends
+   `wt-app --no-focus` and gets `wt-app`'s usage line. The other direction works (the old
+   `wt-app` wrapped the same `wt --no-focus`), so applying on the calling machine first, or on
+   both before the next handover, avoids it. Reverse: restore the branch form in
    `dot_config/herdr-app/bin/executable_wt-app` and the old remote tail in
    `dot_config/zsh/functions`.
 2. **`dev.test.sh`'s layout sections go in a, not b.** The Design gives a only the cases that
@@ -297,13 +299,22 @@ moved to a kept suite.
    they cannot pass once a has merged alone. Options: keep `layout.sh` until b; or remove the
    sections in a. Taken: remove them in a (492 cases to 157), because the Design deletes the
    script in a. b's share of that suite shrinks to what still reads `dev()`'s front-end test.
-   Reverse: nothing to restore; the sections tested deleted code.
-3. **Done-when 8's dry run runs on a fixture source.** A dry-run apply of the whole source renders
-   the 1Password templates, which an agent's sandbox cannot. Options: skip the check; or run it on
-   a fixture source that holds `.chezmoiremove` and `.chezmoiignore` against a seeded and an empty
-   destination. Taken: the fixture (seeded: exactly the seventeen removals, a bystander
-   `~/.config/herdr/session.json` untouched; empty: none). The whole-source preview is Michael's
-   step before each apply, in After merge. Reverse: none needed.
+   Reverse, before a merges, as one move: restore from `origin/main` those sections of
+   `tests/dev.test.sh`, the scripts they execute (`dot_config/herdr/executable_layout.sh`,
+   `executable_tab-goto.sh` and `config.toml`) and their three rows in `tests/subjects/dev.tsv`,
+   take the three paths out of `.chezmoiremove`, and give all of it to b. After a has merged there
+   is nothing to restore: the sections tested deleted code.
+3. **Done-when 8's dry run takes `--include remove`.** The command as done-when 8 writes it
+   renders every template of the checkout, and the 1Password ones stop it in an agent's sandbox.
+   Options: leave the item unverified until Michael's apply; verify it on a fixture source; or run
+   it on the checkout with `--include remove`, which applies `.chezmoiremove` and renders no
+   template. Taken: the third: `command chezmoi --source <checkout> --destination <scratch> apply
+   --dry-run --verbose --include remove` lists exactly the seventeen paths a adds to
+   `.chezmoiremove` against a destination seeded with them (a bystander
+   `~/.config/herdr/session.json` is not listed) and prints nothing against an empty one, both
+   exit 0. What that flag leaves out, that every template of the checkout renders, is not shown
+   by this run: the suites render the templates they pin, and the whole render is Michael's
+   preview before each apply, which the PR gives as its first step. Reverse: none needed.
 4. **A retired checklist id stays valid for the spec that named it.** `tests/provisioning.test.sh`
    requires every id a spec's `**Provisioning:**` line names to be a checklist row, and the
    2026-11-22 complete-provisioning spec names `herdr-plugins`, which a removes. Options: edit
