@@ -19,7 +19,7 @@
 #   O  wt-rm               teardown ordering, the three cleanliness checks, retry
 #   Q  PATH wrappers       the functions are reachable from a non-interactive shell
 #   S  `command` dispatch  a same-named shell function never shadows the wrapper
-#   T  wt                  a proven Git lifecycle opens a native Herdr workspace
+#   T  wt                  a proven Git lifecycle opens an app space
 #   U  wt-rm               the app's spaces close before removal, and a refusal removes nothing
 #   V  wt-rm               live processes still inside the checkout block removal
 #   W  wt-rm               the checkout's Codex sessions are released before check 4
@@ -28,7 +28,7 @@
 #   Z  wt, wt-prepare, wt-rm  the shell snapshot drops every _helper; each public function reloads the file
 #   AA wt                  a project homed on another machine is opened there (a loopback hc)
 #
-# checkout-spaces, layout.sh and mise are stubbed and every invocation is logged, so the
+# checkout-spaces, open-space and mise are stubbed and every invocation is logged, so the
 # tests can assert *ordering* — notably that a dirty worktree never loses its app space —
 # without launching anything. A `herdr` on PATH records every run, and wt-rm must never run
 # it. Git is NOT stubbed: real repos are used, because git's own refusals (unmerged branch, dirty tree) are part of what's under
@@ -58,8 +58,8 @@ hasline() { [[ $'\n'"$OUT"$'\n' == *$'\n'"$1"$'\n'* ]] && _pass "$2" || _fail "$
 oline()  { print -r -- "$OUT" | grep -nF -- "$1" | head -1 | cut -d: -f1 }
 rc_is()  { [[ "$RC" == "$1" ]] && _pass "$2" || _fail "$2 (rc=$RC)" }
 eq()     { [[ "$1" == "$2" ]] && _pass "$3" || _fail "$3 ('$1' != '$2')" }
-dlogged() { [[ "$(<$DLOG)" == *"$1"* ]] && _pass "$2" || _fail "$2" }
-dunlogged() { [[ "$(<$DLOG)" == *"$1"* ]] && _fail "$2" || _pass "$2" }
+ologged() { [[ "$(<$OLOG)" == *"$1"* ]] && _pass "$2" || _fail "$2" }
+onever() { [[ -s "$OLOG" ]] && _fail "$1" || _pass "$1" }
 hlogged() { [[ "$(<$HLOG)" == *"$1"* ]] && _pass "$2" || _fail "$2" }
 hunlogged() { [[ "$(<$HLOG)" == *"$1"* ]] && _fail "$2" || _pass "$2" }
 
@@ -75,11 +75,6 @@ MISESTUBS=$(mkd)
 export STDIN_LOG="$MISESTUBS/stdin.log"
 trap 'rm -rf "$STUBS" "$SIGSTUBS" "$FAILSTUBS" "$MISESTUBS" "${ROOTTMP:-}"' EXIT
 
-cat > "$STUBS/layout.sh" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$DLOG"
-exit "${MOCK_LAYOUT_RC:-0}"
-STUB
 cat > "$STUBS/open-space" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$OLOG"
@@ -140,7 +135,7 @@ cat > "$STUBS/sleep" <<'STUB'
 # Instant and logged: wt-rm's grace period is asserted by its schedule, never waited out.
 printf '%s\n' "$*" >> "${SLOG:-/dev/null}"
 STUB
-chmod +x "$STUBS/layout.sh" "$STUBS/herdr" "$STUBS/lsof" "$STUBS/sleep"
+chmod +x "$STUBS/herdr" "$STUBS/lsof" "$STUBS/sleep"
 # A stale mise shim for jq (a machine artefact; `mise reshim` removes it) runs the real mise,
 # which reads the mise.toml of the directory it runs in, and every section-X repository holds
 # one: wt-rm's jq calls then fail for reasons that have nothing to do with wt-rm. Wherever a
@@ -325,7 +320,7 @@ mise_unseed() {
   P="$1" awk '{ k = ENVIRON["P"] "\t"; if (substr($0, 1, length(k)) != k) print }' "$MISE_STUB_STORE" > "$MISE_STUB_STORE.n"
   mv "$MISE_STUB_STORE.n" "$MISE_STUB_STORE"
 }
-export DEV_LAYOUT="$STUBS/layout.sh" DEV_OPEN_SPACE="$STUBS/open-space"
+export DEV_OPEN_SPACE="$STUBS/open-space"
 
 # --- SIGINT delay injector --------------------------------------------------
 # A `git` that delivers one real SIGINT to a named pid immediately before
@@ -406,7 +401,6 @@ chmod +x "$FAILSTUBS/git"
 ROOTTMP=""
 setup() {   # fresh $HOME with Code/Org/repo, fresh logs, default mock behaviour
   unset HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_SESSION HERDR_ENV HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_PANE_ID
-  export HERDR_PANE_ID=w0:p0   # the TUI unless a case clears it; outside both front ends is the app
   [[ -n "$ROOTTMP" ]] && rm -rf "$ROOTTMP"
   ROOTTMP=$(mkd) || { print -ru2 -- "mktemp failed"; exit 1 }
   ROOTTMP="${ROOTTMP:A}"        # resolve /tmp -> /private/tmp up front, so the paths
@@ -417,13 +411,13 @@ setup() {   # fresh $HOME with Code/Org/repo, fresh logs, default mock behaviour
   git -C "$REPO" commit -q --allow-empty -m init
   # The mise stub's trust store lives beside the stub, not under $ROOTTMP: `drop` renames a
   # temp file over it, and that rename should touch nothing near the files under test.
-  export DLOG="$ROOTTMP/layout.log" OLOG="$ROOTTMP/open-space.log" \
+  export OLOG="$ROOTTMP/open-space.log" \
          HLOG="$ROOTTMP/checkout-spaces.log" HSENT="$ROOTTMP/herdr-sentinel.log" LLOG="$ROOTTMP/lsof.log" SLOG="$ROOTTMP/sleep.log" \
          FLOG="$ROOTTMP/git-fail.log" XLOG="$ROOTTMP/xreview-rpc.log" \
          MLOG="$ROOTTMP/mise.log" MISE_STUB_STORE="$MISESTUBS/mise-trusted"
-  : > "$DLOG"; : > "$OLOG"; : > "$HLOG"; : > "$HSENT"; : > "$LLOG"; : > "$FLOG"; : > "$SLOG"; : > "$XLOG"
+  : > "$OLOG"; : > "$HLOG"; : > "$HSENT"; : > "$LLOG"; : > "$FLOG"; : > "$SLOG"; : > "$XLOG"
   : > "$MLOG"; : > "$MISE_STUB_STORE"
-  export MOCK_LAYOUT_RC=0 MOCK_APP_CLOSE_TOUCH=""
+  export MOCK_APP_CLOSE_TOUCH=""
   # One well-formed record for an unrelated cwd. Real lsof scanning every process
   # can never return nothing — this shell's own cwd is always in the answer — so
   # "no records at all" is reserved for the failure the caller must fail closed on.
@@ -584,7 +578,7 @@ print -r -- "secret" > "$REPO/env.local"
 run "$REPO" wt f
 rc_is 0 "a missing .worktreeinclude entry is only a warning"
 has "not found in" "missing entry is reported"
-dlogged "--worktree $REPO $HOME/Code/Org/repo-f" "dev still launches after a missing-entry warning"
+ologged "$HOME/Code/Org/repo-f" "dev still launches after a missing-entry warning"
 
 print -r -- "E. wt-rm"
 setup
@@ -865,19 +859,19 @@ PROBE
 # Control, run first and with no signalling hook committed yet: the probe must
 # reach its last line unaided. Without this, "SURVIVED is absent" below would be
 # satisfied just as well by a probe that never ran at all.
-: > "$DLOG"
+: > "$OLOG"
 OUT="$(cd "$REPO" && zsh "$ROOTTMP/int-probe.zsh" "$FUNCS" z5c 2>&1)"; RC=$?
 has "SURVIVED" "control: an uninterrupted wt lets the probe shell reach its last line"
-dlogged "--worktree $REPO $HOME/Code/Org/repo-z5c" "control: the uninterrupted wt reaches dev"
+ologged "$HOME/Code/Org/repo-z5c" "control: the uninterrupted wt reaches dev"
 
 mkhook "$REPO" '#!/bin/sh
 [ "$1" = setup ] && kill -INT "$TEST_SIGTARGET"
 exit 0'
-: > "$DLOG"
+: > "$OLOG"
 OUT="$(cd "$REPO" && zsh "$ROOTTMP/int-probe.zsh" "$FUNCS" z5 2>&1)"; RC=$?
 rc_is 130 "a real SIGINT during wt unwinds the command and the shell running it"
 hasnt "SURVIVED" "the interrupted shell does not carry on past the command"
-dunlogged "--worktree $REPO $HOME/Code/Org/repo-z5" "the interrupted wt never reached dev"
+onever "the interrupted wt never reached dev"
 eq "$(other_process_can_lock "$CD" z5)" "RELEASED" \
    "the interrupted shell's death releases the lock, so a retry is not blocked"
 
@@ -1220,14 +1214,14 @@ has "does not exist" "absent target error is specific"
 setup
 run "$REPO" wt n1
 print -r -- "a.env" > "$REPO/.worktreeinclude"; print -r -- "A" > "$REPO/a.env"
-: > "$HLOG"; : > "$DLOG"; : > "$OLOG"
+: > "$HLOG"; : > "$OLOG"
 run "$REPO" wt-prepare n1
 rc_is 0 "prepare succeeds"
 [[ -s "$OLOG" ]] && _fail "prepare opens no app space" || _pass "prepare opens no app space"
 [[ -f "$HOME/Code/Org/repo-n1/a.env" ]] && _pass "missing file is copied" || _fail "missing file is copied"
-# Assert both logs are EMPTY. A needle-based `hunlogged` would be vacuous here: the
+# Assert the logs are EMPTY. A needle-based `hunlogged` would be vacuous here: the
 # stubs log their argv, and the question is whether either ran at all.
-[[ -s "$HLOG" || -s "$DLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls" \
+[[ -s "$HLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls" \
                                                 || _pass "prepare makes no multiplexer calls"
 
 print -r -- "LOCAL" > "$HOME/Code/Org/repo-n1/a.env"
@@ -1339,14 +1333,14 @@ print -r -- "a.env" > "$REPO/.worktreeinclude"; print -r -- "A" > "$REPO/a.env"
 mkhook "$REPO" '#!/bin/sh
 exit 0'
 app_spaces_stub 0 0
-: > "$HLOG"; : > "$DLOG"; : > "$OLOG"
-HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-prepare n7
+: > "$HLOG"; : > "$OLOG"
+HC_TERMINAL_ID=t9 run "$REPO" wt-prepare n7
 rc_is 0 "prepare succeeds against an active workspace"
 [[ -s "$OLOG" ]] && _fail "prepare opens no app space even with an active workspace" \
                  || _pass "prepare opens no app space even with an active workspace"
 [[ -f "$HOME/Code/Org/repo-n7/a.env" ]] && _pass "prepare still copies with a workspace live" \
                                         || _fail "prepare still copies with a workspace live"
-[[ -s "$HLOG" || -s "$DLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls even with an active workspace" \
+[[ -s "$HLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls even with an active workspace" \
                                                 || _pass "prepare makes no multiplexer calls even with an active workspace"
 
 print -r -- "N. wt creation paths"
@@ -1364,11 +1358,11 @@ setup
 git -C "$REPO" branch o2
 mkhook "$REPO" '#!/bin/sh
 touch "$WT_MAIN/setup-$WT_BRANCH"; exit 0'
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" wt o2
 rc_is 0 "creating a worktree for an existing branch succeeds"
 [[ -f "$REPO/setup-o2" ]] && _pass "setup runs on the existing-branch path" || _fail "setup runs on the existing-branch path"
-dlogged "--worktree $REPO $HOME/Code/Org/repo-o2" "dev is launched after preparation"
+ologged "$HOME/Code/Org/repo-o2" "dev is launched after preparation"
 
 setup
 git -C "$REPO" branch o3
@@ -1379,10 +1373,10 @@ rc_is 1 "start-point with an existing branch is refused"
 setup
 mkhook "$REPO" '#!/bin/sh
 exit 5'
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" wt o4
 rc_is 1 "setup failure fails wt"
-dunlogged "--worktree" "dev is not launched after a setup failure"
+onever "dev is not launched after a setup failure"
 [[ -d "$HOME/Code/Org/repo-o4" ]] && _pass "worktree is preserved" || _fail "worktree is preserved"
 
 # Reopening (spec §7.4, §11.3 "Reopening calls dev with no copy and no setup").
@@ -1406,7 +1400,7 @@ rc_is 0 "the worktree is created and prepared once"
 [[ -f "$HOME/Code/Org/repo-o5/a.env" ]] && _pass "creation copied the manifest entry" \
                                         || _fail "creation copied the manifest entry"
 rm "$REPO/setup-ran-o5" "$HOME/Code/Org/repo-o5/a.env"
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" wt o5                        # reopen
 rc_is 0 "reopening an existing worktree succeeds"
 has "reopening" "the reopen path is announced"
@@ -1414,7 +1408,7 @@ has "reopening" "the reopen path is announced"
                               || _pass "reopening does not re-run setup"
 [[ -f "$HOME/Code/Org/repo-o5/a.env" ]] && _fail "reopening does not re-copy the manifest" \
                                         || _pass "reopening does not re-copy the manifest"
-dlogged "--worktree $REPO $HOME/Code/Org/repo-o5" "reopening still hands off to dev"
+ologged "$HOME/Code/Org/repo-o5" "reopening still hands off to dev"
 
 # Locked at creation (spec §3): a failed setup never reaches dev, which used to be the
 # only place the lock was applied.
@@ -2124,7 +2118,7 @@ has "usage: wt-rm <branch>" "command wt-rm bypasses the function and reaches the
 hasnt "SHADOW-RAN" "command wt-rm does not run the shadowing function"
 
 print -r -- ""
-print -r -- "T. wt — the proven Git lifecycle opens a native Herdr worktree workspace"
+print -r -- "T. wt — the proven Git lifecycle opens an app space"
 
 setup
 run "$REPO" wt feature/herdr
@@ -2132,7 +2126,7 @@ rc_is 0 "wt creates and prepares a new worktree"
 NATIVEWT="$HOME/Code/Org/repo-feature-herdr"
 [[ -d "$NATIVEWT" ]] && _pass "wt creates the checkout at the expected sibling path" \
                      || _fail "wt creates the checkout at the expected sibling path"
-dlogged "--worktree $REPO $NATIVEWT" "wt hands the prepared checkout to Herdr worktree mode"
+ologged "$NATIVEWT" "wt hands the prepared checkout to open-space"
 run "$REPO" git worktree list --porcelain
 has "locked wt-managed; remove with command wt-rm" \
   "a Herdr-managed checkout carries the lifecycle ownership lock"
@@ -2148,7 +2142,7 @@ chmod 000 "$REPO/env.local"
 run "$REPO" wt broken
 chmod 600 "$REPO/env.local"
 rc_is 1 "wt propagates preparation failure"
-dunlogged "--worktree" "a half-prepared checkout is not opened in Herdr"
+onever "a half-prepared checkout is not opened in Herdr"
 [[ -d "$HOME/Code/Org/repo-broken" ]] \
   && _pass "the failed checkout is preserved for wt-prepare recovery" \
   || _fail "the failed checkout is preserved for wt-prepare recovery"
@@ -2162,7 +2156,7 @@ hasnt "Press Enter to close." "a clean wt-prompt run closes without waiting"
 POPUP="$HOME/Code/Org/repo-feature-popup"
 [[ -d "$POPUP" ]] && _pass "the popup uses the standard sibling checkout path" \
                       || _fail "the popup uses the standard sibling checkout path"
-dlogged "--worktree $REPO $POPUP" "the popup opens the checkout through native Herdr mode"
+ologged "$POPUP" "the popup opens the checkout through open-space"
 run "$REPO" git worktree list --porcelain
 has "locked wt-managed; remove with command wt-rm" "the popup-created checkout is lifecycle-locked"
 
@@ -2171,41 +2165,29 @@ OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- '' | wt-prompt 2>&1)"; RC=$?
 rc_is 1 "an empty popup branch cancels without creating anything"
 has "cancelled" "the empty prompt reports cancellation"
 
-# --no-focus is Michael's driver mode: wt forwards it through dev to layout.sh, and only
-# when it was given.
+# --no-focus is Michael's driver mode: wt forwards it through dev to open-space, and only
+# when it was given. The first case runs from a terminal that still exports an old TUI pane's
+# variables: wt opens an app space all the same.
 setup
-run "$REPO" wt --no-focus feature/nf main
+HERDR_ENV=1 HERDR_PANE_ID=w1:p2 run "$REPO" wt --no-focus feature/nf main
 rc_is 0 "T --no-focus: wt accepts the flag before the branch"
 [[ -d "$HOME/Code/Org/repo-feature-nf" ]] && _pass "T --no-focus: the checkout is created at the sibling path" \
                                           || _fail "T --no-focus: the checkout is created at the sibling path"
-grep -Fxq -- "--no-focus --worktree $REPO $HOME/Code/Org/repo-feature-nf" "$DLOG" \
-  && _pass "T --no-focus: layout.sh gets the flag before the mode" \
-  || _fail "T --no-focus: layout.sh gets the flag before the mode ($(<$DLOG))"
+eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-nf" "T --no-focus: open-space gets the flag and the checkout, an old TUI pane's variables notwithstanding"
 
 setup
 run "$REPO" wt feature/plain
-grep -Fxq -- "--worktree $REPO $HOME/Code/Org/repo-feature-plain" "$DLOG" \
-  && _pass "T --no-focus: a plain wt passes layout.sh no flag" \
-  || _fail "T --no-focus: a plain wt passes layout.sh no flag ($(<$DLOG))"
-
-# Outside a TUI pane (no HERDR_ENV/HERDR_PANE_ID; an app terminal or plain Ghostty) wt reaches open-space through dev.
-setup
-HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt --no-focus feature/app main
-rc_is 0 "T app: wt succeeds from the Herdr app"
-[[ -d "$HOME/Code/Org/repo-feature-app" ]] && _pass "T app: the checkout is created at the sibling path" \
-                                           || _fail "T app: the checkout is created at the sibling path"
-eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-app" "T app: open-space gets the flag and the checkout"
-eq "$(<$DLOG)" "" "T app: layout.sh is never invoked"
+eq "$(<$OLOG)" "$HOME/Code/Org/repo-feature-plain" "T --no-focus: a plain wt passes open-space no flag"
 
 setup
 run "$REPO" wt --no-focus
-# rc, directory and DLOG assertions are controls: git rejects that branch name, so the old code
+# rc, directory and OLOG assertions are controls: git rejects that branch name, so the old code
 # passes them too. Only the usage assertion catches the regression.
 rc_is 1 "T --no-focus: control: the flag alone is a usage error"
 has "usage: wt [--no-focus] <branch> [start-point]" "T --no-focus: the usage names the flag"
 [[ -e "$HOME/Code/Org/repo---no-focus" ]] && _fail "T --no-focus: control: the flag is not taken for a branch name" \
                                           || _pass "T --no-focus: control: the flag is not taken for a branch name"
-eq "$(<$DLOG)" "" "T --no-focus: control: layout.sh is never invoked after the usage error"
+eq "$(<$OLOG)" "" "T --no-focus: control: open-space is never invoked after the usage error"
 
 # Opening an ordinary wt-created checkout through dev must add the same lock. Otherwise
 # `dev <worktree>` would be the unguarded alternate entrance to native Herdr removal.
@@ -2224,11 +2206,11 @@ setup
 CUSTOM="$ROOTTMP/custom-checkout"
 git -C "$REPO" worktree add -q -b custom "$CUSTOM"
 CUSTOM="${CUSTOM:A}"
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" dev "$CUSTOM"
 rc_is 1 "dev refuses a linked checkout outside the wt sibling convention"
 has "not a wt-managed sibling" "the refusal explains the teardown mismatch"
-dunlogged "--worktree" "an unremovable checkout is not opened in Herdr"
+onever "an unremovable checkout is not opened in Herdr"
 OUT="$(git -C "$REPO" worktree list --porcelain)"
 hasnt "locked wt-managed" "the arbitrary checkout is not stranded behind our lock"
 
@@ -2240,11 +2222,11 @@ RESERVED="$HOME/Code/Org/repo-reserved"
 # `worktree lock` on an already-locked worktree fails and leaves our own reason.
 git -C "$REPO" worktree unlock "$RESERVED"
 git -C "$REPO" worktree lock --reason "user maintenance" "$RESERVED"
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" dev "$RESERVED"
 rc_is 1 "dev refuses a worktree carrying someone else's Git lock"
 has "locked for another reason" "the refusal explains why the lock is preserved"
-dunlogged "--worktree" "a foreign-locked checkout is never opened in Herdr"
+onever "a foreign-locked checkout is never opened in Herdr"
 
 # The double-force path is authorized only by our exact lock reason. A foreign lock
 # must stop the lifecycle before either terminal manager is disrupted.
@@ -3371,7 +3353,7 @@ mlog_line "trust $X/mise.toml" "X1 the tracked config is trusted in the worktree
 mlog_line "trust $X/mise.local.toml" "X1 so is the carried local one"
 has "wt: mise trust carried to ~/Code/Org/repo-x1/mise.toml" "X1 each carried file is reported"
 hook_ran "X1 the setup hook runs"
-dlogged "--worktree $REPO $X" "X1 the workspace opens"
+ologged "$X" "X1 the workspace opens"
 
 xfix x2
 xbranch x2-src 'print -r -- "a=2" > "$REPO/mise.toml"; git -C "$REPO" add mise.toml'
@@ -3384,7 +3366,7 @@ has "    review: diff ~/Code/Org/repo/mise.toml ~/Code/Org/repo-x2/mise.toml" "X
 has "    then:   mise trust ~/Code/Org/repo-x2/mise.toml" "X2 the manual trust line"
 has "wt-prepare x2 && wt x2" "X2 the recovery line"
 hook_not_ran "X2 the setup hook does not run"
-dunlogged "--worktree" "X2 no workspace is opened"
+onever "X2 no workspace is opened"
 
 xfix x3
 mise_seed "$REPO/mise.toml"
@@ -3533,10 +3515,10 @@ mise_seed "$X/mise.toml"
 run "$REPO" wt-prepare x12
 rc_is 0 "X12 after trusting the file by hand, wt-prepare goes on"
 hook_ran "X12 and reaches the setup hook"
-: > "$DLOG"
+: > "$OLOG"
 run "$REPO" wt x12
 rc_is 0 "X12 wt then opens it"
-dlogged "--worktree $REPO $X" "X12 the workspace opens"
+ologged "$X" "X12 the workspace opens"
 
 xfix x14 'co: lon'; xseed
 run "$REPO" wt x14
@@ -4318,7 +4300,7 @@ xfix y1; xseed
 run "$REPO" wt y1
 rc_is 0 "Y1 the carry succeeds first"
 print -r -- 'edited' >> "$X/mise.local.toml"
-cat "$MLOG" >> "$XALL"; : > "$MLOG"; : > "$DLOG"
+cat "$MLOG" >> "$XALL"; : > "$MLOG"; : > "$OLOG"
 run "$REPO" wt y1
 rc_is 0 "Y1 reopening a worktree with an untrusted config succeeds"
 has "wt: ~/Code/Org/repo-y1/mise.local.toml is not trusted: it matches no trusted copy in this repository's checkouts." "Y1 the refusal names the file and the reason"
@@ -4328,7 +4310,7 @@ hasnt "wt-prepare" "Y1 no wt-prepare recovery is offered"
 r1="$(oline "mise.local.toml is not trusted")"; r2="$(oline "opening ~/Code/Org/repo-y1 anyway")"
 [[ -n "$r1" && -n "$r2" ]] && (( r1 < r2 )) && _pass "Y1 the opening-anyway line comes after the report" || _fail "Y1 the opening-anyway line comes after the report ($r1, $r2)"
 hasnt "never prepared" "Y1 nothing was carried, so no never-prepared line"
-dlogged "--worktree $REPO $X" "Y1 the workspace still opens"
+ologged "$X" "Y1 the workspace still opens"
 grep -q '^trust ' "$MLOG" && _fail "Y1 nothing is trusted" || _pass "Y1 nothing is trusted"
 mlog_line "-C $X trust --show" "Y1 the status was read"
 ypop "$REPO" y1
@@ -4361,12 +4343,12 @@ eq "$(<$MLOG)" "" "Y3 mise is never called"
 
 xfix y4; xseed
 run "$REPO" wt y4
-: > "$DLOG"
+: > "$OLOG"
 MOCK_MISE_SHOW_RC=1 run "$REPO" wt y4
 rc_is 0 "Y4 a failing status read does not stop the reopen"
 has "wt: cannot read mise's trust status for ~/Code/Org/repo-y4 — trusting nothing." "Y4 it says so"
 has "wt: opening ~/Code/Org/repo-y4 anyway — its shells load no project mise config until the files above are trusted." "Y4 and opens anyway"
-dlogged "--worktree $REPO $X" "Y4 the workspace opens"
+ologged "$X" "Y4 the workspace opens"
 
 xfix y14; mise_seed "$REPO/mise.toml"
 run "$REPO" wt y14
@@ -4386,13 +4368,13 @@ hook_not_ran "Y14 the setup hook still has not run"
 
 xfix y15; mise_seed "$REPO/mise.toml"
 run "$REPO" wt y15
-mise_seed "$REPO/mise.local.toml"; : > "$DLOG"
+mise_seed "$REPO/mise.local.toml"; : > "$OLOG"
 MOCK_MISE_RACE_CONTENT='raced\n' MOCK_MISE_UNTRUST_RC=1 run "$REPO" wt y15
 rc_is 0 "Y15 a failed withdraw on a reopen does not stop it"
 has "wt: could not withdraw mise trust from ~/Code/Org/repo-y15/mise.local.toml — it may still be trusted; check with: mise -C ~/Code/Org/repo-y15 trust --show" "Y15 the withdraw line is printed"
 has "wt: opening ~/Code/Org/repo-y15 anyway" "Y15 and the opening-anyway line"
 hasnt "never prepared" "Y15 a withdrawn file is not counted as carried"
-dlogged "--worktree $REPO $X" "Y15 the workspace opens"
+ologged "$X" "Y15 the workspace opens"
 hook_not_ran "Y15 the setup hook does not run"
 
 # Y16: a reopen that carries one file and refuses another prints both closing lines.
@@ -4464,7 +4446,7 @@ runsnap "$REPO" wt --no-focus snap main
 rc_is 0 "Z1 snapshot: wt --no-focus succeeds"
 hasnt "command not found" "Z1 snapshot: no helper is reported missing"
 [[ -d "$HOME/Code/Org/repo-snap" ]] && _pass "Z1 snapshot: the checkout is created at the sibling path"                                      || _fail "Z1 snapshot: the checkout is created at the sibling path"
-grep -Fxq -- "--no-focus --worktree $REPO $HOME/Code/Org/repo-snap" "$DLOG"   && _pass "Z1 snapshot: layout.sh gets the flag before the mode"   || _fail "Z1 snapshot: layout.sh gets the flag before the mode ($(<$DLOG))"
+eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-snap" "Z1 snapshot: open-space gets the flag and the checkout"
 
 # Catches wt-prepare dying on "command not found: _wt_primary".
 setup
@@ -4495,7 +4477,7 @@ has "did not define _wt_create_or_prepare" "Z4 snapshot: the loader names the mi
 [[ -e "$HOME/Code/Org/repo-x" ]] && _fail "Z4 snapshot: no worktree is created"                                   || _pass "Z4 snapshot: no worktree is created"
 run "$REPO" git branch --list x
 eq "$OUT" "" "Z4 snapshot: no branch is created"
-eq "$(<$DLOG)" "" "Z4 snapshot: layout.sh is never invoked"
+eq "$(<$OLOG)" "" "Z4 snapshot: open-space is never invoked"
 
 # Catches the reload parsing the file under the caller's options: wt has no emulate -L zsh, so with
 # sh_glob set the reload failed on "parse error near '('" and wt never ran.
@@ -4585,7 +4567,7 @@ aa_app() {   # <rel> [terminals-json] — a local space and an otherbox space, b
 # the wait for a new space is counted in $SLOG, never served: _code_pause is redefined after the
 # functions are sourced, so no case here depends on a sleep on PATH
 _aa_with_pause() { _code_pause() { print -r -- 1 >> "$SLOG" }; "$@" }
-arun() { HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$1" _aa_with_pause "${@:2}" }
+arun() { HC_TERMINAL_ID=t9 run "$1" _aa_with_pause "${@:2}" }
 aa_expect() {   # <cwd> <script> <arg>... — the two call records a hand-over leaves in $CLOG
   local cwd="$1" script="$2"; shift 2
   print -rl -- machine ls --json "" exec --on otherbox --cwd "$cwd" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
@@ -4906,11 +4888,11 @@ hasnt "nothing was created" "AA13c ... and no claim that nothing was created"
 aa_setup
 home_entry
 aa_app Org/repo-feature-a
-OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HERDR_PANE_ID= HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
+OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
 rc_is 0 "AA14 wt-prompt after a hand-over succeeds"
 has "Press Enter to close." "AA14 ... and waits for Enter"
 aa_setup
-OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HERDR_PANE_ID= HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
+OUT="$(cd "$REPO" && source "$FUNCS" && print -r -- 'feature/a' | HC_TERMINAL_ID=t9 wt-prompt 2>&1)"; RC=$?
 hasnt "Press Enter to close." "AA14 control: a clean local run does not wait"
 
 # AA15 a symlinked ~/Code
@@ -4927,7 +4909,7 @@ present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA15 ... the line is on the
 aa_setup
 home_entry
 aa_app Org/repo-feature-a
-HERDR_PANE_ID= HC_TERMINAL_ID=t9 runsnap "$REPO" wt feature/a
+HC_TERMINAL_ID=t9 runsnap "$REPO" wt feature/a
 rc_is 0 "AA16 snapshot: wt hands over"
 hasnt "command not found" "AA16 snapshot: no helper is reported missing"
 clog_has "exec" "AA16 snapshot: hc was handed the command"
