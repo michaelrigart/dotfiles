@@ -43,14 +43,16 @@ row, the Homebrew formula) and adds none; the after-merge commands only clean ma
   6. Tests follow the code: the suites `herdr-phase`, `herdr-config`, `herdr-clear-pane`,
      `herdr-agent-rows`, `herdr-codex-pane-map`, `dev-topology`, `dev-integrations` and
      `herdr-app-xreview` and their subject maps are deleted, with the TUI close cases of
-     `wt-functions` (a); the TUI sections of `dev` and `xreview-rpc` are removed and
+     `wt-functions`, whose app-space refusal cases stay (a); the TUI sections of `dev` and `xreview-rpc` are removed and
      `xreview.test.sh` runs against the app stub (b); `live-codex-daemon` drives an app terminal (c). `./tests/run.sh --changed` passes on
      every increment.
   7. `AGENTS.md`, `tests/AGENTS.md`, `README.md`, the agent fragments and the skills no longer
      describe the TUI, and their pinned rules are updated. Old specs and plans stay as written. (c;
      a rule a suite pins against a file or setting an earlier increment removes changes there)
-  8. `.chezmoiremove` deletes the deployed TUI files at the next apply
-     (`command chezmoi --source <checkout> apply --dry-run --verbose` lists each as deleted), and
+  8. `.chezmoiremove` deletes the deployed TUI files at the next apply: against a scratch
+     destination seeded with every path this change retires, `command chezmoi --source <checkout>
+     --destination <scratch> apply --dry-run --verbose` lists each one as deleted, and against an
+     empty one lists none; and
      each PR lists the one-off commands for what chezmoi cannot undo, for both machines. (a, and
      each later increment for what it retires)
 - **May touch.** This repository, and the queue folder in the vault. As the last step of
@@ -77,8 +79,9 @@ row, the Homebrew formula) and adds none; the after-merge commands only clean ma
   5. `codex-daemon check` keeps refusing a daemon that is not a Codex process and loses only the
      `HERDR_*` scan. A review asks to scan for `HC_*` instead: declined as a new feature, recorded
      as a possible follow-up.
-  6. The unpinned smart-splits.nvim does not load with the present key maps: the pin moves to the
-     newest tag that does, with a comment that no longer names the Herdr plugin.
+  6. The unpinned smart-splits.nvim does not load with the present key maps: the maps are brought
+     to the current release's API and the plugin stays unpinned. If that cannot be made to work,
+     the plugin still stays unpinned, and the PR says what fails, under `Check by hand`.
   7. The canary cannot be rebuilt on an app terminal without a capability `hc` or `herdr-app`
      lacks: it keeps every case that needs none, the others are listed in the PR as dropped with
      the reason, and the suite stays. It is not deleted.
@@ -175,7 +178,12 @@ the test-audit metadata (`audit.py`, `targeted.jsonl`, `pinned-rules.tsv`, `rule
 loses its rows for the deleted files; the cases in `dev.test.sh` that load `layout.sh`,
 `tab-goto.sh` or `config.toml` go with them here (its startup guard, and section M's TUI
 navigation bindings and tag pin; M's checks of the Neovim maps that still ship stay), the rest of
-its TUI sections in b. `wt-functions.test.sh` loses section U and the TUI half of T.
+its TUI sections in b. `wt-functions.test.sh` loses the TUI cases of sections T and U and its
+`herdr` stub. Its app cases stay, with their TUI setup removed: U4c (a failed `checkout-spaces
+check` closes and removes nothing) and U4d (a failed `checkout-spaces close` leaves the checkout).
+Every case elsewhere in the suite that reads a logged `herdr workspace close` to pin the order of
+teardown, the interrupted-run control included, reads the `checkout-spaces` stub's log instead, in
+both directions (closed when it must be, not closed when it must not be).
 
 Between a and c the `live-codex-daemon` canary still drives a TUI tab, so it cannot run on a
 machine where `herdr` is uninstalled. It is a gated suite that no default run includes; c rebuilds
@@ -222,14 +230,16 @@ goes in a.
 |---|---|---|---|
 | a `chore/retire-herdr-tui` | the two shared files moved; TUI files, hooks, LaunchAgent, shims, provisioning, `wt-rm`'s TUI close and their suites gone | about 3,170 | the app reads the two files from their new place in the same apply, `wt-rm` no longer runs `herdr`, and no app terminal reaches the TUI branches left in `dev` and `xreview` |
 | b, stacked on a | `dev` and `xreview` have one front end | about 180 | it only removes branches that a made unreachable |
-| c, after a has merged | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
+| c, after a has merged; it merges after b | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
 
 **Increment a is over the 2,000-line ceiling and is not split.** About 2,780 of its lines are
 twelve files deleted whole and about 220 are five functions deleted whole, which a reviewer
 reads as a list of names; the edited lines are about 170. Splitting the deletions over two increments would add a merge and a review round and leave
 `main` in between with half a TUI. This exception is part of what Michael signs.
 
-Each increment is its own line. This line runs a; the driver opens b and c.
+Each increment is its own line. This line runs a; the driver opens b and c. They merge in the
+order a, b, c: c is opened once a has merged, stacked on b while b is still open, and its done-when
+greps assume b.
 
 ## Safety
 
