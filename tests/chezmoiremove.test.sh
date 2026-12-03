@@ -117,7 +117,7 @@ hooks_case() {
 }
 # Every path of the Herdr TUI block, seeded beside the hooks file: the allowlisted trees
 # (.claude, .codex, .config/herdr-app) lose theirs only through their re-includes.
-herdr_paths=$(sed -n '/^# The Herdr TUI, retired/,/^# ~\/\.codex\/hooks\.json/p' "$REMOVE" | grep -v '^#')
+herdr_paths=$(grep -E '^[.A-Za-z][^ {}]*herdr[^ {}]*$' "$REMOVE")
 for p in $herdr_paths; do
   mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
 done
@@ -147,6 +147,8 @@ printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]
 hooks_case "a hook registered after the retirement stays" kept
 printf 'not json\n' >"$T/home/.codex/hooks.json"
 hooks_case "a hooks.json that is not JSON stays, and the apply does not fail" kept
+rm -f "$T/home/.codex/hooks.json"; mkdir "$T/home/.codex/hooks.json"
+hooks_case "a directory of that name stays, and the apply does not fail" kept
 
 echo
 echo "passed: $pass  failed: $fail"

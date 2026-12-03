@@ -333,8 +333,8 @@ moved to a kept suite.
    file Michael creates after the retirement (Codex's pre-merge finding). Options: a plain entry
    and a note in the PR; a `modify_` template that strips the two registrations; or an entry
    `.chezmoiremove` emits only while the file's text, surrounding blank space aside, is exactly
-   the two registrations the retired template wrote for this home path. Taken: the third. A file with anything else in it, or that is not JSON, stays and the
+   the two registrations the retired template wrote for this home path. Taken: the third. A file with anything else in it, or that is not JSON or not a regular file, stays and the
    apply goes on; on a machine where it differs the Herdr registrations then stay too, pointing
    at deleted scripts, and the PR's pre-apply check on hercules shows that before the apply so
-   they can be taken out by hand. `tests/chezmoiremove.test.sh` pins the six cases. Reverse:
+   they can be taken out by hand. `tests/chezmoiremove.test.sh` pins the cases. Reverse:
    replace the template lines in `.chezmoiremove` with the plain path.
