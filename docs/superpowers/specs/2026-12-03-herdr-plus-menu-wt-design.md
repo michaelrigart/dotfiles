@@ -4,8 +4,8 @@
 
 **Sign-off:** pending
 
-**Size:** about 70 lines of non-test code: `bin/patch-mod` about 20 (two new edit lists, the
-usage line), `bin/respaces` about 12, `patches/worktree-actions.js` about 15,
+**Size:** about 75 lines of non-test code: `bin/patch-mod` about 20 (two new edit lists, the
+usage line), `bin/respaces` about 17, `patches/worktree-actions.js` about 15,
 `mods/respaces-guard/main.js` about 6, `layouts/michael.json` 1, the checklist row 1, and the
 words in `AGENTS.md`, `AGENTS.local.md` and `README.md` about 12. It rests on those files as read
 at `bb41080` and on PR #72, which changed the same two scripts. One increment. By line count this
@@ -24,11 +24,14 @@ design choice.
   1. `patch-mod` applies its new edits to the installed Herdr 0.1.20 `tabs` and `new-menu` mods,
      each edit matching exactly once, and stops with the usual message when one does not
      (`tests/herdr-app.test.sh`).
-  2. `respaces` builds `michael-new-menu` and then `michael-tabs`, after the two existing clones;
-     a failed edit leaves a plain clone, so the "+" menu falls back to Herdr's behaviour and
-     never disappears (same suite, against the `herdr-app` stub's log).
+  2. `respaces` builds `michael-new-menu` and then `michael-tabs`, after the two existing clones.
+     After a run in which any edit fails, the first run on a machine that has only the two old
+     clones included, `mods/michael-tabs` exists and opens a menu mod that exists, so the tab
+     bar and the "+" menu fall back to Herdr's behaviour and never disappear (same suite: the
+     stub makes the clones, an edit is made to fail, the resulting files are read).
   3. The patched menu's two rows call the `wt` actions, and both are greyed out in a space on
-     another machine (same suite: the patched text, and the row helper run headless).
+     another machine (same suite: the patched menu's `render` run headless with `row` recorded,
+     reading each row's fourth and sixth argument).
   4. `michael.json` shows `michael-tabs`; the respaces guard's notices, `AGENTS.md`,
      `AGENTS.local.md`, the README's provisioning step and the `herdr-app` checklist row name the
      new clones.
@@ -93,6 +96,12 @@ new clone gets the same steps as the old ones: clone, copy what it imports, `pat
 `herdr-app check`. `michael-new-menu` gets a copy of `patches/worktree-actions.js`, as
 `michael-menu` does.
 
+Before the first clone or edit, `respaces` seeds the tab bar: when `mods/michael-tabs` does not
+exist, it clones `tabs` to it, unpatched. The layout names that mod, so it must exist whatever
+fails later; a plain one opens Herdr's `new-menu`. This matters on the first run after this
+change, where an earlier failure would otherwise end the run before the clone is ever made.
+The seed comes after the check that the app is reachable, like every clone.
+
 The clones are generated, never added to chezmoi, and already covered by the ignore rule for
 `mods/`; only the comment in `.chezmoiignore` that lists them changes, if it names them.
 
@@ -153,7 +162,8 @@ file's header comment names both clones.
 
 | What fails | What the person sees |
 |---|---|
-| A `new-menu` edit no longer matches | The guard's notice; `michael-new-menu` is a plain clone, so the "+" menu shows Herdr's rows and dialog. `michael-tabs` is not rebuilt and the earlier one stays. |
+| A `menu` or `spaces` edit no longer matches | As today for the sidebar. The run ends before the new clones: an earlier `michael-tabs` and `michael-new-menu` stay; on the first run the seeded plain `michael-tabs` opens Herdr's `new-menu`. |
+| A `new-menu` edit no longer matches | The guard's notice; `michael-new-menu` is a plain clone, so the "+" menu shows Herdr's rows and dialog. `michael-tabs` is not rebuilt: the earlier one stays and opens that plain clone, or on the first run the seeded plain one opens Herdr's `new-menu`. |
 | The `tabs` edit no longer matches | The guard's notice; `michael-tabs` is a plain clone and opens Herdr's `new-menu`. |
 | `chezmoi apply` ran and `respaces` has not | The layout names `michael-tabs`, which does not exist yet: the tab bar is empty until `respaces` runs. Accepted by Michael (2026-12-03); the PR gives the two commands together. |
 
@@ -180,8 +190,20 @@ In `tests/herdr-app.test.sh`, test first:
 - `plusRow`, run headless as `rows.js` is: enabled for a local space with a folder, off for a
   space on another machine and for none; the action reaches the popup overlay for `new` and
   `tab.new` with `open-space --pick` for `open`.
-- `respaces` against the stub: four `mod.clone` calls in the order above, and no clone when the
-  app is not reachable (the existing cases, extended).
+- The patched `new-menu`, run headless with its imports pointed at stubs and `row` recorded: for
+  the rows `worktree` and `worktree-open`, the fourth argument is `plusRow`'s action (running it
+  reaches the popup overlay, or `tab.new` with `open-space --pick`, and never the `worktree`
+  dialog) and the sixth is false in a space on another machine and true in a local one. This
+  pins where the spread lands, which the text alone does not. It needs the installed app's mod
+  and is skipped with the other patch checks without it.
+- `respaces` against the stub, which now makes a clone's folder from the shipped mod: four
+  patched clones in the order above after a clean run, and no clone when the app is not
+  reachable (the existing cases, extended).
+- A failed rebuild, with the stub's `new-menu` changed so an edit misses: `respaces` exits
+  non-zero, and afterwards `mods/michael-tabs/main.js` exists and the menu mod it opens exists.
+  Run twice: from only the two old clones (the seeded plain `michael-tabs` opens `new-menu`), and
+  with all four present from an earlier run (the earlier `michael-tabs` opens the now plain
+  `michael-new-menu`).
 - The deployed layout fixture names `michael-tabs`.
 
 The subject map `tests/subjects/herdr-app.tsv` needs no new row: no new file is loaded.
