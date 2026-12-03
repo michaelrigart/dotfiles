@@ -17,9 +17,7 @@ set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TPL="$SRC/dot_codex/modify_private_config.toml"
-HOOKS_TPL="$SRC/dot_codex/modify_private_hooks.json"
 [ -f "$TPL" ] || { echo "missing template: $TPL" >&2; exit 2; }
-[ -f "$HOOKS_TPL" ] || { echo "missing template: $HOOKS_TPL" >&2; exit 2; }
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi not on PATH" >&2; exit 2; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/codex-config.XXXXXX")"
@@ -57,11 +55,6 @@ tq() {
   if [ "$got" = "$2" ]; then _pass "$3"; else _fail "$3" "$got"; fi
 }
 
-emit_hooks() {
-  OUT=$(printf '%s' "$1" | chezmoi --config "$CFG" --config-format toml --persistent-state "$STATE" \
-    --source "$SRC" --destination "$HOME" execute-template --with-stdin --file "$HOOKS_TPL" 2>&1)
-}
-
 echo "A. enforced feature flags win over whatever is on disk"
 # memories was added by Codex itself; it must be pinned by us, not left to the tool.
 emit '[features]
@@ -73,7 +66,10 @@ hasnt '^\s*js_repl'                 "js_repl deleted even when the live file set
 has '^\s*memories = true'           "memories forced on even when the live file says false"
 tq "d['memories']['version']" "'v1'" "the Codex memory pipeline is pinned to v1 (spec 2026-11-15-hercules-agent-machine)"
 has '^\s*prevent_idle_sleep = true' "prevent_idle_sleep forced on"
-has '^\s*hooks = true'              "agent hooks forced on for the Herdr integration"
+emit '[features]
+hooks = true
+'
+tq "'hooks' in d['features']" 'False' "features.hooks is removed even when the live file sets it"
 
 echo "A2. the shared app-server daemon stays off"
 # Hooks run inside the daemon, which keeps the environment of whichever pane spawned
@@ -160,59 +156,6 @@ emit ''
 has "$HOME/.codex/computer-use"      "notify hook points at this machine's home"
 hasnt '/Users/[a-z]+/\.codex/computer-use.*/Users/' "no doubled or foreign home path"
 
-echo "H. hooks.json renders the observed Herdr registration"
-MAPCMD="/usr/bin/python3 '$HOME/.codex/herdr-codex-pane-map.py'"
-emit_hooks '{}'
-if printf '%s' "$OUT" | jq -e --arg cmd "/bin/bash '$HOME/.codex/herdr-agent-state.sh' session" --arg map "$MAPCMD" '
-  (keys == ["hooks"])
-  and (.hooks | keys == ["SessionStart"])
-  and (.hooks.SessionStart | length == 2)
-  and (.hooks.SessionStart[0] | keys == ["hooks"])
-  and (.hooks.SessionStart[1] | keys == ["hooks"])
-  and (.hooks.SessionStart[0].hooks == [{type: "command", command: $cmd, timeout: 10}])
-  and (.hooks.SessionStart[1].hooks == [{type: "command", command: $map, timeout: 10}])
-' >/dev/null 2>&1; then
-  _pass "fresh hooks.json has herdr's entry, then the pane-map entry"
-else
-  _fail "fresh hooks.json has herdr's entry, then the pane-map entry" "$(printf '%s' "$OUT" | head -c 300)"
-fi
-
-echo "I. hooks.json preserves unrelated state and stays idempotent"
-fixture='{"other":42,"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/bin/true"}]},{"hooks":[{"type":"command","command":"bash '\''/old/.codex/herdr-agent-state.sh'\'' session","timeout":5}]},{"hooks":[{"type":"command","command":"python3 '\''/old/.codex/herdr-codex-pane-map.py'\''"}]},{"hooks":[{"type":"command","command":"/bin/keep-me"},{"type":"command","command":"bash '\''/old/.codex/herdr-agent-state.sh'\'' session","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"/bin/false"}]}]}}'
-emit_hooks "$fixture"
-first="$OUT"
-if printf '%s' "$first" | jq -e --arg cmd "/bin/bash '$HOME/.codex/herdr-agent-state.sh' session" --arg map "$MAPCMD" '
-  .other == 42
-  and (.hooks.Stop[0].hooks[0].command == "/bin/false")
-  and ([.hooks.SessionStart[] | select(any(.hooks[]?; .command == "/bin/true"))] | length == 1)
-  and ([.hooks.SessionStart[]?.hooks[]? | select((.command // "") | contains("herdr-agent-state.sh"))] == [{type: "command", command: $cmd, timeout: 10}])
-  and ([.hooks.SessionStart[]?.hooks[]? | select((.command // "") | contains("herdr-codex-pane-map.py"))] == [{type: "command", command: $map, timeout: 10}])
-  and ( ([.hooks.SessionStart[] | any(.hooks[]?; (.command // "") | contains("herdr-agent-state.sh"))] | index(true))
-        < ([.hooks.SessionStart[] | any(.hooks[]?; (.command // "") | contains("herdr-codex-pane-map.py"))] | index(true)) )
-  and ([.hooks.SessionStart[] | select(any(.hooks[]?; .command == "/bin/keep-me")) | .hooks]
-       == [[{type: "command", command: "/bin/keep-me"}]])
-' >/dev/null 2>&1; then
-  _pass "unrelated hooks survive, each stale entry is replaced exactly once, herdr before the pane-map"
-else
-  _fail "unrelated hooks survive, each stale entry is replaced exactly once, herdr before the pane-map" "$(printf '%s' "$first" | head -c 300)"
-fi
-
-emit_hooks "$first"
-second="$OUT"
-if jq -en --argjson first "$first" --argjson second "$second" '$first == $second' >/dev/null; then
-  _pass "re-rendering hooks.json is semantically idempotent"
-else
-  _fail "re-rendering hooks.json is semantically idempotent" "second render differs"
-fi
-
-if printf '{broken' | chezmoi --config "$CFG" --config-format toml --persistent-state "$STATE" \
-    --source "$SRC" --destination "$HOME" execute-template --with-stdin --file "$HOOKS_TPL" \
-    >/dev/null 2>&1; then
-  _fail "invalid hooks.json is rejected" "template accepted malformed JSON"
-else
-  _pass "invalid hooks.json is rejected"
-fi
-
 echo "K. REPL MCP servers stay off (spec 2026-10-24 §1)"
 repl=$'[mcp_servers.node_repl]\ncommand = "/x/node_repl"\nenabled = true\nenv_vars = ["A"]\n[mcp_servers.node_repl.env]\nFOO = "bar"\n'
 emit "$repl"
@@ -253,7 +196,7 @@ if ! managed=$(chezmoi --config "$CFG" --config-format toml --persistent-state "
   printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$T/managed.err" | grep . || echo '(no stderr)')" "$SRC" >&2
   exit 2
 fi
-for target in .codex/config.toml .codex/herdr-agent-state.sh .codex/hooks.json .codex/herdr-codex-pane-map.py; do
+for target in .codex/config.toml; do
   case "$managed" in
     *"$target"*) _pass "$target is chezmoi-managed" ;;
     *) _fail "$target is chezmoi-managed" "not in \`chezmoi managed\`" ;;

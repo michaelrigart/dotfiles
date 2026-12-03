@@ -183,7 +183,7 @@ parent's goal.
   `collect` does not record (exit 1) parks the review like any other failed turn.
 - **Momentum.** For a run expected to take over about 15 minutes, give its size and ETA at the start
   and one line per milestone, without stopping. Send one notification when an unattended stretch
-  ends or is blocked, not one per step. Send it with `herdr notification show`.
+  ends or is blocked, not one per step.
 
 ## The end of a run
 

@@ -120,14 +120,6 @@ case "$verdict" in
   *) _fail "with a schema-valid verdict" "$verdict" ;;
 esac
 
-echo "the pane-map hook tells herdr the pane's thread after its first turn"
-s=""
-for _ in $(seq 15); do
-  s="$(herdr pane get "$pane" | jq -r '.result.pane.agent_session.value // empty')"
-  [ "$s" = "$thread" ] && break; sleep 1
-done
-is "herdr knows the scratch pane's thread" "$s" "$thread"
-
 echo "F22: codex resume on a thread with a turn already running replays it, then streams live"
 # The exact scenario xreview dispatch now relies on (spec 7.3 steps 3-5): quit the pane's
 # current TUI first, exactly as pane_free does, THEN create a thread and start a real (if

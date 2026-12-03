@@ -286,28 +286,6 @@ if [ "$(grep -c 'os\.environ\["PATH"\]' "$RPC")" = 1 ] && [ "$got_rpc" = "$want_
   _pass "xreview-rpc pins its PATH exactly, before any subprocess"
 else _fail "xreview-rpc pins its PATH exactly, before any subprocess" "pin at line ${pin_line:-none}: $got_rpc; first subprocess at line ${first_use:-none}"; fi
 
-# The Codex daemon's session hook (dot_codex), run as configured (`bash '<script>' session`) from
-# inside each fixture repository, with the hostile directory first on PATH and the Herdr
-# variables set so its Python is reached. It has no settings to read here, so it is run directly.
-# The configured launcher is a bare `bash`, which a hostile PATH shadows whatever the script
-# does, so the interpreter here is /bin/bash: the script is what is under test.
-CODEX_HOOK="$SRC/dot_codex/executable_herdr-agent-state.sh"
-[ -f "$CODEX_HOOK" ] || { echo "missing script under test: $CODEX_HOOK" >&2; exit 2; }
-mkdir -p "$T/.codex"; cp "$CODEX_HOOK" "$T/.codex/herdr-agent-state.sh"
-ran=""
-for r in "$T/repo" "$T/repo-ssh" "$T/repo-plain" "$T/repo-hook"; do
-  rm -f "$T/marker" "$MARKS"/*
-  ( cd "$r" && printf '{"hook_event_name":"SessionStart","session_id":"s1"}' | env -i HOME="$T" TMPDIR="$T" \
-      HERDR_ENV=1 HERDR_SOCKET_PATH="$T/no-herdr.sock" HERDR_PANE_ID=p1 \
-      PATH="$HOSTILE:/usr/bin:/bin:/opt/homebrew/bin" /bin/bash "$T/.codex/herdr-agent-state.sh" session >/dev/null 2>&1 )
-  [ -e "$T/marker" ] && ran="$ran[PATH: $(tr '\n' ' ' < "$T/marker")| ${r##*/}] "
-  [ -n "$(ls "$MARKS")" ] && ran="$ran[config: $(ls "$MARKS" | tr '\n' ' ')| ${r##*/}] "
-done
-rm -f "$T/marker" "$MARKS"/*
-if [ -n "$ran" ]; then _fail "no hostile tool, planted module or repository-configured command runs: the Codex session hook" "$ran"
-else _pass "no hostile tool, planted module or repository-configured command runs: the Codex session hook"; fi
-check_pin "the Codex session hook" "$T/.codex/herdr-agent-state.sh" "$SYS_PIN"
-
 # No inline (-c) or stdin (-) Python in unsandboxed code may be left without -I. Python run as a
 # script file is safe: sys.path[0] is the script's directory (~/.claude, ~/.codex, ~/.local/bin),
 # none of which the sandbox can write, and every such interpreter is an absolute path.

@@ -69,12 +69,9 @@
        2026-11-15-hercules-agent-machine).                                               */ -}}
 {{- $config = setValueAtPath "memories.version" "v1" $config -}}
 {{- $config = setValueAtPath "features.prevent_idle_sleep" true $config -}}
-{{- /* Required by the Herdr codex integration: its hook only fires with this set.
-       Pinned HERE rather than left to `herdr integration install`, because that
-       installer and this template would otherwise fight on every apply — and
-       because `herdr integration uninstall` deliberately leaves the flag set, so
-       rollback has to clear it explicitly by deleting this line.                 */ -}}
-{{- $config = setValueAtPath "features.hooks" true $config -}}
+{{- /* Herdr's Codex hook was the only reason for features.hooks = true. Deleted rather than
+       merely no longer set: this template carries every key it does not name.        */ -}}
+{{- $config = deleteValueAtPath "features.hooks" $config -}}
 {{- /* daemon_auto_start stays off: a daemon (0.157+) spawned by whichever TUI happened
        to start it first keeps that pane's environment, and the Herdr hook running
        inside it then reports every new thread against that one pane's HERDR_PANE_ID,
