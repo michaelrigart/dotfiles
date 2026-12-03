@@ -70,36 +70,93 @@ else
   bad "the CI runner config is gone from the source"
 fi
 
-# Every path of the Herdr TUI block, seeded: the allowlisted trees (.claude, .codex,
-# .config/herdr-app) lose theirs only through their re-includes. ~/.codex/hooks.json has no
-# entry: a hooks file is the owner's, whatever it holds.
-herdr_paths=$(grep -E '^[.A-Za-z][^ {}]*herdr[^ {}]*$' "$REMOVE")
-for p in $herdr_paths; do
+# The Herdr TUI's deployed files, from an inventory that does not come from .chezmoiremove: the
+# three hook scripts from their tombstones in .chezmoiignore (an allowlisted tree loses a file
+# only through its re-include), the rest by name. The LaunchAgent's name is the one path taken
+# from the removal list, so its presence there is checked by itself.
+IGNORE="$SRC/.chezmoiignore"
+hook_scripts=$(sed -n 's/^!\(\.claude\/hooks\/herdr.*\)$/\1/p; s/^!\(\.codex\/herdr.*\)$/\1/p' "$IGNORE")
+plist=$(grep -m1 '^Library/LaunchAgents/.*herdr.*\.plist$' "$REMOVE")
+herdr_files=".config/herdr/config.toml .config/herdr/layout.sh .config/herdr/tab-goto.sh
+.config/herdr/phase.sh .config/herdr/clear-pane.sh .config/herdr/usage.sh
+.config/herdr/codex-pane-command .config/herdr/plugin-phase/herdr-plugin.toml
+.config/herdr/plugin-agent-rows/herdr-plugin.toml .config/herdr/plugin-agent-rows/agent-rows.py
+.config/herdr-app/bin/xreview-app .config/herdr-app/bin/claude-app
+.config/herdr-app/claude-settings.json $hook_scripts $plist"
+if [ "$(printf '%s\n' $hook_scripts | grep -c .)" -eq 3 ] && [ -n "$plist" ]; then
+  ok "the three hook scripts have tombstones and the LaunchAgent has a removal entry"
+else
+  bad "the three hook scripts have tombstones and the LaunchAgent has a removal entry"
+fi
+for p in $herdr_files; do
   mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
 done
 echo kept >"$T/home/.config/herdr/session.json"
-echo '{"hooks":{}}' >"$T/home/.codex/hooks.json"
-if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
-    --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
-  echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
-  exit 2
-fi
+# ~/.codex/hooks.json has no entry: a hooks file is the owner's, whatever it holds, the two
+# registrations chezmoi once wrote included.
+state_hook=$(printf '%s\n' $hook_scripts | grep -m1 '^\.codex/.*\.sh$')
+map_hook=$(printf '%s\n' $hook_scripts | grep -m1 '^\.codex/.*\.py$')
+retired_hooks() {
+  cat <<JSON
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/bash '$HOME/$state_hook' session",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/usr/bin/python3 '$HOME/$map_hook'",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
+JSON
+}
+apply_fixture() {
+  if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
+      --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
+    echo "INCONCLUSIVE: chezmoi apply failed on the fixture: $out"
+    exit 2
+  fi
+}
+retired_hooks >"$T/hooks.want"; cp "$T/hooks.want" "$T/home/.codex/hooks.json"
+apply_fixture
 left=""
-for p in $herdr_paths; do [ -e "$T/home/$p" ] && left="$left $p"; done
-if [ -n "$herdr_paths" ] && [ -z "$left" ]; then
-  ok "apply removes every path of the Herdr TUI block"
+for p in $herdr_files; do [ -e "$T/home/$p" ] && left="$left $p"; done
+if [ -z "$left" ] && [ ! -e "$T/home/.config/herdr/plugin-phase" ] && [ ! -e "$T/home/.config/herdr/plugin-agent-rows" ]; then
+  ok "apply removes every deployed Herdr TUI file, and the two plugin folders"
 else
-  bad "apply removes every path of the Herdr TUI block (left:${left:- none seeded})"
+  bad "apply removes every deployed Herdr TUI file, and the two plugin folders (left:${left:- a plugin folder})"
 fi
 if [ -e "$T/home/.config/herdr/session.json" ]; then
   ok "the TUI's own state beside them stays"
 else
   bad "the TUI's own state beside them stays"
 fi
-if [ "$(cat "$T/home/.codex/hooks.json" 2>/dev/null)" = '{"hooks":{}}' ]; then
-  ok "a Codex hooks.json is left as it is"
+if cmp -s "$T/hooks.want" "$T/home/.codex/hooks.json"; then
+  ok "a hooks.json holding the retired Herdr registrations is left as it is"
 else
-  bad "a Codex hooks.json is left as it is"
+  bad "a hooks.json holding the retired Herdr registrations is left as it is"
+fi
+echo '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]}]}}' >"$T/hooks.want"
+cp "$T/hooks.want" "$T/home/.codex/hooks.json"
+apply_fixture
+if cmp -s "$T/hooks.want" "$T/home/.codex/hooks.json"; then
+  ok "a hooks.json of the owner's is left as it is"
+else
+  bad "a hooks.json of the owner's is left as it is"
 fi
 
 echo

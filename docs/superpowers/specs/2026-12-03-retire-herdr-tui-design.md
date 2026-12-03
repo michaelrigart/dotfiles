@@ -256,8 +256,20 @@ greps assume b.
 
 ## After merge (in each PR, for fenrir and hercules)
 
-After a, on each machine, in this order and only after `chezmoi apply` has succeeded there (until
-then the deployed app still reads `codex-pane-command` and `usage.sh` from `~/.config/herdr`):
+After a, on each machine, in this order.
+
+Before the apply (decision 6): the PR gives one command that prints the digest of
+`~/.codex/hooks.json`. On the digest of the two Herdr registrations, remove the file:
+
+```
+rm ~/.codex/hooks.json
+```
+
+On any other digest, take the two Herdr registrations out of the file by hand and keep the rest.
+Then `chezmoi apply`.
+
+Only after `chezmoi apply` has succeeded there (until then the deployed app still reads
+`codex-pane-command` and `usage.sh` from `~/.config/herdr`):
 
 ```
 launchctl bootout gui/$(id -u)/be.netronix.herdr-phase-refresh
@@ -338,6 +350,10 @@ moved to a kept suite.
    directory, a symlink, an unreadable file), and a template cannot catch a failed read. Taken:
    the third. `.chezmoiremove` has no entry and `.chezmoiignore` no re-include for the file, so
    chezmoi never touches it; `tests/chezmoiremove.test.sh` pins that an apply leaves it as it is.
+   This departs from done-when 8 for this one file: done-when 8 has every retired path, the
+   deployed `hooks.json` among them, listed as deleted by the dry run, and with this decision the
+   dry run lists the other sixteen and not this one. The Mandate section is not edited; the
+   departure is listed at the top of the PR, and merging it is Michael's acceptance of it.
    The PR's after-merge list has Michael check the file's digest and remove it on each machine
    before the apply, so Codex never runs registrations whose scripts are gone; a file with any
    other digest he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
