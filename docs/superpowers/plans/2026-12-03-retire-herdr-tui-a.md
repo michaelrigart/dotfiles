@@ -153,6 +153,8 @@ Safety boundary: hook registration, `sandbox.excludedCommands`. Gets a per-task 
   `tests/agent-skills.test.sh` where they pin those lines
 - Not here: `.chezmoiignore` (the `!` lines of the deleted files stay; task 7 labels them)
 
+- [ ] Step 0 (controller, before dispatch): compute and record the `hooks.json` digest described
+      under "After the last task".
 - [ ] Step 1: write the two new assertions (no `herdr` SessionStart command; no `features.hooks`
       after render) and see them fail.
 - [ ] Step 2: delete and edit as listed; see them pass.
@@ -294,14 +296,20 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
   fixture check stands for the whole-source dry run, which needs 1Password and is Michael's
   (`Check by hand` in the PR, before the apply, the paths and operations only, since a verbose
   diff of `~/.claude/settings.json` can show the forge tokens:
-  `chezmoi apply --dry-run --verbose 2>&1 | rg '^(diff --git|deleted file mode)'`).
+  `chezmoi apply --dry-run --verbose 2>&1 | rg '^(diff --git|deleted file mode|chezmoi:)'; print "chezmoi exit: $pipestatus[1]"`,
+  which must end on `chezmoi exit: 0`; any other status means the preview is partial and the
+  apply waits).
 - `change-facts origin/main...chore/retire-herdr-tui`; the ceiling does not stop a (signed
   exception), half again over 3,170 does.
 - Final review on `sp-architect`, Codex pre-merge review, `merge-state` with `--boundary` for
   `excludedCommands`, the hook registrations and `.chezmoiremove`, then the PR with the
   after-merge commands for fenrir and hercules.
 - The PR's `Check by hand` also carries, for hercules before its apply, the read-only command
-  that shows `~/.codex/hooks.json` holds only the two retired registrations
-  (`jq -r '.. | .command? // empty' ~/.codex/hooks.json` prints two lines, both naming
-  `herdr-agent-state.sh` or `herdr-codex-pane-map.py`), and says not to apply there if it
-  prints anything else; and that remote `wt` between the two machines needs both applied.
+  that shows `~/.codex/hooks.json` is exactly what the deleted template wrote, whole file:
+  `jq -S --arg h "$HOME" 'walk(if type == "string" then gsub($h; "~") else . end)' ~/.codex/hooks.json | shasum -a 256`
+  must print the digest the PR quotes. The controller computes that digest before task 3 deletes
+  the template: `modify_private_hooks.json` rendered on empty input the way
+  `codex-config.test.sh` renders it, through the same `jq` filter, and checked against fenrir's
+  deployed file (same digest, or the run records the difference and the PR tells Michael to
+  read both files instead). Any other digest on hercules: do not apply there; the file holds
+  something of his. The PR also says remote `wt` between the two machines needs both applied.
