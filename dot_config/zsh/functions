@@ -128,21 +128,19 @@ functions-reload() {
   return 1
 }
 
-# dev — open (or return to) a project in its Herdr workspace. Resolve an argument to
-# a repository under ~/Code, then hand that path to layout.sh: a primary checkout
-# opens as an ordinary workspace, a linked one through native worktree mode.
+# dev — open (or return to) a project in its Herdr app space. Resolve an argument to
+# a repository under ~/Code, then hand that path to open-space.
 #   dev                    pick from all repos under ~/Code (fzf)
 #   dev curato             by name: exact basename → case-insensitive substring → fzf
 #   dev Netronix/curato    path relative to ~/Code
 #   dev .                  the git repo containing the current directory
-#   dev --no-focus curato  the same, without moving Herdr's focus (layout.sh's --no-focus)
+#   dev --no-focus curato  the same, without moving Herdr's focus (open-space's --no-focus)
 #
 # The retired `dev` also accepted a session name (`dev netronix--curato`). There are no
 # session names any more, so such an argument matches no repo by basename or substring
 # and falls through to the fzf picker.
 #
-# Resolution only, then the front end decides: the Herdr TUI (layout.sh) or, from the Herdr
-# desktop app, an app space (open-space). Everything about either lives in that script.
+# Resolution only: opening the space is open-space's job (herdr-app/bin/open-space).
 dev() {
   emulate -L zsh
   (( $+functions[_wt_git] )) || { functions-reload _wt_git && dev "$@"; return }
@@ -186,29 +184,15 @@ dev() {
     return $?
   fi
 
-  # The front end (spec 2026-11-15, section 1): a TUI pane (HERDR_ENV, HERDR_PANE_ID) gets the
-  # TUI; anywhere else, plain terminals included, the app.
-  local app=0
-  [[ -z "${HERDR_ENV-}" && -z "${HERDR_PANE_ID-}" ]] && app=1
-
-  # A linked checkout must enter through layout.sh's worktree mode, which keeps
-  # Herdr's worktree provenance; an ordinary workspace could not be identified safely
-  # by wt-rm. The app takes the same lifecycle lock first, then opens the checkout itself.
+  # A linked checkout takes the lifecycle lock before it is opened: wt-rm could not
+  # identify it safely otherwise.
   if [[ -f "$repo/.git" ]]; then
     local main
     main="$(builtin cd "$repo" && _wt_primary)" || return 1
     _wt_prepare_for_herdr "$main" "$repo" || return 1
-    if (( ! app )); then
-      "${DEV_LAYOUT:-$HOME/.config/herdr/layout.sh}" "${focus[@]}" --worktree "$main" "$repo"
-      return $?
-    fi
   fi
 
-  if (( app )); then
-    "${DEV_OPEN_SPACE:-$HOME/.config/herdr-app/bin/open-space}" "${focus[@]}" "$repo"
-    return $?
-  fi
-  "${DEV_LAYOUT:-$HOME/.config/herdr/layout.sh}" "${focus[@]}" "$repo"
+  "${DEV_OPEN_SPACE:-$HOME/.config/herdr-app/bin/open-space}" "${focus[@]}" "$repo"
 }
 
 # Library functions use `builtin cd`, never bare `cd`: they must not depend on whatever an
@@ -586,8 +570,8 @@ _wt_ensure_herdr_lock() {
 }
 
 # Serialize the Herdr handoff against wt-prepare/wt-rm, revalidate the checkout under
-# that lock, then apply the persistent Git lock. The layout handoff stays outside the
-# fcntl lock because it attaches a long-lived TUI.
+# that lock, then apply the persistent Git lock. Opening the space comes after the
+# fcntl lock is released.
 _wt_prepare_for_herdr() {
   emulate -L zsh
   local main="$1" dest="$2" branch slug expected common
@@ -1185,7 +1169,7 @@ _wt_create_or_prepare() {
 }
 
 # The `wt` command itself: create or reopen through the locked lifecycle above, then
-# open the checkout as a native Herdr worktree workspace.
+# open the checkout's space in the Herdr app through dev.
 wt() {
   (( $+functions[_wt_create_or_prepare] )) || { functions-reload _wt_create_or_prepare && wt "$@"; return }
   local -a focus=()
@@ -1202,7 +1186,7 @@ wt() {
 }
 
 # wt-prompt — interactive surface for Herdr's worktree popup. Kept tiny: everything
-# else stays in wt, so the TUI cannot grow a second lifecycle implementation.
+# else stays in wt, so the popup cannot grow a second lifecycle implementation.
 wt-prompt() {
   emulate -L zsh
   local branch

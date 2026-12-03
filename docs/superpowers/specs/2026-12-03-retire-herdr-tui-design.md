@@ -230,16 +230,19 @@ goes in a.
 |---|---|---|---|
 | a `chore/retire-herdr-tui` | the two shared files moved; TUI files, hooks, LaunchAgent, shims, provisioning, `wt-rm`'s TUI close and their suites gone | about 3,170 | the app reads the two files from their new place in the same apply, `wt-rm` no longer runs `herdr`, and no app terminal reaches the TUI branches left in `dev` and `xreview` |
 | b, stacked on a | `dev` and `xreview` have one front end | about 180 | it only removes branches that a made unreachable |
-| c, after a has merged; it merges after b | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
+| b2, after b (decision 7) | `usage.sh`, `session-running` and the statusline lose their TUI halves | about 80 | each is a script of its own that no file or suite of b reads |
+| c, after a has merged; it merges after b and b2 | the canary on the app, `codex-daemon check`, instructions, README, vault notes | about 60 | it changes a gated suite, one check and text |
 
 **Increment a is over the 2,000-line ceiling and is not split.** About 2,780 of its lines are
 twelve files deleted whole and about 220 are five functions deleted whole, which a reviewer
 reads as a list of names; the edited lines are about 170. Splitting the deletions over two increments would add a merge and a review round and leave
 `main` in between with half a TUI. This exception is part of what Michael signs.
 
-Each increment is its own line. This line runs a; the driver opens b and c. They merge in the
-order a, b, c: c is opened once a has merged, stacked on b while b is still open, and its done-when
-greps assume b.
+Each increment is its own line. This line runs a; the driver opens b, b2 and c. As signed, the
+order was a, b, c, with c opened once a had merged, stacked on b; decision 7 replaces that. The
+order is a, b, b2, c, never more than two unmerged at a time: once a has merged the driver opens b2, stacked on b while b is open; once b has merged it
+opens c, stacked on b2 while b2 is open, or on `main` once b2 has merged. c's done-when greps
+assume b and b2.
 
 ## Safety
 
@@ -376,3 +379,29 @@ moved to a kept suite.
    machine before the apply, so Codex never runs registrations whose scripts are gone; a file
    that differs he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
    `.chezmoiignore`.
+7. **Increment b is split in two (mandate decision 4).** Built whole, b measured 302 lines of
+   non-test code (`change-facts`: +71 -231) against its estimate of 180, over the half-again
+   limit of 270. The estimate missed `xreview-rpc`'s `hooks-status` code (77 lines) and the
+   comments reworded in `xreview`. Options: one PR over its estimate; or the split the mandate
+   names, at a suite boundary. Taken: the split. **b** (`chore/retire-herdr-tui-b`, 228 lines)
+   keeps what the Increments table says b delivers: `dev()`, `xreview`, `xreview-app-pane`,
+   `xreview-rpc`, the `claude-code.md` sentence, the `zshenv` comment (the `wt-functions` suite
+   copies that file), and the suites `dev`, `wt-functions`, `xreview`, `xreview-app-pane`,
+   `xreview-rpc`, `agent-instructions` and `zshenv`. **b2** (about 80 lines) takes the rest of
+   the Design's b list: `usage.sh` with `mods/usage/main.js`, `session-running`,
+   `statusline.sh`, and the suites `herdr-usage`, `herdr-app-resume` and `statusline`, with the two `herdr-usage` rows of the audit's
+   `targeted.jsonl`; and with `usage.sh` its fixture `tests/fixtures/herdr-app/usage.test.js` and
+   the `herdr-app` suite that runs it. No file of b2 is read, loaded or tested by a file or suite
+   of b, so `main` works after b alone. b2 is already built and passed its
+   suites. It is recovered from commit `638e08ee85da1d14a3472e8431c564463f821e3e` of this
+   repository (the whole of b before the split, on a's `5bf1ef9`; on no branch, so its line
+   takes it soon) by checking out from it exactly these paths, and nothing under `docs/`:
+   `dot_config/herdr-app/executable_usage.sh`, `dot_config/herdr-app/mods/usage/main.js`,
+   `dot_config/herdr-app/bin/executable_session-running`, `dot_claude/executable_statusline.sh`,
+   `tests/herdr-usage.test.sh`, `tests/fixtures/herdr-app/usage.test.js`,
+   `tests/herdr-app-resume.test.sh`, `tests/statusline.test.sh` and
+   `.scripts/test-audit/targeted.jsonl`. Its line writes its own plan and has its own reviews
+   and PR; a stack is at most two deep, so it opens once a has merged, stacked on b while b is
+   open, and c opens once b has merged (Increments). Until b2 merges, done-when 3's search for b still prints the three `HERDR_PANE_ID`
+   conditions of `statusline.sh`, and c's searches assume b2 too. Reverse: check those paths out of that commit onto b
+   before it merges, and close b2.

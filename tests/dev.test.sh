@@ -4,7 +4,7 @@
 #   A  dev            repo resolution cascade
 #   B  dev            the linked-worktree guard
 #   M  smart-splits   the Neovim maps that still ship
-#   K  dev            the front end it picks
+#   K  dev            it opens an app space, whatever the pane variables say
 #   L  dev            a project homed on another machine is opened there (a loopback hc)
 #
 # Git is NOT stubbed: real repos are used, because git's own answers about worktrees are
@@ -21,10 +21,7 @@ done
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-# dev picks its front end from these; a case that wants the app or the TUI sets them itself.
 unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
-# The TUI unless a case clears it: outside both front ends is the app (spec 2026-11-15 section 1).
-export HERDR_PANE_ID=w0:p0
 
 pass=0 fail=0 OUT="" RC=0
 _pass() { print -r -- "  PASS: $1"; pass=$((pass + 1)) }
@@ -64,14 +61,6 @@ R1=$(mkrepo "$CODE/Netronix/curato")
 R2=$(mkrepo "$CODE/ViuMore/curato")     # same basename, different org
 mkdir -p "$ROOTTMP/notrepo"
 
-# Stub layout.sh: record every argument it was handed, do nothing else.
-LSTUB="$STUBS/layout.sh"
-cat > "$LSTUB" <<'S'
-#!/usr/bin/env bash
-printf '%s\n' "$*" > "$LAYOUT_ARG"
-S
-chmod +x "$LSTUB"
-
 # fzf declines (exit 1), so an ambiguous name must resolve to nothing.
 # Declines by default; MOCK_FZF_SELECT makes it choose, so both the cancel and the
 # select path are covered. Cancellation alone would let an implementation that always
@@ -85,46 +74,51 @@ S
 chmod +x "$STUBS/fzf"
 
 # Stub open-space: one argument per line, so a case can count them; MOCK_OS_RC is its status.
+# On entry it also records the worktree list of its last argument's repository, to show what
+# was locked before it ran.
 OSTUB="$STUBS/open-space"
 cat > "$OSTUB" <<'S'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$OS_ARG"
+git -C "${@: -1}" worktree list --porcelain > "${OS_LOCKS:-/dev/null}" 2>&1
 exit "${MOCK_OS_RC:-0}"
 S
 chmod +x "$OSTUB"
 
 run_dev() {
-  export LAYOUT_ARG="$(mktemp "${TMPROOT%/}/larg.XXXXXX")"
   export OS_ARG="$(mktemp "${TMPROOT%/}/osarg.XXXXXX")"
+  export OS_LOCKS="$(mktemp "${TMPROOT%/}/oslocks.XXXXXX")"
   export FZFLOG="$(mktemp "${TMPROOT%/}/fzflog.XXXXXX")"
-  OUT="$(HOME="$ROOTTMP" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c "
+  OUT="$(HOME="$ROOTTMP" DEV_OPEN_SPACE="$OSTUB" zsh -c "
     source '$FUNCS'; dev $1" 2>&1)"; RC=$?
 }
 
 run_dev "'$R1'"
-eq "$(<$LAYOUT_ARG)" "$R1" "A1 explicit path resolves to that repo"
+eq "$(<$OS_ARG)" "$R1" "A1 explicit path resolves to that repo"
 
 run_dev "Netronix/curato"
-eq "$(<$LAYOUT_ARG)" "$R1" "A2 path relative to ~/Code resolves"
+eq "$(<$OS_ARG)" "$R1" "A2 path relative to ~/Code resolves"
 
 run_dev "'$ROOTTMP/notrepo'"
 rc_is 1 "A3 a non-repo directory fails"
 has "not inside a git repo" "A3 says why"
-eq "$(<$LAYOUT_ARG)" "" "A3 layout.sh is never invoked"
+eq "$(<$OS_ARG)" "" "A3 open-space is never invoked"
 
 # Ambiguity must reach the picker, never silently pick one.
 run_dev "curato"
-eq "$(<$LAYOUT_ARG)" "" "A4 an ambiguous basename resolves to nothing"
+eq "$(<$OS_ARG)" "" "A4 an ambiguous basename resolves to nothing"
 [[ -s "$FZFLOG" ]] && _pass "A4 the picker is consulted" || _fail "A4 the picker was never invoked"
 
 # The other half: when the picker DOES choose, that choice must be honoured.
 MOCK_FZF_SELECT="ViuMore/curato" run_dev "curato"
-eq "$(<$LAYOUT_ARG)" "$R2" "A5 a picker selection resolves to the chosen repo"
+eq "$(<$OS_ARG)" "$R2" "A5 a picker selection resolves to the chosen repo"
 
 run_dev "--no-focus '$R1'"
-eq "$(<$LAYOUT_ARG)" "--no-focus $R1" "A6 a leading --no-focus reaches layout.sh first for a primary checkout"
+rc_is 0 "A6 a primary checkout opens"
+eq "$(<$OS_ARG)" "--no-focus
+$R1" "A6 a leading --no-focus reaches open-space first for a primary checkout"
 
-# --- B: linked worktrees route through Herdr's native worktree mode ---------
+# --- B: linked worktrees are locked, then opened ----------------------------
 print -r -- "-- B: linked worktree routing"
 WT="$CODE/Netronix/curato-feature"
 git -C "$R1" worktree add -q -b feature "$WT" 2>/dev/null
@@ -132,12 +126,16 @@ WT="${WT:A}"
 
 run_dev "'$WT'"
 rc_is 0 "B1 a linked worktree is accepted"
-eq "$(<$LAYOUT_ARG)" "--worktree $R1 ${WT:A}" \
-  "B1 the checkout is opened through the primary repo's Herdr worktree group"
+eq "$(<$OS_ARG)" "${WT:A}" "B1 open-space gets the checkout itself"
+LOCK_REASON="$(zsh -c "source '$FUNCS'; _wt_herdr_lock_reason")"
+OUT="$(<$OS_LOCKS)"
+[[ "$OUT" == *"worktree ${WT:A}"*"locked $LOCK_REASON"* ]] && _pass "B1 the checkout carried the lifecycle lock when open-space ran" \
+                                                          || _fail "B1 the checkout carried the lifecycle lock when open-space ran"
 
 run_dev "--no-focus '$WT'"
-eq "$(<$LAYOUT_ARG)" "--no-focus --worktree $R1 ${WT:A}" \
-  "B3 a leading --no-focus reaches layout.sh before the worktree mode"
+rc_is 0 "B3 a linked checkout opens again"
+eq "$(<$OS_ARG)" "--no-focus
+${WT:A}" "B3 a leading --no-focus reaches open-space before the checkout"
 
 # Claude Code's shell snapshot keeps no function named _x, so dev meets its helpers missing.
 # Source the file, drop every single-underscore function, and make $HOME/.config/zsh/functions a
@@ -146,9 +144,9 @@ eq "$(<$LAYOUT_ARG)" "--no-focus --worktree $R1 ${WT:A}" \
 mkdir -p "$ROOTTMP/.config/zsh"; ln -sf "$FUNCS" "$ROOTTMP/.config/zsh/functions"
 mkdir -p "$ROOTTMP/snap-nohome"
 run_dev_snap() {
-  export LAYOUT_ARG="$(mktemp "${TMPROOT%/}/larg.XXXXXX")"
+  export OS_ARG="$(mktemp "${TMPROOT%/}/osarg.XXXXXX")"
   export FZFLOG="$(mktemp "${TMPROOT%/}/fzflog.XXXXXX")"
-  OUT="$(HOME="${SNAP_HOME:-$ROOTTMP}" XDG_CONFIG_HOME="${SNAP_XDG:-$ROOTTMP/xdg-unused}" DEV_LAYOUT="$LSTUB" zsh -c "
+  OUT="$(HOME="${SNAP_HOME:-$ROOTTMP}" XDG_CONFIG_HOME="${SNAP_XDG:-$ROOTTMP/xdg-unused}" DEV_OPEN_SPACE="$OSTUB" zsh -c "
     source '$FUNCS'; unfunction -m '_[^_]*'; dev $1" 2>&1)"; RC=$?
 }
 
@@ -157,19 +155,21 @@ run_dev_snap() {
 run_dev_snap "--no-focus '$R1'"
 rc_is 0 "B4 snapshot: dev --no-focus reloads its helpers and succeeds"
 hasnt "is not inside a git repo" "B4 snapshot: the missing helper is not reported as a non-repo"
-eq "$(<$LAYOUT_ARG)" "--no-focus $R1" "B4 snapshot: the call reaches layout.sh with its flag"
+eq "$(<$OS_ARG)" "--no-focus
+$R1" "B4 snapshot: the call reaches open-space with its flag"
 
 # The linked-worktree path needs _wt_primary and _wt_prepare_for_herdr too.
 run_dev_snap "--no-focus '$WT'"
 rc_is 0 "B5 snapshot: a linked worktree reloads its helpers and succeeds"
 hasnt "is not inside a git repo" "B5 snapshot: the missing helper is not reported as a non-repo"
-eq "$(<$LAYOUT_ARG)" "--no-focus --worktree $R1 ${WT:A}" "B5 snapshot: layout.sh gets the worktree mode"
+eq "$(<$OS_ARG)" "--no-focus
+${WT:A}" "B5 snapshot: open-space gets the checkout"
 
 # A file that cannot define the helper fails once, with the loader's message; it never loops.
 SNAP_HOME="$ROOTTMP/snap-nohome" run_dev_snap "--no-focus '$R1'"
 rc_is 1 "B6 snapshot: a missing functions file fails with status 1"
 has "did not define _wt_git" "B6 snapshot: the loader says what is missing"
-eq "$(<$LAYOUT_ARG)" "" "B6 snapshot: layout.sh is never invoked"
+eq "$(<$OS_ARG)" "" "B6 snapshot: open-space is never invoked"
 
 # Catches the reload honouring XDG_CONFIG_HOME: wt runs unsandboxed, and a repository's mise [env]
 # can redirect that variable to a file the sandbox can write. Only $HOME/.config/zsh/functions loads.
@@ -184,11 +184,11 @@ rc_is 0 "B7 snapshot: a planted XDG_CONFIG_HOME file is ignored, the real one lo
 mkdir -p "$WT/src/deep"
 run_dev "'$WT/src/deep'"
 rc_is 0 "B2 a directory inside a linked worktree is accepted"
-eq "$(<$LAYOUT_ARG)" "--worktree $R1 ${WT:A}" \
+eq "$(<$OS_ARG)" "${WT:A}" \
   "B2 subdirectories still resolve to the worktree root"
 
 run_dev "'$R1'"
-eq "$(<$LAYOUT_ARG)" "$R1" "B2 the primary checkout is still allowed"
+eq "$(<$OS_ARG)" "$R1" "B2 the primary checkout is still allowed"
 
 # --- M: seamless Neovim/Herdr navigation ----------------------------------
 print -r -- "-- M: smart-splits Herdr navigation"
@@ -199,41 +199,11 @@ for key in h j k l; do
   has "<C-$key>" "Neovim keeps the Ctrl-$key smart-splits mapping"
 done
 
-# --- K: dev picks its front end ----------------------------------------------
-# HERDR_ENV or HERDR_PANE_ID non-empty: the TUI. Otherwise the Herdr app, through open-space
-# (HC_TERMINAL_ID decides nothing). There is no override variable.
-print -r -- "-- K: front end"
-# The C-N sections' run_layout evals leave HERDR_ENV=1 in this shell; the app is only chosen without it.
-unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
-# B1 already locked $WT; unlock it so K2 shows dev applying the lifecycle lock itself.
-git -C "$R1" worktree unlock "$WT"
-
-HC_TERMINAL_ID=t9 run_dev "--no-focus '$R1'"
-rc_is 0 "K1 the app opens a primary checkout"
-eq "$(<$OS_ARG)" "--no-focus
-$R1" "K1 open-space gets the flag and the repo, one per line"
-eq "$(<$LAYOUT_ARG)" "" "K1 layout.sh is never invoked"
-
-HC_TERMINAL_ID=t9 run_dev "--no-focus '$WT'"
-rc_is 0 "K2 the app opens a linked checkout"
-eq "$(<$OS_ARG)" "--no-focus
-${WT:A}" "K2 open-space gets the flag and the checkout"
-LOCK_REASON="$(zsh -c "source '$FUNCS'; _wt_herdr_lock_reason")"
-OUT="$(git -C "$R1" worktree list --porcelain)"
-[[ "$OUT" == *"worktree ${WT:A}"*"locked $LOCK_REASON"* ]] && _pass "K2 the checkout carries the lifecycle lock" \
-                                                          || _fail "K2 the checkout carries the lifecycle lock"
-eq "$(<$LAYOUT_ARG)" "" "K2 layout.sh is never invoked"
-
-HERDR_ENV=1 HC_TERMINAL_ID=t9 run_dev "'$R1'"
-eq "$(<$LAYOUT_ARG)" "$R1" "K3 HERDR_ENV wins over HC_TERMINAL_ID: layout.sh"
-eq "$(<$OS_ARG)" "" "K3 HERDR_ENV: open-space is never invoked"
-HERDR_PANE_ID=w1:p2 HC_TERMINAL_ID=t9 run_dev "'$R1'"
-eq "$(<$LAYOUT_ARG)" "$R1" "K3 HERDR_PANE_ID wins over HC_TERMINAL_ID: layout.sh"
-eq "$(<$OS_ARG)" "" "K3 HERDR_PANE_ID: open-space is never invoked"
-
-run_dev "'$R1'"
-eq "$(<$OS_ARG)" "$R1" "K4 neither front end's variable: open-space"
-eq "$(<$LAYOUT_ARG)" "" "K4 neither front end's variable: layout.sh is never invoked"
+# --- K: dev opens an app space ------------------------------------------------
+# Whatever the pane variables hold, dev ends in open-space.
+print -r -- "-- K: app space"
+HERDR_ENV=1 HERDR_PANE_ID=w1:p2 run_dev "'$R1'"
+eq "$(<$OS_ARG)" "$R1" "K4 an old TUI pane's HERDR_ENV and HERDR_PANE_ID: open-space"
 
 WT2="$CODE/Netronix/curato-k5"
 git -C "$R1" worktree add -q -b k5 "$WT2" 2>/dev/null
@@ -252,17 +222,14 @@ eq "$(<$OS_ARG)" "$R3" "K6 that line is the repository, space intact"
 # wt reports a failed open through dev's status, so dev must return open-space's own.
 HC_TERMINAL_ID=t9 MOCK_OS_RC=3 run_dev "'$R1'"
 rc_is 3 "K7 a primary checkout: dev returns open-space's status"
-eq "$(<$LAYOUT_ARG)" "" "K7 a primary checkout: layout.sh is never invoked"
 HC_TERMINAL_ID=t9 MOCK_OS_RC=3 run_dev "'$WT'"
 rc_is 3 "K7 a linked checkout: dev returns open-space's status"
-eq "$(<$LAYOUT_ARG)" "" "K7 a linked checkout: layout.sh is never invoked"
 
 # --- L: a project homed on another machine --------------------------------------------------
 # $LHOME/.config/code/config.json names where each project lives. The pinned $HOME/.local/bin/hc
 # is a loopback fake: `exec` runs the argv after `--` here, in the cwd rewritten to a second home
 # ($RH) with HOME pointing at it, so the remote dev is the real code on a real checkout there.
 print -r -- "-- L: project homes"
-unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
 HERE="$(/bin/hostname -s)"
 LROOT="$(mkd)"
 [[ -n "$LROOT" && -d "$LROOT" ]] || { print -ru2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
@@ -313,8 +280,8 @@ export SLOG="$LROOT/sleep.log"
 : > "$SLOG"
 ln -s "$FUNCS" "$RH/.config/zsh/functions"
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$RH/.config/code/config.json"
-export LAYOUT_ARG="$LROOT/layout.arg" OS_ARG="$LROOT/os.arg" FZFLOG="$LROOT/fzf.log"
-: > "$CLOG"; : > "$ALOG"; : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"
+export OS_ARG="$LROOT/os.arg" FZFLOG="$LROOT/fzf.log"
+: > "$CLOG"; : > "$ALOG"; : > "$OS_ARG"; : > "$FZFLOG"
 
 LR1=$(mkrepo "$LHOME/Code/Org/repo")
 LR2=$(mkrepo "$LHOME/Code/Org/other")
@@ -322,8 +289,8 @@ RR1=$(mkrepo "$RH/Code/Org/repo")
 
 # run_l <dev args...> — dev as the app would run it, HOME the local home
 run_l() {
-  : > "$LAYOUT_ARG"; : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
-  OUT="$(HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; _code_pause() { print -r -- 1 >> "$SLOG" }; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
+  : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
+  OUT="$(HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; _code_pause() { print -r -- 1 >> "$SLOG" }; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
 }
 lhomes() { print -r -- "$1" > "$LHOME/.config/code/config.json" }
 l_entry() { lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
@@ -357,7 +324,6 @@ rc_is 0 "L2 entry elsewhere: dev hands over"
 eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary)" "L2 hc gets the path relative to ~/Code, and the kind"
 eq "$(<$OS_ARG)" "--no-focus
 $RR1" "L2 only the remote open-space runs, with --no-focus"
-eq "$(<$LAYOUT_ARG)" "" "L2 layout.sh is never invoked"
 [[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L2 the remote space is selected on this screen" || _fail "L2 the remote space is selected on this screen"
 [[ "$(<$ALOG)" == *'"id":"sp9"'* ]] && _fail "L2 the local space is not selected" || _pass "L2 the local space is not selected"
 
@@ -412,7 +378,6 @@ run_l Org/repo-det
 rc_is 1 "L8 detached here, on a branch there: exit 1"
 eq "$(<$OS_ARG)" "" "L8 ... no space is opened there"
 l_sent "L8: the home machine was asked"
-eq "$(<$LAYOUT_ARG)" "" "L8 ... and no layout either"
 
 git -C "$RR1" worktree remove --force "$RH/Code/Org/repo-det" 2>/dev/null
 git -C "$RR1" worktree add -q --detach "$RH/Code/Org/repo-det" 2>/dev/null
@@ -500,7 +465,7 @@ eq "$(<$FZFLOG)" "" "L15 ... and the picker never runs"
 # this is the one place a wrong key is observable.
 l_script() {   # <rel> <key> <kind> [branch] — the dev remote script on the home machine
   : > "$OS_ARG"
-  OUT="$(cd "$RH/Code" && HOME="$RH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
+  OUT="$(cd "$RH/Code" && HOME="$RH" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
 }
 l_script Org/repo-feature-b Org/repo branch refs/heads/feature-b
 rc_is 0 "L16 the remote script, key of the checkout's own repository: opens it"
@@ -528,11 +493,11 @@ eq "$(<$OS_ARG)" "" "L17 ... no space is opened"
 mkdir -p "$LROOT/revil"
 print -r -- "#!/bin/sh" > "$LROOT/revil/git"; print -r -- "touch '$LROOT/revil-ran'; exit 1" >> "$LROOT/revil/git"
 cp "$LROOT/revil/git" "$LROOT/revil/env"; chmod +x "$LROOT/revil/git" "$LROOT/revil/env"
-OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo Org/other primary 2>&1)"; RC=$?
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo Org/other primary 2>&1)"; RC=$?
 rc_is 1 "L17 the remote script with a hostile git and env first on PATH: the wrong key is still refused"
 has "$RR1" "L17 ... naming the repository git resolved on the fixed PATH"
 [[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and neither hostile tool ran" || _pass "L17 ... and neither hostile tool ran"
-OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/other-branch 2>&1)"; RC=$?
+OUT="$(cd "$RH/Code" && HOME="$RH" PATH="$LROOT/revil:$PATH" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/other-branch 2>&1)"; RC=$?
 rc_is 1 "L17 the same hostile PATH, the right key and another branch: refused"
 has "is on feature-b" "L17 ... naming the branch git read on the fixed PATH"
 [[ -e "$LROOT/revil-ran" ]] && _fail "L17 ... and still neither hostile tool ran" || _pass "L17 ... and still neither hostile tool ran"
@@ -543,7 +508,7 @@ print -r -- "#!/bin/sh" > "$LROOT/evil/git"; print -r -- "touch '$LROOT/evil-ran
 cp "$LROOT/evil/git" "$LROOT/evil/env"; chmod +x "$LROOT/evil/git" "$LROOT/evil/env"
 l_entry
 : > "$CLOG"
-OUT="$(cd "$LR1" && HOME="$LHOME" DEV_LAYOUT="$LSTUB" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
+OUT="$(cd "$LR1" && HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
 rc_is 1 "L18 dev . with a hostile git and env first on PATH, the home not listed: refused"
 has "does not list otherbox" "L18 ... by the hand-over, so the checkout and its home were found"
 [[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and neither hostile tool ran" || _pass "L18 ... and neither hostile tool ran"

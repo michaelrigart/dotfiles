@@ -65,8 +65,7 @@ else
 fi
 
 # Every shell uses the native SSH agent (ssh-agent-run) when its socket exists; a local shell
-# falls back to the 1Password agent. herdr points each pane's SSH_AUTH_SOCK at a proxy that
-# holds no keys after a server restart, which breaks git's SSH signing. Else the shell keeps its own.
+# falls back to the 1Password agent. Else the shell keeps its own.
 native_agent="$HOME/.local/state/ssh-agent/agent.sock"
 op_agent="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 if [[ -S $native_agent ]]; then
