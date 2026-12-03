@@ -142,8 +142,9 @@ the commit's one file, and that the only test line the commit changes is that ca
     line names the folder and the stub's figure.
   - The rendered `usage.sh`, in the same environment, with no argument and with `nonsense`,
     prints one empty line and exits 0 with nothing on stderr.
-  - `git diff --name-status origin/chore/retire-herdr-tui-b...HEAD` shows no deleted, added or
-    renamed path and no change to `.chezmoiremove` or `.chezmoiignore`: this increment retires
+  - `git diff --name-status origin/chore/retire-herdr-tui-b...HEAD` shows one added path, this plan,
+    no other added path, no deleted or renamed path and no change to `.chezmoiremove` or
+    `.chezmoiignore`: this increment retires
     no deployed file (done-when 8 has nothing for b2). No whole-tree `status` or dry-run apply:
     it renders the 1Password templates (spec decision 3) and shows a's and b's pending changes.
 - `change-facts chore/retire-herdr-tui-b...HEAD`: the estimate is 80 non-test lines; over 120
