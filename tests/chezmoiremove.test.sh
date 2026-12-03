@@ -18,7 +18,9 @@ if ! command -v chezmoi >/dev/null 2>&1; then
 fi
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/chezmoiremove.XXXXXX") || exit 2
-trap 'rm -rf "$T"' EXIT
+# A home of its own for `chezmoi add`, which refuses a destination beside its own config and state.
+A=$(mktemp -d "${TMPDIR:-/tmp}/chezmoiremove-add.XXXXXX") || exit 2
+trap 'rm -rf "$T" "$A"' EXIT
 
 ok()  { echo "  PASS: $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL: $1"; fail=$((fail + 1)); }
@@ -148,6 +150,18 @@ if cmp -s "$T/hooks.want" "$T/home/.codex/hooks.json"; then
   ok "a hooks.json of the owner's is left as it is"
 else
   bad "a hooks.json of the owner's is left as it is"
+fi
+# ...and never taken into this public source: the allowlist ignores it, so `add` skips it.
+mkdir -p "$A/.codex"; cp "$T/hooks.want" "$A/.codex/hooks.json"
+if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
+    --cache "$T/cache" --source "$T/src" --destination "$A" --no-tty --force add "$A/.codex/hooks.json" 2>&1); then
+  echo "INCONCLUSIVE: chezmoi add failed on the fixture: $out"
+  exit 2
+fi
+if [ -z "$(find "$T/src" -name '*hooks.json*' -print -quit)" ]; then
+  ok "chezmoi add does not take the owner's hooks.json into the source"
+else
+  bad "chezmoi add does not take the owner's hooks.json into the source"
 fi
 
 echo
