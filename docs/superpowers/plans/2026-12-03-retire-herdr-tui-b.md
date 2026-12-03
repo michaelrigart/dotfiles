@@ -17,10 +17,9 @@ until Michael's apply.
 items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herdr-tui`).
 
 **Split (spec decision 7):** built whole, the increment measured 302 non-test lines against 180,
-so it was split at a suite boundary. This plan's tasks 4, 5 and 6, the `zshenv` half of task 7
-and the `herdr-usage` rows of task 8 moved to increment b2, which has its own plan; they were
-built here first (commit `638e08ee85da1d14a3472e8431c564463f821e3e`) and are not on this branch. Tasks 1, 2, 3, the
-`claude-code.md` half of 7 and the rest of 8 are this increment. Done-when 3's search still
+so it was split at a suite boundary. This plan's tasks 4, 5 and 6 and the
+`herdr-usage` rows of task 8 moved to increment b2, which has its own plan; they were
+built here first (commit `638e08ee85da1d14a3472e8431c564463f821e3e`) and are not on this branch. Tasks 1, 2, 3, 7 and the rest of 8 are this increment. Done-when 3's search still
 prints `statusline.sh`'s three `HERDR_PANE_ID` lines until b2 merges.
 
 ## Global constraints
