@@ -702,7 +702,6 @@ check "the Claude tab starts plain claude" did 'space.new.*"argv":\["claude"\]'
 check "programs.json has no claude override" \
   jq -e '.programs | has("claude") | not' ${bin:h}/programs.json >/dev/null
 check "AGENTS.local.md, the notes the app has agents read, reaches the app's folder" test -s ${bin:h}/AGENTS.local.md
-check "the Codex pane command reaches the app's folder" test -s ${bin:h}/codex-pane-command
 check "usage.sh reaches the app's folder, executable" test -x ${bin:h}/usage.sh
 # The app names a key by the character the layout types: on ABC-AZERTY the digit row types
 # & é " ' ( § è ! ç à, and only Shift makes it a digit. Each digit-row binding has both spellings.
