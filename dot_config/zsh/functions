@@ -570,8 +570,8 @@ _wt_ensure_herdr_lock() {
 }
 
 # Serialize the Herdr handoff against wt-prepare/wt-rm, revalidate the checkout under
-# that lock, then apply the persistent Git lock. The layout handoff stays outside the
-# fcntl lock because it attaches a long-lived TUI.
+# that lock, then apply the persistent Git lock. Opening the space comes after the
+# fcntl lock is released.
 _wt_prepare_for_herdr() {
   emulate -L zsh
   local main="$1" dest="$2" branch slug expected common
@@ -1169,7 +1169,7 @@ _wt_create_or_prepare() {
 }
 
 # The `wt` command itself: create or reopen through the locked lifecycle above, then
-# open the checkout as a native Herdr worktree workspace.
+# open the checkout's space in the Herdr app through dev.
 wt() {
   (( $+functions[_wt_create_or_prepare] )) || { functions-reload _wt_create_or_prepare && wt "$@"; return }
   local -a focus=()
@@ -1186,7 +1186,7 @@ wt() {
 }
 
 # wt-prompt — interactive surface for Herdr's worktree popup. Kept tiny: everything
-# else stays in wt, so the TUI cannot grow a second lifecycle implementation.
+# else stays in wt, so the popup cannot grow a second lifecycle implementation.
 wt-prompt() {
   emulate -L zsh
   local branch
