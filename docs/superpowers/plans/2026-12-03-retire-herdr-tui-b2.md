@@ -37,8 +37,9 @@ Increments, decision 7, the `usage.sh`, `session-running` and `statusline.sh` bu
   `AGENTS.md`, `tests/AGENTS.md`, `README.md`, the skills, `codex-daemon`, the canary,
   `.scripts/test-audit/pinned-rules.tsv` row `p271` and the `targeted.jsonl` rows that were
   already stale on increment a (`process-replay`, `xreview-skill`, `xreview:561-571`,
-  `xreview:666-676`, `claude-settings:494-495`). Change one of them only when a suite this plan
-  runs pins it, and say so in the report.
+  `xreview:666-676`, `claude-settings:494-495`). None of them is edited here, whatever a suite
+  says: a suite this plan runs that fails on one of them is reported to the driver for the
+  increment that owns it, and its failure is quoted in the PR.
 - This increment adds no test that names `HERDR_PANE_ID` or `HERDR_ENV`: after increment c the
   spec's search for them covers `tests/` too, and every new mention is one more for c to remove.
 - Execute suites (`./tests/x.test.sh`), never `bash tests/x.test.sh`. Implementers never run
@@ -96,17 +97,19 @@ Between Michael's apply and his `rm -r ~/.config/herdr`, the TUI's `session.json
 the machine. Before this increment an id it named counted as running, so the app's auto-resume
 skipped that session. The removal has no pin (task 1's table).
 
-- [ ] In the `session-running` section, after "...and is not once it is closed": write a
-  `$HOME/.config/herdr/session.json` naming a third id (the fixture line the recovery removed,
-  with its `mkdir -p` and its `u=` id), then one case: "a session only a leftover TUI session
-  file names is not running", `test "$(rc codex $u)" = 1`.
-- [ ] Check: `./tests/herdr-app-resume.test.sh` passes 15/15. Revert check: with
-  `dot_config/herdr-app/bin/executable_session-running` put back to `7a809c7` the new case
+- [ ] Extend the existing close case, no new case and no new id: in the `session-running`
+  section, after the rollout is closed (`exec 3<&-`) and before "...and is not once it is
+  closed", write a `$HOME/.config/herdr/session.json` that names the Codex id `$x` (the fixture
+  line the recovery removed, with its `mkdir -p`, `$x` in place of `$u`). The case's label says
+  it: "...and is not once it is closed, whatever a leftover TUI session file says". The
+  exit-0 case before it still shows that the open rollout is detected.
+- [ ] Check: `./tests/herdr-app-resume.test.sh` passes 14/14. Revert check: with
+  `dot_config/herdr-app/bin/executable_session-running` put back to `7a809c7` that case
   fails; restore the file with `git checkout HEAD --` and the suite passes again. Report both
   runs.
 
 Controller check, no reviewer (no safety boundary, nothing depends on it): the suite's result,
-the commit's one file, and that the commit removes no line from a test file.
+the commit's one file, and that the only test line the commit changes is that case's label.
 
 ## After the last task (controller)
 
@@ -132,12 +135,17 @@ the commit's one file, and that the commit removes no line from a test file.
   - `command chezmoi --source <checkout> cat ~/.claude/statusline.sh`,
     `~/.config/herdr-app/usage.sh` and `~/.config/herdr-app/bin/session-running`, each to a
     scratch file: exit 0, and each file is byte-identical to its source.
-  - The rendered statusline, fed one session JSON with `COLUMNS=200`, prints the same bytes with
-    and without `HERDR_PANE_ID=w1:p2` in its environment, and the line names the folder.
-  - The rendered `usage.sh` with no argument, and with `nonsense`, prints one empty line and
-    exits 0 with nothing on stderr.
-  - `command chezmoi --source <checkout> status` lists no deletion this increment adds (it
-    retires no deployed file: done-when 8 has nothing for b2).
+  - Both scripts run under `env -i` with a scratch `HOME` and `PINNED_PATH=<scratch bin>:/usr/bin:/bin`,
+    where the scratch bin holds only a `tagteam` stub that prints one fixed line, so the real
+    `tagteam` is never run. The rendered statusline, fed one session JSON with `COLUMNS=200`,
+    prints the same bytes with and without `HERDR_PANE_ID=w1:p2` in that environment, and the
+    line names the folder and the stub's figure.
+  - The rendered `usage.sh`, in the same environment, with no argument and with `nonsense`,
+    prints one empty line and exits 0 with nothing on stderr.
+  - `git diff --name-status origin/chore/retire-herdr-tui-b...HEAD` shows no deleted, added or
+    renamed path and no change to `.chezmoiremove` or `.chezmoiignore`: this increment retires
+    no deployed file (done-when 8 has nothing for b2). No whole-tree `status` or dry-run apply:
+    it renders the 1Password templates (spec decision 3) and shows a's and b's pending changes.
 - `change-facts chore/retire-herdr-tui-b...HEAD`: the estimate is 80 non-test lines; over 120
   is a split, recorded in the spec (mandate decision 4). Measured after task 1: 74 (+24 -50).
 - Final whole-branch review (`sp-architect`), then Codex's pre-merge review. While b's PR is
