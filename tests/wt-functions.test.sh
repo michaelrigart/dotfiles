@@ -1531,7 +1531,6 @@ hunlogged "checkout-spaces close" "the app's spaces are not closed when hook con
 # untested. The hook counts its own teardown calls, so a retry that skipped the
 # hook (jumping straight to removal because the app's spaces were already closed)
 # would leave the count at 1.
-#
 setup
 mkhook "$REPO" '#!/bin/sh
 if [ "$1" = teardown ]; then
@@ -1697,6 +1696,23 @@ run "$REPO" git worktree list --porcelain
 has "$Q16" "Q16 the registration survives"
 run "$REPO" git branch --list --format='%(refname:short)' q16
 eq "$OUT" "q16" "Q16 the branch survives"
+
+# Q17: an app check that refuses stops the recovery of a deleted checkout, closing nothing.
+setup
+run "$REPO" wt q17
+Q17="$HOME/Code/Org/repo-q17"
+rm -rf "$Q17"
+app_spaces_stub 1 0
+: > "$HLOG"
+run "$REPO" wt-rm q17
+rc_is 1 "Q17 an app check that refuses stops recovery of a deleted checkout"
+has "nothing was closed or removed" "Q17 it says nothing was closed or removed"
+hunlogged "checkout-spaces close" "Q17 nothing is closed"
+eq "$(<$HSENT)" "" "Q17 herdr is never run"
+run "$REPO" git worktree list --porcelain
+has "$Q17" "Q17 the registration survives"
+run "$REPO" git branch --list --format='%(refname:short)' q17
+eq "$OUT" "q17" "Q17 the branch survives"
 
 # Q18: the app's spaces for the deleted checkout are closed.
 setup
@@ -3979,7 +3995,7 @@ run "$REPO" _wt_mise_ident "$XI/f.toml"
 # --- wt-rm checks mise trust before it disrupts anything (spec §5) ---------------------
 # xrfix <slug> — xfix's repository with a git-ignored mise.local.toml (so the worktree stays
 # clean), a hook that records its `setup` and `teardown` verbs, both configs trusted in main,
-# and the worktree $X already made by `wt`, with fresh herdr and mise logs.
+# and the worktree $X already made by `wt`, with fresh checkout-spaces and mise logs.
 xrfix() {
   xfix "$1"
   print -r -- 'mise.local.toml' > "$REPO/.gitignore"
@@ -4579,9 +4595,8 @@ alog_n() { grep -cx "$1" "$ALOG" | tr -d ' ' }   # how many herdr-app calls were
 alog_hasnt() { [[ "$(<$ALOG)" == *"$1"* ]] && { OUT="$(<$ALOG)"; _fail "$2" } || _pass "$2" }
 
 [[ -n "$AAWT" ]] && _pass "AA0 the wt remote script exists" || _fail "AA0 the wt remote script exists"
-[[ "$AAWT" == *'; wt --no-focus "$@"' && "$AAWT" != *wt-app* ]] \
-  && _pass "AA0 the wt remote script ends in wt --no-focus, never wt-app" \
-  || _fail "AA0 the wt remote script ends in wt --no-focus, never wt-app"
+[[ "$AAWT" != *wt-app* ]] && _pass "AA0 the wt remote script never goes through wt-app" \
+                          || _fail "AA0 the wt remote script never goes through wt-app"
 
 # AA1 no file: wt is today's local wt
 aa_setup

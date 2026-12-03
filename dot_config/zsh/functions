@@ -302,7 +302,7 @@ _code_home() {
 _code_script() {
   emulate -L zsh
   case "$1" in
-    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; wt --no-focus "$@"' ;;
+    wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; wt --no-focus "$@" || exit 1' ;;
     dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
     *) return 1 ;;
   esac
@@ -1822,23 +1822,23 @@ wt-rm() {
         fi
       fi
       if (( reg == 2 )); then
-        print -ru2 -- "wt-rm: removing $dest failed, and Git's state cannot be read to tell what remains. app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed, and Git's state cannot be read to tell what remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Check $dest and \`git worktree list\` yourself before retrying."
       elif (( reg == 0 && working )); then
         print -ru2 -- "wt-rm: removing $dest failed — worktree kept, app spaces closed. Resources may already be reclaimed."
         print -ru2 -- "    Fix the obstruction and retry: wt-rm $qb    (teardown is idempotent)"
         print -ru2 -- "    Or resume work with: wt-prepare $qb && wt $qb"
       elif (( reg == 0 && left )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is partly deleted and no longer a working checkout, but Git's registration of it remains. app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is partly deleted and no longer a working checkout, but Git's registration of it remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Fix the obstruction Git reported above, delete what is left in $dest yourself, then finish with: wt-rm $qb"
       elif (( reg == 0 )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is deleted, but Git's registration of it remains. app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — the checkout is deleted, but Git's registration of it remains. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Fix the obstruction Git reported above, then finish with: wt-rm $qb"
       elif (( left )); then
-        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, but the directory remains and is no longer a worktree. app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, but the directory remains and is no longer a worktree. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Inspect what is left in $dest and delete it yourself, then delete the branch if its work is merged: git branch -d $qb"
       else
-        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, and nothing is left at $dest. app spaces closed, teardown done; branch $qb kept."
+        print -ru2 -- "wt-rm: removing $dest failed partway — Git's registration of it is removed, and nothing is left at $dest. App spaces closed, teardown done; branch $qb kept."
         print -ru2 -- "    Delete the branch if its work is merged: git branch -d $qb"
       fi
       return 1
