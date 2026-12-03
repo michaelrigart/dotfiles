@@ -336,7 +336,9 @@ tc_line $((NOW - 3 * 3600)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $
 SEG=claude; is "asked for claude, it prints that segment alone" "$(cl "$(status "$(usage_of null "$(win 69)")" 2400 null null)")" "acct 69% wk ·40m"
 is "stderr is empty on the happy path" "$(cat "$T/stderr")" ""
 SEG=codex; is "asked for codex, it prints that segment alone" "$(cl "$(plain)")" "codex 82% wk ⚠ ·3h"
-SEG=other; is "asked for a segment it does not know, it prints none" "$(cl "$(plain)")" ""
+SEG=other
+out="$(cl "$(plain)"; echo "|$?")"
+is "asked for a segment it does not know, it prints an empty line, exit 0" "$out" "$(printf '\n|0')"
 SEG=""
 out="$(cl "$(plain)"; echo "|$?")"
 is "no argument prints an empty line, exit 0" "$out" "$(printf '\n|0')"
