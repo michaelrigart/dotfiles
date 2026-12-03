@@ -53,8 +53,8 @@ newworld() {
   world=$root/$1; mkdir -p $world/home/.config $world/app $world/state $world/repos/fresh
   ln -s $SRC/dot_config/zsh $world/home/.config/zsh
   # The TUI's pane command, as open-space and xreview read it.
-  mkdir -p $world/home/.config/herdr
-  print -r -- 'codex --sandbox read-only --ask-for-approval never' > $world/home/.config/herdr/codex-pane-command
+  mkdir -p $world/home/.config/herdr-app
+  print -r -- 'codex --sandbox read-only --ask-for-approval never' > $world/home/.config/herdr-app/codex-pane-command
   export HOME=$world/home HERDR_APP_HOME=$world/app STUB_DIR=$world/state LOG=$world/state/log
   export STUB_LOG=$LOG STUB_LS=$world/state/ls.json
   export RETIRE_WT_RM=$here/fixtures/herdr-app/stubs/wt-rm STUB_CHECKOUT_SPACES=$bin/checkout-spaces HC_TERMINAL_ID=t9 DEV_OPEN_SPACE=$bin/open-space HC_SCOPE=space
@@ -538,7 +538,7 @@ fi
 # Codex runs the TUI's pane command, read from the file the way xreview reads it: the first line
 # that is neither a comment nor empty. Nothing of it is kept in open-space.
 newworld panecmd
-cat > $HOME/.config/herdr/codex-pane-command <<'EOF'
+cat > $HOME/.config/herdr-app/codex-pane-command <<'EOF'
 # a comment
 
   # an indented comment
@@ -549,28 +549,28 @@ EOF
 check "the pane command is read from the file" test $rc -eq 0
 check "the Codex split runs the file's first command line" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --sandbox workspace-write --model x'
 check "no Codex split carries --no-daemon" not_did 'no-daemon'
-newworld panecmd-xdg; mkdir -p $world/xdg/herdr; print -r -- 'codex --from-xdg' > $world/xdg/herdr/codex-pane-command
+newworld panecmd-xdg; mkdir -p $world/xdg/herdr-app; print -r -- 'codex --from-xdg' > $world/xdg/herdr-app/codex-pane-command
 XDG_CONFIG_HOME=$world/xdg "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1
 check "the file is looked for under XDG_CONFIG_HOME, as xreview does" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex --from-xdg'
 
 # A file that is missing, empty or only comments is no command: refused before the app is asked
 # anything, so nothing is half-built.
-newworld panecmd-missing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-missing; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >$world/out 2>&1; rc=$?
 check "a missing pane command file is refused" test $rc -ne 0
-check "...naming the file" grep -q "$HOME/.config/herdr/codex-pane-command" $world/out
+check "...naming the file" grep -q "$HOME/.config/herdr-app/codex-pane-command" $world/out
 check "...nothing half-built: no tab made either" not_did 'tab.new'
 check "...and makes no space" not_did 'space.new'
-newworld panecmd-empty; : > $HOME/.config/herdr/codex-pane-command
+newworld panecmd-empty; : > $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "an empty pane command file is refused" test $rc -ne 0
 check "...and makes no space" not_did 'space.new'
-newworld panecmd-comments; printf '# only\n\n# comments\n' > $HOME/.config/herdr/codex-pane-command
+newworld panecmd-comments; printf '# only\n\n# comments\n' > $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "a pane command file of comments is refused" test $rc -ne 0
 check "...and makes no space" not_did 'space.new'
 # Focusing a space that exists needs no pane command: only making one does.
-newworld panecmd-existing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-existing; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" $wt >/dev/null 2>&1; rc=$?
 check "an existing space is focused without the pane command file" test $rc -eq 0
 check "...it is selected" did 'space.select {"id":"sp-wt"}'
@@ -580,13 +580,13 @@ newworld panecmd-pick; git init -q $world/repos/fresh
 ( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick with the pane command file there makes the space" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
 check "--pick closes its own tab when it has made the space" did 'tab.close {"id":"tb-r","confirmed":true}'
-newworld panecmd-pick-missing; git init -q $world/repos/fresh; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-pick-missing; git init -q $world/repos/fresh; rm $HOME/.config/herdr-app/codex-pane-command
 ( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick without the pane command file is refused" test $rc -ne 0
-check "...naming the file" grep -q "$HOME/.config/herdr/codex-pane-command" $world/out
+check "...naming the file" grep -q "$HOME/.config/herdr-app/codex-pane-command" $world/out
 check "...makes no space" not_did 'space.new'
 check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
-newworld panecmd-pick-existing; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-pick-existing; rm $HOME/.config/herdr-app/codex-pane-command
 ( cd $main && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick of an existing space needs no pane command file" test $rc -eq 0
 check "...and closes its own tab" did 'tab.close {"id":"tb-r","confirmed":true}'
@@ -679,7 +679,7 @@ homeworld home-notpick $cfg_other
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
 
 # --codex-cmd names the command itself, so the file is not needed then.
-newworld panecmd-given; rm $HOME/.config/herdr/codex-pane-command
+newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --no-focus --codex-cmd 'codex resume x' $world/repos/fresh >/dev/null 2>&1; rc=$?
 check "--codex-cmd does not need the pane command file" test $rc -eq 0
 check "...and runs that command" test "$(jq -r '.argv[4]' <<<"$(codex_split)")" = 'codex resume x'

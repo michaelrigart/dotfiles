@@ -9,7 +9,7 @@ import { h_flex } from "gpui-base";
 import { exec, machines, theme, window } from "herdr";
 
 // Through a shell, so $HOME is the home of the machine that runs it.
-const SCRIPT = 'exec "$HOME/.config/herdr/usage.sh" "$@"';
+const SCRIPT = 'exec "$HOME/.config/herdr-app/usage.sh" "$@"';
 const TICK = 2000; // how often it checks whether a refresh is due; runs nothing unless it is
 const EVERY = 60000;
 const TIMEOUT = 5000;

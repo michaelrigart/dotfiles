@@ -14,7 +14,7 @@
 # stacked). A folder that already has a space is focused instead.
 #
 # Claude starts as plain `claude` (bin/claude-app remains only for sessions recorded with its
-# path). Codex runs the TUI's pane command (~/.config/herdr/codex-pane-command) on the shared
+# path). Codex runs the TUI's pane command (~/.config/herdr-app/codex-pane-command) on the shared
 # launchd daemon: this pane is the reviewer xreview drives, and xreview resumes and restarts it
 # with that same command, so the two must agree. The app guide's warning about a shared daemon concerns one
 # started from a terminal, which takes that terminal's identity; this daemon is launchd's.
@@ -103,7 +103,7 @@ fi
 # does not need it; the first `space.new` does, so it is read before that and a missing file
 # leaves nothing half-built. A --pick tab stays open then, with the refusal on screen.
 if [[ -z $codex_cmd ]]; then
-  pane_cmd_file=${XDG_CONFIG_HOME:-$HOME/.config}/herdr/codex-pane-command
+  pane_cmd_file=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app/codex-pane-command
   codex_cmd=$(grep -v '^[[:space:]]*#' "$pane_cmd_file" 2>/dev/null | grep . | head -1 || true)
   [[ -n $codex_cmd ]] || { pick=; die "missing $pane_cmd_file - the Codex pane command is defined there" }
 fi

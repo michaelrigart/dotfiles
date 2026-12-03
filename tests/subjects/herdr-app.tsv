@@ -14,7 +14,9 @@ dot_config/herdr-app/bin/executable_session-written	sh	own
 dot_config/herdr-app/bin/executable_wt-app	zsh	own
 dot_config/herdr-app/bin/executable_xreview-app	zsh	-
 dot_config/herdr-app/claude-settings.json.tmpl	data	own
+dot_config/herdr-app/codex-pane-command	data	-
 dot_config/herdr-app/create_settings.json	data	-
+dot_config/herdr-app/executable_usage.sh	bash	-
 dot_config/herdr-app/keys.json.tmpl	data	-
 dot_config/herdr-app/layouts/michael.json	data	-
 dot_config/herdr-app/mods/nav/link.js	data	-

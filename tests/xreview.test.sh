@@ -33,13 +33,13 @@ ROOT="$(mktemp -d "${TMPDIR:-/tmp}/xreview.XXXXXX")"
 trap 'rm -rf "$ROOT"' EXIT
 export XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" CODEX_HOME="$ROOT/codex" \
        TMPDIR="$ROOT/tmp"
-mkdir -p "$XDG_CONFIG_HOME/xreview" "$XDG_CONFIG_HOME/herdr" "$TMPDIR"
+mkdir -p "$XDG_CONFIG_HOME/xreview" "$XDG_CONFIG_HOME/herdr-app" "$TMPDIR"
 cp "$SRC/dot_config/xreview/findings.schema.json" "$SRC/dot_config/xreview/reviewer.md" \
    "$SRC/dot_config/xreview/findings.framed.schema.json" "$SRC/dot_config/xreview/reviewer-framing.md" \
    "$XDG_CONFIG_HOME/xreview/"
 # Every switch off unless a case turns some on, whatever the shipped packets.conf says.
 printf '%s=off\n' framing fit delta omit_plans > "$XDG_CONFIG_HOME/xreview/packets.conf"
-cp "$SRC/dot_config/herdr/codex-pane-command" "$XDG_CONFIG_HOME/herdr/"
+cp "$SRC/dot_config/herdr-app/codex-pane-command" "$XDG_CONFIG_HOME/herdr-app/"
 export XREVIEW_POLL_SECS=0.05 XREVIEW_PANE_WAIT=2 XREVIEW_LEDGER="$LEDGER" XREVIEW_PACKET="$PACKET" \
        XREVIEW_TEXT_SCAN="$SRC/dot_local/bin/executable_agent-text-scan" RPC_SRC
 unset XREVIEW_MAX_ROUNDS XREVIEW_PANE XREVIEW_THREAD XREVIEW_LEDGER_LOCK_WAIT \
@@ -1392,12 +1392,12 @@ is "F13 a missing reviewer.md refuses" "$(printf '%s' "$out" | grep -c 'missing 
 is "F13 untouched" "$(untouched)" yes
 mv "$ROOT/reviewer.md.bak" "$XDG_CONFIG_HOME/xreview/reviewer.md"
 fresh
-mv "$XDG_CONFIG_HOME/herdr/codex-pane-command" "$ROOT/codex-pane-command.bak"
+mv "$XDG_CONFIG_HOME/herdr-app/codex-pane-command" "$ROOT/codex-pane-command.bak"
 out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "F13 a missing codex-pane-command refuses" "$rc" 1
 is "F13 and names the file" "$(printf '%s' "$out" | grep -c 'codex-pane-command')" 1
 is "F13 untouched" "$(untouched)" yes
-mv "$ROOT/codex-pane-command.bak" "$XDG_CONFIG_HOME/herdr/codex-pane-command"
+mv "$ROOT/codex-pane-command.bak" "$XDG_CONFIG_HOME/herdr-app/codex-pane-command"
 
 echo "G. the reviewer tier is reported, never enforced"
 ROLL="$CODEX_HOME/sessions/2026/09/01"; mkdir -p "$ROLL"

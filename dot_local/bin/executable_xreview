@@ -44,7 +44,7 @@ REVIEWER="${XREVIEW_REVIEWER:-$XR_CONFIG/xreview/reviewer.md}"
 FRAMING="${XREVIEW_FRAMING:-$XR_CONFIG/xreview/reviewer-framing.md}"
 FRAMED_SCHEMA="${XREVIEW_FRAMED_SCHEMA:-$XR_CONFIG/xreview/findings.framed.schema.json}"
 PACKETS_CONF="${XREVIEW_PACKETS_CONF:-$XR_CONFIG/xreview/packets.conf}"
-PANE_CMD_FILE="$XR_CONFIG/herdr/codex-pane-command"
+PANE_CMD_FILE="$XR_CONFIG/herdr-app/codex-pane-command"
 # Codex ALWAYS truncates the title's thread-id item to 29 characters plus "..." (F11/F21),
 # so this only ever carries a PREFIX (29-36 chars), never a guaranteed full id. A full id
 # appears only as thread-title's fallback, for a thread that is not yet named. A prefix is

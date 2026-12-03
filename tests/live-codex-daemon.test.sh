@@ -11,7 +11,7 @@ export PYTHONDONTWRITEBYTECODE=1
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 RPCF="$SRC/dot_local/bin/executable_xreview-rpc"
 SCHEMA="$SRC/dot_config/xreview/findings.schema.json"
-PCMD="$SRC/dot_config/herdr/codex-pane-command"
+PCMD="$SRC/dot_config/herdr-app/codex-pane-command"
 for f in "$RPCF" "$SCHEMA" "$PCMD"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done

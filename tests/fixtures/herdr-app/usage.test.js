@@ -52,7 +52,7 @@ check("the other machine is asked for its Claude segment alone, once",
   remote.length === 1 && remote[0][1][remote[0][1].length - 1] === "claude", remote);
 check("it is asked through a shell that hands that machine's own usage.sh the segment, with a short timeout",
   remote[0][0] === "/bin/sh" && remote[0][1].length === 4 && remote[0][1][0] === "-c"
-    && remote[0][1][1].endsWith('"$HOME/.config/herdr/usage.sh" "$@"') && remote[0][1][2] === "sh" && remote[0][2].timeout <= 5000, remote[0]);
+    && remote[0][1][1].endsWith('"$HOME/.config/herdr-app/usage.sh" "$@"') && remote[0][1][2] === "sh" && remote[0][2].timeout <= 5000, remote[0]);
 check("no call names this computer's home", calls.every((c) => !JSON.stringify(c).includes("/home")), calls);
 
 // --- a machine that does not answer -------------------------------------------------------------
