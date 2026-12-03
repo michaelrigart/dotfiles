@@ -38,7 +38,7 @@ CHECK_SUITE = "check"
 SAFETY_SUITES = {
     "agent-text-scan", "chezmoi-wrapper", "claude-settings", "codex-config", "codex-launcher",
     "deny-modes-probe", "git-config", "git-forge-guard", "git-signing-config", "ha-mcp",
-    "herdr-clear-pane", "hook-path", "install-claude-managed-settings", "path-resolution-guard",
+    "hook-path", "install-claude-managed-settings", "path-resolution-guard",
     "prompt-audit", "sdd-clean", "ssh-sandbox-proxy", "unifi-network-mcp", "worktree-guard",
     "write-boundary-probe", "wt-functions", "wt-teardown", "xreview", "xreview-apply-guard",
     "xreview-guard", "xreview-ledger", "xreview-rpc", "xreview-skill", "zshenv",
