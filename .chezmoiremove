@@ -65,11 +65,35 @@ Library/LaunchAgents/be.netronix.herdr-phase-refresh.plist
 .config/herdr-app/bin/xreview-app
 .config/herdr-app/bin/claude-app
 .config/herdr-app/claude-settings.json
-# ~/.codex/hooks.json goes only while it still holds exactly the two Herdr registrations chezmoi
-# wrote (compared by digest, the home path normalised): a hook registered since is not ours.
+# ~/.codex/hooks.json goes only while its text is exactly the two Herdr registrations chezmoi
+# wrote for this home (surrounding blank space aside): a hook registered since is not ours.
 {{- $hooks := joinPath .chezmoi.destDir ".codex/hooks.json" }}
+{{- $retired := printf `{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/bash '%[1]s/.codex/herdr-agent-state.sh' session",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/usr/bin/python3 '%[1]s/.codex/herdr-codex-pane-map.py'",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}` .chezmoi.homeDir }}
 {{- if stat $hooks }}
-{{-   if eq (include $hooks | replace .chezmoi.homeDir "~" | trim | sha256sum) "fd4cf442f8c0c2cc648e82f5292520629a38c0f5b37cdd3bb05b081e0adba6f4" }}
+{{-   if eq (include $hooks | trim) $retired }}
 .codex/hooks.json
 {{-   end }}
 {{- end }}

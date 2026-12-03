@@ -69,6 +69,9 @@ fi
 
 # ~/.codex/hooks.json goes only while it holds exactly the two Herdr registrations chezmoi wrote:
 # a hook registered after the retirement is not chezmoi's to delete.
+# The two retired scripts are named by their own entries, so this suite adds no mention of them.
+state_hook=$(grep -m1 '^\.codex/.*\.sh$' "$REMOVE")
+map_hook=$(grep -m1 '^\.codex/.*\.py$' "$REMOVE")
 retired_hooks() {
   cat <<JSON
 {
@@ -77,7 +80,7 @@ retired_hooks() {
       {
         "hooks": [
           {
-            "command": "/bin/bash '$HOME/.codex/herdr-agent-state.sh' session",
+            "command": "/bin/bash '$HOME/$state_hook' session",
             "timeout": 10,
             "type": "command"
           }
@@ -86,7 +89,7 @@ retired_hooks() {
       {
         "hooks": [
           {
-            "command": "/usr/bin/python3 '$HOME/.codex/herdr-codex-pane-map.py'",
+            "command": "/usr/bin/python3 '$HOME/$map_hook'",
             "timeout": 10,
             "type": "command"
           }
@@ -116,6 +119,8 @@ hooks_case "apply removes a hooks.json holding the retired Herdr registrations" 
 hooks_case "...also with the trailing blank line the deployed file carries" gone
 retired_hooks | sed 's/"timeout": 10/"timeout": 11/' >"$T/home/.codex/hooks.json"
 hooks_case "a hooks.json that differs in one value stays" kept
+retired_hooks | sed "s|$HOME|~|g" >"$T/home/.codex/hooks.json"
+hooks_case "a hooks.json whose commands name a literal ~ stays" kept
 printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]}]}}\n' >"$T/home/.codex/hooks.json"
 hooks_case "a hook registered after the retirement stays" kept
 printf 'not json\n' >"$T/home/.codex/hooks.json"
