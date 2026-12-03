@@ -300,21 +300,22 @@ moved to a kept suite.
    sections in a. Taken: remove them in a (492 cases to 157), because the Design deletes the
    script in a. b's share of that suite shrinks to what still reads `dev()`'s front-end test.
    Reverse, before a merges, as one move: restore from `origin/main` those sections of
-   `tests/dev.test.sh`, the scripts they execute (`dot_config/herdr/executable_layout.sh`,
-   `executable_tab-goto.sh` and `config.toml`) and their three rows in `tests/subjects/dev.tsv`,
-   take the three paths out of `.chezmoiremove`, and give all of it to b. After a has merged there
-   is nothing to restore: the sections tested deleted code.
-3. **Done-when 8's dry run takes `--include remove`.** The command as done-when 8 writes it
-   renders every template of the checkout, and the 1Password ones stop it in an agent's sandbox.
-   Options: leave the item unverified until Michael's apply; verify it on a fixture source; or run
-   it on the checkout with `--include remove`, which applies `.chezmoiremove` and renders no
-   template. Taken: the third: `command chezmoi --source <checkout> --destination <scratch> apply
-   --dry-run --verbose --include remove` lists exactly the seventeen paths a adds to
+   `tests/dev.test.sh`, the files they execute or read (`dot_config/herdr/executable_layout.sh`,
+   `executable_tab-goto.sh`, `config.toml`, and `codex-pane-command` as a copy beside the one a
+   moves to `herdr-app`) and their four rows in `tests/subjects/dev.tsv`, take the four paths out
+   of `.chezmoiremove`, and give all of it to b. After a has merged there is nothing to restore:
+   the sections tested deleted code.
+3. **Done-when 8's dry run is half done in the run.** The command as done-when 8 writes it
+   renders every template of the checkout, and the 1Password ones need Michael's consent, which
+   an agent cannot give. Options: call the item met on a narrower run; or record what the run
+   could show and leave the signed command to Michael before the merge. Taken: the second. Shown
+   in the run, as partial evidence: with `--include remove` added, which applies `.chezmoiremove`
+   and renders no template, the command lists exactly the seventeen paths a adds to
    `.chezmoiremove` against a destination seeded with them (a bystander
    `~/.config/herdr/session.json` is not listed) and prints nothing against an empty one, both
-   exit 0. What that flag leaves out, that every template of the checkout renders, is not shown
-   by this run: the suites render the templates they pin, and the whole render is Michael's
-   preview before each apply, which the PR gives as its first step. Reverse: none needed.
+   exit 0. Outstanding: the two runs without that flag, against the seeded and the empty scratch
+   destination. They are parked for Michael, with their commands, in PR #74 under Check by hand,
+   and done-when 8 is not met for a until he has run them. Reverse: none needed.
 4. **A retired checklist id stays valid for the spec that named it.** `tests/provisioning.test.sh`
    requires every id a spec's `**Provisioning:**` line names to be a checklist row, and the
    2026-11-22 complete-provisioning spec names `herdr-plugins`, which a removes. Options: edit
