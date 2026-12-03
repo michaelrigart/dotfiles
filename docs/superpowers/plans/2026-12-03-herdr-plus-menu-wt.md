@@ -199,20 +199,28 @@ Read its Design, Failure and fallback, and Tests sections before a task.
   and run each by name with `./tests/run.sh <names>` (at least `herdr-app`, `provisioning`,
   `provision`, `agent-instructions`); bring a pinned text up to date, never weaken an assertion.
 - [ ] **Step 5:** all of them pass. Revert checks, one at a time, each restored after its own
-  assertion is seen to fail: the layout line back to `tabs` (both layout checks); the row's
-  verify back to two folders (the checklist check).
+  assertion is seen to fail: the layout line back to `tabs` (the exact `michael-tabs` check);
+  the layout line set to `michael-unbuilt` (the prefix check); the row's verify back to two
+  folders (the checklist check).
 
 ### Task 4: closeout (the controller)
 
 **Depends on:** Tasks 1 to 3
 
-- [ ] **Step 1:** preview as the user will see it: `command chezmoi --source <checkout> cat
-  ~/.config/herdr-app/layouts/michael.json` shows `michael-tabs`, and `command chezmoi --source
-  <checkout> apply --dry-run --verbose` lists only this change's files under `herdr-app`.
-- [ ] **Step 2:** `./tests/run.sh --changed` on the final commit passes (done-when 5); record
-  the totals as passed/total and the `needs: heavy` lines.
-- [ ] **Step 3:** `change-facts origin/main...feat/herdr-plus-menu-wt`; compare with the spec's
+- [ ] **Step 1:** set the spec's Status for the PR and commit it, so the checks below run on
+  the final commit.
+- [ ] **Step 2:** preview as the user will see it, naming each target so no other file's diff
+  is printed (never the whole source: a dry run of `~/.claude/settings.json` can show tokens):
+  `command chezmoi --source <checkout> cat ~/.config/herdr-app/layouts/michael.json` shows
+  `michael-tabs`, and `command chezmoi --source <checkout> apply --dry-run --verbose` with the
+  targets `~/.config/herdr-app/bin/respaces`, `~/.config/herdr-app/bin/patch-mod`,
+  `~/.config/herdr-app/patches/worktree-actions.js`,
+  `~/.config/herdr-app/mods/respaces-guard/main.js`, `~/.config/herdr-app/layouts/michael.json`
+  and `~/.config/herdr-app/AGENTS.local.md` shows this change and nothing else.
+- [ ] **Step 3:** `./tests/run.sh --changed` on that commit passes (done-when 5); record the
+  totals as passed/total and the `needs: heavy` lines. A fix after it means a new run.
+- [ ] **Step 4:** `change-facts origin/main...feat/herdr-plus-menu-wt`; compare with the spec's
   estimate.
-- [ ] **Step 4:** set the spec's Status for the PR; the PR's `After merge` gives Michael the
-  hand-off for done-when 6: `chezmoi apply`, then `~/.config/herdr-app/bin/respaces` with the
-  app's window open, then one look at both rows.
+- [ ] **Step 5:** the PR's `After merge` gives Michael the hand-off for done-when 6:
+  `chezmoi apply`, then `~/.config/herdr-app/bin/respaces` with the app's window open, then one
+  look at both rows.
