@@ -248,8 +248,9 @@ greps assume b.
   hook registrations (removed), and `.chezmoiremove` (it deletes files in `$HOME` at apply).
 - `.chezmoiremove` names files and the two plugin folders chezmoi itself deployed, never
   `~/.config/herdr` itself, so no state the TUI wrote is deleted by an apply.
-- `.codex/hooks.json` is removed whole. It holds only the two Herdr entries on fenrir; the PR's
-  after-merge list gives the one command that shows the same on hercules before the apply there.
+- `.codex/hooks.json` is removed whole, and only while it holds exactly the two Herdr entries
+  chezmoi wrote (decision 6). It does on fenrir; the PR's after-merge list gives the one command
+  that shows whether it does on hercules before the apply there.
 - Apply when no review is running: xreview reads the pane command at dispatch, from the old path
   before the apply and the new one after.
 
@@ -327,3 +328,14 @@ moved to a kept suite.
    prints the usage and exits 1; before a, arguments after `--prompt` were ignored. Options: keep
    ignoring them; or refuse. Taken: refuse, as the Design reads; both callers (the popup mod and
    `keys.json`) pass `--prompt` alone. Reverse: relax the guard at the top of `wt-app`.
+6. **`~/.codex/hooks.json` is removed by content, not by name alone.** Entries in
+   `.chezmoiremove` stay for good, so a plain entry would delete, at every later apply, a hooks
+   file Michael creates after the retirement (Codex's pre-merge finding). Options: a plain entry
+   and a note in the PR; a `modify_` template that strips the two registrations; or an entry
+   `.chezmoiremove` emits only while the file's text, with the home path normalised and
+   surrounding blank space trimmed, has the digest of the two registrations the retired template
+   wrote. Taken: the third. A file with anything else in it, or that is not JSON, stays and the
+   apply goes on; on a machine where it differs the Herdr registrations then stay too, pointing
+   at deleted scripts, and the PR's pre-apply check on hercules shows that before the apply so
+   they can be taken out by hand. `tests/chezmoiremove.test.sh` pins the five cases. Reverse:
+   replace the template lines in `.chezmoiremove` with the plain path.

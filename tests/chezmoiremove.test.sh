@@ -67,6 +67,60 @@ else
   bad "the CI runner config is gone from the source"
 fi
 
+# ~/.codex/hooks.json goes only while it holds exactly the two Herdr registrations chezmoi wrote:
+# a hook registered after the retirement is not chezmoi's to delete.
+retired_hooks() {
+  cat <<JSON
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/bash '$HOME/.codex/herdr-agent-state.sh' session",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/usr/bin/python3 '$HOME/.codex/herdr-codex-pane-map.py'",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
+JSON
+}
+# hooks_case <label> <gone|kept> — applies to $T/home with the hooks.json the caller wrote
+hooks_case() {
+  local out
+  if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
+      --cache "$T/cache" --source "$T/src" --destination "$T/home" --no-tty --force apply 2>&1); then
+    bad "$1 (apply failed: $out)"; return
+  fi
+  case "$2:$([ -e "$T/home/.codex/hooks.json" ] && echo kept || echo gone)" in
+    gone:gone|kept:kept) ok "$1" ;;
+    *) bad "$1" ;;
+  esac
+}
+mkdir -p "$T/home/.codex"
+retired_hooks >"$T/home/.codex/hooks.json"
+hooks_case "apply removes a hooks.json holding the retired Herdr registrations" gone
+{ retired_hooks; echo; } >"$T/home/.codex/hooks.json"
+hooks_case "...also with the trailing blank line the deployed file carries" gone
+retired_hooks | sed 's/"timeout": 10/"timeout": 11/' >"$T/home/.codex/hooks.json"
+hooks_case "a hooks.json that differs in one value stays" kept
+printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]}]}}\n' >"$T/home/.codex/hooks.json"
+hooks_case "a hook registered after the retirement stays" kept
+printf 'not json\n' >"$T/home/.codex/hooks.json"
+hooks_case "a hooks.json that is not JSON stays, and the apply does not fail" kept
+
 echo
 echo "passed: $pass  failed: $fail"
 [ "$fail" -eq 0 ]
