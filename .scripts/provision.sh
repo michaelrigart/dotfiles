@@ -641,7 +641,7 @@ else
 fi
 
 # ============================================================================
-# 12b. Neovim plugins and Herdr plugin links
+# 12b. Neovim plugins
 # ============================================================================
 log_info "Installing Neovim plugins, Mason's tools and the treesitter parsers..."
 # A headless Neovim that quits aborts the installs LazyVim starts in the background, so
@@ -650,21 +650,6 @@ log_info "Installing Neovim plugins, Mason's tools and the treesitter parsers...
 PATH="${XDG_DATA_HOME}/mise/shims:${PATH}" nvim --headless "+Lazy! install" \
   "+luafile ${SCRIPTS_DIR}/nvim-finish-install.lua" "+cq 2" </dev/null \
   || warn "neovim: not everything installed (named above) — open nvim once: LazyVim installs what is missing at start"
-
-# Herdr's TUI plugins are linked, not copied: ~/.config/herdr/plugin-* (chezmoi) and
-# smart-splits.nvim's bundled one (lazy.nvim, installed by the install above). A plugin is
-# linked only when `herdr plugin list` does not already show its [local:<dir>].
-if HERDR_PLUGINS=$(herdr plugin list 2>&1 </dev/null); then
-  for dir in "${XDG_CONFIG_HOME}"/herdr/plugin-*(N/) "${XDG_DATA_HOME}/nvim/lazy/smart-splits.nvim"; do
-    [ -f "${dir}/herdr-plugin.toml" ] || continue
-    case "$HERDR_PLUGINS" in
-      *"[local:${dir}]"*) log_info "✓ herdr plugin already linked: ${dir}" ;;
-      *) herdr plugin link "${dir}" </dev/null || warn "herdr plugin not linked — run: herdr plugin link ${dir}" ;;
-    esac
-  done
-else
-  warn "herdr plugins: could not list them — run: herdr plugin list, then herdr plugin link <folder> for each ~/.config/herdr/plugin-* and ~/.local/share/nvim/lazy/smart-splits.nvim"
-fi
 
 # ============================================================================
 # 13. Create necessary cache directories
