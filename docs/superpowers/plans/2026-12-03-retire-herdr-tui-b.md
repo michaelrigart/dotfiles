@@ -90,7 +90,10 @@ items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herd
   assert the lock where the old case relied on the mode). Delete every "layout.sh is never
   invoked" assertion and the K3 cases (the variable wins); K4 becomes one case that `dev` with
   `HERDR_ENV=1 HERDR_PANE_ID=w1:p2` set still reaches `open-space`. Keep K1, K2, K5 to K7 and
-  section L. Update the header's section list.
+  section L. K2 must see the order, not only the end state: the `open-space` stub writes
+  `git -C <its last argument> worktree list --porcelain` to a file when it is entered, and K2
+  asserts the checkout already carries the lifecycle lock in that file. Update the header's
+  section list.
 - [ ] `tests/wt-functions.test.sh`: remove the `layout.sh` stub, `DEV_LAYOUT`, `MOCK_LAYOUT_RC`
   where only the stub read it, and the `HERDR_PANE_ID=w0:p0` default; the cases that read the
   layout log (`$DLOG`: T `--no-focus`, Z1, Z4 and any other) read the `open-space` stub's log for
@@ -99,10 +102,14 @@ items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herd
   from the TUI is merged into its twin. A case that pins a failed open through
   `MOCK_LAYOUT_RC` pins it through the `open-space` stub's status.
 - [ ] Check: both suites pass; `rg 'HERDR_ENV|HERDR_PANE_ID|DEV_LAYOUT|layout\.sh'
-  dot_config/zsh/functions tests/dev.test.sh` prints nothing; the same over
-  `tests/wt-functions.test.sh` prints only lines that unset or clear the variables for a remote
-  or app run, if any are still needed. Revert check: restore the old `dev()` and see the new K4
-  case fail.
+  dot_config/zsh/functions` prints nothing; `rg 'DEV_LAYOUT|layout\.sh' tests/dev.test.sh
+  tests/wt-functions.test.sh` prints nothing; `rg 'HERDR_ENV|HERDR_PANE_ID'` over the two suites
+  prints only the K4 fixture, the opening `unset` lines and the `env -u` lines of the remote
+  fakes, and the report lists them. Revert check, which must never reach the deployed
+  `~/.config/herdr/layout.sh`: write a sentinel script in the scratch directory that appends its
+  arguments to a file and exits 1, restore the old `dev()`, run
+  `DEV_LAYOUT=<sentinel> ./tests/dev.test.sh`, see K4 fail and the sentinel's file name the
+  call, then restore the new `dev()`.
 
 ### Task 2: `xreview` drives `xreview-app-pane`, always
 
@@ -130,22 +137,34 @@ Safety boundary (review tooling): this task gets the per-task review.
   `app-pane <args>`; the `sed` copy goes. A second stub `$STUB/herdr` only appends its arguments
   to `$ROOT/herdr.sentinel`; the suite's last assertion is that this file is empty or absent
   (review focus 1). Remove the `HERDR_PANE_ID=w0:p0` default. Every `herdr pane …` in an
-  assertion, a `called` pattern or the P3 block regex becomes `app-pane pane …`. Pane ids stay
+  assertion on the call log (a `called` pattern, the P3 block regex) becomes `app-pane pane …`;
+  an assertion on a refusal's text names the installed command, as xreview prints it:
+  `(xreview-app-pane pane process-info)` in S8 and its like, `(xreview-app-pane pane get)` in
+  S20 and its `refusal_msg` key. Pane ids stay
   as they are (`w1:p2`): xreview treats an id as opaque, and `xreview-app-pane.test.sh` owns the
   `app:<terminal>` form. Section FE: FE1 and FE4 merge into one case (a dispatch goes through
   the app's driver); FE2 and FE3 become one case that `HERDR_ENV=1 HERDR_PANE_ID=w1:p2` changes
-  nothing (the driver is called, the sentinel is not); FE5 and FE7 stay; both FE6 cases go. The
+  nothing (the driver is called, the sentinel is not); FE5 stays; both FE6 cases go. C3 (no
+  Codex pane) expects the app's remedy (`open the checkout's space with dev or wt from an app
+  terminal, or set XREVIEW_PANE`), keeps its marker and untouched checks and gains FE7's "no
+  keystroke" check; FE7 then goes as its duplicate. The
   PM section goes whole, with the stub's `hooks-status` entry and `HOOKS_STATUS*`. D1's "herdr is
   told the pane's thread" goes, and it is replaced by one case that no dispatch calls
   `pane report-agent-session`. P1b (the app shares the lock) merges into P1. Every other case
   runs unchanged against the renamed stub.
 - [ ] `tests/xreview-app-pane.test.sh`: the "report-agent-session succeeds" case becomes a
   refusal like the other unsupported forms (exit 2, nothing sent to `hc`); the three malformed
-  `report-agent-session` refusals collapse into it.
+  `report-agent-session` refusals collapse into it. Its drift checks read xreview's source: the
+  `pane_screen` one (line 152) looks for `xreview-app-pane pane read "$1" …` in place of
+  `"$PANE_CLI" pane read "$1" …`, and "xreview drives the helper by the name it is installed
+  under" (line 153, `PANE_CLI=xreview-app-pane`) goes: every drift check now names the helper.
 - [ ] Check: both suites pass; `rg 'FRONT_END|PANE_CLI|HERDR_ENV|HERDR_PANE_ID|report_to_herdr|report-agent-session|warn_pane_map|herdr-codex-pane-map|hooks-status'
   dot_local/bin/executable_xreview dot_local/bin/executable_xreview-app-pane` prints nothing;
   `bash -n dot_local/bin/executable_xreview` and `zsh -n dot_local/bin/executable_xreview-app-pane`
-  pass. Revert check: restore the old `FRONT_END` block and see the merged FE2/FE3 case fail.
+  pass. Revert check: restore the old `FRONT_END`/`PANE_CLI` block and make `find_pane`'s
+  `pane list` call go through `"$PANE_CLI"` again, see the merged FE2/FE3 case and the closing
+  sentinel assertion fail (the `herdr` on the suite's `PATH` is the recording stub, never the
+  real one), then restore.
 
 ### Task 3: `xreview-rpc` loses `hooks-status`
 
@@ -168,7 +187,8 @@ Safety boundary (review tooling): this task gets the per-task review.
 
 ### Task 4: `usage.sh` prints one segment
 
-**Depends on:** none
+**Depends on:** 1, 5 (its check runs `herdr-app.test.sh`, which loads `zsh/functions` and
+`session-running`)
 
 **Files:** `dot_config/herdr-app/executable_usage.sh`, `dot_config/herdr-app/mods/usage/main.js`,
 `tests/herdr-usage.test.sh`, `tests/fixtures/herdr-app/usage.test.js` only if it feeds a line
@@ -222,7 +242,7 @@ ending in the inset.
 
 ### Task 7: the words that named two front ends
 
-**Depends on:** none
+**Depends on:** 1 (`wt-functions.test.sh` copies `zshenv`)
 
 **Files:** `.chezmoitemplates/agents/claude-code.md`, `tests/fixtures/agent-instructions/rules.tsv`,
 `dot_config/zsh/zshenv` (comment only), `tests/zshenv.test.sh`.
@@ -261,10 +281,18 @@ ending in the inset.
 
 ## After the last task (controller)
 
-- `./tests/run.sh --changed=origin/chore/retire-herdr-tui` passes; quote its `needs: heavy` lines.
-- Run it as its user will, sandboxed: `command chezmoi --source <checkout> apply --dry-run
-  --verbose` shows the edited targets and deletes nothing new (this increment retires no deployed
-  file, so `.chezmoiremove` is unchanged: done-when 8); `zsh -c 'source dot_config/zsh/functions;
+- Batches: tasks 1, 2, 5 and 6 together; then 3, 4 and 7; then 8. After each batch the
+  controller runs the suites that load a batch's files without owning them: `herdr-app`,
+  `project-home-hook`, `hook-path`, `xreview-skill`, `xreview-packet`, `xreview-apply-guard`,
+  `zshrc-reload`, `chezmoi-wrapper`, `dotfiles-run`.
+- `./tests/run.sh --changed` passes (the signed gate: against `main`, so it also runs every
+  heavy suite increment a's changes select); quote its `needs: heavy` lines.
+- Run it as its user will, sandboxed. Never a verbose dry run or a `diff` here: it can print
+  the forge tokens of the deployed `settings.json`. `command chezmoi --source <checkout> status`
+  lists target paths and their state only: the edited targets are modified and nothing is
+  deleted beyond what increment a's `.chezmoiremove` already lists (this increment retires no
+  deployed file: done-when 8). `command chezmoi --source <checkout> cat ~/.local/bin/xreview`
+  piped to `rg -c 'PANE_CLI|FRONT_END'` counts 0. `zsh -c 'source dot_config/zsh/functions;
   DEV_OPEN_SPACE=/usr/bin/true dev .'` from this checkout returns 0 with `HERDR_PANE_ID` set.
 - `change-facts origin/chore/retire-herdr-tui...HEAD`: the estimate is 180 non-test lines; over
   270 is a split at a suite boundary, recorded in the spec (mandate decision 4).
@@ -274,4 +302,6 @@ ending in the inset.
   `--hold "until #74 merges and this PR has a fresh review against the default branch"`.
 - The PR says for increment c: `AGENTS.md` and `tests/AGENTS.md` still describe `DEV_LAYOUT`,
   `layout.sh` and the front-end rule; xreview's two `codex-daemon check` refusals are untouched;
-  what `xreview.test.sh`'s stub is now called.
+  what `xreview.test.sh`'s stub is now called; and `tests/live-codex-daemon.test.sh` line 34 still
+  sets `PANE_CLI=herdr` for functions it extracts from xreview, which no longer read it, so the
+  canary cannot run until c rebuilds it (the spec already says so for a to c).
