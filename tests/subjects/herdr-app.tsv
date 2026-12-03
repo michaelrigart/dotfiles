@@ -1,4 +1,5 @@
 .chezmoiignore	data	-
+.scripts/machine-checklist.tsv	data	guard
 dot_config/herdr-app/AGENTS.local.md	data	-
 dot_config/herdr-app/bin/executable_checkout-spaces	zsh	own,guard
 dot_config/herdr-app/bin/executable_close-own-tab	zsh	own

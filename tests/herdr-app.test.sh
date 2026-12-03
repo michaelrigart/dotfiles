@@ -18,7 +18,7 @@ SRC=${0:A:h:h}
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
 for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
-         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions; do
+         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions .scripts/machine-checklist.tsv; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
 source $here/fixtures/herdr-app/render.zsh
@@ -994,6 +994,7 @@ if have_shipped; then
   respaces_world respaces-clean michael-menu michael-spaces
   run_respaces; rc=$?
   check "respaces from two old clones exits 0" test $rc -eq 0
+  built=(${${=$(clones)}#*>})
   check "respaces seeds michael-tabs, then clones menu, spaces, new-menu and tabs" test "$(clones)" = "tabs>michael-tabs menu>michael-menu spaces>michael-spaces new-menu>michael-new-menu tabs>michael-tabs "
   check "respaces patches michael-menu" clone_has michael-menu 'import { worktree, checkoutPlan }'
   check "respaces patches michael-spaces" clone_has michael-spaces 'import { Rows } from "./rows.js";'
@@ -1059,12 +1060,42 @@ check "the layout declares the helpers choice sheet-side reads, shown until fold
 if [[ -f ${shipped:h}/herdr.d.ts ]]; then
   absent=()
   for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings] | unique[]' $layout); do
-    [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu) || -f $shipped/$m/main.js ]] || absent+=($m)
+    [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu|new-menu|tabs) || -f $shipped/$m/main.js ]] || absent+=($m)
   done
   check "every mod the layout names exists: ${absent:-none} missing" test ${#absent} -eq 0
 else
   skipped+=1; print -u2 -- "SKIP: no installed Herdr app beside $shipped; the layout's mods were not looked up"
 fi
+
+# The layout as chezmoi renders it opens the clones respaces builds: the tab bar is the clone that
+# opens the "+" menu clone, and no michael- mod it names is one respaces does not make.
+rendered_layout=${bin:h}/layouts/michael.json
+check "the tab bar is michael-tabs" \
+  jq -e '[.. | objects | select(.id? == "tabs")][0].content.mod == "michael-tabs"' $rendered_layout >/dev/null
+if have_shipped; then
+  unbuilt=()
+  for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings | select(startswith("michael-"))] | unique[]' $rendered_layout); do
+    (( ${built[(Ie)$m]} )) || unbuilt+=($m)
+  done
+  check "every michael- mod the layout names is one respaces builds: ${unbuilt:-none} unbuilt" test ${#unbuilt} -eq 0
+else
+  skipped+=1; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the layout's michael- mods were not compared with respaces' clones"
+fi
+
+# The machine checklist's herdr-app row: its verify command, run against a scratch home.
+verify=$(awk -F'\t' '$1 == "herdr-app" { print $5 }' $SRC/.scripts/machine-checklist.tsv)
+not() { ! "$@" }
+verifies() { # <missing clone>: the verify in a scratch home holding the michael layout and the clone folders but that one
+  local h=$root/checklist-home-${1:-none}
+  mkdir -p $h/.config/herdr-app/mods/michael-{spaces,menu,new-menu,tabs} || return
+  [[ -z ${1:-} ]] || rmdir $h/.config/herdr-app/mods/$1
+  print -r -- '{"layout":"michael"}' > $h/.config/herdr-app/shared.json
+  HOME=$h /bin/zsh -f -c $verify >/dev/null 2>&1
+}
+check "the herdr-app checklist row has a verify" test -n "$verify"
+check "the herdr-app verify passes with the layout and all four clone folders" verifies
+check "the herdr-app verify fails without michael-new-menu" not verifies michael-new-menu
+check "the herdr-app verify fails without michael-tabs" not verifies michael-tabs
 
 # --- the allowlist: what chezmoi add leaves alone --------------------------------------------
 # The app writes its own state beside the files the repository manages, and its shipped mods sit

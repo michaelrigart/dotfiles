@@ -1,5 +1,6 @@
-// Keep michael-menu and michael-spaces in step with the app. The app updates itself almost
-// daily and a clone is never updated, so after an update bin/respaces must make both again.
+// Keep michael-menu, michael-spaces, michael-new-menu and michael-tabs in step with the app. The
+// app updates itself almost daily and a clone is never updated, so after an update bin/respaces
+// must make all four again.
 // This runs it once at start when the app's version is not the one the last successful run
 // recorded, and says so when an update has changed a line bin/patch-mod matches: the clones
 // are then plain copies of Herdr's mods (no phase badges, no worktree items) and nothing
@@ -7,7 +8,7 @@
 //
 // The first start has no record: the clones on disk were built on this version, so it is
 // recorded and nothing runs. A failed run records nothing, so the next start tries again.
-// bin/respaces replaces michael-menu and michael-spaces only, never this mod.
+// bin/respaces replaces the four clones only, never this mod.
 
 import { View, div } from "gpui-kit";
 import { exec, readTextFile, writeTextFile, machines, updates, appHome, shared, setShared, notify } from "herdr";
@@ -69,14 +70,14 @@ export default class RespacesGuard extends View {
 
     if (r.code === 0) {
       setShared(KEY, version);
-      return notify({ title: `Herdr ${version}: michael-spaces and michael-menu rebuilt`, level: "info", timeout: SHOWN });
+      return notify({ title: `Herdr ${version}: sidebar, space menu, "+" menu and tab bar rebuilt`, level: "info", timeout: SHOWN });
     }
     // patch-mod's and respaces' own messages go to stderr; what the failed step printed last
     // says which part it was.
     const why = lastLine(r.stderr) || lastLine(r.stdout) || `exit ${r.code}`;
     // Only a patch-mod edit that no longer matches leaves the plain Herdr mods behind.
     const plain = /edit \d+ matches \d+ times/.test(why)
-      ? " The space menu and/or sidebar are Herdr's plain versions until bin/patch-mod is updated; ask Claude to do it."
+      ? ` The space menu, sidebar, "+" menu or tab bar are Herdr's plain versions until bin/patch-mod is updated; ask Claude to do it.`
       : "";
     notify({
       title: `Herdr ${version}: respaces failed`,

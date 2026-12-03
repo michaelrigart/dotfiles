@@ -243,8 +243,8 @@ mise install
 ~/.local/share/chezmoi/.scripts/configure.sh
 
 # 10. Herdr app: open it once, run `~/.config/herdr-app/bin/respaces` with its window open
-#     (it builds the michael-spaces and michael-menu mods from Herdr's), then pick the
-#     michael layout (cmd-shift-L).
+#     (it builds the michael-spaces, michael-menu, michael-new-menu and michael-tabs mods from
+#     Herdr's), then pick the michael layout (cmd-shift-L).
 
 # 11. NetBird daemon, then Neovim's plugins installed and Herdr's linked, then the Codex pin
 sudo netbird service install && sudo netbird service start
