@@ -249,8 +249,8 @@ greps assume b.
 - `.chezmoiremove` names files and the two plugin folders chezmoi itself deployed, never
   `~/.config/herdr` itself, so no state the TUI wrote is deleted by an apply.
 - `.codex/hooks.json` is not removed by chezmoi (decision 6). Michael removes it by hand before
-  the apply, after the one command in the PR's after-merge list has shown that it holds only the
-  two Herdr entries.
+  the apply, after the one command of After merge has shown that it holds only the two Herdr
+  entries.
 - Apply when no review is running: xreview reads the pane command at dispatch, from the old path
   before the apply and the new one after.
 
@@ -258,15 +258,22 @@ greps assume b.
 
 After a, on each machine, in this order.
 
-Before the apply (decision 6): the PR gives one command that prints the digest of
-`~/.codex/hooks.json`. On the digest of the two Herdr registrations, remove the file:
+Before the apply (decision 6), compare `~/.codex/hooks.json` with the two Herdr registrations as
+chezmoi wrote them for this home. The file is read whole and nothing in it is rewritten:
+
+```
+jq -e -s --arg a "/bin/bash '$HOME/.codex/herdr-agent-state.sh' session" --arg b "/usr/bin/python3 '$HOME/.codex/herdr-codex-pane-map.py'" 'length == 1 and .[0] == {hooks: {SessionStart: [{hooks: [{command: $a, timeout: 10, type: "command"}]}, {hooks: [{command: $b, timeout: 10, type: "command"}]}]}}' ~/.codex/hooks.json; print "jq exit: $?"
+```
+
+On `true` and `jq exit: 0`, remove the file:
 
 ```
 rm ~/.codex/hooks.json
 ```
 
-On any other digest, take the two Herdr registrations out of the file by hand and keep the rest.
-Then `chezmoi apply`.
+On anything else (`false`, a parse error, another exit status), the file holds something that is
+not chezmoi's: take the two Herdr registrations out of it by hand and keep the rest. Then
+`chezmoi apply`.
 
 Only after `chezmoi apply` has succeeded there (until then the deployed app still reads
 `codex-pane-command` and `usage.sh` from `~/.config/herdr`):
@@ -360,7 +367,7 @@ moved to a kept suite.
    deployed `hooks.json` among them, listed as deleted by the dry run, and with this decision the
    dry run lists the other sixteen and not this one. The Mandate section is not edited; the
    departure is listed at the top of the PR, and merging it is Michael's acceptance of it.
-   The PR's after-merge list has Michael check the file's digest and remove it on each machine
-   before the apply, so Codex never runs registrations whose scripts are gone; a file with any
-   other digest he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
+   After merge has Michael compare the file with the two registrations and remove it on each
+   machine before the apply, so Codex never runs registrations whose scripts are gone; a file
+   that differs he edits by hand. Reverse: add the path to `.chezmoiremove` and its `!` line to
    `.chezmoiignore`.

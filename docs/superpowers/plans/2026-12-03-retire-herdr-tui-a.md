@@ -315,3 +315,6 @@ Safety boundary: `.chezmoiremove` deletes files in `$HOME` at apply. Gets a per-
   deployed file (same digest, or the run records the difference and the PR tells Michael to
   read both files instead). Any other digest on hercules: do not apply there; the file holds
   something of his. The PR also says remote `wt` between the two machines needs both applied.
+  Superseded during the pre-merge review: this digest normalises the home path, so a command
+  naming a literal `~` would match. The spec's After merge section holds the command to use,
+  which compares the file with the registrations for the actual home path (decision 6).

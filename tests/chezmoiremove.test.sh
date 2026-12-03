@@ -91,7 +91,10 @@ herdr_files=".config/herdr/config.toml .config/herdr/layout.sh .config/herdr/tab
 .config/herdr-app/bin/xreview-app .config/herdr-app/bin/claude-app
 .config/herdr-app/claude-settings.json .claude/hooks/$state_name $state_hook $map_hook $plist"
 for p in $herdr_files; do
-  mkdir -p "$T/home/$(dirname "$p")"; echo retired >"$T/home/$p"
+  if ! { mkdir -p "$T/home/$(dirname "$p")" && echo retired >"$T/home/$p"; }; then
+    echo "INCONCLUSIVE: cannot seed $p in the fixture"
+    exit 2
+  fi
 done
 echo kept >"$T/home/.config/herdr/session.json"
 # ~/.codex/hooks.json has no entry: a hooks file is the owner's, whatever it holds, the two
