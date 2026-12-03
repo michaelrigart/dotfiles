@@ -285,6 +285,12 @@ The exact list (other TUI state under `~/.cache` and `~/.local/state`) is fixed 
 what the deleted scripts wrote. An old Claude Code session recorded with `claude-app`,
 `xreview-app` or `claude-settings.json` no longer resumes by itself: start it again with `claude`.
 
+Between the two applies, the usage segment of the app's bar shows a dash for the other machine,
+in both directions: the applied mod asks the other machine for `~/.config/herdr-app/usage.sh`,
+which is not there yet, and the unapplied mod asks the applied machine for the copy its apply
+removed. It resumes once both machines have applied. The remote `wt` handover has its own
+mixed-version note in decision 1.
+
 ## Tests
 
 No new behaviour, so no new suite. Each increment's check is the done-when greps above, the dry-run
