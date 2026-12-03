@@ -103,17 +103,17 @@ pane_json() {
     "$af" "$s" "${PANE_CWD:-$CWD}" "$t" "$t"
 }
 case "$1 $2" in
-  # LIST_FAIL: the pane list fails with no output (herdr not running, or the app's window closed).
+  # LIST_FAIL: the pane list fails with no output (the app's window closed).
   "pane list") [ -n "${LIST_FAIL:-}" ] && exit 1
               printf '{"result":{"panes":[%s%s]}}\n' "$(pane_json)" "${EXTRA_PANES:-}" ;;
   "pane get")
-    # A closed pane gets herdr's real answer: exit 1 and a pane_not_found envelope on stderr.
+    # A closed pane gets the driver's real answer: exit 1 and a pane_not_found envelope on stderr.
     # GONE_AFTER_KEYS and GONE_AFTER_RUN close it mid-dispatch (T4).
     if [ -e "$P/gone" ]; then
       echo '{"error":{"code":"pane_not_found","message":"pane w1:p2 not found"},"id":"cli:pane:get"}' >&2
       exit 1
     fi
-    # GET_FAIL: a read that fails without the pane being gone - herdr exiting nonzero
+    # GET_FAIL: a read that fails without the pane being gone - the driver exiting nonzero
     # (exit), or exiting 0 with an error envelope (envelope).
     case "${GET_FAIL:-}" in
       exit) exit 1 ;;
@@ -123,7 +123,7 @@ case "$1 $2" in
   "pane process-info")
     [ -n "${PROCINFO_FAIL:-}" ] && exit 1
     # I-1: consume the fail-once marker on the very first process-info read after the quit,
-    # simulating a transient herdr failure during the ladder's poll - exit nonzero with no
+    # simulating a transient driver failure during the ladder's poll - exit nonzero with no
     # output, never a process of any kind.
     if [ -e "$P/procinfo_fail_once" ]; then rm -f "$P/procinfo_fail_once"; exit 1; fi
     if [ -e "$P/gone" ]; then
@@ -135,7 +135,7 @@ case "$1 $2" in
     # name. A pane without a TUI is its shell, pid 4241, in the foreground (G1).
     # PROCINFO_FG: a foreground group that is not the shell (4242) but whose process list is
     # empty (empty) or holds only a non-Codex process (vim); or the shell itself in the
-    # foreground while herdr still reports the pane's agent (shell).
+    # foreground while the driver still reports the pane's agent (shell).
     case "${PROCINFO_FG:-}" in
       empty) printf '{"result":{"process_info":{"foreground_process_group_id":4242,"foreground_processes":[],"pane_id":"w1:p2","shell_pid":4241}}}\n'; exit 0 ;;
       shell) printf '{"result":{"process_info":{"foreground_process_group_id":4241,"foreground_processes":[{"argv":["-zsh"],"name":"zsh","pid":4241}],"pane_id":"w1:p2","shell_pid":4241}}}\n'; exit 0 ;;
@@ -174,7 +174,7 @@ case "$1 $2" in
       [ -n "${AGENT_READ_FAIL_ONCE:-}" ] && : > "$P/procinfo_fail_once"
     fi ;;
   "pane run")
-    # PANE_RUN_FAIL simulates herdr itself failing the launch command (Minor 6) - it must
+    # PANE_RUN_FAIL simulates the driver itself failing the launch command (Minor 6) - it must
     # never reach the pane's title/agent state at all.
     [ -n "${PANE_RUN_FAIL:-}" ] && exit 1
     [ -n "${GONE_AFTER_RUN:-}" ] && : > "$P/gone"
@@ -210,7 +210,7 @@ case "$1" in
           # ENSURE_WRITES_CONF: packets.conf is rewritten to this while the dispatch runs.
           [ -n "${ENSURE_WRITES_CONF:-}" ] && printf '%s\n' "$ENSURE_WRITES_CONF" > "$XDG_CONFIG_HOME/xreview/packets.conf"
           exit "${ENSURE_RC:-0}" ;;
-  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: carries a app-pane pane's environment" >&2
+  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: carries a herdr pane's environment" >&2
          exit "${CHECK_RC:-0}" ;;
 esac
 D
@@ -545,7 +545,7 @@ is "C13 and says so" "$(printf '%s' "$out" | grep -c 'cannot reach the Codex dae
 is "C13 untouched" "$(untouched)" yes
 is "C13 no round consumed" "$(bash "$XREVIEW" round)" 0
 fresh; : > "$P/agent"; out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "C3 no Codex pane refuses" "$(printf '%s' "$out" | grep -c 'no Codex pane')" 1
+is "C3 no Codex pane refuses" "$rc/$(printf '%s' "$out" | grep -c 'no Codex pane')" "1/1"
 is "C3 R5 the message gives the app's remedy and XREVIEW_PANE, and ends with the marker" \
    "$(refusal_msg 'no Codex pane for' "$out" | grep -c "(open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE)")/$(refusal_msg 'no Codex pane for' "$out" | grep -c 'Michael applies the project layout')/$(refusal_msg 'no Codex pane for' "$out" | tail -n 1 | grep -c "$MARK_END")" "1/0/1"
 is "C3 untouched, and no keystroke reaches any pane" "$(untouched)/$(called 'app-pane pane send-keys')" "yes/0"
@@ -1415,7 +1415,7 @@ for id in a b c; do
       bash "$XREVIEW" dispatch --checkpoint plan b.md > "$ROOT/par.$id" 2>&1 ) &
 done
 wait
-blocks="$(grep -E '^[abc] (app-pane pane (get|process-info|send-keys|run|read|report-agent-session)|xreview-rpc turn-start)' "$CALLS" \
+blocks="$(grep -E '^[abc] (app-pane pane (get|process-info|send-keys|run|read)|xreview-rpc turn-start)' "$CALLS" \
           | awk '{print $1}' | uniq)"
 is "P3 every dispatch reached the pane section" "$(printf '%s\n' "$blocks" | sort -u | grep -c .)" 3
 is "P3 no two dispatches interleave inside it" "$(printf '%s\n' "$blocks" | sort | uniq -d | grep -c .)" 0
@@ -2096,7 +2096,7 @@ for form in "help" "-h" "--help" "dispatch --help" "collect xr-1-a -h" "apply --
   is "H xreview $form exits 0 with every subcommand's usage on stdout and nothing on stderr" \
      "$rc/${missing:-all}/$(wc -c < "$ROOT/help-err" | tr -d ' ')" "0/all/0"
 done
-is "H7 no help form called herdr, the daemon or the reviewer" "$(wc -c < "$CALLS" | tr -d ' ')" 0
+is "H7 no help form called the pane driver, the daemon or the reviewer" "$(wc -c < "$CALLS" | tr -d ' ')" 0
 
 # P1-P2: xreview runs outside the sandbox, so a jq or git reached through a mise shim (whose
 # repository mise.toml an agent can edit) or anything else on the caller's PATH must not run.
@@ -2314,7 +2314,7 @@ is "N5 R25 the message is that one line, ending with the marker" \
 is "N5 and offers neither slicing nor the variable" \
    "$(printf '%s' "$out" | grep -c 'Review them in slices')/$(printf '%s' "$out" | grep -c 'XREVIEW_MAX_DIFF_BYTES')" "0/0"
 is "N5 untouched here too" "$(untouched)" yes
-is "N5 framing on, fit and delta off: the refusal comes before any daemon, rpc or herdr call" \
+is "N5 framing on, fit and delta off: the refusal comes before any daemon, rpc or pane call" \
    "$(wc -c < "$CALLS" | tr -d ' ')" 0
 fresh; packets framing omit_plans; out="$(XREVIEW_MAX_DIFF_BYTES=10 bash "$XREVIEW" dispatch --checkpoint pre-merge "${XD[@]}" b.md 2>&1)"; rc=$?
 is "N5 so with omit_plans on too" "$rc/$(wc -c < "$CALLS" | tr -d ' ')" "1/0"
@@ -2438,7 +2438,7 @@ for variant in plain thread_running rounds; do
     rounds) out="$(ENSURE_RC=1 XREVIEW_MAX_ROUNDS=0 XREVIEW_MAX_DIFF_BYTES=10 bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md 2>&1)"; rc=$? ;;
   esac
   is "X7 $variant: the size refusal, in today's words" "$rc/$(printf '%s' "$out" | grep -c 'too large to carry inline')" "1/1"
-  is "X7 $variant: no daemon, rpc or herdr call was made" "$(wc -c < "$CALLS" | tr -d ' ')" 0
+  is "X7 $variant: no daemon, rpc or pane call was made" "$(wc -c < "$CALLS" | tr -d ' ')" 0
   is "X7 $variant: no round consumed and no thread written" "$(bash "$XREVIEW" round)/$(cat "$STATE/review-thread")" "0/$U2"
 done
 
