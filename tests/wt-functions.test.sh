@@ -20,7 +20,7 @@
 #   Q  PATH wrappers       the functions are reachable from a non-interactive shell
 #   S  `command` dispatch  a same-named shell function never shadows the wrapper
 #   T  wt                  a proven Git lifecycle opens a native Herdr workspace
-#   U  wt-rm               Herdr workspace shutdown and persisted-state safety
+#   U  wt-rm               the app's spaces close before removal, and a refusal removes nothing
 #   V  wt-rm               live processes still inside the checkout block removal
 #   W  wt-rm               the checkout's Codex sessions are released before check 4
 #   X  wt, wt-rm           mise trust is carried from any checkout of the repository into a new worktree; wt-rm checks it before closing anything
@@ -28,10 +28,10 @@
 #   Z  wt, wt-prepare, wt-rm  the shell snapshot drops every _helper; each public function reloads the file
 #   AA wt                  a project homed on another machine is opened there (a loopback hc)
 #
-# Herdr, layout.sh and mise are stubbed on PATH and every invocation is logged, so the
-# tests can assert *ordering* — notably that a dirty worktree never loses its terminal
-# workspace — without launching anything. Git is NOT stubbed: real repos are used,
-# because git's own refusals (unmerged branch, dirty tree) are part of what's under
+# checkout-spaces, layout.sh and mise are stubbed and every invocation is logged, so the
+# tests can assert *ordering* — notably that a dirty worktree never loses its app space —
+# without launching anything. A `herdr` on PATH records every run, and wt-rm must never run
+# it. Git is NOT stubbed: real repos are used, because git's own refusals (unmerged branch, dirty tree) are part of what's under
 # test. The one `git` on PATH is the SIGINT delay injector, and it is a pass-through:
 # it decides when a real signal lands, then execs the real git with the identical argv.
 #
@@ -87,41 +87,8 @@ STUB
 chmod +x "$STUBS/open-space"
 cat > "$STUBS/herdr" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$HLOG"
-session="${HERDR_SESSION:-default}"
-[ "${1:-}" = --session ] && session="$2"
-closed=0
-[ -n "${MOCK_H_CLOSED_FILE:-}" ] && grep -Fqx -- "$session" "$MOCK_H_CLOSED_FILE" 2>/dev/null && closed=1
-case "$*" in
-  "session list --json")
-    printf '%s' "${MOCK_H_SESSION_LIST:-}"
-    exit "${MOCK_H_SESSION_RC:-0}" ;;
-  *"workspace list")
-    if [ "$closed" -eq 1 ]; then
-      printf '%s' '{"result":{"workspaces":[]}}'
-    elif [ "$session" = team ] && [ -n "${MOCK_H_TEAM_WORKSPACES:-}" ]; then
-      printf '%s' "$MOCK_H_TEAM_WORKSPACES"
-    else
-      printf '%s' "${MOCK_H_WORKSPACES:-}"
-    fi
-    exit "${MOCK_H_LIST_RC:-0}" ;;
-  *"pane list")
-    if [ "$closed" -eq 1 ]; then
-      printf '%s' '{"result":{"panes":[]}}'
-    elif [ "$session" = team ] && [ -n "${MOCK_H_TEAM_PANES:-}" ]; then
-      printf '%s' "$MOCK_H_TEAM_PANES"
-    else
-      printf '%s' "${MOCK_H_PANES:-}"
-    fi
-    exit "${MOCK_H_LIST_RC:-0}" ;;
-  *"workspace close "*)
-    [ -n "${MOCK_H_CLOSE_TOUCH:-}" ] && : > "$MOCK_H_CLOSE_TOUCH"
-    printf '%s' "${MOCK_H_CLOSE_OUT:-}"
-    rc="${MOCK_H_CLOSE_RC:-0}"
-    [ "$rc" -eq 0 ] && [ -n "${MOCK_H_CLOSED_FILE:-}" ] && printf '%s\n' "$session" >> "$MOCK_H_CLOSED_FILE"
-    exit "$rc" ;;
-  *) exit 0 ;;
-esac
+printf '%s\n' "$*" >> "$HSENT"
+exit 0
 STUB
 cat > "$STUBS/lsof" <<'STUB'
 #!/usr/bin/env bash
@@ -232,7 +199,7 @@ chmod +x "$STUBS/xreview-rpc"
 # fail or replace the read (SHOW_FAIL_DIR fails it for that one -C directory only, from the
 # start; SHOW_FAIL_DIR_AFTER_TRUST does the same but only once a trust has been logged;
 # SHOW_FAIL_WHEN=<file> fails every read while <file> exists, so another stub's side effect,
-# such as the Herdr stub's MOCK_H_CLOSE_TOUCH, can make the read fail from then on);
+# such as the app-spaces stub's MOCK_APP_CLOSE_TOUCH, can make the read fail from then on);
 # RACE_CONTENT rewrites the file under `trust`, MAIN_FLIP drops a
 # path's trust under it, TRUST_RC and UNTRUST_RC fail the call, TRUST_NOOP succeeds without
 # recording anything. FLIP_RACE=<bytes> is the check-then-trust race: `trust <file>` saves the
@@ -451,20 +418,17 @@ setup() {   # fresh $HOME with Code/Org/repo, fresh logs, default mock behaviour
   # The mise stub's trust store lives beside the stub, not under $ROOTTMP: `drop` renames a
   # temp file over it, and that rename should touch nothing near the files under test.
   export DLOG="$ROOTTMP/layout.log" OLOG="$ROOTTMP/open-space.log" \
-         HLOG="$ROOTTMP/herdr.log" LLOG="$ROOTTMP/lsof.log" SLOG="$ROOTTMP/sleep.log" \
-         FLOG="$ROOTTMP/git-fail.log" XLOG="$ROOTTMP/xreview-rpc.log" MOCK_H_CLOSED_FILE="$ROOTTMP/herdr-closed" \
+         HLOG="$ROOTTMP/checkout-spaces.log" HSENT="$ROOTTMP/herdr-sentinel.log" LLOG="$ROOTTMP/lsof.log" SLOG="$ROOTTMP/sleep.log" \
+         FLOG="$ROOTTMP/git-fail.log" XLOG="$ROOTTMP/xreview-rpc.log" \
          MLOG="$ROOTTMP/mise.log" MISE_STUB_STORE="$MISESTUBS/mise-trusted"
-  : > "$DLOG"; : > "$OLOG"; : > "$HLOG"; : > "$LLOG"; : > "$FLOG"; : > "$SLOG"; : > "$XLOG"; : > "$MOCK_H_CLOSED_FILE"
+  : > "$DLOG"; : > "$OLOG"; : > "$HLOG"; : > "$HSENT"; : > "$LLOG"; : > "$FLOG"; : > "$SLOG"; : > "$XLOG"
   : > "$MLOG"; : > "$MISE_STUB_STORE"
-  export MOCK_LAYOUT_RC=0 MOCK_H_SESSION_LIST='{"sessions":[]}' MOCK_H_SESSION_RC=0 \
-         MOCK_H_WORKSPACES='{"result":{"workspaces":[]}}' \
-         MOCK_H_PANES='{"result":{"panes":[]}}' MOCK_H_LIST_RC=0 MOCK_H_CLOSE_RC=0 \
-         MOCK_H_CLOSE_TOUCH="" MOCK_H_CLOSE_OUT=""
+  export MOCK_LAYOUT_RC=0 MOCK_APP_CLOSE_TOUCH=""
   # One well-formed record for an unrelated cwd. Real lsof scanning every process
   # can never return nothing — this shell's own cwd is always in the answer — so
   # "no records at all" is reserved for the failure the caller must fail closed on.
   export MOCK_LSOF_RC=0 MOCK_LSOF_SPEC="$(lsof_spec 1 launchd /)"
-  unset MOCK_LSOF_RAW MOCK_H_TEAM_WORKSPACES MOCK_H_TEAM_PANES \
+  unset MOCK_LSOF_RAW \
         MOCK_LSOF_BUSY_N MOCK_LSOF_BUSY_SPEC MOCK_LSOF_THEN_FAIL \
         MOCK_XRPC_RC MOCK_XRPC_OUT MOCK_XRPC_ERR MOCK_XRPC_SIGNAL MOCK_XRPC_TO_LLOG \
         MOCK_XARCH_RC MOCK_XARCH_OUT MOCK_XARCH_ERR \
@@ -548,11 +512,6 @@ lsof_spec() {
   while (( $# >= 3 )); do rows+=( "$1"$'\t'"$2"$'\t'"$3" ); shift 3; done
   print -rl -- $rows
 }
-# session_json <name> <default> <running> — one session-list entry with a socket path.
-session_json() {
-  print -r -- "{\"default\":$2,\"name\":\"$1\",\"running\":$3,\"session_dir\":\"$ROOTTMP/$1\",\"socket_path\":\"$ROOTTMP/$1.sock\"}"
-}
-sessions() { local IFS=,; print -r -- "{\"sessions\":[$*]}" }
 mkhook() {   # mkhook <repo> <body>  — tracked, executable, committed
   print -r -- "$2" > "$1/.worktreehook"
   chmod +x "$1/.worktreehook"
@@ -560,12 +519,13 @@ mkhook() {   # mkhook <repo> <body>  — tracked, executable, committed
   git -C "$1" commit -q -m hook
 }
 
-# app_spaces_stub [check-rc] [close-rc] — checkout-spaces in the scratch HOME, logging each call to $HLOG
+# app_spaces_stub [check-rc] [close-rc] — checkout-spaces in the scratch HOME, logging each call to $HLOG;
+# a close touches $MOCK_APP_CLOSE_TOUCH when it is set
 app_spaces_stub() {
   mkdir -p "$HOME/.config/herdr-app/bin"
   print -r -- "#!/bin/sh
 echo \"checkout-spaces \$*\" >> '$HLOG'
-case \$1 in check) exit ${1:-0} ;; close) exit ${2:-0} ;; esac" > "$HOME/.config/herdr-app/bin/checkout-spaces"
+case \$1 in check) exit ${1:-0} ;; close) [ -n \"\${MOCK_APP_CLOSE_TOUCH:-}\" ] && : > \"\$MOCK_APP_CLOSE_TOUCH\"; exit ${2:-0} ;; esac" > "$HOME/.config/herdr-app/bin/checkout-spaces"
   chmod +x "$HOME/.config/herdr-app/bin/checkout-spaces"
 }
 
@@ -630,16 +590,12 @@ print -r -- "E. wt-rm"
 setup
 run "$REPO" wt h
 print -r -- "wip" > "$HOME/Code/Org/repo-h/dirty.txt"
-# A running Herdr session holding a workspace at the checkout. setup()'s default is an
-# EMPTY session list, so without this fixture nothing is ever closed and the negative
-# assertion below would pass no matter what wt-rm did.
-export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wh\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-h\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+# The app's checkout-spaces stub logs every call, so the negative assertion below can go red.
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm h
 rc_is 1 "dirty worktree is refused"
-hunlogged "workspace close" "the workspace is NOT closed before the dirty check"
+hunlogged "checkout-spaces close" "the app's spaces are NOT closed before the dirty check"
 [[ -d "$HOME/Code/Org/repo-h" ]] && _pass "dirty worktree survives" \
                                  || _fail "dirty worktree survives"
 
@@ -647,7 +603,7 @@ rm "$HOME/Code/Org/repo-h/dirty.txt"
 : > "$HLOG"
 run "$REPO" wt-rm h
 rc_is 0 "clean worktree is removed"
-hlogged "workspace close" "the workspace is closed"
+hlogged "checkout-spaces close $HOME/Code/Org/repo-h" "the app's spaces are closed"
 [[ -d "$HOME/Code/Org/repo-h" ]] && _fail "worktree directory is gone" \
                                  || _pass "worktree directory is gone"
 run "$REPO" git branch --list h
@@ -675,14 +631,12 @@ has "does not exist." "an unknown worktree keeps the specific refusal"
 setup
 run "$REPO" wt k
 print -r -- "garbage" > "$REPO/.git/worktrees/repo-k/index"
-export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wk\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-k\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm k
 rc_is 1 "unreadable git status is refused, not treated as clean"
 has "cannot determine whether" "refusal says the state is unknown"
-hunlogged "workspace close" "the workspace is NOT closed when cleanliness is unknown"
+hunlogged "checkout-spaces close" "the app's spaces are NOT closed when cleanliness is unknown"
 [[ -d "$HOME/Code/Org/repo-k" ]] && _pass "worktree survives an unreadable status" \
                                  || _fail "worktree survives an unreadable status"
 
@@ -1272,8 +1226,8 @@ rc_is 0 "prepare succeeds"
 [[ -f "$HOME/Code/Org/repo-n1/a.env" ]] && _pass "missing file is copied" || _fail "missing file is copied"
 # Assert both logs are EMPTY. A needle-based `hunlogged` would be vacuous here: the
 # stubs log their argv, and the question is whether either ran at all.
-[[ -s "$HLOG" || -s "$DLOG" ]] && _fail "prepare makes no multiplexer calls" \
-                               || _pass "prepare makes no multiplexer calls"
+[[ -s "$HLOG" || -s "$DLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls" \
+                                                || _pass "prepare makes no multiplexer calls"
 
 print -r -- "LOCAL" > "$HOME/Code/Org/repo-n1/a.env"
 run "$REPO" wt-prepare n1
@@ -1374,8 +1328,8 @@ rc_is 1 "invalid hook aborts prepare before copying"
 has "wt-prepare n4 && wt n4" "recovery message names both steps"
 
 # Spec §11.3 wants "no multiplexer calls, *including with an active session*". The
-# n1 fixture above runs with no Herdr session at all, which is the easy half: a
-# regression that closed or focused the workspace would plausibly guard on it
+# n1 fixture above runs with no app helper at all, which is the easy half: a
+# regression that closed or focused a space would plausibly guard on the helper
 # existing first, and would sail past it. This is the half that matters — wt-prepare
 # is documented as safe to run against a live workspace.
 setup
@@ -1383,16 +1337,14 @@ run "$REPO" wt n7
 print -r -- "a.env" > "$REPO/.worktreeinclude"; print -r -- "A" > "$REPO/a.env"
 mkhook "$REPO" '#!/bin/sh
 exit 0'
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wn7\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-n7\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+app_spaces_stub 0 0
 : > "$HLOG"; : > "$DLOG"
 run "$REPO" wt-prepare n7
 rc_is 0 "prepare succeeds against an active workspace"
 [[ -f "$HOME/Code/Org/repo-n7/a.env" ]] && _pass "prepare still copies with a workspace live" \
                                         || _fail "prepare still copies with a workspace live"
-[[ -s "$HLOG" || -s "$DLOG" ]] && _fail "prepare makes no multiplexer calls even with an active workspace" \
-                               || _pass "prepare makes no multiplexer calls even with an active workspace"
+[[ -s "$HLOG" || -s "$DLOG" || -s "$HSENT" ]] && _fail "prepare makes no multiplexer calls even with an active workspace" \
+                                                || _pass "prepare makes no multiplexer calls even with an active workspace"
 
 print -r -- "N. wt creation paths"
 # Invalid hook must leave NOTHING behind.
@@ -1497,7 +1449,7 @@ run "$REPO" wt-rm q1
 rc_is 0 "teardown path removes the worktree"
 [[ -f "$REPO/torn-q1" ]] && _pass "teardown hook ran" || _fail "teardown hook ran"
 
-# Teardown failure preserves the worktree with its Herdr workspaces closed.
+# Teardown failure preserves the worktree with its app spaces closed.
 setup
 mkhook "$REPO" '#!/bin/sh
 [ "$1" = teardown ] && exit 4
@@ -1557,36 +1509,29 @@ rc_is 1 "unreadable status after teardown fails closed"
 # can only have come from check 3.
 has "cannot determine whether" "the refusal names check 3, not Git's own"
 
-# No matching workspace at all counts as successful shutdown, so retry works.
+# No app helper at all counts as successful shutdown, so retry works.
 setup
 run "$REPO" wt q7
 run "$REPO" wt-rm q7
-rc_is 0 "an absent workspace counts as successful shutdown"
+rc_is 0 "an absent app helper counts as successful shutdown"
 
-# Hook validation happens BEFORE the workspace is closed.
+# Hook validation happens BEFORE the app's spaces are closed.
 setup
 run "$REPO" wt q9
 print -r -- '#!/bin/sh' > "$REPO/.worktreehook"; chmod +x "$REPO/.worktreehook"   # untracked
-export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wq9\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-q9\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm q9
 rc_is 1 "invalid hook refuses wt-rm"
-hunlogged "workspace close" "the workspace is not closed when hook config is invalid"
+hunlogged "checkout-spaces close" "the app's spaces are not closed when hook config is invalid"
 
 # Retry reruns teardown idempotently (spec §11.4). Everything above stops at the
 # failure, so the recovery contract the whole protocol rests on — "retrying
 # wt-rm reruns the idempotent teardown hook from the stopped state" — was
 # untested. The hook counts its own teardown calls, so a retry that skipped the
-# hook (jumping straight to removal because the workspace was already closed)
+# hook (jumping straight to removal because the app's spaces were already closed)
 # would leave the count at 1.
 #
-# The workspace is live for the FIRST attempt only. The herdr stub records a
-# successful close, so the retry sees an empty workspace list — the real state a
-# retry starts from, since the first attempt closed the workspace before teardown
-# failed. Starting the retry from a still-open workspace would let a "nothing was
-# closed, so nothing needs tearing down" regression slip through.
 setup
 mkhook "$REPO" '#!/bin/sh
 if [ "$1" = teardown ]; then
@@ -1596,12 +1541,10 @@ fi
 exit 0'
 run "$REPO" wt q10
 : > "$REPO/fail-teardown"
-export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wq10\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-q10\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm q10
-hlogged "workspace close" "the first attempt closed the workspace before teardown failed"
+hlogged "checkout-spaces close $HOME/Code/Org/repo-q10" "the first attempt closed the app's spaces before teardown failed"
 rc_is 1 "the first wt-rm fails at teardown"
 [[ -d "$HOME/Code/Org/repo-q10" ]] && _pass "the failed attempt leaves the worktree in place" \
                                    || _fail "the failed attempt leaves the worktree in place"
@@ -1728,16 +1671,12 @@ Q15="$HOME/Code/Org/repo-q15"
 git -C "$REPO" worktree unlock "$Q15"
 git -C "$REPO" worktree lock --reason "user maintenance" "$Q15"
 rm -rf "$Q15"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w15\",\"label\":\"q15\",\"worktree\":{\"checkout_path\":\"$Q15\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[
-  {\"workspace_id\":\"w15\",\"pane_id\":\"w15:p1\",\"cwd\":\"$Q15\"}]}}"
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm q15
 rc_is 1 "Q15 a missing checkout under another owner's lock is refused"
 has "locked for another reason: user maintenance" "Q15 the refusal names the lock"
-hunlogged "workspace close" "Q15 nothing is closed"
+hunlogged "checkout-spaces close" "Q15 nothing is closed"
 eq "$(lock_reason_of "$Q15")" "user maintenance" "Q15 the registration and its lock survive"
 run "$REPO" git branch --list --format='%(refname:short)' q15
 eq "$OUT" "q15" "Q15 the branch survives"
@@ -1759,36 +1698,16 @@ has "$Q16" "Q16 the registration survives"
 run "$REPO" git branch --list --format='%(refname:short)' q16
 eq "$OUT" "q16" "Q16 the branch survives"
 
-# Q17: a foreign Herdr pane still inside the deleted path refuses, closing nothing.
-setup
-run "$REPO" wt q17
-Q17="$HOME/Code/Org/repo-q17"
-rm -rf "$Q17"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w1\",\"label\":\"Org/repo\",\"worktree\":{\"checkout_path\":\"$REPO\",\"is_linked_worktree\":false}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[
-  {\"workspace_id\":\"w1\",\"pane_id\":\"w1:p2\",\"cwd\":\"$Q17/app\"}]}}"
-run "$REPO" wt-rm q17
-rc_is 1 "Q17 a foreign pane inside the deleted path refuses recovery"
-has "w1:p2" "Q17 the refusal names the pane"
-hunlogged "workspace close" "Q17 nothing is closed"
-run "$REPO" git worktree list --porcelain
-has "$Q17" "Q17 the registration survives"
-
-# Q18: the checkout's own workspace, still pointing at the deleted path, is closed.
+# Q18: the app's spaces for the deleted checkout are closed.
 setup
 run "$REPO" wt q18
 Q18="$HOME/Code/Org/repo-q18"
 rm -rf "$Q18"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w7\",\"label\":\"q18\",\"worktree\":{\"checkout_path\":\"$Q18\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[
-  {\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$Q18\"}]}}"
+app_spaces_stub 0 0
+: > "$HLOG"
 run "$REPO" wt-rm q18
-rc_is 0 "Q18 recovery closes the deleted checkout's own workspace and finishes"
-hlogged "workspace close w7" "Q18 the own workspace is closed"
+rc_is 0 "Q18 recovery closes the deleted checkout's app spaces and finishes"
+hlogged "checkout-spaces close $Q18" "Q18 the app's spaces are closed"
 run "$REPO" git worktree list --porcelain
 hasnt "$Q18" "Q18 the registration is removed"
 
@@ -1875,7 +1794,7 @@ OUT="$(builtin cd "$REPO" && source "$FUNCS" \
           wt-rm q23 2>&1)"; RC=$?
 rc_is 1 "q23 a removal that fails before deleting anything fails wt-rm"
 eq "$(grep -c . "$FLOG")" "1" "q23 fixture: exactly the one remove call was failed"
-has "worktree kept, Herdr workspaces and app spaces closed" "q23 an intact checkout is reported as kept"
+has "worktree kept, app spaces closed" "q23 an intact checkout is reported as kept"
 hasnt "delete what is left" "q23 decorated ls output never reads as a missing .git link"
 has "retry: wt-rm q23" "q23 it offers the retry"
 has "wt-prepare q23 && wt q23" "q23 it offers the resume route"
@@ -1991,12 +1910,12 @@ eq "$(lock_reason_of "$Q26")" "wt-managed; remove with command wt-rm" "q26 the r
 # regression corrupted, so it is not evidence.
 #
 # Each scenario interrupts one named git call inside the pre-shutdown region of
-# wt-rm (validation, then cleanliness check 1). Both are ahead of the workspace
+# wt-rm (validation, then cleanliness check 1). Both are ahead of the app-space
 # closure, the teardown hook, the removal and the branch deletion, so all four
 # must be absent afterwards.
 #
-# The fixture is deliberately CLEAN and its session deliberately present: left
-# alone, this exact wt-rm removes the worktree, closes the workspace, runs
+# The fixture is deliberately CLEAN and its app helper deliberately present: left
+# alone, this exact wt-rm removes the worktree, closes the app's spaces, runs
 # teardown and deletes the branch. The control below runs it and checks that
 # it does.
 # Every assertion in the interrupted runs is therefore load-bearing — it can
@@ -2006,18 +1925,15 @@ eq "$(lock_reason_of "$Q26")" "wt-managed; remove with command wt-rm" "q26 the r
 # signal, so this proves destructive work stops and that process death releases
 # the lock. It says nothing about an interactive shell that survives its own
 # Ctrl-C and keeps the lock descriptor open; see the note in section I.
-sigfixture() {   # sigfixture <slug> — clean worktree, live workspace, marking hook
+sigfixture() {   # sigfixture <slug> — clean worktree, app helper, marking hook
   setup
   mkhook "$REPO" '#!/bin/sh
 [ "$1" = teardown ] && : > "$WT_MAIN/torn-$WT_SLUG"
 exit 0'
   run "$REPO" wt "$1"
-  # A running Herdr session holding a workspace at the checkout. setup() defaults to
-  # an EMPTY session list, so without this there is nothing to close and the
-  # "closes no workspace" assertions below could not go red.
-  export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-  export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"ws-$1\",\"worktree\":{\"checkout_path\":\"$HOME/Code/Org/repo-$1\"}}]}}"
-  export MOCK_H_PANES='{"result":{"panes":[]}}'
+  # Without the helper there is nothing to close, and the "closes no app space"
+  # assertions below could not go red.
+  app_spaces_stub 0 0
   : > "$HLOG"
 }
 
@@ -2026,7 +1942,7 @@ sigfixture s0
 sigint_run "" wt-rm s0
 rc_is 0 "control: wt-rm in the child shell completes with the injector disarmed"
 eq "$SIGFIRED" "no" "control: no signal was delivered"
-hlogged "workspace close" "control: the uninterrupted run does close the workspace"
+hlogged "checkout-spaces close $HOME/Code/Org/repo-s0" "control: the uninterrupted run does close the app's spaces"
 [[ -f "$REPO/torn-s0" ]] && _pass "control: the uninterrupted run does run teardown" \
                          || _fail "control: the uninterrupted run does run teardown"
 [[ -d "$HOME/Code/Org/repo-s0" ]] && _fail "control: the uninterrupted run does remove the worktree" \
@@ -2041,7 +1957,7 @@ eq "$SIGFIRED" "yes" "the injector fired inside worktree validation"
 rc_is 130 "a SIGINT during validation takes the child shell down"
 [[ -d "$HOME/Code/Org/repo-s1" ]] && _pass "interrupted validation leaves the worktree in place" \
                                   || _fail "interrupted validation leaves the worktree in place"
-hunlogged "workspace close" "interrupted validation closes no workspace"
+hunlogged "checkout-spaces close" "interrupted validation closes no app space"
 [[ -f "$REPO/torn-s1" ]] && _fail "interrupted validation runs no hook" \
                          || _pass "interrupted validation runs no hook"
 run "$REPO" git branch --list --format="%(refname:short)" s1
@@ -2056,7 +1972,7 @@ eq "$SIGFIRED" "yes" "the injector fired inside a cleanliness check"
 rc_is 130 "a SIGINT during cleanliness check 1 takes the child shell down"
 [[ -d "$HOME/Code/Org/repo-s2" ]] && _pass "an interrupted check 1 leaves the worktree in place" \
                                   || _fail "an interrupted check 1 leaves the worktree in place"
-hunlogged "workspace close" "an interrupted check 1 closes no workspace"
+hunlogged "checkout-spaces close" "an interrupted check 1 closes no app space"
 [[ -f "$REPO/torn-s2" ]] && _fail "an interrupted check 1 runs no hook" \
                          || _pass "an interrupted check 1 runs no hook"
 run "$REPO" git branch --list --format="%(refname:short)" s2
@@ -2323,14 +2239,12 @@ PROTECTED="$HOME/Code/Org/repo-protected"
 # would leave our own reason in place, turning this into the owned-lock case.
 git -C "$REPO" worktree unlock "$PROTECTED"
 git -C "$REPO" worktree lock --reason "user maintenance" "$PROTECTED"
-export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wp\",\"worktree\":{\"checkout_path\":\"$PROTECTED\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
+app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm protected
 rc_is 1 "wt-rm refuses a checkout locked for another reason"
 has "locked for another reason" "wt-rm explains that it does not own the lock"
-hunlogged "workspace close" "a foreign lock is detected before Herdr shutdown"
+hunlogged "checkout-spaces" "a foreign lock is detected before any app space is checked or closed"
 [[ -f "$REPO/protected-teardown-ran" ]] && _fail "teardown is skipped for a foreign-locked checkout" \
                                         || _pass "teardown is skipped for a foreign-locked checkout"
 [[ -d "$PROTECTED" ]] && _pass "the foreign-locked checkout survives" \
@@ -2372,397 +2286,74 @@ hasnt "is not a registered worktree" \
   "a broken read is never reported as an unregistered worktree"
 
 print -r -- ""
-print -r -- "U. wt-rm — Herdr workspace shutdown and persisted-state safety"
+print -r -- "U. wt-rm — the app's spaces close before removal"
 
-# U1: the workspace whose provenance is the checkout is closed, and removal proceeds.
-setup
-run "$REPO" wt herdr-close
-HCLOSE="$HOME/Code/Org/repo-herdr-close"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w7\",\"label\":\"herdr-close\",\"worktree\":{\"checkout_path\":\"$HCLOSE\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$HCLOSE/src\"}]}}"
-run "$REPO" wt-rm herdr-close
-rc_is 0 "U1 wt-rm closes the checkout's own workspace and removes it"
-hlogged "workspace close w7" "U1 the workspace whose provenance is the checkout is closed"
-[[ -d "$HCLOSE" ]] && _fail "U1 the checkout is removed" || _pass "U1 the checkout is removed"
-
-# U2 (bug 1): a pane of the PRIMARY's workspace that cd'd into the checkout must not get
-# the primary's workspace closed. Refuse, and close nothing at all.
-setup
-mkhook "$REPO" '#!/bin/sh
-[ "$1" = teardown ] && touch "$WT_MAIN/foreign-teardown-ran"
-exit 0'
-run "$REPO" wt foreign-pane
-HFOREIGN="$HOME/Code/Org/repo-foreign-pane"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w1\",\"label\":\"Org/repo\",\"worktree\":{\"checkout_path\":\"$REPO\",\"is_linked_worktree\":false}},
-  {\"workspace_id\":\"w7\",\"label\":\"foreign-pane\",\"worktree\":{\"checkout_path\":\"$HFOREIGN\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[
-  {\"workspace_id\":\"w1\",\"pane_id\":\"w1:p2\",\"cwd\":\"$HFOREIGN/app\"},
-  {\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$HFOREIGN\"}]}}"
-run "$REPO" wt-rm foreign-pane
-rc_is 1 "U2 a pane of another workspace inside the checkout refuses removal"
-has "w1:p2" "U2 the refusal names the pane"
-has "workspace w1 'Org/repo'" "U2 the refusal names the other workspace"
-hunlogged "workspace close" "U2 nothing is closed, not even the checkout's own workspace"
-[[ -f "$REPO/foreign-teardown-ran" ]] && _fail "U2 teardown is skipped" || _pass "U2 teardown is skipped"
-[[ -d "$HFOREIGN" ]] && _pass "U2 the checkout survives" || _fail "U2 the checkout survives"
-
-# U3: a workspace with no provenance at all (made by hand) is never closed for a pane cwd.
-setup
-run "$REPO" wt plain-ws
-HPLAIN="$HOME/Code/Org/repo-plain-ws"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES='{"result":{"workspaces":[{"workspace_id":"w9","label":"scratch"}]}}'
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w9\",\"pane_id\":\"w9:p1\",\"cwd\":\"$HPLAIN/deep\"}]}}"
-run "$REPO" wt-rm plain-ws
-rc_is 1 "U3 a pane cwd alone never makes a workspace closable"
-hunlogged "workspace close" "U3 the provenance-less workspace is not closed"
-
-# U4: a workspace whose provenance is a nested repository inside the checkout refuses.
-setup
-run "$REPO" wt nested
-HNEST="$HOME/Code/Org/repo-nested"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w4\",\"label\":\"vendored\",\"worktree\":{\"checkout_path\":\"$HNEST/vendor/lib\",\"is_linked_worktree\":false}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-run "$REPO" wt-rm nested
-rc_is 1 "U4 a nested repository's workspace refuses removal"
-has "inside the checkout" "U4 the refusal says why"
-hunlogged "workspace close" "U4 nothing is closed"
-
-# U4b-U4d: wt-rm checks the app's spaces, then closes the TUI's workspaces, then the app's.
+# U4b-U4d: wt-rm checks the app's spaces, then closes them, and never runs herdr.
 setup
 mkhook "$REPO" '#!/bin/sh
 [ "$1" = teardown ] && touch "$WT_MAIN/app-ok-teardown-ran"
 exit 0'
 run "$REPO" wt app-ok
 HAPPOK="$HOME/Code/Org/repo-app-ok"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w7\",\"label\":\"app-ok\",\"worktree\":{\"checkout_path\":\"$HAPPOK\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$HAPPOK\"}]}}"
 app_spaces_stub 0 0
 : > "$HLOG"
 run "$REPO" wt-rm app-ok
 rc_is 0 "U4b wt-rm with the app's spaces closable removes the checkout"
 U_CHECK="$(grep -n "checkout-spaces check $HAPPOK" "$HLOG" | head -1 | cut -d: -f1)"
-U_TUI="$(grep -n "workspace close w7" "$HLOG" | head -1 | cut -d: -f1)"
 U_CLOSE="$(grep -n "checkout-spaces close $HAPPOK" "$HLOG" | head -1 | cut -d: -f1)"
-[[ -n "$U_CHECK" && -n "$U_TUI" && -n "$U_CLOSE" && "$U_CHECK" -lt "$U_TUI" && "$U_TUI" -lt "$U_CLOSE" ]] \
-  && _pass "U4b the app check precedes the TUI close, which precedes the app close" \
-  || _fail "U4b the app check precedes the TUI close, which precedes the app close (check=$U_CHECK tui=$U_TUI close=$U_CLOSE)"
+[[ -n "$U_CHECK" && -n "$U_CLOSE" && "$U_CHECK" -lt "$U_CLOSE" ]] \
+  && _pass "U4b the app check precedes the app close" \
+  || _fail "U4b the app check precedes the app close (check=$U_CHECK close=$U_CLOSE)"
 [[ -d "$HAPPOK" ]] && _fail "U4b the checkout is removed" || _pass "U4b the checkout is removed"
+eq "$(<$HSENT)" "" "U4b herdr is never run"
 
-# U4c: an app check that refuses stops everything before the TUI closes or teardown runs.
+# U4c: an app check that refuses stops everything before any space closes or teardown runs.
 setup
 mkhook "$REPO" '#!/bin/sh
 [ "$1" = teardown ] && touch "$WT_MAIN/app-refuse-teardown-ran"
 exit 0'
 run "$REPO" wt app-refuse
 HAPPREF="$HOME/Code/Org/repo-app-refuse"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w7\",\"label\":\"app-refuse\",\"worktree\":{\"checkout_path\":\"$HAPPREF\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$HAPPREF\"}]}}"
 app_spaces_stub 1 0
 : > "$HLOG"
 run "$REPO" wt-rm app-refuse
 rc_is 1 "U4c an app check that refuses fails wt-rm"
 has "nothing was closed or removed" "U4c it says nothing was closed or removed"
-hunlogged "workspace close" "U4c the TUI's workspace is not closed"
 hunlogged "checkout-spaces close" "U4c the app's spaces are not closed"
 [[ -f "$REPO/app-refuse-teardown-ran" ]] && _fail "U4c teardown is skipped" || _pass "U4c teardown is skipped"
 [[ -d "$HAPPREF" ]] && _pass "U4c the checkout survives" || _fail "U4c the checkout survives"
+eq "$(<$HSENT)" "" "U4c herdr is never run"
 
-# U4d: an app close that fails after the TUI closed removes nothing and runs no teardown.
+# U4d: an app close that fails removes nothing and runs no teardown.
 setup
 mkhook "$REPO" '#!/bin/sh
 [ "$1" = teardown ] && touch "$WT_MAIN/app-fail-teardown-ran"
 exit 0'
 run "$REPO" wt app-fail
 HAPPFAIL="$HOME/Code/Org/repo-app-fail"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w7\",\"label\":\"app-fail\",\"worktree\":{\"checkout_path\":\"$HAPPFAIL\",\"is_linked_worktree\":true}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w7\",\"pane_id\":\"w7:p1\",\"cwd\":\"$HAPPFAIL\"}]}}"
 app_spaces_stub 0 1
 : > "$HLOG"
 run "$REPO" wt-rm app-fail
 rc_is 1 "U4d an app close that fails fails wt-rm"
-has "its Herdr workspaces are" "U4d it says the TUI's workspaces are closed"
+has "are not all closed" "U4d it says the app's spaces are not all closed"
 has "nothing was removed" "U4d it says nothing was removed"
-hlogged "workspace close w7" "U4d the TUI's workspace was closed first"
+hlogged "checkout-spaces close $HAPPFAIL" "U4d the app close was attempted"
 [[ -f "$REPO/app-fail-teardown-ran" ]] && _fail "U4d teardown is skipped" || _pass "U4d teardown is skipped"
 [[ -d "$HAPPFAIL" ]] && _pass "U4d the checkout survives" || _fail "U4d the checkout survives"
 
-# U5: any named session other than $HERDR_SESSION refuses before anything is read or closed.
-setup
-run "$REPO" wt named
-HNAMED="$HOME/Code/Org/repo-named"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HNAMED\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-run "$REPO" wt-rm named
-rc_is 1 "U5 a named Herdr session refuses removal"
-has "session 'team'" "U5 the refusal names the session"
-hunlogged "workspace close" "U5 nothing is closed"
-[[ -d "$HNAMED" ]] && _pass "U5 the checkout survives" || _fail "U5 the checkout survives"
-
-# U6: the session named by $HERDR_SESSION is a target alongside the default.
-setup
-run "$REPO" wt targeted
-HTGT="$HOME/Code/Org/repo-targeted"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HTGT\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team run "$REPO" wt-rm targeted
-rc_is 0 "U6 the HERDR_SESSION session is handled, not refused"
-hlogged "--session team workspace close w7" "U6 its own workspace is closed"
-hlogged "--session default workspace close w7" "U6 the default session's own workspace is closed too"
-
-# U7: running wt-rm from inside the workspace it would close refuses.
-setup
-run "$REPO" wt selfclose
-HSELF="$HOME/Code/Org/repo-selfclose"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HSELF\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-HERDR_WORKSPACE_ID=w7 HERDR_SOCKET_PATH="$ROOTTMP/default.sock" run "$REPO" wt-rm selfclose
-rc_is 1 "U7 wt-rm refuses to close the workspace it runs in"
-has "run wt-rm from another workspace" "U7 the refusal says what to do"
-hunlogged "workspace close" "U7 nothing is closed"
-
-# U8: HERDR_SESSION does not hide the caller's own session from the self-close check.
-setup
-run "$REPO" wt selfclose2
-HSELF2="$HOME/Code/Org/repo-selfclose2"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HSELF2\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-export MOCK_H_TEAM_WORKSPACES='{"result":{"workspaces":[]}}' MOCK_H_TEAM_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team HERDR_WORKSPACE_ID=w7 HERDR_SOCKET_PATH="$ROOTTMP/default.sock" \
-  run "$REPO" wt-rm selfclose2
-rc_is 1 "U8 the caller's session is found by socket, not by HERDR_SESSION"
-hunlogged "workspace close" "U8 nothing is closed"
-
-# U9: the converse — a caller in another session may close the default's workspace w7.
-setup
-run "$REPO" wt otherses
-HOTHER="$HOME/Code/Org/repo-otherses"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HOTHER\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-export MOCK_H_TEAM_WORKSPACES='{"result":{"workspaces":[]}}' MOCK_H_TEAM_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team HERDR_WORKSPACE_ID=w7 HERDR_SOCKET_PATH="$ROOTTMP/team.sock" \
-  run "$REPO" wt-rm otherses
-rc_is 0 "U9 a same-numbered workspace in another session is not the caller's"
-hlogged "workspace close w7" "U9 the default session's own workspace is closed"
-
-# U10 (review focus 1): provenance reported through a symlinked path is still own.
-setup
-run "$REPO" wt linked-path
-HLINK="$HOME/Code/Org/repo-linked-path"
-ln -s "$HOME/Code" "$ROOTTMP/codelink"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$ROOTTMP/codelink/Org/repo-linked-path\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-run "$REPO" wt-rm linked-path
-rc_is 0 "U10 provenance through a symlink resolves to the checkout"
-hlogged "workspace close w7" "U10 the symlink-reported workspace is closed as own"
-
-# U11 (review focus 5): HERDR_SESSION naming no listed session changes nothing.
-setup
-run "$REPO" wt ghost
-HGHOST="$HOME/Code/Org/repo-ghost"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HGHOST\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=ghost run "$REPO" wt-rm ghost
-rc_is 0 "U11 a HERDR_SESSION with no matching session is not a refusal"
-
-# U19: with HERDR_SESSION naming another session, the default session is still the one
-# read for the default's occupancy. A bare call there would read team and miss w1:p2.
-setup
-run "$REPO" wt routed
-HROUTED="$HOME/Code/Org/repo-routed"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[
-  {\"workspace_id\":\"w1\",\"label\":\"Org/repo\",\"worktree\":{\"checkout_path\":\"$REPO\"}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w1\",\"pane_id\":\"w1:p2\",\"cwd\":\"$HROUTED\"}]}}"
-export MOCK_H_TEAM_WORKSPACES='{"result":{"workspaces":[]}}' MOCK_H_TEAM_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team run "$REPO" wt-rm routed
-rc_is 1 "U19 the default session is read explicitly even when HERDR_SESSION names another"
-has "w1:p2" "U19 the default session's foreign pane is found"
-hlogged "--session default workspace list" "U19 the default session is addressed by name"
-
-# U12: a close failure keeps the checkout and skips teardown.
+# U14: dirt flushed by closing the app's spaces is caught by check 2.
 setup
 mkhook "$REPO" '#!/bin/sh
-[ "$1" = teardown ] && touch "$WT_MAIN/herdr-close-teardown-ran"
+[ "$1" = teardown ] && touch "$WT_MAIN/app-flush-teardown-ran"
 exit 0'
-run "$REPO" wt herdr-fail
-HFAIL="$HOME/Code/Org/repo-herdr-fail"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w8\",\"worktree\":{\"checkout_path\":\"$HFAIL\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}' MOCK_H_CLOSE_RC=1
-run "$REPO" wt-rm herdr-fail
-rc_is 1 "U12 a failed Herdr workspace close aborts removal"
-has "could not close Herdr workspace" "U12 the close failure is named"
-[[ -f "$REPO/herdr-close-teardown-ran" ]] && _fail "U12 teardown is skipped" || _pass "U12 teardown is skipped"
-run "$REPO" git worktree list --porcelain
-has "$HFAIL" "U12 the checkout is still a registered worktree"
-
-# U13: an exit-zero error envelope from close is a close failure.
-setup
-run "$REPO" wt herdr-envelope
-HENVELOPE="$HOME/Code/Org/repo-herdr-envelope"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w8e\",\"worktree\":{\"checkout_path\":\"$HENVELOPE\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}' \
-       MOCK_H_CLOSE_OUT='{"error":{"code":"busy","message":"not closed"}}'
-run "$REPO" wt-rm herdr-envelope
-rc_is 1 "U13 an exit-zero error envelope from close aborts removal"
-[[ -d "$HENVELOPE" ]] && _pass "U13 the checkout survives" || _fail "U13 the checkout survives"
-
-# U14: dirt flushed by closing the own workspace is caught by check 2.
-setup
-mkhook "$REPO" '#!/bin/sh
-[ "$1" = teardown ] && touch "$WT_MAIN/herdr-flush-teardown-ran"
-exit 0'
-run "$REPO" wt herdr-flush
-HFLUSH="$HOME/Code/Org/repo-herdr-flush"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w9\",\"worktree\":{\"checkout_path\":\"$HFLUSH\"}}]}}"
-export MOCK_H_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w9\",\"pane_id\":\"w9:p1\",\"cwd\":\"$HFLUSH/deep\"}]}}"
-export MOCK_H_CLOSE_TOUCH="$HFLUSH/flushed-by-herdr.txt"
-run "$REPO" wt-rm herdr-flush
-rc_is 1 "U14 dirt flushed by Herdr shutdown is caught"
-has "closing Herdr workspaces and app spaces left changes" "U14 check 2 reports the flush"
-[[ -f "$REPO/herdr-flush-teardown-ran" ]] && _fail "U14 teardown does not run" || _pass "U14 teardown does not run"
-
-# U15: a stopped default session that remembers the checkout refuses.
-setup
-run "$REPO" wt herdr-stopped
-HSTOP="$HOME/Code/Org/repo-herdr-stopped"
-mkdir -p "$ROOTTMP/default"
-print -r -- "{\"version\":3,\"workspaces\":[{\"id\":\"w10\",\"tabs\":[{\"panes\":{\"1\":{\"cwd\":\"$HSTOP\"}}}]}]}" \
-  > "$ROOTTMP/default/session.json"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true false)")"
-run "$REPO" wt-rm herdr-stopped
-rc_is 1 "U15 persisted state in the stopped default session blocks removal"
-has "stopped Herdr session 'default'" "U15 the refusal identifies the session"
-has "Start it with: herdr" "U15 the refusal gives the recovery command"
-[[ -d "$HSTOP" ]] && _pass "U15 the checkout survives" || _fail "U15 the checkout survives"
-
-# U16: unrelated stopped state does not block removal.
-setup
-run "$REPO" wt unrelated-state
-UNRELATED="$HOME/Code/Org/repo-unrelated-state"
-mkdir -p "$ROOTTMP/default"
-print -r -- '{"version":3,"workspaces":[{"id":"w1","tabs":[{"panes":{"1":{"cwd":"/somewhere/else"}}}]}]}' \
-  > "$ROOTTMP/default/session.json"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true false)")"
-run "$REPO" wt-rm unrelated-state
-rc_is 0 "U16 unrelated stopped Herdr state does not block removal"
-
-# U17: invalid session discovery fails closed before anything is disrupted.
-setup
-mkhook "$REPO" '#!/bin/sh
-[ "$1" = teardown ] && touch "$WT_MAIN/bad-state-teardown-ran"
-exit 0'
-run "$REPO" wt bad-herdr-state
-BADSTATE="$HOME/Code/Org/repo-bad-herdr-state"
-export MOCK_H_SESSION_LIST='not-json'
-run "$REPO" wt-rm bad-herdr-state
-rc_is 1 "U17 invalid Herdr session discovery fails closed"
-has "invalid session list" "U17 the malformed response is diagnosed"
-[[ -f "$REPO/bad-state-teardown-ran" ]] && _fail "U17 teardown is skipped" || _pass "U17 teardown is skipped"
-
-# U18: running-but-unreachable is not "stopped".
-setup
-run "$REPO" wt unreachable-herdr
-UNREACHABLE="$HOME/Code/Org/repo-unreachable-herdr"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)")"
-export MOCK_H_WORKSPACES='{"error":{"code":"server_not_running","message":"not reachable"}}'
-run "$REPO" wt-rm unreachable-herdr
-rc_is 1 "U18 a running-but-unreachable Herdr session fails closed"
-has "reported running but its API is unreachable" "U18 the discrepancy is explicit"
-[[ -d "$UNREACHABLE" ]] && _pass "U18 the checkout survives" || _fail "U18 the checkout survives"
-
-# U20: a refusal found only in the SECOND target session still blocks every close. The
-# default session's own w7 must stay open.
-setup
-run "$REPO" wt second-ses
-HSECOND="$HOME/Code/Org/repo-second-ses"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false true)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HSECOND\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-export MOCK_H_TEAM_WORKSPACES='{"result":{"workspaces":[{"workspace_id":"w5","label":"scratch"}]}}'
-export MOCK_H_TEAM_PANES="{\"result\":{\"panes\":[{\"workspace_id\":\"w5\",\"pane_id\":\"w5:p3\",\"cwd\":\"$HSECOND/lib\"}]}}"
-HERDR_SESSION=team run "$REPO" wt-rm second-ses
-rc_is 1 "U20 a foreign pane in the second session refuses removal"
-has "w5:p3" "U20 the refusal names the pane"
-has "session 'team'" "U20 the refusal names the session"
-hunlogged "workspace close" "U20 nothing is closed in either session"
-[[ -d "$HSECOND" ]] && _pass "U20 the checkout survives" || _fail "U20 the checkout survives"
-
-# U21: a stopped second session that remembers the checkout blocks every close too.
-setup
-run "$REPO" wt second-stopped
-HSTOP2="$HOME/Code/Org/repo-second-stopped"
-mkdir -p "$ROOTTMP/team"
-print -r -- "{\"version\":3,\"workspaces\":[{\"id\":\"w3\",\"tabs\":[{\"panes\":{\"1\":{\"cwd\":\"$HSTOP2\"}}}]}]}" \
-  > "$ROOTTMP/team/session.json"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json team false false)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HSTOP2\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team run "$REPO" wt-rm second-stopped
-rc_is 1 "U21 a stopped second session remembering the checkout refuses removal"
-has "stopped Herdr session 'team'" "U21 the refusal identifies the session"
-has "Start it with: herdr session attach team" "U21 the refusal gives the attach command"
-hunlogged "workspace close" "U21 nothing is closed in either session"
-[[ -d "$HSTOP2" ]] && _pass "U21 the checkout survives" || _fail "U21 the checkout survives"
-
-# U21b: a session name with ! is single-quoted in the commands the refusals print.
-setup
-run "$REPO" wt second-bang
-HBANG="$HOME/Code/Org/repo-second-bang"
-mkdir -p "$ROOTTMP/te!am"
-print -r -- "{\"version\":3,\"workspaces\":[{\"id\":\"w3\",\"tabs\":[{\"panes\":{\"1\":{\"cwd\":\"$HBANG\"}}}]}]}" \
-  > "$ROOTTMP/te!am/session.json"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true true)" "$(session_json 'te!am' false false)")"
-export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$HBANG\"}}]}}"
-export MOCK_H_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION='te!am' run "$REPO" wt-rm second-bang
-rc_is 1 "U21b a stopped session named with ! refuses removal"
-has "Start it with: herdr session attach 'te!am'" "U21b the attach command quotes the name"
-unset HERDR_SESSION
-run "$REPO" wt-rm second-bang
-rc_is 1 "U21b a running foreign session named with ! refuses removal"
-has "herdr session delete 'te!am'" "U21b the delete command quotes the name"
-
-# U22: the stopped default session is listed FIRST and the running one LAST, so the
-# caller's `session_dir` still holds the running session's directory when the stopped one
-# is inspected. `_wt_stopped_herdr_has_checkout` must read the state under its own $2; a
-# combined `local` line would read the caller's directory and fail open.
-setup
-run "$REPO" wt stopped-first
-HSTOP3="$HOME/Code/Org/repo-stopped-first"
-mkdir -p "$ROOTTMP/default"
-print -r -- "{\"version\":3,\"workspaces\":[{\"id\":\"w3\",\"tabs\":[{\"panes\":{\"1\":{\"cwd\":\"$HSTOP3\"}}}]}]}" \
-  > "$ROOTTMP/default/session.json"
-export MOCK_H_SESSION_LIST="$(sessions "$(session_json default true false)" "$(session_json team false true)")"
-export MOCK_H_TEAM_WORKSPACES='{"result":{"workspaces":[]}}'
-export MOCK_H_TEAM_PANES='{"result":{"panes":[]}}'
-HERDR_SESSION=team run "$REPO" wt-rm stopped-first
-rc_is 1 "U22 a stopped default session listed before a running one still refuses removal"
-has "stopped Herdr session 'default'" "U22 the refusal identifies the stopped session"
-hunlogged "workspace close" "U22 nothing is closed"
-[[ -d "$HSTOP3" ]] && _pass "U22 the checkout survives" || _fail "U22 the checkout survives"
+run "$REPO" wt app-flush
+HFLUSH="$HOME/Code/Org/repo-app-flush"
+app_spaces_stub 0 0
+export MOCK_APP_CLOSE_TOUCH="$HFLUSH/flushed-by-app.txt"
+run "$REPO" wt-rm app-flush
+rc_is 1 "U14 dirt flushed by an app space's shutdown is caught"
+has "closing app spaces left changes" "U14 check 2 reports the flush"
+[[ -f "$REPO/app-flush-teardown-ran" ]] && _fail "U14 teardown does not run" || _pass "U14 teardown does not run"
 
 # Library functions must use `builtin cd`: they must not depend on whatever an interactive
 # shell binds `cd` to, because the `zsh -ic` shells that Herdr popups run never reach a
@@ -2844,7 +2435,7 @@ export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 5150 node_repl "$GS" 5151 "Google
 IFS=: run "$REPO" wt-rm grace-stays
 rc_is 1 "a process still there after the grace period blocks removal"
 has "still in use by a running process after waiting 5 s" "the refusal says it waited"
-has "Herdr's workspaces and app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
+has "Herdr's app spaces for this checkout are closed already" "the refusal says the app spaces are closed too"
 # He pastes these two lines, so each stands alone and the kill carries every listed pid.
 hasline "    5151 Google Chrome H" "the refusal lists a command with spaces whole"
 has "yourself" "the refusal says stopping them is his to do"
@@ -4403,20 +3994,17 @@ esac"
   [[ "$RC" == 0 ]] || _fail "xrfix $1: wt failed (rc=$RC)"
   cat "$MLOG" >> "$XALL"; : > "$HLOG"; : > "$MLOG"
 }
-# xr_herdr — a running default Herdr session holding a workspace at $X (section E's fixture),
-# so a close that never happens cannot pass for one that did.
-xr_herdr() {
-  export MOCK_H_SESSION_LIST="{\"sessions\":[{\"default\":true,\"name\":\"default\",\"running\":true,\"session_dir\":\"$ROOTTMP/default\"}]}"
-  export MOCK_H_WORKSPACES="{\"result\":{\"workspaces\":[{\"workspace_id\":\"wx\",\"worktree\":{\"checkout_path\":\"$X\"}}]}}"
-  export MOCK_H_PANES='{"result":{"panes":[]}}'
+# xr_app — the app's checkout-spaces stub, so a close that never happens cannot pass for one that did.
+xr_app() {
+  app_spaces_stub 0 0
 }
 teardown_ran()    { [[ -e "$ROOTTMP/teardown-ran" ]] && _pass "$1" || _fail "$1" }
 teardown_not_ran() { [[ -e "$ROOTTMP/teardown-ran" ]] && _fail "$1" || _pass "$1" }
 dir_there() { [[ -d "$1" ]] && _pass "$2" || _fail "$2" }
 dir_gone()  { [[ -d "$1" ]] && _fail "$2" || _pass "$2" }
 
-# XR1: an untrusted config stops step 1 before any Herdr call, hook or removal.
-xrfix xr1; xr_herdr
+# XR1: an untrusted config stops step 1 before any app-space call, hook or removal.
+xrfix xr1; xr_app
 print -r -- 'b=2' > "$X/mise.local.toml"
 run "$REPO" wt-rm xr1
 rc_is 1 "XR1 a config that matches no trusted copy refuses wt-rm"
@@ -4424,25 +4012,25 @@ has "wt: ~/Code/Org/repo-xr1/mise.local.toml is not trusted: $XNONE." "XR1 the r
 has "wt-rm: nothing was closed or removed — review the mise config above, then: wt-rm xr1" "XR1 the step-1 line follows"
 r1="$(oline "mise.local.toml is not trusted")"; r2="$(oline "nothing was closed or removed")"
 [[ -n "$r1" && -n "$r2" ]] && (( r1 < r2 )) && _pass "XR1 the step-1 line comes after the report" || _fail "XR1 the step-1 line comes after the report ($r1, $r2)"
-eq "$(<$HLOG)" "" "XR1 Herdr is not called at all"
+eq "$(<$HLOG)" "" "XR1 no app space is checked or closed"
 teardown_not_ran "XR1 the teardown hook does not run"
 dir_there "$X" "XR1 the checkout still exists"
 mlog_no_line "trust $X/mise.local.toml" "XR1 nothing is trusted"
 
 # XR2: a config main vouches for is carried, then wt-rm goes through teardown and removal.
-xrfix xr2; xr_herdr
+xrfix xr2; xr_app
 mise_unseed "$X/mise.local.toml"
 run "$REPO" wt-rm xr2
 rc_is 0 "XR2 a config that main vouches for does not stop wt-rm"
 mlog_line "trust $X/mise.local.toml" "XR2 the config is trusted in the worktree"
 eq "$(mlog_count "trust $X/")" "1" "XR2 ... and only that one"
 has "wt: mise trust carried to ~/Code/Org/repo-xr2/mise.local.toml (trusted in ~/Code/Org/repo)" "XR2 the carried line names main"
-hlogged "workspace close" "XR2 the Herdr workspace is closed"
+hlogged "checkout-spaces close $X" "XR2 the app's spaces are closed"
 teardown_ran "XR2 the teardown hook runs"
 dir_gone "$X" "XR2 the checkout is removed (a Herdr-owned lock, double force)"
 
 # XR3: main's own read fails and a sibling vouches: the cannot-vouch line, then the carry.
-xrfix xr3; xr_herdr
+xrfix xr3; xr_app
 mise_unseed "$X/mise.local.toml"
 xsib -b s-xr3 "$HOME/Code/Org/sib-xr3"
 print -r -- 'b=1' > "$HOME/Code/Org/sib-xr3/mise.local.toml"; mise_seed "$HOME/Code/Org/sib-xr3/mise.local.toml"
@@ -4454,12 +4042,12 @@ teardown_ran "XR3 the teardown hook runs"
 dir_gone "$X" "XR3 the checkout is removed"
 
 # XR4: the destination's own read fails: nothing is trusted and nothing is closed.
-xrfix xr4; xr_herdr
+xrfix xr4; xr_app
 MOCK_MISE_SHOW_FAIL_DIR="$X" run "$REPO" wt-rm xr4
 rc_is 1 "XR4 an unreadable destination refuses wt-rm"
 has "wt: cannot read mise's trust status for ~/Code/Org/repo-xr4 — trusting nothing." "XR4 the carry's own line"
 has "wt-rm: nothing was closed or removed — review the mise config above, then: wt-rm xr4" "XR4 the step-1 line"
-eq "$(<$HLOG)" "" "XR4 Herdr is not called at all"
+eq "$(<$HLOG)" "" "XR4 no app space is checked or closed"
 teardown_not_ran "XR4 the teardown hook does not run"
 dir_there "$X" "XR4 the checkout still exists"
 
@@ -4486,13 +4074,13 @@ has "✓ removed Git's registration of $X" "XR5b the registration is removed"
 eq "$(<$MLOG)" "" "XR5b mise is never called"
 teardown_not_ran "XR5b the teardown hook does not run"
 
-# XR6: Herdr's close leaves a config untrusted: wt-rm stops at the hook, workspaces closed.
-xrfix xr6; xr_herdr
-MOCK_H_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6
-rc_is 1 "XR6 a config that is untrusted once the workspaces are closed stops wt-rm"
-has "wt-rm: ~/Code/Org/repo-xr6 has untrusted mise config (mise.local.toml) — teardown not run, Herdr workspaces and app spaces closed." "XR6 the headline names the file"
+# XR6: the app's close leaves a config untrusted: wt-rm stops at the hook, app spaces closed.
+xrfix xr6; xr_app
+MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6
+rc_is 1 "XR6 a config that is untrusted once the app's spaces are closed stops wt-rm"
+has "wt-rm: ~/Code/Org/repo-xr6 has untrusted mise config (mise.local.toml) — teardown not run, app spaces closed." "XR6 the headline names the file"
 has "    Review the mise config, then retry: wt-rm xr6" "XR6 the retry line"
-hlogged "workspace close" "XR6 the workspace was closed"
+hlogged "checkout-spaces close $X" "XR6 the app's spaces were closed"
 teardown_not_ran "XR6 the teardown hook does not run"
 dir_there "$X" "XR6 the checkout still exists"
 hasnt "is not trusted" "XR6 the re-check only reads: it explains nothing"
@@ -4500,39 +4088,39 @@ grep -q '^trust ' "$MLOG" && _fail "XR6 the re-check trusts nothing" || _pass "X
 
 # XR6c: the re-check only reads. Main trusts an EMPTY copy, and the close leaves the worktree's
 # copy empty too, so a re-check that ran the carry would find a witness and trust it.
-xrfix xr6c; xr_herdr
+xrfix xr6c; xr_app
 : > "$REPO/mise.local.toml"; mise_seed "$REPO/mise.local.toml"
-MOCK_H_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6c
+MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6c
 rc_is 1 "XR6c a config untrusted after the close stops wt-rm even though main trusts identical bytes"
-has "has untrusted mise config (mise.local.toml) — teardown not run, Herdr workspaces and app spaces closed." "XR6c the headline names the file"
+has "has untrusted mise config (mise.local.toml) — teardown not run, app spaces closed." "XR6c the headline names the file"
 mlog_no_line "trust $X/mise.local.toml" "XR6c the re-check issues no trust"
 grep -q '^trust ' "$MLOG" && _fail "XR6c no trust call at all in this run" || _pass "XR6c no trust call at all in this run"
 teardown_not_ran "XR6c the teardown hook does not run"
 
 # XR6b: every untrusted file is named, in mise's order. A hard link lets one truncation
 # untrust two names.
-xrfix xr6b; xr_herdr
+xrfix xr6b; xr_app
 print -r -- '.mise.toml' >> "$REPO/.git/info/exclude"
 ln "$X/mise.local.toml" "$X/.mise.toml"
 mise_seed "$X/.mise.toml"; cat "$MLOG" >> "$XALL"; : > "$MLOG"
-MOCK_H_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6b
+MOCK_APP_CLOSE_TOUCH="$X/mise.local.toml" run "$REPO" wt-rm xr6b
 rc_is 1 "XR6b two untrusted files stop wt-rm"
-has "has untrusted mise config (mise.local.toml, .mise.toml) — teardown not run, Herdr workspaces and app spaces closed." "XR6b both are named, comma separated"
+has "has untrusted mise config (mise.local.toml, .mise.toml) — teardown not run, app spaces closed." "XR6b both are named, comma separated"
 teardown_not_ran "XR6b the teardown hook does not run"
 
 # XR7: the read right before teardown fails.
-xrfix xr7; xr_herdr
-MOCK_H_CLOSE_TOUCH="$ROOTTMP/closed" MOCK_MISE_SHOW_FAIL_WHEN="$ROOTTMP/closed" run "$REPO" wt-rm xr7
+xrfix xr7; xr_app
+MOCK_APP_CLOSE_TOUCH="$ROOTTMP/closed" MOCK_MISE_SHOW_FAIL_WHEN="$ROOTTMP/closed" run "$REPO" wt-rm xr7
 rc_is 1 "XR7 an unreadable trust status before teardown stops wt-rm"
-has "wt-rm: cannot read mise's trust status for ~/Code/Org/repo-xr7 — teardown not run, Herdr workspaces and app spaces closed." "XR7 the headline"
+has "wt-rm: cannot read mise's trust status for ~/Code/Org/repo-xr7 — teardown not run, app spaces closed." "XR7 the headline"
 has "    Review the mise config, then retry: wt-rm xr7" "XR7 the retry line"
-hlogged "workspace close" "XR7 the workspace was closed"
+hlogged "checkout-spaces close $X" "XR7 the app's spaces were closed"
 teardown_not_ran "XR7 the teardown hook does not run"
 dir_there "$X" "XR7 the checkout still exists"
 hasnt "has untrusted mise config" "XR7 a failed read is not reported as untrusted config"
 
 # XR8: another owner's lock is classified before the carry, so a refused removal makes no mise call.
-xrfix xr8; xr_herdr
+xrfix xr8; xr_app
 mise_unseed "$X/mise.local.toml"
 git -C "$REPO" worktree unlock "$X" 2>/dev/null
 git -C "$REPO" worktree lock --reason "user maintenance" "$X"
@@ -4540,20 +4128,20 @@ run "$REPO" wt-rm xr8
 rc_is 1 "XR8 a worktree locked by another owner is refused"
 has "is locked for another reason: user maintenance" "XR8 the lock is the reason"
 eq "$(<$MLOG)" "" "XR8 mise is not called before the lock is classified"
-eq "$(<$HLOG)" "" "XR8 Herdr is not called"
+eq "$(<$HLOG)" "" "XR8 no app space is checked or closed"
 
 # XR9: the uncommitted-changes check comes first as well.
-xrfix xr9; xr_herdr
+xrfix xr9; xr_app
 mise_unseed "$X/mise.local.toml"
 print -r -- 'wip' > "$X/dirty.txt"
 run "$REPO" wt-rm xr9
 rc_is 1 "XR9 a dirty worktree is refused"
 has "has uncommitted changes" "XR9 the dirty tree is the reason"
 eq "$(<$MLOG)" "" "XR9 mise is not called before check 1"
-eq "$(<$HLOG)" "" "XR9 Herdr is not called"
+eq "$(<$HLOG)" "" "XR9 no app space is checked or closed"
 
 # XR10: a valid hook and no mise installed: wt-rm goes through and mise is never called.
-xrfix xr10; xr_herdr
+xrfix xr10; xr_app
 PATH="$(nomise_path)" run "$REPO" wt-rm xr10
 rc_is 0 "XR10 wt-rm succeeds where mise is not installed"
 teardown_ran "XR10 the teardown hook runs"
@@ -4561,13 +4149,13 @@ dir_gone "$X" "XR10 the checkout is removed"
 eq "$(<$MLOG)" "" "XR10 mise is never called"
 
 # XR11: an invalid hook is refused before any mise call.
-xrfix xr11; xr_herdr
+xrfix xr11; xr_app
 git -C "$REPO" update-index --chmod=-x .worktreehook
 run "$REPO" wt-rm xr11
 rc_is 1 "XR11 an invalid hook refuses wt-rm"
 has "wt: .worktreehook is indexed as 100644, not 100755." "XR11 the hook is the reason"
 eq "$(<$MLOG)" "" "XR11 mise is never called"
-eq "$(<$HLOG)" "" "XR11 Herdr is not called"
+eq "$(<$HLOG)" "" "XR11 no app space is checked or closed"
 teardown_not_ran "XR11 the teardown hook does not run"
 dir_there "$X" "XR11 the checkout still exists"
 
@@ -4951,12 +4539,11 @@ exit "${MOCK_APP_RC:-0}"
 STUB
   chmod +x "$HOME/.local/bin/hc" "$HOME/.local/bin/herdr-app"
 }
-aa_remote() {   # the second home: its own Code/Org/repo, the functions, wt-app and open-space
+aa_remote() {   # the second home: its own Code/Org/repo, the functions and open-space
   local rh="$MOCK_REMOTE_HOME"
   mkdir -p "$rh/Code/Org" "$rh/.config/zsh" "$rh/.config/herdr-app/bin" "$rh/.config/code"
   git init -q -b main "$rh/Code/Org/repo" && git -C "$rh/Code/Org/repo" commit -q --allow-empty -m init
   ln -sf "$FUNCS" "$rh/.config/zsh/functions"
-  ln -sf "${FUNCS:h:h:h}/dot_config/herdr-app/bin/executable_wt-app" "$rh/.config/herdr-app/bin/wt-app"
   ln -sf "$STUBS/open-space" "$rh/.config/herdr-app/bin/open-space"
   print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$rh/.config/code/config.json"
 }
@@ -4992,6 +4579,9 @@ alog_n() { grep -cx "$1" "$ALOG" | tr -d ' ' }   # how many herdr-app calls were
 alog_hasnt() { [[ "$(<$ALOG)" == *"$1"* ]] && { OUT="$(<$ALOG)"; _fail "$2" } || _pass "$2" }
 
 [[ -n "$AAWT" ]] && _pass "AA0 the wt remote script exists" || _fail "AA0 the wt remote script exists"
+[[ "$AAWT" == *'; wt --no-focus "$@"' && "$AAWT" != *wt-app* ]] \
+  && _pass "AA0 the wt remote script ends in wt --no-focus, never wt-app" \
+  || _fail "AA0 the wt remote script ends in wt --no-focus, never wt-app"
 
 # AA1 no file: wt is today's local wt
 aa_setup
