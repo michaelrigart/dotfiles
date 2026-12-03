@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for dot_config/herdr-app/executable_usage.sh: the usage segments the Herdr app's usage mod asks for, one a call.
+# Tests for dot_config/herdr-app/executable_usage.sh: the usage segments the Herdr app's usage
+# mod asks for, one a call.
 #
 # Claude's figure comes from `tagteam status --json` (a stub on PINNED_PATH that prints a fixture,
 # fails or hangs); Codex's from rollout files under a temp CODEX_HOME. HERDR_USAGE_NOW fixes the

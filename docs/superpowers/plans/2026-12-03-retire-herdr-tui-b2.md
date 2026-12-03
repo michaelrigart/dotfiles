@@ -50,8 +50,9 @@ Increments, decision 7, the `usage.sh`, `session-running` and `statusline.sh` bu
 
 ## Review focus
 
-1. `usage.sh` with no argument or an unknown one, as a TUI still installed on a machine calls it
-   until Michael's cleanup: an empty line and exit 0, never a traceback
+1. `usage.sh` with no argument or an unknown one: an empty line and exit 0, never a traceback.
+   Nothing calls it that way any more (the TUI's tab bar ran `~/.config/herdr/usage.sh`, which
+   increment a removes); the usage mod always names a segment
    (`tests/herdr-usage.test.sh`, "no argument prints an empty line, exit 0").
 2. `usage.sh` asked for one segment never fails because the other one does: a hung or failing
    tagteam leaves `codex` untouched, and the reverse.
@@ -87,7 +88,7 @@ Increments, decision 7, the `usage.sh`, `session-running` and `statusline.sh` bu
   | `statusline.sh` (old code, new suite) | `statusline` | 82/82: the removed branches need `HERDR_PANE_ID`, which no test may name |
   | `statusline.test.sh` (new code, old suite) | `statusline` | fails, the two "inside a Herdr pane" cases |
 
-### Task 2: pin that `session-running` ignores a leftover TUI session file
+### Task 2: pin that `session-running` ignores a leftover TUI session file (done)
 
 **Depends on:** 1
 
@@ -97,16 +98,17 @@ Between Michael's apply and his `rm -r ~/.config/herdr`, the TUI's `session.json
 the machine. Before this increment an id it named counted as running, so the app's auto-resume
 skipped that session. The removal has no pin (task 1's table).
 
-- [ ] Extend the existing close case, no new case and no new id: in the `session-running`
+- [x] Extend the existing close case, no new case and no new id: in the `session-running`
   section, after the rollout is closed (`exec 3<&-`) and before "...and is not once it is
   closed", write a `$HOME/.config/herdr/session.json` that names the Codex id `$x` (the fixture
   line the recovery removed, with its `mkdir -p`, `$x` in place of `$u`). The case's label says
   it: "...and is not once it is closed, whatever a leftover TUI session file says". The
   exit-0 case before it still shows that the open rollout is detected.
-- [ ] Check: `./tests/herdr-app-resume.test.sh` passes 14/14. Revert check: with
+- [x] Check: `./tests/herdr-app-resume.test.sh` passes 14/14. Revert check: with
   `dot_config/herdr-app/bin/executable_session-running` put back to `7a809c7` that case
   fails; restore the file with `git checkout HEAD --` and the suite passes again. Report both
-  runs.
+  runs. Measured: 14/14 with the edit; 13/14 with the old `session-running`, that case failing;
+  14/14 after the restore.
 
 Controller check, no reviewer (no safety boundary, nothing depends on it): the suite's result,
 the commit's one file, and that the only test line the commit changes is that case's label.
@@ -162,8 +164,9 @@ the commit's one file, and that the only test line the commit changes is that ca
 - The PR says, under After merge: review focus 5's blank cell between the two machines'
   applies; and that the statusline of every running Claude Code session changes at the apply
   (a TUI pane left open then shows the folder, branch and tagteam segments it hid).
-- The PR says for increment c: `tests/AGENTS.md`, `AGENTS.md` and `README.md` are untouched and
-  may still describe `usage.sh` as the tab bar's command or the statusline's pane exception;
+- The PR says for increment c: `tests/AGENTS.md`, `AGENTS.md` and `README.md` are untouched, and
+  none of them, nor `dot_config/herdr-app/AGENTS.local.md`, describes `usage.sh`, the tab bar,
+  `session-running` or the statusline's pane exception (searched at the head);
   `pinned-rules.tsv` row `p271` and the stale `targeted.jsonl` rows named under Global
   constraints are as increment a left them; `herdr-usage` keeps its name; and the files that still name
   `HERDR_PANE_ID` or `HERDR_ENV` at the head, which the controller lists from a search over the
