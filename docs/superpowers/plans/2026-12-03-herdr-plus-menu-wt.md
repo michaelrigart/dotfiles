@@ -178,6 +178,8 @@ Read its Design, Failure and fallback, and Tests sections before a task.
 - Modify: `.scripts/machine-checklist.tsv` (row `herdr-app`: text and verify)
 - Modify: `.chezmoiignore` only if a comment there names the clones
 - Modify: `tests/herdr-app.test.sh`; any suite that pins the changed words or row
+- Modify: `tests/subjects/herdr-app.tsv` (a row for `.scripts/machine-checklist.tsv`, which the
+  suite reads from this task on, in the same commit)
 
 - [ ] **Step 1: failing tests** in `tests/herdr-app.test.sh`:
   - `jq -e '[.. | objects | select(.id? == "tabs")][0].content.mod == "michael-tabs"'` on the
