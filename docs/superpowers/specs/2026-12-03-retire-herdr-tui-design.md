@@ -2,7 +2,7 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-03: "sign-off" (after Codex spec review xr-1796310816-6db3210a approved)
 
 **Size:** about 3,400 lines of non-test code, nearly all deleted: increment a about 3,170 (2,780 of
 them twelve whole files, 220 five whole functions), b about 180, c about 60. It rests on `wc -l` of the files named below and
