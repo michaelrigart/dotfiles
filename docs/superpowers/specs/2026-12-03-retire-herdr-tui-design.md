@@ -341,7 +341,10 @@ moved to a kept suite.
    `~/.config/herdr/session.json` is not listed) and prints nothing against an empty one, both
    exit 0. Outstanding: the two runs without that flag, against the seeded and the empty scratch
    destination. They are parked for Michael, with their commands, in PR #74 under Check by hand,
-   and done-when 8 is not met for a until he has run them. Reverse: none needed.
+   and done-when 8 is not met for a until he has run them. Without the flag the verbose diff
+   holds every rendered template, the private keys and forge tokens among them, so the parked
+   commands never show it: each pipes the dry run through a filter that keeps only the removal
+   lines and counts them, and prints chezmoi's own exit status after it. Reverse: none needed.
 4. **A retired checklist id stays valid for the spec that named it.** `tests/provisioning.test.sh`
    requires every id a spec's `**Provisioning:**` line names to be a checklist row, and the
    2026-11-22 complete-provisioning spec names `herdr-plugins`, which a removes. Options: edit

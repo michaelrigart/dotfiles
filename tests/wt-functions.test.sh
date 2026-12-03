@@ -2317,7 +2317,7 @@ run "$REPO" wt app-ok
 HAPPOK="$HOME/Code/Org/repo-app-ok"
 app_spaces_stub 0 0
 : > "$HLOG"
-run "$REPO" wt-rm app-ok
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-rm app-ok
 rc_is 0 "U4b wt-rm with the app's spaces closable removes the checkout"
 U_CHECK="$(grep -n "checkout-spaces check $HAPPOK" "$HLOG" | head -1 | cut -d: -f1)"
 U_CLOSE="$(grep -n "checkout-spaces close $HAPPOK" "$HLOG" | head -1 | cut -d: -f1)"
@@ -2336,7 +2336,7 @@ run "$REPO" wt app-refuse
 HAPPREF="$HOME/Code/Org/repo-app-refuse"
 app_spaces_stub 1 0
 : > "$HLOG"
-run "$REPO" wt-rm app-refuse
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-rm app-refuse
 rc_is 1 "U4c an app check that refuses fails wt-rm"
 has "nothing was closed or removed" "U4c it says nothing was closed or removed"
 hunlogged "checkout-spaces close" "U4c the app's spaces are not closed"
@@ -2353,7 +2353,7 @@ run "$REPO" wt app-fail
 HAPPFAIL="$HOME/Code/Org/repo-app-fail"
 app_spaces_stub 0 1
 : > "$HLOG"
-run "$REPO" wt-rm app-fail
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-rm app-fail
 rc_is 1 "U4d an app close that fails fails wt-rm"
 has "are not all closed" "U4d it says the app's spaces are not all closed"
 has "nothing was removed" "U4d it says nothing was removed"
@@ -2370,7 +2370,7 @@ run "$REPO" wt app-flush
 HFLUSH="$HOME/Code/Org/repo-app-flush"
 app_spaces_stub 0 0
 export MOCK_APP_CLOSE_TOUCH="$HFLUSH/flushed-by-app.txt"
-run "$REPO" wt-rm app-flush
+HERDR_PANE_ID= HC_TERMINAL_ID=t9 run "$REPO" wt-rm app-flush
 rc_is 1 "U14 dirt flushed by an app space's shutdown is caught"
 has "closing app spaces left changes" "U14 check 2 reports the flush"
 [[ -f "$REPO/app-flush-teardown-ran" ]] && _fail "U14 teardown does not run" || _pass "U14 teardown does not run"
