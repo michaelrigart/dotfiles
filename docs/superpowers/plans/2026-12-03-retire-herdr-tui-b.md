@@ -92,7 +92,8 @@ items 2, 3, 6 and 8 as tagged `(b)`). Stacked on increment a (`chore/retire-herd
   K7, L2, L8 and their like). Where it was the case's only proof that nothing is opened (a
   refusal or a cancelled pick: A3, B6 and any other, in both suites) it becomes "open-space is
   never invoked", read from a call log the helper empties before each run (`run_dev`,
-  `run_dev_snap`, `run_l`, and `wt-functions`' control after a usage error and Z4). Delete and the K3 cases (the variable wins); K4 becomes one case that `dev` with
+  `run_dev_snap`, `run_l`, and `wt-functions`' control after a usage error and Z4).
+  Delete the K3 cases (the variable wins); K4 becomes one case that `dev` with
   `HERDR_ENV=1 HERDR_PANE_ID=w1:p2` set still reaches `open-space`. Keep K1, K2, K5 to K7 and
   section L. K2 must see the order, not only the end state: the `open-space` stub writes
   `git -C <its last argument> worktree list --porcelain` to a file when it is entered, and K2
