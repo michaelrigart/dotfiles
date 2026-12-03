@@ -27,8 +27,9 @@ design choice.
   2. `respaces` builds `michael-new-menu` and then `michael-tabs`, after the two existing clones.
      After a run in which any edit fails, the first run on a machine that has only the two old
      clones included, `mods/michael-tabs` exists and opens a menu mod that exists, so the tab
-     bar and the "+" menu fall back to Herdr's behaviour and never disappear (same suite: the
-     stub makes the clones, an edit is made to fail, the resulting files are read).
+     bar and the "+" menu keep working: with the `wt` rows where the "+" clones were not
+     reached, with Herdr's own where the table under "Failure and fallback" says so (same
+     suite: the stub makes the clones, an edit is made to fail, the resulting files are read).
   3. The patched menu's two rows call the `wt` actions, and both are greyed out in a space on
      another machine (same suite: the patched menu's `render` run headless with `row` recorded,
      reading each row's fourth and sixth argument).
@@ -199,11 +200,14 @@ In `tests/herdr-app.test.sh`, test first:
 - `respaces` against the stub, which now makes a clone's folder from the shipped mod: four
   patched clones in the order above after a clean run, and no clone when the app is not
   reachable (the existing cases, extended).
-- A failed rebuild, with the stub's `new-menu` changed so an edit misses: `respaces` exits
-  non-zero, and afterwards `mods/michael-tabs/main.js` exists and the menu mod it opens exists.
-  Run twice: from only the two old clones (the seeded plain `michael-tabs` opens `new-menu`), and
-  with all four present from an earlier run (the earlier `michael-tabs` opens the now plain
-  `michael-new-menu`).
+- A failed rebuild, with one of the stub's shipped mods changed so an edit misses: `respaces`
+  exits non-zero, and afterwards `mods/michael-tabs/main.js` exists and the menu mod it opens exists.
+  Three cases. From only the two old clones, with the miss in `menu`, the first edit of the
+  run: the seeded plain `michael-tabs` exists and opens `new-menu`, which pins the seed before
+  every edit. From only the two old clones, with the miss in `new-menu`: the same result. With
+  all four present from an earlier run and the miss in `new-menu`: the earlier `michael-tabs`
+  opens the now plain `michael-new-menu`. A fourth, with all four present and the miss in
+  `spaces`: both "+" clones are untouched and still patched.
 - The deployed layout fixture names `michael-tabs`.
 
 The subject map `tests/subjects/herdr-app.tsv` needs no new row: no new file is loaded.
