@@ -1,0 +1,197 @@
+# The tab bar's "+" menu opens worktrees through `wt`
+
+**Status:** In progress
+
+**Sign-off:** pending
+
+**Size:** about 70 lines of non-test code: `bin/patch-mod` about 20 (two new edit lists, the
+usage line), `bin/respaces` about 12, `patches/worktree-actions.js` about 15,
+`mods/respaces-guard/main.js` about 6, `layouts/michael.json` 1, the checklist row 1, and the
+words in `AGENTS.md`, `AGENTS.local.md` and `README.md` about 12. It rests on those files as read
+at `bb41080` and on PR #72, which changed the same two scripts. One increment. By line count this
+is a small change; it has a spec because how the "+" button reaches a changed menu was an open
+design choice.
+
+**Provisioning:** `herdr-app`
+
+## Mandate
+
+- **Goal.** In the `michael` layout, the "+" menu's "New worktree…" and "Open worktree…" go
+  through `wt`, as the space menu's rows do: New opens the `wt` branch prompt in a popup, Open
+  runs `open-space --pick` in a tab. Herdr's own worktree dialog is no longer reachable from the
+  "+" menu.
+- **Done when.**
+  1. `patch-mod` applies its new edits to the installed Herdr 0.1.20 `tabs` and `new-menu` mods,
+     each edit matching exactly once, and stops with the usual message when one does not
+     (`tests/herdr-app.test.sh`).
+  2. `respaces` builds `michael-new-menu` and then `michael-tabs`, after the two existing clones;
+     a failed edit leaves a plain clone, so the "+" menu falls back to Herdr's behaviour and
+     never disappears (same suite, against the `herdr-app` stub's log).
+  3. The patched menu's two rows call the `wt` actions, and both are greyed out in a space on
+     another machine (same suite: the patched text, and the row helper run headless).
+  4. `michael.json` shows `michael-tabs`; the respaces guard's notices, `AGENTS.md`,
+     `AGENTS.local.md`, the README's provisioning step and the `herdr-app` checklist row name the
+     new clones.
+  5. `./tests/run.sh --changed` passes.
+  6. One look, by Michael after the merge, `chezmoi apply` and `respaces`: "+" then "New
+     worktree…" shows the `wt` prompt; "+" then "Open worktree…" opens the picker tab.
+- **May touch.** This repository: `dot_config/herdr-app/` (not `bin/executable_open-space` or
+  `bin/executable_wt-app`, which `chore/retire-herdr-tui` changes), `tests/`, `AGENTS.md`,
+  `README.md`, `.chezmoiignore`, `.scripts/machine-checklist.tsv` (the `herdr-app` row only) and
+  `docs/superpowers/`; and the queue folder in the vault. Nothing in `~/.config/herdr-app`, which
+  is read only: deployed files change at Michael's apply, and running `respaces` for real is his.
+- **Increments.** one
+- **Dependencies.** none
+- **Pre-authorised actions.** none
+- **Decisions I expect to make without you.**
+  1. `feat/herdr-sheet-pane-agents` merges first (it is ahead): I rebase onto main, resolve
+     `michael.json` keeping both changes, and run a fresh pre-merge round if one had run.
+  2. `chore/retire-herdr-tui` increment a merges first: I rebase; nothing here calls what it
+     removes. If its tests moved the lines mine touch in `herdr-app.test.sh`, mine follow.
+  3. Herdr updates during the run and moves a line an edit matches: the edit is brought up to
+     date on this branch, anchored as narrowly as PR #72 did.
+  4. A review asks for the guard to run `respaces` when a clone is missing, or for `respaces` to
+     go on after a failed edit: declined, you chose against the first and the second is outside
+     the goal; recorded as a possible follow-up.
+  5. A review prefers replacing each row's whole line over the narrow edit below: declined, a
+     whole-line anchor breaks on any change Herdr makes to that line.
+  6. The suite cannot run the row helper headless with the stubs it has: the stub file gains the
+     missing names; no new test runner.
+
+## Why
+
+Michael, 2026-12-03, on the improvements proposed after Herdr 0.1.20: "I sometimes use the "+"
+tab menu so do that as well." The space menu's worktree rows already go through `wt`
+(`michael-menu`); the "+" menu's still open Herdr's own dialog, which makes a checkout under
+`~/.herdr/worktrees` with none of what `wt` sets up.
+
+## What recon settled
+
+- The "+" button is in Herdr's `tabs` mod (`main.js` line 150), which opens the mod `new-menu` by
+  name. `new-menu`'s last two rows open the `worktree` mod as a dialog.
+- Nothing reroutes that button without a clone: the layout root has `terminal_menu` and `toast`
+  and no field for this menu, `keys.json` binds keys only, and a shipped mod that is edited is
+  restored at the next start (Herdr's `AGENTS.md`, "Herdr's own layouts and mods are read-only").
+  So `tabs` is cloned with one edit, and `michael.json` shows the clone.
+- The `tabs` file has not changed since 2026-11-15; `new-menu` changed in 0.1.20.
+- In the "+" menu the space is always the active one. So the rows need no git lookup before they
+  run, unlike the space menu, which can act on a space that is not shown: the folder is the
+  space's own, as it is for `popup.wt` (Cmd-Shift-G).
+- `mod.clone` rewrites a mod's own asset paths, so the clone of `tabs` keeps its window-button
+  icons.
+- The `herdr-app` checklist row verifies that the two existing clones exist.
+
+## Design
+
+### Two more clones
+
+`bin/respaces` builds four clones, in this order: `michael-menu`, `michael-spaces`,
+`michael-new-menu` (of `new-menu`), `michael-tabs` (of `tabs`). The new ones come last, so a "+"
+menu edit that no longer matches never keeps the sidebar's clones from being rebuilt, and the
+menu comes before the tab bar that opens it. `respaces` still stops at the first failure. Each
+new clone gets the same steps as the old ones: clone, copy what it imports, `patch-mod`,
+`herdr-app check`. `michael-new-menu` gets a copy of `patches/worktree-actions.js`, as
+`michael-menu` does.
+
+The clones are generated, never added to chezmoi, and already covered by the ignore rule for
+`mods/`; only the comment in `.chezmoiignore` that lists them changes, if it names them.
+
+### The edits (`bin/patch-mod`)
+
+`patch-mod` takes `new-menu` and `tabs` as well as `menu` and `spaces`. Each edit must match
+exactly once, as now.
+
+`tabs`, one edit:
+
+| Match | Becomes |
+|---|---|
+| `openOverlay({ mod: "new-menu", kind: "popup"` | `openOverlay({ mod: "michael-new-menu", kind: "popup"` |
+
+`new-menu`, three edits:
+
+| Match | Becomes |
+|---|---|
+| `} from "herdr";\n` | the same, then `import { plusRow } from "./worktree-actions.js";\n` |
+| `"New worktree…", () => openOverlay(` | `"New worktree…", ...plusRow("new", space), () => openOverlay(` |
+| `"Open worktree…", () => openOverlay(` (the escape as Herdr writes it) | `"Open worktree…", ...plusRow("open", space), () => openOverlay(` |
+
+The menu's `row(id, icon, name, action, hint, enabled)` reads six arguments. `plusRow` returns
+the last three, so Herdr's own action, hint and enabled flag follow as a seventh to ninth
+argument that `row` never reads. This keeps each match to the row's label and the call it
+opens: a change to the dialog's size or props, as 0.1.20 made elsewhere, does not break it. The
+edit's comment in `patch-mod` says so.
+
+### The row helper (`patches/worktree-actions.js`)
+
+```js
+// A "+" menu row: [action, hint, enabled] for row(). The space is the active one, so its own
+// folder is the checkout and nothing is looked up. Off on another machine: the scripts are not there.
+export function plusRow(action, space) {
+  const here = Boolean(space && !space.machine && space.folder);
+  return [() => worktree({ space: space.id, action }, { top: space.folder }), "", here];
+}
+```
+
+It reuses `worktree()`, so New and Open do exactly what the space menu's rows do: New opens the
+invisible `popup` copy with `props.wt` (which runs `wt-app --prompt` in a dialog), Open runs
+`bin/open-space --pick` in a tab named "open worktree". Nothing waits: the menu closes itself
+before the action runs, and an overlay's unfinished tasks end with it. In a folder that is not a
+repository the rows stay enabled and `wt` or `open-space` says so, as their keys do today. The
+file's header comment names both clones.
+
+### The layout, the guard, the words
+
+- `layouts/michael.json`: the `tabs` block's `"mod": "tabs"` becomes `"mod": "michael-tabs"`.
+- `mods/respaces-guard/main.js`: the success notice and the plain-version sentence name the "+"
+  menu and tab bar with the sidebar and space menu; the header comment names four clones.
+- `AGENTS.md`, `dot_config/herdr-app/AGENTS.local.md`, `README.md` step 10 and the comments at the
+  top of `respaces` and `patch-mod` name the four clones.
+- `.scripts/machine-checklist.tsv`, row `herdr-app`: the verify also requires
+  `mods/michael-new-menu` and `mods/michael-tabs`.
+
+### Failure and fallback
+
+| What fails | What the person sees |
+|---|---|
+| A `new-menu` edit no longer matches | The guard's notice; `michael-new-menu` is a plain clone, so the "+" menu shows Herdr's rows and dialog. `michael-tabs` is not rebuilt and the earlier one stays. |
+| The `tabs` edit no longer matches | The guard's notice; `michael-tabs` is a plain clone and opens Herdr's `new-menu`. |
+| `chezmoi apply` ran and `respaces` has not | The layout names `michael-tabs`, which does not exist yet: the tab bar is empty until `respaces` runs. Accepted by Michael (2026-12-03); the PR gives the two commands together. |
+
+### Other lines
+
+- `chore/retire-herdr-tui` (spec `docs/superpowers/specs/2026-12-03-retire-herdr-tui-design.md`
+  on its branch): it moves `codex-pane-command` under `herdr-app/`, changes `bin/open-space` and
+  reduces `bin/wt-app` to `--prompt`. This change calls `open-space --pick` and, through
+  `mods/popup`, `wt-app --prompt`, both of which that spec keeps; it edits neither script.
+- `feat/herdr-sheet-pane-agents` changes the pane header and agents blocks of `michael.json`;
+  this change edits one line in the `tabs` block. Whichever merges second rebases; the driver
+  expects it to be this line.
+
+## Tests
+
+In `tests/herdr-app.test.sh`, test first:
+
+- The loop that applies `patch-mod` to the shipped mods also covers `new-menu` and `tabs`, and
+  the skip count for a machine without the app follows.
+- The patched `tabs` names `michael-new-menu` and no longer opens `new-menu`; the patched
+  `new-menu` holds both `plusRow` calls and the import.
+- A `new-menu` copy with a row's label changed stops `patch-mod`, unpatched, with `matches 0
+  times`.
+- `plusRow`, run headless as `rows.js` is: enabled for a local space with a folder, off for a
+  space on another machine and for none; the action reaches the popup overlay for `new` and
+  `tab.new` with `open-space --pick` for `open`.
+- `respaces` against the stub: four `mod.clone` calls in the order above, and no clone when the
+  app is not reachable (the existing cases, extended).
+- The deployed layout fixture names `michael-tabs`.
+
+The subject map `tests/subjects/herdr-app.tsv` needs no new row: no new file is loaded.
+
+## After merge
+
+1. `chezmoi apply`
+2. `~/.config/herdr-app/bin/respaces` with the app's window open, straight after: the tab bar is
+   empty between the two.
+3. Done-when 6: one look at both rows.
+
+On another machine already set up, the same two commands. A new machine gets the clones from the
+README's step 10.
