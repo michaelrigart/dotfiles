@@ -99,20 +99,20 @@ got=$(probe '/usr/bin/printenv OP_BIOMETRIC_UNLOCK_ENABLED')
 [ "$got" = true ] && _pass "child processes get OP_BIOMETRIC_UNLOCK_ENABLED=true" \
   || _fail "child processes get OP_BIOMETRIC_UNLOCK_ENABLED=true" "${got:-unset}"
 
-# Regression: git's SSH commit signing failed with "No private key found" after a herdr
-# restart. herdr points every pane's SSH_AUTH_SOCK at a proxy that holds no keys until a
-# client registers its agent, so a local shell must use the 1Password agent directly; an SSH
-# login keeps its forwarded agent, and a machine without 1Password keeps its own.
-HERDR_SOCK="$FAKE/.config/herdr/herdr.sock.agent"
+# Regression: git's SSH commit signing failed with "No private key found" when a preset
+# SSH_AUTH_SOCK pointed at a proxy that holds no keys, so a local shell must use the 1Password
+# agent directly; an SSH login keeps its forwarded agent, and a machine without 1Password
+# keeps its own.
+PRESET_SOCK="$FAKE/.config/proxy/agent.sock"
 OP_DIR="$FAKE/Library/Group Containers/2BUA8C4S2C.com.1password/t"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK")
-[ "$got" = "$HERDR_SOCK" ] && _pass "without a 1Password socket, a preset SSH_AUTH_SOCK is kept" \
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK")
+[ "$got" = "$PRESET_SOCK" ] && _pass "without a 1Password socket, a preset SSH_AUTH_SOCK is kept" \
   || _fail "without a 1Password socket, a preset SSH_AUTH_SOCK is kept" "${got:-unset}"
 
 mkdir -p "$OP_DIR"
 : > "$OP_DIR/agent.sock"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK")
-[ "$got" = "$HERDR_SOCK" ] && _pass "a non-socket file at the 1Password path is ignored" \
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK")
+[ "$got" = "$PRESET_SOCK" ] && _pass "a non-socket file at the 1Password path is ignored" \
   || _fail "a non-socket file at the 1Password path is ignored" "${got:-unset}"
 
 # The sandbox forbids bind() on unix sockets, so the fake agent is a symlink to a system
@@ -122,26 +122,26 @@ ln -s "$target" "$OP_DIR/agent.sock"
 got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK')
 [ "$got" = "$OP_DIR/agent.sock" ] && _pass "SSH_AUTH_SOCK is exported to child processes when none was set" \
   || _fail "SSH_AUTH_SOCK is exported to child processes when none was set" "${got:-unset}"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK")
-[ "$got" = "$OP_DIR/agent.sock" ] && _pass "a local shell replaces a herdr SSH_AUTH_SOCK with the 1Password agent" \
-  || _fail "a local shell replaces a herdr SSH_AUTH_SOCK with the 1Password agent" "${got:-unset}"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK" SSH_CONNECTION="10.0.0.1 50000 10.0.0.2 22")
-[ "$got" = "$HERDR_SOCK" ] && _pass "an SSH login keeps its forwarded SSH_AUTH_SOCK" \
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK")
+[ "$got" = "$OP_DIR/agent.sock" ] && _pass "a local shell replaces a preset SSH_AUTH_SOCK with the 1Password agent" \
+  || _fail "a local shell replaces a preset SSH_AUTH_SOCK with the 1Password agent" "${got:-unset}"
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK" SSH_CONNECTION="10.0.0.1 50000 10.0.0.2 22")
+[ "$got" = "$PRESET_SOCK" ] && _pass "an SSH login keeps its forwarded SSH_AUTH_SOCK" \
   || _fail "an SSH login keeps its forwarded SSH_AUTH_SOCK" "${got:-unset}"
 
 # The native agent (ssh-agent-run) outranks 1Password in every shell, an SSH login included.
 NATIVE="$FAKE/.local/state/ssh-agent/agent.sock"
 mkdir -p "${NATIVE%/*}"
 : > "$NATIVE"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK")
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK")
 [ "$got" = "$OP_DIR/agent.sock" ] && _pass "a non-socket native path is ignored" \
   || _fail "a non-socket native path is ignored" "${got:-unset}"
 rm "$NATIVE"
 ln -s "$target" "$NATIVE"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK")
-[ "$got" = "$NATIVE" ] && _pass "the native agent wins over the 1Password agent and a herdr socket" \
-  || _fail "the native agent wins over the 1Password agent and a herdr socket" "${got:-unset}"
-got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$HERDR_SOCK" SSH_CONNECTION="10.0.0.1 50000 10.0.0.2 22")
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK")
+[ "$got" = "$NATIVE" ] && _pass "the native agent wins over the 1Password agent and a preset socket" \
+  || _fail "the native agent wins over the 1Password agent and a preset socket" "${got:-unset}"
+got=$(probe '/usr/bin/printenv SSH_AUTH_SOCK' SSH_AUTH_SOCK="$PRESET_SOCK" SSH_CONNECTION="10.0.0.1 50000 10.0.0.2 22")
 [ "$got" = "$NATIVE" ] && _pass "an SSH login uses the native agent" \
   || _fail "an SSH login uses the native agent" "${got:-unset}"
 rm "$OP_DIR/agent.sock"
