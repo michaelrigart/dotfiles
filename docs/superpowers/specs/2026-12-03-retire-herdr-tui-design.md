@@ -1,6 +1,6 @@
 # Retire the Herdr TUI
 
-**Status:** In progress
+**Status:** Implemented — PR #74 (a), PR #75 (b), PR #76 (b2) and increment c's PR from `chore/retire-herdr-tui-c`
 
 **Sign-off:** Michael, 2026-12-03: "sign-off" (after Codex spec review xr-1796310816-6db3210a approved)
 
