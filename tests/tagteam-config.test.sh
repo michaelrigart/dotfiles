@@ -53,21 +53,24 @@ if [ "$others" = '["autoswitch.ceiling","autoswitch.strategy","autoswitch.thresh
 else _fail "only the three autoswitch keys and keychain.file_fallback may be set" "$others stderr: $err"; fi
 
 # The table as the file holds it, at the path tagteam reads: each alias and its whole command.
-browsers=$(command chezmoi --source "$SRC" execute-template '{{ include "dot_config/private_tagteam/private_config.toml" | fromToml | toJson }}' 2>"$T/toml-err" | jq -cS '.provider["claude-code"].login.browsers')
+toml=$(command chezmoi --source "$SRC" execute-template '{{ include "dot_config/private_tagteam/private_config.toml" | fromToml | toJson }}' 2>"$T/toml-err")
+browsers=$(printf '%s' "$toml" | jq -cS '.provider["claude-code"].login.browsers')
 if [ "$browsers" = '{"nx":["/Applications/Zen.app/Contents/MacOS/zen"],"viu":["/Applications/Zen.app/Contents/MacOS/zen","--private-window"]}' ]; then
   _pass "nx logs in through a regular Zen window, viu through a private one, and no other account has a browser"
 else _fail "login browsers: nx a regular Zen window, viu a private one" "$browsers stderr: $(cat "$T/toml-err")"; fi
 
-# The same file with every program replaced, and an empty data directory. doctor reports a
-# login.browser check for each entry it cannot use: none when the program exists on any
-# machine, so every entry is a command; one per entry when it exists nowhere, so tagteam
-# reads the table.
+# The table as parsed, with the program of every entry replaced, and an empty data directory.
+# doctor reports a login.browser check for each entry it cannot use: none when the program
+# exists on any machine, so every entry is a command; one per entry when it exists nowhere,
+# so tagteam reads the table.
 _browser_checks() {  # <name> <program> -> the number of login.browser checks, or doctor's failure
   mkdir -p "$T/$1/tagteam" "$T/$1/data"
-  sed "s#\"/[^\"]*\"#\"$2\"#" "$CFG" > "$T/$1/tagteam/config.toml"
+  printf '%s' "$toml" | jq -r --arg program "$2" '"[provider.claude-code.login.browsers]",
+    (.provider["claude-code"].login.browsers | to_entries[] | "\(.key | tojson) = \([$program] + .value[1:] | tojson)")' \
+    > "$T/$1/tagteam/config.toml" 2>"$T/$1/err"
   chmod 700 "$T/$1/tagteam"
   chmod 600 "$T/$1/tagteam/config.toml"
-  XDG_CONFIG_HOME="$T/$1" XDG_DATA_HOME="$T/$1/data" tagteam doctor --json 2>"$T/$1/err" |
+  XDG_CONFIG_HOME="$T/$1" XDG_DATA_HOME="$T/$1/data" tagteam doctor --json 2>>"$T/$1/err" |
     jq -c '[.checks[] | select(.id == "login.browser")] | length' 2>>"$T/$1/err" || cat "$T/$1/err"
 }
 n=$(_browser_checks any /usr/bin/true)
