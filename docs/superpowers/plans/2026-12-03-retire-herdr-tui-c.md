@@ -19,9 +19,9 @@ canary, then the words", done-when 3, 6, 7 and 8, mandate decisions 5, 7 and 9).
 increment b2 (`chore/retire-herdr-tui-b2`, at `f1dfef1` when this line started).
 
 **Size:** the spec estimates 60 lines of non-test code, so the half-again limit is 90. Counted
-from the regions read for this plan: `codex-daemon` about 30 (added plus deleted), the `codex`
+from the regions read for this plan: `codex-daemon` about 20 (added plus deleted), the `codex`
 launcher 6, `xreview` 4, the daemon plist 14, the Codex config template 16, `provision.sh` 4,
-`machine-checklist.tsv` 2: about 76. `AGENTS.md`, `README.md` and the fragments are docs and
+`machine-checklist.tsv` 2: about 66. `AGENTS.md`, `README.md` and the fragments are docs and
 everything under `tests/` is test for `change-facts`. The controller measures again after the
 last task; over 90, c is split at a suite boundary (mandate decision 4).
 
@@ -54,15 +54,14 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
 
 1. `codex-daemon check` still refuses a daemon that does not answer, whose pid file names no
    pid, whose pid is gone, whose process cannot be read, or whose process is not a Codex
-   app-server (mandate decision 5). It no longer reads any environment: `ps` is asked for the
-   command alone, so a recycled pid whose environment happens to hold `codex … app-server`
-   cannot pass for the daemon.
+   app-server, by the same match as before (mandate decision 5: it loses only the scan).
 2. `xreview` still refuses to dispatch, and to start the next slice, when `codex-daemon check`
    fails, and still says an agent never runs `codex-daemon restart`.
 3. The `codex` launcher still refuses an interactive `--remote` with exit 2.
 4. The canary keeps every case it had (mandate decision 7): none is dropped for a capability
    `xreview-app-pane`, `hc` or `herdr-app` lacks. It closes its scratch tab and archives its
-   scratch threads on every exit, and gives focus back.
+   scratch threads on every exit, and gives focus back: the tab that was active in its space,
+   and the space that was active in the window.
 5. Instruction text: nothing but the TUI passages changes; `global.md` stays within 150 lines.
 
 ## Rulings (recorded for the PR)
@@ -78,6 +77,14 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   rule `ar-notify` went in increment a.
 - `codex-daemon.test.sh`'s two plist assertions that no `HERDR_` key is handed to the daemon
   pin a rule that ends with the TUI: deleted with the scan, not replaced.
+- `codex-daemon check` tells a Codex process by the match it has (`*codex*app-server*` on what
+  `ps eww` prints), unchanged. A stricter identity (the executable and the `app-server` argument
+  apart, without the environment) was raised in the plan review: not built here, because
+  mandate decision 5 takes only the scan out of the check, and a tighter match that misreads
+  the real daemon's command line would refuse every review. A possible follow-up.
+- Batches: task 1 alone; then tasks 3 and 4 together; then task 2. Their files are disjoint, but
+  suites of 3 and 4 load files task 1 edits, and a suite of 2 loads `tests/run.sh`, which 4
+  edits.
 
 ### Task 1: `codex-daemon check` without the scan, and the words around the daemon
 
@@ -94,18 +101,17 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   (about nine minutes) before any change.
 - [ ] Tests first, `tests/codex-daemon.test.sh`: the `ps` stub stops appending
   `HERDR_PANE_ID=…`; "a daemon process carrying HERDR_* fails" is deleted; the recycled-pid
-  case becomes "a daemon.pid that names a non-Codex process fails" and "a stale updater pid
-  changes nothing" (keep what the file already has of these, without `HERDR_`); add one case:
-  a non-Codex process whose environment, as `ps e` would print it, holds `codex app-server`
-  still fails (the stub answers the environment only when asked with `e`). The two plist
-  `HERDR_` assertions are deleted. The header comment loses the TUI sentence. Run it: the new
-  case fails.
-- [ ] `executable_codex-daemon`: `cmd_check` inspects the server pid only. It keeps, with the
-  same exit status: not answering; no pid in `daemon.pid`; the pid gone; the process unreadable;
-  not a Codex process. The updater's pid file is no longer read by `check` (it was read only to
-  scan its environment; `restart` still signals it). `inspect` asks `ps` for the command without
-  the environment (`ps ww -o command= -p`). The messages say "it cannot be verified", not "its
-  environment". The `dirty` loop and its message go. Header: launchd starts the daemon so that
+  case keeps its assertion (a recycled updater pid held by a non-Codex process does not fail)
+  with a label that no longer names `HERDR_`; every other `check` case stays as it is (not
+  answering, no pid, the pid gone, unreadable, the server's pid not a Codex process). The two
+  plist `HERDR_` assertions are deleted. The header comment loses the TUI sentence. Run it:
+  it still passes against the unchanged script, less the deleted cases.
+- [ ] `executable_codex-daemon`: in `cmd_check` only the scan goes: the `dirty` variable, the
+  `grep -q '^HERDR_'` line, and the closing `[ -z "$dirty" ]` with its message; the function
+  returns 0 after the loop. Every `die` before it stays, its words "its environment cannot be
+  verified" becoming "it cannot be verified"; `inspect` is unchanged but for its comment. Then
+  the revert check: put the `case` arm's `die` behind `false &&` by hand, see the suite's
+  "not a Codex process" case fail, restore it. Header: launchd starts the daemon so that
   it has one known environment and outlives any terminal, where one spawned by a Codex TUI
   keeps the environment of the terminal it happened to start in; `check` is "exit 0 only if it
   answers and its pid is a Codex app-server process"; `restart` is "restart it; disconnects
@@ -139,9 +145,8 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   clause); FE2 (the `HERDR_ENV=1 HERDR_PANE_ID=…` dispatch) is deleted; the `unset` at line 46
   drops the two names. The closing "no program called herdr ran" assertion stays.
 - [ ] `tests/provision.test.sh`: the caller's `HERDR_PANE_ID=pane-test
-  HERDR_SOCKET_PATH=…` becomes one neutral caller variable (`CALLER_ONLY=pane-test`), and the
-  `codex-env HERDR_` assertion reads that the pin's environment does not hold it, with the label
-  "and no variable of the caller's terminal".
+  HERDR_SOCKET_PATH=…` and the `codex-env HERDR_` assertion go; the `codex-env CALLS=`
+  assertion below it already pins that the pin gets nothing of the caller's environment.
 - [ ] Run the five suites; report each total against its total before, and every removed
   assertion.
 
@@ -149,27 +154,32 @@ Per-task review: yes (`codex-daemon check` guards which daemon reviews run again
 
 ### Task 2: the canary on an app terminal
 
-**Depends on:** none
+**Depends on:** 4 (its `test-audit` check loads `tests/run.sh`)
 
 **Files:** `tests/live-codex-daemon.test.sh`, `tests/subjects/live-codex-daemon.tsv`.
 
 - [ ] Header: "a scratch app terminal"; the pane-map hook leaves the list of facts;
   `# test-requires: unsandboxed, herdr-app, codex-daemon  # drives the real daemon and a
   scratch app tab`.
-- [ ] The pane driver is the source copy, as xreview's readers are: after the `$XREVIEW` guard,
-  `PANE="$SRC/dot_local/bin/executable_xreview-app-pane"` with the same missing-file exit 2,
-  and a function `xreview-app-pane() { "$PANE" "$@"; }` defined before the `eval`, so the
-  extracted `pane_proc` calls it too. `PANE_CLI=herdr` goes. The map gets the row
-  `dot_local/bin/executable_xreview-app-pane	zsh	-`.
+- [ ] The pane driver is the source copy, as xreview's readers are:
+  `PANE="$SRC/dot_local/bin/executable_xreview-app-pane"` joins the first `for f in` loop (the
+  missing-file exit 2, before anything live runs), and a function
+  `xreview-app-pane() { "$PANE" "$@"; }` is defined before the `eval`, so the extracted
+  `pane_proc` calls it too. `PANE_CLI=herdr` goes. The map gets the row
+  `dot_local/bin/executable_xreview-app-pane	zsh	guard`: `missing-subject` then hides the
+  driver and expects exit 2.
 - [ ] Preconditions: `herdr-app`, `hc` and `jq` on `PATH`, else `INCONCLUSIVE` and exit 2;
   `codex-daemon check` as now; the space is the one whose terminals hold `$HC_TERMINAL_ID` in
   `herdr-app ls` (`first(.spaces[] | select(.machine == null and any(.tabs[].terminals[];
   .terminal == $t)))`), else `INCONCLUSIVE: run from a terminal of the Herdr app` and exit 2.
-  Its active tab's id is noted.
+  Its active tab's id is noted, and the id of the window's active space
+  (`first(.spaces[] | select(.active) | .id)`), which may be another one.
 - [ ] The scratch tab: `herdr-app do tab.new` with `{name: "live-codex", space, folder: $SRC}`;
   `.tab` and `.terminal` of the answer, `pane="app:<terminal>"`; an answer without both is
-  `INCONCLUSIVE` with the answer on stderr. Then `herdr-app do tab.select` on the noted tab
-  (the TUI's `--no-focus`). `cleanup` sends the ctrl+c pair through `xreview-app-pane pane
+  `INCONCLUSIVE` with the answer on stderr. Then focus goes back (the TUI's `--no-focus`), in a function
+  `refocus` that `cleanup` also calls, so a failure after the tab exists gives it back too:
+  `herdr-app do tab.select` on the noted tab, then `herdr-app do space.select` on the noted
+  space, each best effort. `cleanup` sends the ctrl+c pair through `xreview-app-pane pane
   send-keys` and closes the tab with `herdr-app do tab.close '{"id": …, "confirmed": true}'`,
   before the thread archives it already does.
 - [ ] Every `herdr pane …` call becomes the `xreview-app-pane pane …` form its header lists:
@@ -187,13 +197,15 @@ Per-task review: yes (`codex-daemon check` guards which daemon reviews run again
   (report both).
 - [ ] Check without running it: `bash -n tests/live-codex-daemon.test.sh`; `rg -n 'herdr '
   tests/live-codex-daemon.test.sh` shows only `herdr-app` calls; `rg 'HERDR_'` on it prints
-  nothing; `./tests/missing-subject.test.sh` and `./tests/test-audit.test.sh` totals unchanged.
+  nothing; `./tests/missing-subject.test.sh` passes with one case more than before (the new
+  guard row; with the driver taken out of the `for f in` loop by hand it fails, then restore
+  it); `./tests/test-audit.test.sh` total unchanged.
 
 Per-task review: no (controller's check; the controller then runs the suite for real).
 
 ### Task 3: the suites that still name a TUI variable
 
-**Depends on:** none
+**Depends on:** 1 (`xreview-app-pane.test.sh` loads `executable_xreview`)
 
 **Files:** `tests/dev.test.sh`, `tests/wt-functions.test.sh`, `tests/xreview-app-pane.test.sh`,
 `tests/herdr-app.test.sh`, `tests/wt-message.test.sh`.
@@ -215,7 +227,7 @@ Per-task review: no (controller's check).
 
 ### Task 4: the words
 
-**Depends on:** none
+**Depends on:** 1 (`provisioning.test.sh` loads `provision.sh`)
 
 **Files:** `AGENTS.md`, `tests/AGENTS.md`, `README.md`, `.chezmoitemplates/agents/global.md`,
 `tests/fixtures/agent-instructions/rules.tsv`, `.scripts/machine-checklist.tsv`,
