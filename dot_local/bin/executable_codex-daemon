@@ -98,9 +98,9 @@ cmd_check() {
     case "$words" in
       *codex*app-server*) ;;
       # A pid file outlives its process; a recycled pid belongs to something else
-      # entirely, and that something else's environment says nothing about the
-      # daemon's. Gone for the supervisor, same as rc=2 above; a hard failure for the
-      # server, since then its own environment truly cannot be verified.
+      # entirely, and that something else says nothing about the daemon.
+      # Gone for the supervisor, same as rc=2 above; a hard failure for the
+      # server, since then what answers truly cannot be verified.
       *) [ "$pid" != "$server" ] \
            || die "the daemon answers but its pid $pid (from $f) is not a Codex process; it cannot be verified"
          continue ;;
