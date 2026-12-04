@@ -25,8 +25,8 @@ check() { # <description> <command...>: passes when the command succeeds
 rc() { "$H" "$@" >/dev/null 2>&1; echo $?; }
 
 # --- session-running ------------------------------------------------------------------------
-c=11111111-1111-4111-8111-111111111111 x=22222222-2222-4222-8222-222222222222 u=33333333-3333-4333-8333-333333333333
-mkdir -p "$HOME/.claude/sessions" "$HOME/.codex/sessions/2026/11/15" "$HOME/.config/herdr"
+c=11111111-1111-4111-8111-111111111111 x=22222222-2222-4222-8222-222222222222
+mkdir -p "$HOME/.claude/sessions" "$HOME/.codex/sessions/2026/11/15"
 printf '{"pid":1,' > "$HOME/.claude/sessions/1.json"
 sleep 60 & live=$!
 printf '{"pid":%d,"sessionId":"%s"}' "$live" "$c" > "$HOME/.claude/sessions/$live.json"
@@ -37,9 +37,9 @@ f="$HOME/.codex/sessions/2026/11/15/rollout-2026-11-15T00-00-00-$x.jsonl"; : > "
 exec 3<"$f"
 check "a Codex session whose rollout is held open is running" test "$(rc codex $x)" = 0
 exec 3<&-
-check "...and is not once it is closed" test "$(rc codex $x)" = 1
-printf '{"workspaces":[{"tabs":[{"panes":[{"agent_session":{"agent":"codex","kind":"id","source":"herdr:codex","value":"%s"}}]}]}]}' "$u" > "$HOME/.config/herdr/session.json"
-check "a session the herdr TUI keeps is running" test "$(rc codex $u)" = 0
+mkdir -p "$HOME/.config/herdr"
+printf '{"workspaces":[{"tabs":[{"panes":[{"agent_session":{"agent":"codex","kind":"id","source":"herdr:codex","value":"%s"}}]}]}]}' "$x" > "$HOME/.config/herdr/session.json"
+check "...and is not once it is closed, whatever a leftover TUI session file says" test "$(rc codex $x)" = 1
 
 # --- decide.js ------------------------------------------------------------------------------
 mkdir -p "$root/decide"

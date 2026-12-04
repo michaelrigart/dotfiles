@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for dot_config/herdr-app/executable_usage.sh: the usage line in herdr's tab bar.
+# Tests for dot_config/herdr-app/executable_usage.sh: the usage segments the Herdr app's usage
+# mod asks for, one a call.
 #
 # Claude's figure comes from `tagteam status --json` (a stub on PINNED_PATH that prints a fixture,
 # fails or hangs); Codex's from rollout files under a temp CODEX_HOME. HERDR_USAGE_NOW fixes the
@@ -51,11 +52,8 @@ new_codex() {
   : > "$TRACE"
 }
 
-INSET="$(printf '\xe2\xa0\x80')"   # U+2800 Braille blank: the one-column inset closing a non-empty line
-SEG=""   # the script's one argument: `claude` or `codex` asks for that segment alone
-runraw() { env -i HOME="$T/home" PINNED_PATH="$PINNED" CODEX_HOME="$CH" HERDR_USAGE_NOW="$NOW" "$@" "$SCRIPT" ${SEG:+"$SEG"} 2>"$T/stderr"; }
-# The figures are asserted without the inset; the inset itself is pinned from runraw below.
-run() { runraw "$@" | LC_ALL=C sed "s/$INSET\$//"; }
+SEG=claude   # the script's one argument: `claude` or `codex` asks for that segment
+run() { env -i HOME="$T/home" PINNED_PATH="$PINNED" CODEX_HOME="$CH" HERDR_USAGE_NOW="$NOW" "$@" "$SCRIPT" ${SEG:+"$SEG"} 2>"$T/stderr"; }
 cl() { printf '%s' "$1" > "$T/tt.json"; run TAGTEAM_FIXTURE="$T/tt.json"; }
 cx() { run TAGTEAM_MODE=none TAGTEAM_FIXTURE=/dev/null HERDR_USAGE_TRACE="$TRACE"; }
 
@@ -167,12 +165,10 @@ is "tagteam printing nothing: no Claude segment, exit 0" "$out|$rc" "|0"
 is "empty output leaves stderr empty" "$(cat "$T/stderr")" ""
 
 echo "claude: a hung tagteam"
-new_codex
-{ other_line $((NOW - 600)); tc_line $((NOW - 600)) 82 10080 "$RESET"; } | rollout "$(S rollout-a.jsonl)" $((NOW - 600))
 t0="$(now_s)"
 out="$(run TAGTEAM_MODE=hang)"; rc=$?
 t1="$(now_s)"
-is "hung tagteam: the Codex segment still prints, exit 0" "$out|$rc" "codex 82% wk ⚠|0"
+is "hung tagteam: no Claude segment, exit 0" "$out|$rc" "|0"
 fast="$(/usr/bin/python3 -c "import sys; print('yes' if float(sys.argv[2]) - float(sys.argv[1]) < 4.0 else 'no')" "$t0" "$t1")"
 is "hung tagteam: the script returns within 4 s" "$fast" "yes"
 
@@ -183,12 +179,13 @@ t0="$(now_s)"
 out="$(run TAGTEAM_MODE=trapterm TAGTEAM_TERM_RECORD="$T/term-record")"; rc=$?
 t1="$(now_s)"
 fast="$(/usr/bin/python3 -c "import sys; print('yes' if float(sys.argv[2]) - float(sys.argv[1]) < 4.0 else 'no')" "$t0" "$t1")"
-is "tagteam that traps TERM and keeps running: the Codex segment still prints, exit 0" "$out|$rc" "codex 82% wk ⚠|0"
+is "tagteam that traps TERM and keeps running: no Claude segment, exit 0" "$out|$rc" "|0"
 is "tagteam that traps TERM and keeps running: the script returns within 4 s" "$fast" "yes"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$T/term-record" ] && break; /bin/sleep 0.1; done
 is "a timed-out tagteam is sent SIGTERM (its handler ran)" "$(cat "$T/term-record" 2>/dev/null)" "TERM"
 
 # ---------- Codex, from rollouts ----------
+SEG=codex
 echo "codex: finding the reading"
 new_codex
 { other_line $((NOW - 50)); } | rollout "$(S rollout-new.jsonl)" $((NOW - 50))
@@ -332,33 +329,24 @@ new_codex
 tc_line $((NOW - 3 * 3600)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $((NOW - 60))
 is "Codex age ignores the file mtime" "$(cx)" "codex 82% wk ⚠ ·3h"
 
-# ---------- both ----------
-echo "both agents and width"
-new_codex
-tc_line $((NOW - 60)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $((NOW - 60))
-is "Claude first, then Codex, joined by ' · '" "$(cl "$(plain)")" "acct 69% wk · codex 82% wk ⚠"
-is "stderr is empty on the happy path" "$(cat "$T/stderr")" ""
-SEG=claude; is "asked for claude, it prints that segment alone" "$(cl "$(plain)")" "acct 69% wk"
-SEG=codex; is "asked for codex, it prints that segment alone" "$(cl "$(plain)")" "codex 82% wk ⚠"
-SEG=other; is "asked for a segment it does not know, it prints none" "$(cl "$(plain)")" ""
-SEG=""
+# ---------- the segment asked for ----------
+echo "the segment asked for"
 new_codex
 tc_line $((NOW - 3 * 3600)) 82 10080 "$RESET" | rollout "$(S rollout-a.jsonl)" $((NOW - 3 * 3600))
-out="$(cl "$(status "$(usage_of null "$(win 69)")" 2400 null null)")"
-is "both agents with age marks and the warning" "$out" "acct 69% wk ·40m · codex 82% wk ⚠ ·3h"
-
-echo "inset: the last glyph sits one column inside the panes' border"
-raw_of() { local out; out="$(runraw "$@"; echo x)"; printf '%s' "${out%x}"; }
-printf '%s' "$(status "$(usage_of null "$(win 69)")" 2400 null null)" > "$T/tt.json"
-is "a non-empty line ends with exactly one Braille blank, then the newline (herdr trims a no-break space)" \
-  "$(raw_of TAGTEAM_FIXTURE="$T/tt.json" | od -An -c | tr -s ' ')" \
-  "$(printf 'acct 69%% wk ·40m · codex 82%% wk ⚠ ·3h%s\n' "$INSET" | od -An -c | tr -s ' ')"
-CH="$T/codex-none"
-is "no figure at all stays a bare newline: herdr would draw a separator before a lone blank" \
-  "$(PINNED="$T/empty-bin" raw_of | od -An -c | tr -s ' ')" "$(printf '\n' | od -An -c | tr -s ' ')"
+SEG=claude; is "asked for claude, it prints that segment alone" "$(cl "$(status "$(usage_of null "$(win 69)")" 2400 null null)")" "acct 69% wk ·40m"
+is "stderr is empty on the happy path" "$(cat "$T/stderr")" ""
+SEG=codex; is "asked for codex, it prints that segment alone" "$(cl "$(plain)")" "codex 82% wk ⚠ ·3h"
+SEG=other
+out="$(cl "$(plain)"; echo "|$?")"
+is "asked for a segment it does not know, it prints an empty line, exit 0" "$out" "$(printf '\n|0')"
+SEG=""
+out="$(cl "$(plain)"; echo "|$?")"
+is "no argument prints an empty line, exit 0" "$out" "$(printf '\n|0')"
+is "no argument leaves stderr empty" "$(cat "$T/stderr")" ""
 
 # ---------- malformed input ----------
 echo "malformed tagteam fields"
+SEG=claude
 CH="$T/codex-none"
 SHAPE='^([^ ]+ (-|[0-9]+% [^ ]+( !)?( \.([0-9]+[mhd]|\?))?))?$'
 shape_ok() { # <name> <fixture-json>

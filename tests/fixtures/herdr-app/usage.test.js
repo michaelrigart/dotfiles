@@ -7,7 +7,6 @@ import { setExec, setMachines, setWindow } from "./rows-stubs.js";
 const check = (what, ok, got) => print(`  ${ok ? "PASS" : "FAIL"}: ${what}${ok ? "" : ` (got ${JSON.stringify(got)})`}`);
 const is = (what, got, want) => check(what, got === want, got);
 
-const INSET = "⠀";
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const NEVER = new Promise(() => {});
 const calls = [];
@@ -44,7 +43,7 @@ setWindow({ visible: true });
 
 // --- both machines ------------------------------------------------------------------------------
 listed("hercules");
-world = { local: { claude: `nx 42% 5h${INSET}\n`, codex: `codex 100% wk ⚠${INSET}\n` }, hercules: { claude: `viu 17% wk${INSET}\n` } };
+world = { local: { claude: `nx 42% 5h\n`, codex: `codex 100% wk ⚠\n` }, hercules: { claude: `viu 17% wk\n` } };
 let s = await start();
 is("each machine under its name, this one first, Codex once at the end", shown(s.u), "fenrir nx 42% 5h · hercules viu 17% wk · codex 100% wk ⚠");
 const remote = calls.filter((c) => c[2]?.on === "hercules");
@@ -63,7 +62,7 @@ for (const [what, answer] of [
   ["a machine whose script fails shows a dash", "fail"],
   ["a machine with no figure (tagteam needs a login) shows a dash", "\n"],
 ]) {
-  world.hercules.claude = `claude 17% wk${INSET}\n`;
+  world.hercules.claude = `claude 17% wk\n`;
   await again(s);
   is(`${what}: it showed a figure before`, shown(s.u), "fenrir nx 42% 5h · hercules claude 17% wk · codex 100% wk ⚠");
   world.hercules.claude = answer;
@@ -71,14 +70,14 @@ for (const [what, answer] of [
   is(what, shown(s.u), DASHED);
 }
 
-world = { local: { claude: `nx 42% 5h${INSET}\n`, codex: `codex 100% wk ⚠${INSET}\n` }, hercules: { claude: "hang" } };
+world = { local: { claude: `nx 42% 5h\n`, codex: `codex 100% wk ⚠\n` }, hercules: { claude: "hang" } };
 s = await start();
 is("a machine not heard from yet shows a dash and holds nothing back", shown(s.u), DASHED);
 check("each answer redraws when it arrives, not when the last one does", s.cx.notified >= 2, s.cx.notified);
 
 // --- this computer keeps its last good value ----------------------------------------------------
 listed("hercules");
-world = { local: { claude: `nx 42% 5h${INSET}\n`, codex: `codex 100% wk ⚠${INSET}\n` }, hercules: { claude: `viu 17% wk${INSET}\n` } };
+world = { local: { claude: `nx 42% 5h\n`, codex: `codex 100% wk ⚠\n` }, hercules: { claude: `viu 17% wk\n` } };
 s = await start();
 world.local = { claude: "reject", codex: "fail" };
 await again(s);
@@ -89,7 +88,7 @@ is("this computer with no Claude figure shows a dash, and no Codex figure shows 
 
 // --- which machines -----------------------------------------------------------------------------
 listed();
-world = { local: { claude: `viu 17% wk${INSET}\n`, codex: `codex 3% 5h${INSET}\n` }, hostname: ok("hercules\n") };
+world = { local: { claude: `viu 17% wk\n`, codex: `codex 3% 5h\n` }, hostname: ok("hercules\n") };
 s = await start();
 is("with no other machine it shows this one alone, under its name", shown(s.u), "hercules viu 17% wk · codex 3% 5h");
 
