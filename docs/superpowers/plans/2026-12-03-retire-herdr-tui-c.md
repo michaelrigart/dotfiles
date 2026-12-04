@@ -37,7 +37,7 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   `HERDR_SENTINEL`, the suite names. Only `HERDR_ENV`, `HERDR_PANE_ID`, `HERDR_SESSION`,
   `HERDR_SOCKET_PATH` and `HERDR_WORKSPACE_ID` must be gone outside `docs/` and
   `tests/fixtures/test-audit/pins/`.
-- No `HC_*` scan anywhere (mandate decision 5). No new test that only pins a missing variable.
+- No `HC_*` scan anywhere (mandate decision 5). No new test that only pins a missing variable, but for task 1's one fail-first case.
 - Not edited: `docs/superpowers/` records other than this plan and the spec,
   `tests/fixtures/herdr-app/tui-shapes.json`, `.scripts/test-audit/pinned-rules.tsv` and
   `.scripts/test-audit/targeted.jsonl` (Rulings, below), `.chezmoiremove`, the kept words "Herdr
@@ -100,18 +100,19 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   `./tests/provision.test.sh`, `./tests/codex-config.test.sh` and `./tests/xreview.test.sh`
   (about nine minutes) before any change.
 - [ ] Tests first, `tests/codex-daemon.test.sh`: the `ps` stub stops appending
-  `HERDR_PANE_ID=…`; "a daemon process carrying HERDR_* fails" is deleted; the recycled-pid
+  `HERDR_PANE_ID=…` and appends `HERDR_LEFTOVER=1` instead (not one of the five names the
+  spec's search covers); "a daemon process carrying HERDR_* fails" becomes "a daemon whose
+  environment still holds a HERDR_ variable passes" (exit 0), the one case that fails until
+  the scan is gone; the recycled-pid
   case keeps its assertion (a recycled updater pid held by a non-Codex process does not fail)
   with a label that no longer names `HERDR_`; every other `check` case stays as it is (not
   answering, no pid, the pid gone, unreadable, the server's pid not a Codex process). The two
   plist `HERDR_` assertions are deleted. The header comment loses the TUI sentence. Run it:
-  it still passes against the unchanged script, less the deleted cases.
+  that one case fails against the unchanged script and every other one passes.
 - [ ] `executable_codex-daemon`: in `cmd_check` only the scan goes: the `dirty` variable, the
   `grep -q '^HERDR_'` line, and the closing `[ -z "$dirty" ]` with its message; the function
   returns 0 after the loop. Every `die` before it stays, its words "its environment cannot be
-  verified" becoming "it cannot be verified"; `inspect` is unchanged but for its comment. Then
-  the revert check: put the `case` arm's `die` behind `false &&` by hand, see the suite's
-  "not a Codex process" case fail, restore it. Header: launchd starts the daemon so that
+  verified" becoming "it cannot be verified"; `inspect` is unchanged but for its comment. Then the suite passes whole. Header: launchd starts the daemon so that
   it has one known environment and outlives any terminal, where one spawned by a Codex TUI
   keeps the environment of the terminal it happened to start in; `check` is "exit 0 only if it
   answers and its pid is a Codex app-server process"; `restart` is "restart it; disconnects
@@ -177,7 +178,9 @@ Per-task review: yes (`codex-daemon check` guards which daemon reviews run again
 - [ ] The scratch tab: `herdr-app do tab.new` with `{name: "live-codex", space, folder: $SRC}`;
   `.tab` and `.terminal` of the answer, `pane="app:<terminal>"`; an answer without both is
   `INCONCLUSIVE` with the answer on stderr. Then focus goes back (the TUI's `--no-focus`), in a function
-  `refocus` that `cleanup` also calls, so a failure after the tab exists gives it back too:
+  `refocus` that runs once: it clears the two noted ids when it has run, and `cleanup` calls it
+  only while they are still set (an exit between `tab.new` and the first call), so focus the
+  user moved during the run is never taken back at the end:
   `herdr-app do tab.select` on the noted tab, then `herdr-app do space.select` on the noted
   space, each best effort. `cleanup` sends the ctrl+c pair through `xreview-app-pane pane
   send-keys` and closes the tab with `herdr-app do tab.close '{"id": …, "confirmed": true}'`,
