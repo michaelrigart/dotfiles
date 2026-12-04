@@ -103,7 +103,9 @@ last task; over 90, c is split at a suite boundary (mandate decision 4).
   `HERDR_PANE_ID=…` and appends `HERDR_LEFTOVER=1` instead (not one of the five names the
   spec's search covers); "a daemon process carrying HERDR_* fails" becomes "a daemon whose
   environment still holds a HERDR_ variable passes" (exit 0), the one case that fails until
-  the scan is gone; the recycled-pid
+  the scan is gone, with both the server's and the updater's pid carrying the variable
+  (`DIRTY_PIDS="$A_PID $B_PID"`), so a scan kept on either fails it; the assertion after it,
+  that the refusal names `codex-daemon restart`, is deleted with the refusal; the recycled-pid
   case keeps its assertion (a recycled updater pid held by a non-Codex process does not fail)
   with a label that no longer names `HERDR_`; every other `check` case stays as it is (not
   answering, no pid, the pid gone, unreadable, the server's pid not a Codex process). The two
