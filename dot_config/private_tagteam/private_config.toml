@@ -5,6 +5,25 @@
 [autoswitch]
 # Switch away above 95% of a window (tagteam's default is 90).
 threshold = 95
+# Treat an account at 98% as full: leave it at once, without waiting for the cooldown, and
+# never move onto one. Both Macs use the same accounts, so usage tagteam did not see here
+# arrives between two checks (tagteam's default is 100: only a real limit counts).
+ceiling = 98
 # Use up the account whose weekly window resets soonest first, so less capacity expires
 # unused; the weekly window is the one that runs out.
 strategy = "consume-first"
+
+[keychain]
+# Where the Keychain refuses a write (a pane of an SSH login), refuse it: tagteam's default
+# stores the login in plain text instead, in ~/.claude/.credentials.json.
+file_fallback = false
+
+# `tagteam login` opens each account in the browser session that is signed in to it, so a
+# fresh login needs no logging out of the other one. A key is the account's alias, not its
+# email: this file is public. `tagteam config list` does not show these, `tagteam doctor`
+# checks them.
+[provider.claude-code.login.browsers]
+# A regular Zen window.
+nx = ["/Applications/Zen.app/Contents/MacOS/zen"]
+# A private window.
+viu = ["/Applications/Zen.app/Contents/MacOS/zen", "--private-window"]
