@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Live canary for xreview's Codex daemon path: the real daemon, a scratch herdr tab and one
-# small real turn. Re-checks facts F11, F21 and F14-F17 and the pane-map hook after a Codex
+# Live canary for xreview's Codex daemon path: the real daemon, a scratch app terminal and one
+# small real turn. Re-checks facts F11, F21 and F14-F17 after a Codex
 # update, when the experimental app-server protocol may have moved (spec section 9). The title
 # only ever carries a thread-id PREFIX (F11/F21); this asserts both that the title carries one
 # and that it resolves to exactly one loaded thread. Needs everything deployed
 # (`chezmoi apply`) and a clean daemon (`codex-daemon check`).
-# test-requires: unsandboxed, herdr, codex-daemon  # drives the real daemon and a scratch herdr tab
+# test-requires: unsandboxed, herdr-app, codex-daemon  # drives the real daemon and a scratch app tab
 set -uo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 RPCF="$SRC/dot_local/bin/executable_xreview-rpc"
 SCHEMA="$SRC/dot_config/xreview/findings.schema.json"
 PCMD="$SRC/dot_config/herdr-app/codex-pane-command"
-for f in "$RPCF" "$SCHEMA" "$PCMD"; do
+PANE="$SRC/dot_local/bin/executable_xreview-app-pane"
+for f in "$RPCF" "$SCHEMA" "$PCMD" "$PANE"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 pass=0; fail=0
@@ -20,10 +21,11 @@ _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 rpc() { python3 "$RPCF" "$@"; }
-# The visible screen of the scratch pane into $screen. The status is herdr's own, so callers
-# check it: a failed read must never be taken for an empty or chooser-free screen. Callers use a
-# here-string, never a pipe, so grep -q's early exit cannot SIGPIPE the reader under pipefail.
-read_screen() { screen="$(herdr pane read "$pane" --source visible 2>/dev/null)"; }
+xreview-app-pane() { "$PANE" "$@"; }
+# The visible screen of the scratch pane into $screen. The status is the pane driver's own, so
+# callers check it: a failed read must never be taken for an empty or chooser-free screen. Callers
+# use a here-string, never a pipe, so grep -q's early exit cannot SIGPIPE the reader under pipefail.
+read_screen() { screen="$(xreview-app-pane pane read "$pane" --source visible --lines 200 --format text 2>/dev/null)"; }
 
 # xreview's own readers of the pane, extracted from the deployed-source script so the live
 # facts are checked against the code that will run, never against a reimplementation (the unit
@@ -31,7 +33,6 @@ read_screen() { screen="$(herdr pane read "$pane" --source visible 2>/dev/null)"
 XREVIEW="$SRC/dot_local/bin/executable_xreview"
 [ -f "$XREVIEW" ] || { echo "missing file under test: $XREVIEW" >&2; exit 2; }
 CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
-PANE_CLI=herdr   # xreview sets it at its top, outside the extraction; the canary drives the TUI
 die() { printf 'xreview: %s\n' "$1" >&2; return 1; }
 xr_src="$(sed -n '/^pane_proc() {/,/^}/p;/^proc_codex() {/,/^}/p;/^resume_target() {/,/^}/p;/^daemon_pid() {/,/^}/p;/^connected_to_daemon() {/,/^}/p' "$XREVIEW")"
 for fn in pane_proc proc_codex resume_target daemon_pid connected_to_daemon; do
@@ -39,24 +40,40 @@ for fn in pane_proc proc_codex resume_target daemon_pid connected_to_daemon; do
 done
 eval "$xr_src"
 
-command -v herdr >/dev/null || { echo "INCONCLUSIVE: herdr not on PATH" >&2; exit 2; }
+command -v herdr-app >/dev/null || { echo "INCONCLUSIVE: herdr-app not on PATH" >&2; exit 2; }
+command -v hc >/dev/null || { echo "INCONCLUSIVE: hc not on PATH" >&2; exit 2; }
 command -v jq >/dev/null || { echo "INCONCLUSIVE: jq not on PATH" >&2; exit 2; }
 codex-daemon check || { echo "INCONCLUSIVE: the Codex daemon is not running clean" >&2; exit 2; }
-ws="${HERDR_WORKSPACE_ID:-}"
-[ -n "$ws" ] || { echo "INCONCLUSIVE: run from inside a herdr pane" >&2; exit 2; }
+# The space this terminal is in, the tab that is active in it, and the space that is active in
+# the window (which may be another one): focus goes back to the last two after the scratch tab.
+listing="$(herdr-app ls 2>/dev/null)"
+my_space="$(printf '%s' "$listing" | jq -c --arg t "${HC_TERMINAL_ID:-}" \
+  'first(.spaces[] | select(.machine == null and any(.tabs[].terminals[]; .terminal == $t))) // empty' 2>/dev/null)"
+space="$(printf '%s' "$my_space" | jq -r '.id // empty' 2>/dev/null)"
+[ -n "$space" ] || { echo "INCONCLUSIVE: run from a terminal of the Herdr app" >&2; exit 2; }
+prev_tab="$(printf '%s' "$my_space" | jq -r 'first(.tabs[] | select(.active) | .id) // empty' 2>/dev/null)"
+prev_space="$(printf '%s' "$listing" | jq -r 'first(.spaces[] | select(.active) | .id) // empty' 2>/dev/null)"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/live-codex.XXXXXX")"
 tab=""; pane=""; thread=""; prefix=""; wait_pid=""; f22_thread=""; rel_thread=""; cl_thread=""
+# Focus back where it was before the scratch tab took it. It runs once and clears the two ids,
+# so a focus the user moves during the run is never taken back at the end.
+refocus() {
+  [ -n "$prev_tab" ] && herdr-app do tab.select "$(jq -nc --arg id "$prev_tab" '{id: $id}')" >/dev/null 2>&1
+  [ -n "$prev_space" ] && herdr-app do space.select "$(jq -nc --arg id "$prev_space" '{id: $id}')" >/dev/null 2>&1
+  prev_tab=""; prev_space=""
+}
 cleanup() {
   # A turn-wait backgrounded for F16/F17 must never outlive an early exit above it.
   if [ -n "$wait_pid" ] && kill -0 "$wait_pid" 2>/dev/null; then
     kill "$wait_pid" 2>/dev/null
   fi
+  [ -n "$prev_tab$prev_space" ] && refocus
   if [ -n "$pane" ]; then
-    herdr pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
-    herdr pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 1
+    xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
+    xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 1
   fi
-  [ -n "$tab" ] && herdr tab close "$tab" >/dev/null 2>&1
+  [ -n "$tab" ] && herdr-app do tab.close "$(jq -nc --arg id "$tab" '{id: $id, confirmed: true}')" >/dev/null 2>&1
   # thread is only set once F11/F21/F14 resolves it; an earlier exit leaves it empty even
   # though a title prefix was already seen. Resolve it here too, so the scratch thread this
   # run actually started still gets archived instead of leaking.
@@ -71,20 +88,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-out="$(herdr tab create --workspace "$ws" --cwd "$SRC" --label live-codex --no-focus)"
-tab="$(printf '%s' "$out" | jq -r '.result.tab.tab_id')"
-pane="$(printf '%s' "$out" | jq -r '.result.root_pane.pane_id')"
-if [ -z "$tab" ] || [ "$tab" = "null" ] || [ -z "$pane" ] || [ "$pane" = "null" ]; then
-  echo "INCONCLUSIVE: herdr tab create returned no usable tab/pane id" >&2
+out="$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg f "$SRC" '{name: "live-codex", space: $s, folder: $f}')")"
+tab="$(printf '%s' "$out" | jq -r '.tab // empty' 2>/dev/null)"
+term="$(printf '%s' "$out" | jq -r '.terminal // empty' 2>/dev/null)"
+if [ -z "$tab" ] || [ -z "$term" ]; then
+  echo "INCONCLUSIVE: herdr-app do tab.new returned no usable tab/terminal id" >&2
   printf '%s\n' "$out" >&2
   exit 2
 fi
-herdr pane run "$pane" "$(grep -v '^[[:space:]]*#' "$PCMD" | grep . | head -1)" >/dev/null
+pane="app:$term"
+refocus
+xreview-app-pane pane run "$pane" "$(grep -v '^[[:space:]]*#' "$PCMD" | grep . | head -1)" >/dev/null
 
 echo "F11/F21/F14: the title carries a thread-id prefix at launch, and it resolves to one loaded thread"
 t=""; prefix=""
 for _ in $(seq 20); do
-  t="$(herdr pane get "$pane" | jq -r '.result.pane.terminal_title_stripped // .result.pane.terminal_title // ""')"
+  t="$(xreview-app-pane pane get "$pane" | jq -r '.result.pane.terminal_title_stripped // .result.pane.terminal_title // ""')"
   prefix="$(printf '%s' "$t" | grep -oE '^[[:space:]]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{5,12}' | tr -d ' ' || true)"
   [ -n "$prefix" ] && break; sleep 1
 done
@@ -120,18 +139,33 @@ case "$verdict" in
   *) _fail "with a schema-valid verdict" "$verdict" ;;
 esac
 
+# A ctrl+c ladder as xreview runs it (spec 2026-10-01 §4.4): up to three pairs, each followed
+# by up to 5 s for the shell to return to the foreground (G1).
+pane_is_free() {
+  xreview-app-pane pane process-info --pane "$1" 2>/dev/null \
+    | jq -e '.result.process_info | (.shell_pid | type == "number") and (.foreground_process_group_id | type == "number") and (.foreground_process_group_id == .shell_pid)' >/dev/null 2>&1
+}
+ladder() {
+  local p="$1" _i _j
+  for _i in 1 2 3; do
+    xreview-app-pane pane send-keys "$p" ctrl+c >/dev/null 2>&1; sleep 0.5
+    xreview-app-pane pane send-keys "$p" ctrl+c >/dev/null 2>&1
+    for _j in $(seq 10); do pane_is_free "$p" && return 0; sleep 0.5; done
+  done
+  return 1
+}
+
 echo "F22: codex resume on a thread with a turn already running replays it, then streams live"
 # The exact scenario xreview dispatch now relies on (spec 7.3 steps 3-5): quit the pane's
 # current TUI first, exactly as pane_free does, THEN create a thread and start a real (if
 # small) review turn on it BEFORE any TUI is attached, then resume the pane onto it while the
 # turn is still running. The probe (2026-09-28) found the TUI renders the whole turn from its
 # start, prompt included, then streams the rest live.
-herdr pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
-herdr pane send-keys "$pane" ctrl+c >/dev/null 2>&1
+xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
+xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1
 freed=0
 for _ in $(seq 15); do
-  a="$(herdr pane get "$pane" 2>/dev/null | jq -r '.result.pane.agent // empty')"
-  [ "$a" != codex ] && { freed=1; break; }
+  pane_is_free "$pane" && { freed=1; break; }
   sleep 1
 done
 is "F22 the pane's TUI is freed before the turn exists" "$freed" 1
@@ -179,10 +213,10 @@ rpc turn-wait --thread "$f22_thread" --turn "$f22_turn" --budget 180 --schema "$
   > "$T/wait22.out" 2> "$T/wait22.err" &
 wait_pid=$!
 pane_cmd="$(grep -v '^[[:space:]]*#' "$PCMD" | grep . | head -1)"
-herdr pane run "$pane" "$pane_cmd resume $f22_thread" >/dev/null
+xreview-app-pane pane run "$pane" "$pane_cmd resume $f22_thread" >/dev/null
 seen22=0
 for _ in $(seq 20); do
-  out22="$(herdr pane read "$pane" --source visible 2>/dev/null)"
+  out22="$(xreview-app-pane pane read "$pane" --source visible --lines 200 --format text 2>/dev/null)"
   if printf '%s' "$out22" | grep -qF "$token1"; then
     seen22=1; break
   fi
@@ -215,31 +249,15 @@ is "F22 the reviewer's answer carries the joined token it was asked to concatena
 seen22final=0
 if [ -n "$joined" ]; then
   for _ in $(seq 20); do
-    out22f="$(herdr pane read "$pane" --source visible 2>/dev/null)"
+    out22f="$(xreview-app-pane pane read "$pane" --source visible --lines 200 --format text 2>/dev/null)"
     printf '%s' "$out22f" | grep -qF "$joined" && { seen22final=1; break; }
     sleep 1
   done
 fi
 is "F22 the pane shows the joined answer token once the turn completes (never from the prompt)" "$seen22final" 1
 
-# A ctrl+c ladder as xreview runs it (spec 2026-10-01 §4.4): up to three pairs, each followed
-# by up to 5 s for the shell to return to the foreground (G1).
-pane_is_free() {
-  herdr pane process-info --pane "$1" 2>/dev/null \
-    | jq -e '.result.process_info | (.shell_pid | type == "number") and (.foreground_process_group_id | type == "number") and (.foreground_process_group_id == .shell_pid)' >/dev/null 2>&1
-}
-ladder() {
-  local p="$1" _i _j
-  for _i in 1 2 3; do
-    herdr pane send-keys "$p" ctrl+c >/dev/null 2>&1; sleep 0.5
-    herdr pane send-keys "$p" ctrl+c >/dev/null 2>&1
-    for _j in $(seq 10); do pane_is_free "$p" && return 0; sleep 0.5; done
-  done
-  return 1
-}
-
-echo "G1/G3: herdr names the pane's Codex process, and it holds a daemon connection"
-pi="$(herdr pane process-info --pane "$pane")"
+echo "G1/G3: the pane driver names the pane's Codex process, and it holds a daemon connection"
+pi="$(xreview-app-pane pane process-info --pane "$pane")"
 cpid="$(printf '%s' "$pi" | jq -r '.result.process_info as $i
   | [$i.foreground_processes[]? | select(.name == "codex")]
   | (map(select(.pid == $i.foreground_process_group_id)) + .) | .[0].pid // empty')"
@@ -250,8 +268,8 @@ peers="$(lsof -a -U -p "$cpid" -F n 2>/dev/null | sed -n 's/^n->//p' | sort -u)"
 is "G3 the pane's TUI holds a socket whose peer is one of the daemon's" \
    "$([ -n "$(comm -12 <(printf '%s\n' "$mine") <(printf '%s\n' "$peers") | grep .)" ] && echo yes || echo no)" yes
 
-is "C3 herdr pane read returns text on the Codex pane" \
-   "$([ -n "$(herdr pane read "$pane" --source visible --lines 12 --format text 2>/dev/null | tr -d '[:space:]')" ] && echo yes || echo no)" yes
+is "C3 pane read returns text on the Codex pane" \
+   "$([ -n "$(xreview-app-pane pane read "$pane" --source visible --lines 12 --format text 2>/dev/null | tr -d '[:space:]')" ] && echo yes || echo no)" yes
 xp="$(pane_proc "$pane")"; rc=$?
 xcpid="$(proc_codex "$xp" | jq -r '.pid // empty' 2>/dev/null)"
 is "C2a xreview's pane_proc reads the Codex pane, and proc_codex finds a pid" \
@@ -267,7 +285,7 @@ other="$T/elsewhere"; mkdir -p "$other"
 # read is a valid answer): a stale probe that reads nothing must never pass for "no stale title".
 pane_title() {
   local o
-  o="$(herdr pane get "$pane" 2>/dev/null)" || return 1
+  o="$(xreview-app-pane pane get "$pane" 2>/dev/null)" || return 1
   printf '%s' "$o" | jq -er '.result.pane | objects | (.terminal_title_stripped // .terminal_title // "")' 2>/dev/null
 }
 
@@ -316,7 +334,7 @@ case "$t" in "$v2want"*) stale=1 ;; esac
 [ -n "$v2want" ] || stale=1
 is "V2 the pre-resume title read succeeded" "$read_rc" 0
 is "V2 the title does not already show the thread before the resume" "$stale" 0
-herdr pane run "$pane" "cd $(printf '%q' "$other") && $pane_cmd resume $f22_thread" >/dev/null
+xreview-app-pane pane run "$pane" "cd $(printf '%q' "$other") && $pane_cmd resume $f22_thread" >/dev/null
 case "$resume_cwd" in
   "")
     chooser=0
@@ -329,7 +347,7 @@ case "$resume_cwd" in
     is "V2 the directory chooser appears without -C" "$chooser" 1
     # The guard refuses a pane whose agent_status is working or blocked as mid-turn, so a chooser
     # reported that way would block the ladder. A live finding if it fails; never weaken it.
-    chooser_obj="$(herdr pane get "$pane" 2>/dev/null | jq -ce '.result.pane | objects' 2>/dev/null)"; rc=$?
+    chooser_obj="$(xreview-app-pane pane get "$pane" 2>/dev/null | jq -ce '.result.pane | objects' 2>/dev/null)"; rc=$?
     chooser_status="$(printf '%s' "$chooser_obj" | jq -r '.agent_status // empty' 2>/dev/null)"
     case "$chooser_status" in
       working|blocked) chooser_idle="$chooser_status" ;;
@@ -377,9 +395,13 @@ ladder "$pane"; is "V2 the ladder frees the pane" "$?" 0
 xp="$(pane_proc "$pane")"; rc=$?
 is "C2c after the V2 ladder xreview's pane_proc succeeds and proc_codex is empty" \
    "$rc/$([ -z "$(proc_codex "$xp")" ] && echo empty || echo codex)" "0/empty"
-herdr pane run "$pane" 'echo v2-$((6*7))' >/dev/null
-herdr pane wait-output "$pane" --match v2-42 --timeout 10000 >/dev/null 2>&1
-is "V2 the shell then runs the next command" "$?" 0
+xreview-app-pane pane run "$pane" 'echo v2-$((6*7))' >/dev/null
+v2next=1
+for _ in $(seq 10); do
+  read_screen && grep -q 'v2-42' <<<"$screen" && { v2next=0; break; }
+  sleep 1
+done
+is "V2 the shell then runs the next command" "$v2next" 0
 
 echo "V1: a -C resume from another directory opens the thread with no chooser"
 want="$(printf '%s' "$f22_thread" | cut -c1-29)"
@@ -392,7 +414,7 @@ else
   case "$t" in "$want"*) stale=1 ;; esac
   is "V1 the pre-resume title read succeeded" "$read_rc" 0
   is "V1 the title does not already show the thread before the resume" "$stale" 0
-  herdr pane run "$pane" "$pane_cmd -C $(printf '%q' "$SRC") resume $f22_thread" >/dev/null
+  xreview-app-pane pane run "$pane" "$pane_cmd -C $(printf '%q' "$SRC") resume $f22_thread" >/dev/null
   for _ in $(seq 20); do
     t="$(pane_title)" || t=""
     case "$t" in "$want"*) v1=1; break ;; esac
@@ -508,7 +530,7 @@ if [ "$cl_status" = notLoaded ]; then
   cl_turn2="$(rpc turn-start --thread "$cl_thread" --input "$T/cl-in2" --schema "$SCHEMA" --known "$T/cl-known")"; rc=$?
   is "CL the cold turn-start exits 0" "$rc" 0
   # The resume follows turn-start at once, as xreview's dispatch types it.
-  herdr pane run "$pane" "$pane_cmd -C $(printf '%q' "$CLD") resume $cl_thread" >/dev/null
+  xreview-app-pane pane run "$pane" "$pane_cmd -C $(printf '%q' "$CLD") resume $cl_thread" >/dev/null
   cl_want="$(printf '%s' "$cl_thread" | cut -c1-29)"
   cl_titled=0; end=$((SECONDS + 20))
   while [ "$SECONDS" -lt "$end" ]; do
