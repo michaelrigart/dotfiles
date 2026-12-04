@@ -308,9 +308,10 @@ Per-task review: yes (agent instruction text).
   active tab and space, select them again once); the final review pointed at
   `tab.new {…, focus: false}`, which the app documents as keeping the shown space and the
   selected tab. The canary now passes that flag and holds no focus state.
-- **Pre-merge fixes.** The canary closes its scratch tab only while its own terminal is all
-  the tab holds. xreview's two refusals no longer call `codex-daemon restart` the fix of
-  every failed check: they say only that an agent never runs it.
+- **Pre-merge fixes.** The canary closes only its own terminal's pane, by id (its tab goes
+  with its last pane), so a terminal split in beside it stays. xreview's two refusals no longer call `codex-daemon restart` the fix of
+  every failed check: they say only that an agent never runs it, and the suite pins that
+  each names the command once.
 - **Measured:** `change-facts`, 87 lines of non-test code against the limit of 90, so no split.
   `./tests/run.sh --changed`: 82/82 suites. The canary, for real against the app and the
   daemon: 62/62.

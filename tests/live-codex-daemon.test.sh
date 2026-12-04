@@ -62,14 +62,14 @@ cleanup() {
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 1
   fi
-  # The tab is closed only while the scratch terminal is all it holds: a terminal somebody
-  # split in beside it is theirs, and a listing that cannot be read is no evidence either way.
-  if [ -n "$tab" ]; then
-    mine="$(herdr-app ls 2>/dev/null | jq -c --arg id "$tab" '[.spaces[].tabs[] | select(.id == $id) | .terminals[].terminal]' 2>/dev/null)"
-    if [ "$mine" = "$(jq -nc --arg t "$term" '[$t]')" ]; then
-      herdr-app do tab.close "$(jq -nc --arg id "$tab" '{id: $id, confirmed: true}')" >/dev/null 2>&1
+  # Only the scratch terminal's own pane is closed, by its id, and its tab goes with it when
+  # that was the tab's last pane: a terminal somebody split in beside it is theirs and stays.
+  if [ -n "$term" ]; then
+    mine="$(herdr-app ls 2>/dev/null | jq -r --arg t "$term" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane) // empty' 2>/dev/null)"
+    if [ -n "$mine" ]; then
+      herdr-app do pane.close "$(jq -nc --arg p "$mine" '{pane: $p}')" >/dev/null 2>&1
     else
-      echo "live-codex-daemon: left the scratch tab $tab open (it holds: ${mine:-unreadable})" >&2
+      echo "live-codex-daemon: cannot find the scratch terminal $term's pane; its tab $tab stays open" >&2
     fi
   fi
   # thread is only set once F11/F21/F14 resolves it; an earlier exit leaves it empty even
