@@ -65,7 +65,11 @@ cleanup() {
   # Only the scratch terminal's own pane is closed, by its id, and its tab goes with it when
   # that was the tab's last pane: a terminal somebody split in beside it is theirs and stays.
   if [ -n "$term" ]; then
-    mine="$(herdr-app ls 2>/dev/null | jq -r --arg t "$term" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane) // empty' 2>/dev/null)"
+    # Looked up only in this machine's space and the scratch tab, and only when exactly one
+    # pane there shows the scratch terminal: a terminal id is unique per machine, not across them.
+    mine="$(herdr-app ls 2>/dev/null | jq -r --arg s "$space" --arg id "$tab" --arg t "$term" \
+      '[.spaces[] | select(.machine == null and .id == $s) | .tabs[] | select(.id == $id) | .terminals[] | select(.terminal == $t) | .pane]
+       | if length == 1 then .[0] // empty else empty end' 2>/dev/null)"
     if [ -n "$mine" ]; then
       herdr-app do pane.close "$(jq -nc --arg p "$mine" '{pane: $p}')" >/dev/null 2>&1
     else
