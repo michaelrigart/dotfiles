@@ -118,7 +118,7 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "tabs"
+            "mod": "michael-tabs"
           }
         },
         {

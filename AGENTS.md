@@ -34,7 +34,7 @@ every agent: Claude Code and Codex both load it natively.
   re-renders — not plain `apply`; `.known_hostnames` comes from `.chezmoidata/machines.toml`.
 - chezmoi manages only Michael's files in `~/.config/herdr-app` (the allowlist). `settings.json` is
   a `create_` seed (the app writes it): `add --create` brings a live change back; plain `add` (file
-  or tree) makes it fully managed, `re-add` skips it. `mods/michael-spaces` and `mods/michael-menu`
+  or tree) makes it fully managed, `re-add` skips it. `mods/michael-{spaces,menu,new-menu,tabs}`
   come from `bin/respaces`, never added. Edit `.json.tmpl` files in the source (`add` asks to drop
   the template). Suites: `tests/herdr-app*.test.sh`; `patch-mod` checks skip without the app, fail
   after an update moves a patched line.

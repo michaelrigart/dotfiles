@@ -18,7 +18,7 @@ SRC=${0:A:h:h}
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
 for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
-         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions; do
+         dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions .scripts/machine-checklist.tsv; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
 source $here/fixtures/herdr-app/render.zsh
@@ -44,6 +44,7 @@ at() { local n; n=$(grep -n -m1 -- "$1" "$LOG" | cut -d: -f1); print -r -- ${n:-
 did() { grep -q -- "$1" "$LOG" }
 not_did() { ! did "$1" }
 differs() { ! cmp -s "$@" }
+lacks() { ! grep -qF -- "$1" "$2" }
 before() { local a b; a=$(at "$1"); b=$(at "$2"); (( a > 0 && b > a )) }
 
 # --- one scratch world per case ------------------------------------------------------------
@@ -62,7 +63,7 @@ newworld() {
   # trusted stubs are there, whatever the caller's PATH holds.
   mkdir -p $world/home/.local/bin
   local s; for s in herdr-app hc fzf wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
-  unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE CODEX_HOME XDG_CONFIG_HOME
+  unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE STUB_SHIPPED CODEX_HOME XDG_CONFIG_HOME
   : > $LOG; : > $STUB_DIR/closed
   main=$world/repos/proj; wt=$world/repos/proj-feat
   local g=(git -c user.name=t -c user.email=t@t -c commit.gpgsign=false)
@@ -772,14 +773,38 @@ check "folder-gone: an unreadable parent is unknown, not gone" test $rc_unknown 
 
 # --- respaces ------------------------------------------------------------------------------
 # The edits, against copies of the shipped mods' main.js (Herdr's own, read-only here). They need
-# the installed app's mods; on a machine without them the 21 checks are skipped, not failed.
-if [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]]; then
-for mod in menu spaces; do
+# the installed app's mods; on a machine without them the 37 checks are skipped, not failed.
+have_shipped() { [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]] }
+if have_shipped; then
+for mod in menu spaces new-menu tabs; do
   newworld patch-$mod; d=$world/$mod; mkdir -p $d; cp $shipped/$mod/main.js $d/main.js
   $bin/patch-mod $mod $d >/dev/null 2>&1; rc=$?
   check "patch-mod $mod applies to the shipped mod" test $rc -eq 0
   check "patch-mod $mod changed it" differs $shipped/$mod/main.js $d/main.js
 done
+# The "+" button opens the clone of the "+" menu, whose last two rows run wt's actions. The Open
+# row's label is spelled with the six-character escape in Herdr's file, the New row's with the
+# character itself.
+check "the patched tabs opens michael-new-menu" grep -qF 'mod: "michael-new-menu", kind: "popup"' $root/patch-tabs/tabs/main.js
+check "...and no longer opens new-menu" lacks 'mod: "new-menu"' $root/patch-tabs/tabs/main.js
+nm=$root/patch-new-menu/new-menu/main.js
+check "the patched new-menu imports plusRow" grep -qF 'import { plusRow } from "./worktree-actions.js";' $nm
+check "...and spreads it into the New worktree row" grep -qF '"New worktree…", ...plusRow("new", space), () => openOverlay(' $nm
+check "...and into the Open worktree row" grep -qF '"Open worktree\u2026", ...plusRow("open", space), () => openOverlay(' $nm
+newworld patch-label; d=$world/new-menu; mkdir -p $d; sed 's/New worktree…/New worktree/' $shipped/new-menu/main.js > $d/main.js
+cp $d/main.js $world/changed.js
+$bin/patch-mod new-menu $d >$world/out 2>&1; rc=$?
+check "patch-mod stops when a row's label changed" test $rc -ne 0
+check "a changed label leaves the clone unpatched" cmp -s $d/main.js $world/changed.js
+check "a changed label is reported as matching 0 times in edit 2" grep -q 'new-menu edit 2 matches 0 times' $world/out
+newworld patch-signature; d=$world/new-menu; mkdir -p $d
+sed 's/^  row(id, icon, name, action, hint = "", enabled = true) {$/  row(id, icon, name, action, hint = "", enabled = false) {/' $shipped/new-menu/main.js > $d/main.js
+check "the signature case differs from the shipped mod by that one line" test "$(diff $shipped/new-menu/main.js $d/main.js | grep -c '^>')" -eq 1
+cp $d/main.js $world/changed.js
+$bin/patch-mod new-menu $d >$world/out 2>&1; rc=$?
+check "patch-mod stops when row's signature changed" test $rc -ne 0
+check "a changed row signature leaves the clone unpatched" cmp -s $d/main.js $world/changed.js
+check "a changed row signature is reported as matching 0 times in edit 4" grep -q 'new-menu edit 4 matches 0 times' $world/out
 anchor='} from "herdr";'
 newworld patch-missing; d=$world/spaces; mkdir -p $d; grep -v -F "$anchor" $shipped/spaces/main.js > $d/main.js
 $bin/patch-mod spaces $d >$world/out 2>&1; rc=$?
@@ -816,34 +841,50 @@ check "patch-mod stops when gitTail is present twice" test $rc -ne 0
 check "a duplicated gitTail leaves the clone unpatched" cmp -s $d/main.js $world/twice.js
 check "a duplicated gitTail is reported as found 2 times, naming rows.tail" grep -q 'gitTail: its signature line is found 2 times.*rows\.tail' $world/out
 else
-  skipped+=21; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 21 patch-mod checks did not run"
+  skipped+=37; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 37 patch-mod checks did not run"
 fi
 
 # --- rows.js, phases.js and the usage mod: what the spaces pane draws, what waits while hidden ----
 # Run headless under JavaScriptCore (the runtime herdr-app-resume uses): the modules' imports are
 # pointed at fixtures/herdr-app/rows-stubs.js in a scratch copy, so the sources stay as they ship.
+# The "+" menu's rows run the same way, against fixtures/herdr-app/menu-stubs.js.
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js; do
+         $SRC/dot_config/herdr-app/patches/worktree-actions.js \
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
   d=$root/rows-js; mkdir -p $d
-  stubbed() { sed -e 's|from "gpui-kit"|from "./rows-stubs.js"|' -e 's|from "gpui-base"|from "./rows-stubs.js"|' -e 's|from "herdr"|from "./rows-stubs.js"|' $1 }
+  stubbed() { sed -e "s|from \"gpui-kit\"|from \"./${2:-rows-stubs.js}\"|" -e "s|from \"gpui-base\"|from \"./${2:-rows-stubs.js}\"|" -e "s|from \"herdr\"|from \"./${2:-rows-stubs.js}\"|" $1 }
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js $d/
+  stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
   check "rows.js, phases.js and the usage mod import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js)"
-  for t in rows hidden usage remote; do
-    js_out=$($jsc -m $d/$t.test.js 2>&1); js_rc=$?
+  check "worktree-actions.js imports only what menu-stubs.js stands in for" \
+    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js)"
+  jstest() {
+    js_out=$($jsc -m $d/$1.test.js 2>&1); js_rc=$?
     print -r -- $js_out
     js_pass=$(print -r -- $js_out | grep -c '^  PASS:'); js_fail=$(print -r -- $js_out | grep -c '^  FAIL:')
     (( passed += js_pass, total += js_pass + js_fail ))
-    check "the $t test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
-  done
+    check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
+  }
+  for t in rows hidden usage remote plus; do jstest $t; done
+  # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
+  if have_shipped; then
+    mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
+    stubbed $d/nm/main.js menu-stubs.js > $d/new-menu.js
+    check "the patched new-menu imports only what menu-stubs.js stands in for, and the row helper" \
+      test -z "$(grep -h '^import .* from "[^.]' $d/new-menu.js)" -a -n "$(grep -F 'import { plusRow } from "./worktree-actions.js";' $d/new-menu.js)"
+    jstest newmenu
+  else
+    skipped+=2; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 2 patched new-menu checks did not run"
+  fi
   # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
   print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
   $jsc -m $d/facts.js > $d/facts.sh; facts_rc=$?
@@ -918,11 +959,10 @@ end"
   check "...and gives one 7-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=35; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look and remote read script checks did not run"
+  skipped+=39; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, plus row and patched new-menu checks did not run"
 fi
 
-# With the window closed nothing may be moved: the old clone would be gone and the new one
-# never made.
+# With the window closed respaces stops before anything is moved, and says why.
 newworld respaces-down; mkdir -p $HERDR_APP_HOME/mods/michael-spaces; : > $HERDR_APP_HOME/mods/michael-spaces/marker
 export STUB_DOWN=1
 "$bin/respaces" >/dev/null 2>&1; rc=$?
@@ -938,6 +978,105 @@ touch $HERDR_APP_HOME/.respaces.lock
 check "respaces stops when another run holds the lock" test $rc -ne 0
 check "respaces leaves the old clone in place when locked" test -e $HERDR_APP_HOME/mods/michael-spaces/marker
 check "respaces makes no clone when locked" not_did 'mod.clone'
+
+# respaces against copies of Herdr's four mods: the stub's mod.clone copies $STUB_SHIPPED/<name> to
+# mods/<as> and refuses an existing destination, as the app does. The cases need the installed
+# app's mods; on a machine without them the 31 checks are skipped, not failed.
+respaces_world() { # <name> [clone...]: the rendered patches, Herdr's four mods, and these clones as plain folders
+  newworld $1; shift
+  mkdir -p $HERDR_APP_HOME/patches $HERDR_APP_HOME/mods $world/tmp
+  cp ${bin:h}/patches/*.js $HERDR_APP_HOME/patches/
+  local m; for m in menu spaces new-menu tabs; do mkdir -p $world/shipped/$m; cp $shipped/$m/main.js $world/shipped/$m/; done
+  for m in "$@"; do mkdir -p $HERDR_APP_HOME/mods/$m; : > $HERDR_APP_HOME/mods/$m/marker; : > $HERDR_APP_HOME/mods/$m/main.js; done
+  export STUB_SHIPPED=$world/shipped
+}
+run_respaces() { TMPDIR=$world/tmp "$bin/respaces" >$world/out 2>$world/err }
+clones() { sed -n 's/^herdr-app do mod.clone //p' $LOG | jq -r '"\(.name)>\(.as)"' | tr '\n' ' ' }
+# which "+" menu mod the tab bar clone opens
+opens() { grep -o 'mod: "[a-z-]*new-menu"' $HERDR_APP_HOME/mods/michael-tabs/main.js 2>/dev/null | sed 's/mod: "\(.*\)"/\1/' }
+clone_has() { grep -qF -- "$2" $HERDR_APP_HOME/mods/$1/main.js }
+# michael-new-menu as a plain clone: made, but without the row helper
+plain_new_menu() { [[ -f $HERDR_APP_HOME/mods/michael-new-menu/main.js ]] && ! clone_has michael-new-menu plusRow }
+if have_shipped; then
+  respaces_world respaces-clean michael-menu michael-spaces
+  run_respaces; rc=$?
+  check "respaces from two old clones exits 0" test $rc -eq 0
+  built=(${${=$(clones)}#*>})
+  check "respaces seeds michael-tabs, then clones menu, spaces, new-menu and tabs" test "$(clones)" = "tabs>michael-tabs menu>michael-menu spaces>michael-spaces new-menu>michael-new-menu tabs>michael-tabs "
+  check "respaces patches michael-menu" clone_has michael-menu 'import { worktree, checkoutPlan }'
+  check "respaces patches michael-spaces" clone_has michael-spaces 'import { Rows } from "./rows.js";'
+  check "respaces patches michael-new-menu" clone_has michael-new-menu 'plusRow("open", space)'
+  check "respaces gives michael-new-menu the worktree actions" test -f $HERDR_APP_HOME/mods/michael-new-menu/worktree-actions.js
+  check "respaces patches michael-tabs to open michael-new-menu" test "$(opens)" = michael-new-menu
+
+  respaces_world respaces-seeded michael-tabs
+  run_respaces; rc=$?
+  check "respaces with michael-tabs present exits 0" test $rc -eq 0
+  check "respaces with michael-tabs present makes no seed: four clones, menu first" test "$(clones)" = "menu>michael-menu spaces>michael-spaces new-menu>michael-new-menu tabs>michael-tabs "
+
+  respaces_world respaces-miss-menu michael-menu michael-spaces
+  grep -v -F 'function items(p, git) {' $shipped/menu/main.js > $world/shipped/menu/main.js
+  run_respaces; rc=$?
+  check "a missed menu edit stops respaces" test $rc -ne 0
+  check "...after the seed: michael-tabs exists and opens Herdr's new-menu" test "$(opens)" = new-menu
+
+  respaces_world respaces-miss-new-menu-first michael-menu michael-spaces
+  sed 's/New worktree…/New worktree/' $shipped/new-menu/main.js > $world/shipped/new-menu/main.js
+  run_respaces; rc=$?
+  check "a missed new-menu edit stops respaces" test $rc -ne 0
+  check "...from two old clones, michael-tabs is the seed and opens Herdr's new-menu" test "$(opens)" = new-menu
+  check "...and michael-new-menu is a plain clone" plain_new_menu
+
+  respaces_world respaces-miss-new-menu-later
+  run_respaces
+  sed 's/New worktree…/New worktree/' $shipped/new-menu/main.js > $world/shipped/new-menu/main.js
+  run_respaces; rc=$?
+  check "a missed new-menu edit on a second run stops respaces" test $rc -ne 0
+  check "...and the earlier michael-tabs still opens michael-new-menu" test "$(opens)" = michael-new-menu
+  check "...which is now a plain clone" plain_new_menu
+
+  respaces_world respaces-miss-spaces
+  run_respaces
+  grep -v -F '} from "herdr";' $shipped/spaces/main.js > $world/shipped/spaces/main.js
+  : > $LOG
+  run_respaces; rc=$?
+  check "a missed spaces edit stops respaces" test $rc -ne 0
+  check "...before new-menu or tabs is cloned" not_did 'mod.clone.*"name":"\(new-menu\|tabs\)"'
+  check "...so michael-new-menu still holds the row helper" clone_has michael-new-menu plusRow
+  check "...and michael-tabs still opens it" test "$(opens)" = michael-new-menu
+
+  # A clone the app refuses to replace is put back: the sidebar and the tab bar keep a mod to open.
+  respaces_world respaces-clonefail-tabs
+  run_respaces
+  : > $STUB_DIR/clonefail-michael-tabs
+  run_respaces; rc=$?
+  check "a failed michael-tabs clone stops respaces" test $rc -ne 0
+  check "...and the earlier michael-tabs is put back" test -f $HERDR_APP_HOME/mods/michael-tabs/main.js
+  check "...still opening michael-new-menu" test "$(opens)" = michael-new-menu
+  check "...and the last line respaces prints on stderr, the one the guard shows, says which clone failed" grep -q 'could not clone tabs as michael-tabs' <(tail -n 1 $world/err)
+
+  respaces_world respaces-clonefail-new-menu
+  run_respaces
+  : > $STUB_DIR/clonefail-michael-new-menu
+  run_respaces; rc=$?
+  check "a failed michael-new-menu clone stops respaces" test $rc -ne 0
+  check "...and the earlier michael-new-menu is put back, still holding the row helper" clone_has michael-new-menu plusRow
+
+  # A clone the app calls made but that has no main.js is not one: it leaves no folder a later
+  # run would take for a tab bar, and the next run seeds again before the first edit.
+  respaces_world respaces-clonepartial michael-menu michael-spaces
+  : > $STUB_DIR/clonepartial-michael-tabs
+  run_respaces; rc=$?
+  check "a michael-tabs clone that fails halfway stops respaces" test $rc -ne 0
+  check "...and leaves no michael-tabs folder behind" test ! -e $HERDR_APP_HOME/mods/michael-tabs
+  check "...and its last stderr line says which clone failed" grep -q 'could not clone tabs as michael-tabs' <(tail -n 1 $world/err)
+  rm $STUB_DIR/clonepartial-michael-tabs; mkdir $HERDR_APP_HOME/mods/michael-tabs
+  grep -v -F 'function items(p, git) {' $shipped/menu/main.js > $world/shipped/menu/main.js
+  run_respaces; rc=$?
+  check "a michael-tabs folder without main.js is seeded again before a missed menu edit" test $rc -ne 0 -a "$(opens)" = new-menu
+else
+  skipped+=31; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 31 respaces build checks did not run"
+fi
 
 # --- the layout ----------------------------------------------------------------------------
 # michael.json names Herdr's own mods beside this repository's. sheet-side's agents part reads
@@ -958,12 +1097,42 @@ check "the layout declares the helpers choice sheet-side reads, shown until fold
 if [[ -f ${shipped:h}/herdr.d.ts ]]; then
   absent=()
   for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings] | unique[]' $layout); do
-    [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu) || -f $shipped/$m/main.js ]] || absent+=($m)
+    [[ -f $SRC/dot_config/herdr-app/mods/$m/mod.json || $m == michael-(spaces|menu|new-menu|tabs) || -f $shipped/$m/main.js ]] || absent+=($m)
   done
   check "every mod the layout names exists: ${absent:-none} missing" test ${#absent} -eq 0
 else
   skipped+=1; print -u2 -- "SKIP: no installed Herdr app beside $shipped; the layout's mods were not looked up"
 fi
+
+# The layout as chezmoi renders it opens the clones respaces builds: the tab bar is the clone that
+# opens the "+" menu clone, and no michael- mod it names is one respaces does not make.
+rendered_layout=${bin:h}/layouts/michael.json
+check "the tab bar is michael-tabs" \
+  jq -e '[.. | objects | select(.id? == "tabs")][0].content.mod == "michael-tabs"' $rendered_layout >/dev/null
+if have_shipped; then
+  unbuilt=()
+  for m in $(jq -r '[.. | objects | .content?.mod?, .header?.content?.mod? | strings | select(startswith("michael-"))] | unique[]' $rendered_layout); do
+    (( ${built[(Ie)$m]} )) || unbuilt+=($m)
+  done
+  check "every michael- mod the layout names is one respaces builds: ${unbuilt:-none} unbuilt" test ${#unbuilt} -eq 0
+else
+  skipped+=1; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the layout's michael- mods were not compared with respaces' clones"
+fi
+
+# The machine checklist's herdr-app row: its verify command, run against a scratch home.
+verify=$(awk -F'\t' '$1 == "herdr-app" { print $5 }' $SRC/.scripts/machine-checklist.tsv)
+not() { ! "$@" }
+verifies() { # <missing clone>: the verify in a scratch home holding the michael layout and the clone folders but that one
+  local h=$root/checklist-home-${1:-none}
+  mkdir -p $h/.config/herdr-app/mods/michael-{spaces,menu,new-menu,tabs} || return
+  [[ -z ${1:-} ]] || rmdir $h/.config/herdr-app/mods/$1
+  print -r -- '{"layout":"michael"}' > $h/.config/herdr-app/shared.json
+  HOME=$h /bin/zsh -f -c $verify >/dev/null 2>&1
+}
+check "the herdr-app checklist row has a verify" test -n "$verify"
+check "the herdr-app verify passes with the layout and all four clone folders" verifies
+check "the herdr-app verify fails without michael-new-menu" not verifies michael-new-menu
+check "the herdr-app verify fails without michael-tabs" not verifies michael-tabs
 
 # --- the allowlist: what chezmoi add leaves alone --------------------------------------------
 # The app writes its own state beside the files the repository manages, and its shipped mods sit

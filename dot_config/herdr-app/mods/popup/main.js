@@ -1,4 +1,4 @@
-// The TUI's popups, for the app. Draws nothing; keys.json and the space menu send it:
+// The TUI's popups, for the app. Draws nothing; keys.json, the space menu and the "+" menu send it:
 //   popup.lazygit      alt+g          lazygit, 90% x 90%
 //   popup.scratch      alt+p          a scratch shell, 80% x 80%
 //   popup.scrollback   alt+s          the focused terminal's scrollback in Neovim, 90% x 90%
@@ -12,10 +12,11 @@
 // The core runs it on this computer, so in a space on another machine lazygit and scratch open
 // a tab there, as before. Scrollback and wt still run here, from the home folder.
 //
-// The space menu's New worktree is the one popup with a second way in: the menu hands the
-// folder over as props (`props.wt`) of an invisible overlay copy of this mod, which shows the
-// wt popup there and closes itself. The menu's own tasks end with it, and a space it has just
-// selected is not yet visible to the layout's copy, which would read the previous space.
+// The space menu's New worktree is the one popup with a second way in, as is the "+" menu's New
+// worktree row (michael-new-menu): each hands the folder over as props (`props.wt`) of an
+// invisible overlay copy of this mod, which shows the wt popup there and closes itself. The
+// menu's own tasks end with it, and a space it has just selected is not yet visible to the
+// layout's copy, which would read the previous space.
 
 import { View, div } from "gpui-kit";
 import { spaces, focused, run, hc, home, appHome, notify, openOverlay, closeOverlay, props, nextCommand } from "herdr";

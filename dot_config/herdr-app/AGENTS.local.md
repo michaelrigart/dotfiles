@@ -12,8 +12,9 @@ the rest (previews, tests, the allowlist).
 - **A new file or mod** goes in the source too, with its own `!` re-include in the
   repository's `.chezmoiignore`: this folder is an allowlist, and chezmoi silently drops
   anything not on it. The repository is public, so nothing private goes in these files.
-- **`mods/michael-spaces` and `mods/michael-menu`** are clones of Herdr's `spaces` and
-  `menu` mods: `bin/respaces` makes them again and applies `patches/` with `bin/patch-mod`.
+- **`mods/michael-spaces`, `mods/michael-menu`, `mods/michael-new-menu` and `mods/michael-tabs`**
+  are clones of Herdr's `spaces`, `menu`, `new-menu` and `tabs` mods: `bin/respaces` makes them
+  again and applies `patches/` with `bin/patch-mod`.
   Never edit them or add them to the repository: change `patches/` or `bin/patch-mod` in the
   source. Once Michael has applied it, `respaces` must be run to rebuild the clones; the app
   runs it by itself only after a Herdr update.

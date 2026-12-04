@@ -1,16 +1,24 @@
 #!/bin/zsh
-# respaces — rebuild the two clones this setup keeps of Herdr's mods:
-#   michael-menu    the `menu` mod, its worktree items replaced (New worktree opens the wt popup,
-#                   Open worktree a tab running open-space; Retire worktree replaces Remove)
-#   michael-spaces  the `spaces` mod, with the phase badge in each row, and a right-click
-#                   that opens michael-menu
+# respaces — rebuild the four clones this setup keeps of Herdr's mods:
+#   michael-menu      the `menu` mod, its worktree items replaced (New worktree opens the wt popup,
+#                     Open worktree a tab running open-space; Retire worktree replaces Remove)
+#   michael-spaces    the `spaces` mod, with the phase badge in each row, and a right-click
+#                     that opens michael-menu
+#   michael-new-menu  the `new-menu` mod ("+"), its New and Open worktree rows running the same
+#                     wt actions
+#   michael-tabs      the `tabs` mod, whose "+" button opens michael-new-menu
 # Run it after a Herdr update, or after editing patches/phases.js, patches/rows.js or patches/worktree-actions.js.
 #
 # Herdr's shipped mods are read-only and a clone is never updated, so each clone is made
 # again from the current mod and the same small edits are applied to it. Each edit must match
 # exactly once: if Herdr changed one of those lines this stops, and what was cloned stays a
-# plain clone until the edit is brought up to date. michael-menu goes first, so a sidebar
-# never points at a menu that does not exist.
+# plain clone until the edit is brought up to date. The order is michael-menu, michael-spaces,
+# michael-new-menu, michael-tabs: a clone goes before the one that opens it, so nothing points
+# at a mod that does not exist, and the "+" clones come last, so an edit of theirs that no
+# longer matches never keeps the sidebar's clones from being rebuilt. michael-tabs is the
+# layout's tab bar and must exist whatever edit fails, so before any edit a plain one is
+# seeded when none exists (it opens Herdr's own new-menu), and a clone that cannot be replaced
+# is put back.
 #
 # Needs the app's window open (mod.clone is an app command); the edits themselves are
 # bin/patch-mod.
@@ -26,18 +34,28 @@ touch "$home/.respaces.lock"
 zsystem flock -t 0 "$home/.respaces.lock" || { print -ru2 -- "respaces: another respaces is running. Nothing was changed."; exit 1 }
 
 # clone <shipped> <as> — a fresh clone; an earlier one is set aside, not deleted: nothing in
-# it is the only copy, but it costs nothing to keep.
+# it is the only copy, but it costs nothing to keep. When the replacement is not made (no
+# main.js in it), what the attempt left is set aside too, the earlier one is put back and this
+# returns 1.
 clone() {
-  local mod=$home/mods/$2
+  local mod=$home/mods/$2 aside= out
   if [[ -d $mod ]]; then
-    mv "$mod" "$(mktemp -d "${TMPDIR:-/tmp}/$2.XXXXXX")/"
+    aside=$(mktemp -d "${TMPDIR:-/tmp}/$2.XXXXXX")
+    mv "$mod" "$aside/"
   fi
-  command herdr-app do mod.clone "$(jq -nc --arg name "$1" --arg as "$2" '{name: $name, as: $as}')" >/dev/null
+  if ! out=$(command herdr-app do mod.clone "$(jq -nc --arg name "$1" --arg as "$2" '{name: $name, as: $as}')" 2>&1) || [[ ! -f $mod/main.js ]]; then
+    [[ ! -e $mod ]] || mv "$mod" "$(mktemp -d "${TMPDIR:-/tmp}/$2.failed.XXXXXX")/"
+    [[ -z $aside ]] || mv "$aside/$2" "$mod"
+    [[ -z $out ]] || print -ru2 -- "$out"
+    print -ru2 -- "respaces: could not clone $1 as $2${aside:+ (the earlier one is put back)}."
+    return 1
+  fi
 }
 
-# Before anything is moved: a clone that fails with the window closed would leave the
-# sidebar opening a menu that is gone.
+# Before anything is moved: with the window closed no clone can be made, and this says why.
 command herdr-app status >/dev/null 2>&1 || { print -ru2 -- "respaces: the app's window is not reachable; open it first. Nothing was changed."; exit 1 }
+
+[[ -f $home/mods/michael-tabs/main.js ]] || clone tabs michael-tabs
 
 clone menu michael-menu
 cp "$home/patches/worktree-actions.js" "$home/mods/michael-menu/worktree-actions.js"
@@ -48,3 +66,12 @@ clone spaces michael-spaces
 cp "$home/patches/phases.js" "$home/patches/rows.js" "$home/mods/michael-spaces/"
 "${0:A:h}/patch-mod" spaces "$home/mods/michael-spaces"
 command herdr-app check "$home/mods/michael-spaces"
+
+clone new-menu michael-new-menu
+cp "$home/patches/worktree-actions.js" "$home/mods/michael-new-menu/worktree-actions.js"
+"${0:A:h}/patch-mod" new-menu "$home/mods/michael-new-menu"
+command herdr-app check "$home/mods/michael-new-menu"
+
+clone tabs michael-tabs
+"${0:A:h}/patch-mod" tabs "$home/mods/michael-tabs"
+command herdr-app check "$home/mods/michael-tabs"
