@@ -43,15 +43,16 @@
 {{- $config = setValueAtPath "tui.keymap.global.open_transcript" "ctrl-t" $config -}}
 {{- $config = setValueAtPath "tui.keymap.chat.interrupt_turn" "f12" $config -}}
 {{- /* Every TUI puts its thread id FIRST in its terminal title: the title is the join
-       between a herdr pane and its Codex thread, for the pane-map hook and for xreview.
+       between an app terminal and its Codex thread, for xreview.
        Codex truncates long titles, so anything after the id may be cut but the id is not.
        Set here, never with -c: any -c override makes a TUI leave the shared daemon. */ -}}
 {{- $config = setValueAtPath "tui.terminal_title" (list "thread-id" "thread-title" "current-dir") $config -}}
 {{- /* Resume in the shell's current directory, never on the directory chooser: Codex asks
        for the resume directory, on a screen before the session loads, only while this is
        unset, and its "Always use current directory" saves this same value. xreview resumes
-       with -C, which takes precedence. herdr's restore resumes without it (spec 2026-10-01
-       G4), so a restored pane moves its thread to the pane shell's directory. Set here,
+       with -C, which takes precedence. The app's resume (mods/resume) types
+       `cd <saved cwd> && codex resume <id>` with only the flags the session ran with, so
+       a resumed thread stays in the directory it was saved in. Set here,
        never with -c: any -c override makes a TUI leave the shared daemon.              */ -}}
 {{- $config = setValueAtPath "tui.resume_cwd" "current" $config -}}
 {{- /* No in-TUI update prompt. Homebrew owns Codex upgrades (the Brewfile). The prompt is a
@@ -73,11 +74,10 @@
        merely no longer set: this template carries every key it does not name.        */ -}}
 {{- $config = deleteValueAtPath "features.hooks" $config -}}
 {{- /* daemon_auto_start stays off: a daemon (0.157+) spawned by whichever TUI happened
-       to start it first keeps that pane's environment, and the Herdr hook running
-       inside it then reports every new thread against that one pane's HERDR_PANE_ID,
-       leaving every other Codex pane without a session id. launchd starts the shared
-       daemon instead, with no HERDR_* in its environment (`codex-daemon`, spec
-       section 5), and every interactive `codex` attaches to it through the
+       to start it first keeps the environment of the terminal it happened to start in.
+       launchd starts the shared daemon instead, with one known environment that
+       outlives any terminal (`codex-daemon`, spec section 5), and every interactive
+       `codex` attaches to it through the
        `~/.local/bin/codex` launcher rather than spawning its own. xreview no longer
        has a no-daemon path (`codex queue`, its pre-0.157 route): it dispatches through
        the shared daemon via `xreview-rpc` (spec section 7.1). A daemon that is already

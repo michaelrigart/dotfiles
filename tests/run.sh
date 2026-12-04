@@ -29,7 +29,7 @@
 # load-sensitive suite's assertion count may differ). A suite that cannot share the
 # machine (timing assertions, fixed ports, shared state) carries a `# test-serial` line and
 # runs alone after the parallel ones; so does every suite gated on a condition other than
-# `heavy` (a live herdr, a pty, the real daemon), which --all or an exact name selects.
+# `heavy` (a live app, a pty, the real daemon), which --all or an exact name selects.
 # A suite marked `# test-slow` is dispatched ahead of the unmarked ones in the parallel phase (a
 # `heavy` one too, when a run selects it), so a long one does not start last; the marked ones go
 # longest first, by the first integer in the marker's comment (`# test-slow  # 508 s on ...`; none
@@ -53,7 +53,7 @@
 # --version does not parse, the runner prints one line on stderr and exits 2 before any suite.
 #
 # Suites with a `# test-requires:` line need conditions this runner cannot create
-# (an unsandboxed shell, a live herdr, a fresh Claude session) or are `heavy`, a policy
+# (an unsandboxed shell, a live app, a fresh Claude session) or are `heavy`, a policy
 # choice for their length (minutes), not a missing condition. They are listed and
 # skipped unless named EXACTLY (`./tests/run.sh live-agent-auth`) or --all is passed; a
 # substring filter (`live`) still skips them. Read the tag before believing their output.

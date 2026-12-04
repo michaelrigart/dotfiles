@@ -4,16 +4,16 @@
 # Managed by chezmoi (source: dot_local/bin/executable_codex-daemon).
 # Design: docs/superpowers/specs/2026-09-26-xreview-codex-daemon-design.md, section 5.
 #
-# Codex 0.157 runs every TUI against one shared daemon and runs hooks inside it. Spawned by
-# a TUI, the daemon keeps that pane's HERDR_* environment, and herdr's hook then reports
-# every thread against that one pane. So launchd starts it (be.netronix.codex-app-server)
-# and features.daemon_auto_start stays false.
+# Codex 0.157 runs every TUI against one shared daemon. launchd starts it
+# (be.netronix.codex-app-server) so that it has one known environment and outlives any
+# terminal, where one spawned by a Codex TUI keeps the environment of the terminal it
+# happened to start in; features.daemon_auto_start stays false.
 #
 #   codex-daemon real-bin   the real Codex binary: the first `codex` on PATH outside
 #                           $XDG_BIN_HOME (~/.local/bin), symlinks followed
 #   codex-daemon ensure     start the daemon through launchd unless it already answers
-#   codex-daemon check      exit 0 only if it answers AND carries no HERDR_* variable
-#   codex-daemon restart    fix a contaminated daemon; disconnects every open Codex TUI
+#   codex-daemon check      exit 0 only if it answers and its pid is a Codex app-server process
+#   codex-daemon restart    restart it; disconnects every open Codex TUI
 set -eu
 # Runs outside the sandbox (called by xreview and by Michael), so it resolves no mise shim,
 # which would load a repository's mise.toml (spec 2026-10-16, sandbox write boundary).
@@ -54,9 +54,9 @@ pid_of() { # pid_of <pid-file>: the JSON "pid" field
   sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$1" | head -1
 }
 
-# inspect <pid>: print the process's command line with its environment (`ps eww` appends
-# it). Exit 2 if the process is gone, 1 if it is alive but cannot be read. A read failure
-# must never pass as clean: `ps` is exactly what a sandbox denies.
+# inspect <pid>: print the process's command line (`ps eww` appends its environment). Exit 2
+# if the process is gone, 1 if it is alive but cannot be read. A read failure must never
+# pass as clean: `ps` is exactly what a sandbox denies.
 inspect() {
   kill -0 "$1" 2>/dev/null || return 2
   words="$(ps eww -o command= -p "$1" 2>/dev/null)" || return 1
@@ -83,8 +83,7 @@ cmd_ensure() {
 cmd_check() {
   answering || die "the Codex daemon is not answering - run: codex-daemon ensure"
   server="$(pid_of "$PIDS/daemon.pid" || true)"
-  [ -n "$server" ] || die "cannot find the daemon's pid in $PIDS/daemon.pid; its environment cannot be verified"
-  dirty=""
+  [ -n "$server" ] || die "cannot find the daemon's pid in $PIDS/daemon.pid; it cannot be verified"
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
     pid="$(pid_of "$f" || true)"
     [ -n "$pid" ] || continue
@@ -92,27 +91,22 @@ cmd_check() {
     words="$(inspect "$pid")" || rc=$?
     if [ "$rc" = 2 ]; then
       # A supervisor that has exited carries nothing; the server itself must be there.
-      [ "$pid" != "$server" ] || die "the daemon answers but its pid $pid (from $f) is gone; its environment cannot be verified"
+      [ "$pid" != "$server" ] || die "the daemon answers but its pid $pid (from $f) is gone; it cannot be verified"
       continue
     fi
-    [ "$rc" = 0 ] || die "cannot inspect the daemon process $pid (is ps denied here?); its environment cannot be verified"
+    [ "$rc" = 0 ] || die "cannot inspect the daemon process $pid (is ps denied here?); it cannot be verified"
     case "$words" in
       *codex*app-server*) ;;
       # A pid file outlives its process; a recycled pid belongs to something else
-      # entirely, and that something else's environment says nothing about the
-      # daemon's. Gone for the supervisor, same as rc=2 above; a hard failure for the
-      # server, since then its own environment truly cannot be verified.
+      # entirely, and that something else says nothing about the daemon.
+      # Gone for the supervisor, same as rc=2 above; a hard failure for the
+      # server, since then what answers truly cannot be verified.
       *) [ "$pid" != "$server" ] \
-           || die "the daemon answers but its pid $pid (from $f) is not a Codex process; its environment cannot be verified"
+           || die "the daemon answers but its pid $pid (from $f) is not a Codex process; it cannot be verified"
          continue ;;
     esac
-    if printf '%s\n' "$words" | tr ' ' '\n' | grep -q '^HERDR_'; then dirty="$dirty $pid"; fi
   done
-  [ -z "$dirty" ] && return 0
-  die "the Codex daemon (pid$dirty) carries a herdr pane's environment, so herdr's own hook
-  reports every new thread against that one pane.
-  Fix: codex-daemon restart
-  This disconnects every open Codex TUI; relaunch them afterwards."
+  return 0
 }
 
 cmd_restart() {

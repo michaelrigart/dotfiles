@@ -21,7 +21,7 @@ done
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET
 
 pass=0 fail=0 OUT="" RC=0
 _pass() { print -r -- "  PASS: $1"; pass=$((pass + 1)) }
@@ -200,11 +200,7 @@ for key in h j k l; do
 done
 
 # --- K: dev opens an app space ------------------------------------------------
-# Whatever the pane variables hold, dev ends in open-space.
 print -r -- "-- K: app space"
-HERDR_ENV=1 HERDR_PANE_ID=w1:p2 run_dev "'$R1'"
-eq "$(<$OS_ARG)" "$R1" "K4 an old TUI pane's HERDR_ENV and HERDR_PANE_ID: open-space"
-
 WT2="$CODE/Netronix/curato-k5"
 git -C "$R1" worktree add -q -b k5 "$WT2" 2>/dev/null
 git -C "$WT2" checkout -q --detach
@@ -260,7 +256,7 @@ if [ "${1:-}" = exec ]; then
   shift
   cwd="${cwd/#$HOME/$MOCK_REMOTE_HOME}"
   cd "$cwd" || exit 1
-  exec env -u HERDR_PANE_ID -u HERDR_ENV HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
+  exec env HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
 fi
 exit 2
 S

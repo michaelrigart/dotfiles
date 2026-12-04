@@ -23,9 +23,8 @@ for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit
 done
 source $here/fixtures/herdr-app/render.zsh
 PATH_BASE=$PATH
-# wt-app reaches dev and wt, which pick the front end from these: a run from a Herdr pane or an
-# app terminal must not decide it, so each case that needs one sets it.
-unset HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+# A run from an app terminal must not decide a case: each case that needs one of these sets it.
+unset HC_SCOPE HC_TERMINAL_SOCKET
 root=$(mktemp -d "${TMPDIR:-/tmp}/herdr-app-tests.XXXXXX") || exit 1
 root=${root:A}  # the app reports resolved paths
 trap 'rm -rf "$root"' EXIT

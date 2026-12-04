@@ -430,7 +430,7 @@ run(){ local ans=$1; shift
     LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" \
     PROVISION_REF="${PROVISION_REF:-}" HV="${HV:-0}" PROVISION_OP_VAULT="${PROVISION_OP_VAULT:-}" \
     PROVISION_APPLICATIONS="${PROVISION_APPLICATIONS:-$T/apps}" PV_NETBIRD_KEY="${PV_NETBIRD_KEY:-}" PV_ST_USER="${PV_ST_USER:-}" \
-    PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" HERDR_PANE_ID=pane-test HERDR_SOCKET_PATH="$T/herdr.sock" TMPDIR="$T/caller-tmp" \
+    PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" TMPDIR="$T/caller-tmp" \
     PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN+"OP_SIGNIN=$EXPORT_OP_SIGNIN"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
@@ -902,7 +902,6 @@ called "codex-env TMPDIR=$T/darwin-tmp/" "and launchd's per-user TMPDIR from get
 for v in CONFIG:.config DATA:.local/share STATE:.local/state CACHE:.cache; do
   called "codex-env XDG_${v%%:*}_HOME=$T/home/${v#*:}" "and XDG_${v%%:*}_HOME"
 done
-not_called "codex-env HERDR_" "and no HERDR_* variable, though the caller's pane set some"
 not_called "codex-env CALLS=" "and nothing else of the caller's environment"
 rm -rf "$T/home/.codex"; : > "$T/fail-getconf"; reset; run 'hercules\ny\n'
 rm -f "$T/fail-getconf"

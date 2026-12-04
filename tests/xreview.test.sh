@@ -43,7 +43,7 @@ cp "$SRC/dot_config/herdr-app/codex-pane-command" "$XDG_CONFIG_HOME/herdr-app/"
 export XREVIEW_POLL_SECS=0.05 XREVIEW_PANE_WAIT=2 XREVIEW_LEDGER="$LEDGER" XREVIEW_PACKET="$PACKET" \
        XREVIEW_TEXT_SCAN="$SRC/dot_local/bin/executable_agent-text-scan" RPC_SRC
 unset XREVIEW_MAX_ROUNDS XREVIEW_PANE XREVIEW_THREAD XREVIEW_LEDGER_LOCK_WAIT \
-      HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+      HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET
 PANE_CMD='codex --sandbox read-only --ask-for-approval never'
 
 mkdir -p "$ROOT/repo" && cd "$ROOT/repo" || exit 1
@@ -210,7 +210,7 @@ case "$1" in
           # ENSURE_WRITES_CONF: packets.conf is rewritten to this while the dispatch runs.
           [ -n "${ENSURE_WRITES_CONF:-}" ] && printf '%s\n' "$ENSURE_WRITES_CONF" > "$XDG_CONFIG_HOME/xreview/packets.conf"
           exit "${ENSURE_RC:-0}" ;;
-  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: carries a herdr pane's environment" >&2
+  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: the daemon is not a Codex process" >&2
          exit "${CHECK_RC:-0}" ;;
 esac
 D
@@ -440,10 +440,6 @@ out="$(HC_TERMINAL_ID=t9 fe_dispatch)"
 is "FE1 a dispatch goes through the app's driver" \
    "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^app-pane pane list')" "1/1"
 fresh
-out="$(HERDR_ENV=1 HERDR_PANE_ID=w1:p2 HC_TERMINAL_ID=t9 fe_dispatch)"
-is "FE2 HERDR_ENV and HERDR_PANE_ID change nothing: the driver is called, herdr is not" \
-   "$(printf '%s' "$out" | grep -c '^xr-')/$(called '^app-pane pane list')/$([ -s "$HERDR_SENTINEL" ] && echo called || echo none)" "1/1/none"
-fresh
 out="$(HC_TERMINAL_ID=t9 LIST_FAIL=1 fe_dispatch)"; rc=$?
 is "FE5 an app whose panes cannot be listed refuses, naming the window" \
    "$rc/$(printf '%s' "$out" | grep -c "cannot list the Herdr app's panes - is its window open?")" "1/1"
@@ -535,8 +531,10 @@ is "C1 R1 the message ends with the marker" "$(refusal_msg 'the Codex daemon is 
 fresh; out="$(CHECK_RC=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "C2 a contaminated daemon refuses" "$rc" 1
 is "C2 and says why" "$(printf '%s' "$out" | grep -c 'refusing to dispatch while the daemon')" 1
-is "C2 R3 the message names the fix, codex-daemon restart, and its cost" \
-   "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | grep -c 'codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it')" 1
+is "C2 R3 the message says an agent never runs codex-daemon restart, and its cost" \
+   "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | grep -c 'an agent never runs codex-daemon restart, which disconnects every open Codex TUI')" 1
+is "C2 R3 and names restart nowhere else: no failed check is told that restart fixes it" \
+   "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | grep -o 'codex-daemon restart' | wc -l | tr -d ' ')" 1
 is "C2 R3 the message ends with the marker" "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
 is "C2 untouched" "$(untouched)" yes
 fresh; out="$(RPC_HEALTH_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
@@ -3149,10 +3147,10 @@ is "SL5 R2 its message is one line, ending with the marker, the note after it no
    "$(refusal_msg 'the Codex daemon is not running' "$(cat "$ROOT/err")" | wc -l | tr -d ' ')/$(refusal_msg 'the Codex daemon is not running' "$(cat "$ROOT/err")" | tail -n 1 | grep -c "$MARK_END")" "1/1"
 : > "$CALLS"
 CHECK_RC=1 bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
-is "SL5 a daemon that carries a pane's environment refuses, the round on record, the pane untouched" \
+is "SL5 a daemon that fails codex-daemon check refuses, the round on record, the pane untouched" \
    "$rc/$(grep -c "the round is on record for $nonce" "$ROOT/err")/$(untouched)" "1/1/yes"
-is "SL5 R4 its message names the fix, codex-daemon restart, and its cost, and ends with the marker" \
-   "$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | grep -c 'its fix, codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it[.] ')/$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | tail -n 1 | grep -c "$MARK_END")" "1/1"
+is "SL5 R4 its message says an agent never runs codex-daemon restart, its cost, names it nowhere else, and ends with the marker" \
+   "$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | grep -c 'an agent never runs codex-daemon restart, which disconnects every open Codex TUI[.] ')/$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | tail -n 1 | grep -c "$MARK_END")/$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | grep -o 'codex-daemon restart' | wc -l | tr -d ' ')" "1/1/1"
 : > "$CALLS"
 PROCINFO_FAIL=1 bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
 is "SL5 a pane whose process cannot be read refuses, the round on record, nothing started" \

@@ -400,7 +400,7 @@ chmod +x "$FAILSTUBS/git"
 # --- fixture ----------------------------------------------------------------
 ROOTTMP=""
 setup() {   # fresh $HOME with Code/Org/repo, fresh logs, default mock behaviour
-  unset HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_SESSION HERDR_ENV HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HERDR_PANE_ID
+  unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET
   [[ -n "$ROOTTMP" ]] && rm -rf "$ROOTTMP"
   ROOTTMP=$(mkd) || { print -ru2 -- "mktemp failed"; exit 1 }
   ROOTTMP="${ROOTTMP:A}"        # resolve /tmp -> /private/tmp up front, so the paths
@@ -2166,14 +2166,13 @@ rc_is 1 "an empty popup branch cancels without creating anything"
 has "cancelled" "the empty prompt reports cancellation"
 
 # --no-focus is Michael's driver mode: wt forwards it through dev to open-space, and only
-# when it was given. The first case runs from a terminal that still exports an old TUI pane's
-# variables: wt opens an app space all the same.
+# when it was given.
 setup
-HERDR_ENV=1 HERDR_PANE_ID=w1:p2 run "$REPO" wt --no-focus feature/nf main
+run "$REPO" wt --no-focus feature/nf main
 rc_is 0 "T --no-focus: wt accepts the flag before the branch"
 [[ -d "$HOME/Code/Org/repo-feature-nf" ]] && _pass "T --no-focus: the checkout is created at the sibling path" \
                                           || _fail "T --no-focus: the checkout is created at the sibling path"
-eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-nf" "T --no-focus: open-space gets the flag and the checkout, an old TUI pane's variables notwithstanding"
+eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-nf" "T --no-focus: open-space gets the flag and the checkout"
 
 setup
 run "$REPO" wt feature/plain
@@ -4521,7 +4520,7 @@ if [ "${1:-}" = exec ]; then
   shift
   cwd="${cwd/#$HOME/$MOCK_REMOTE_HOME}"
   cd "$cwd" || exit 1
-  env -u HERDR_PANE_ID -u HERDR_ENV HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
+  env HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
   rc=$?
   [ -n "${MOCK_HC_EXEC_AFTER_RC:-}" ] && { echo "timed out"; exit "$MOCK_HC_EXEC_AFTER_RC"; }
   exit "$rc"

@@ -53,7 +53,7 @@ This will:
 9. Reconcile the AI agent plugins, then set Homebrew zsh as the default shell
 10. Install Oh My Zsh
 11. Install development tools via mise
-12. Install the Neovim plugins and link the Herdr plugins
+12. Install the Neovim plugins
 13. Start Vorta once so it imports its own export, which holds the backup profile, only when not yet set up
 14. Apply macOS system settings, which loads the LaunchAgents, among them the one that opens the login apps
 15. Only if no Codex daemon package existed when the run started, pin the Codex daemon to the CLI's package
@@ -246,13 +246,10 @@ mise install
 #     (it builds the michael-spaces, michael-menu, michael-new-menu and michael-tabs mods from
 #     Herdr's), then pick the michael layout (cmd-shift-L).
 
-# 11. NetBird daemon, then Neovim's plugins installed and Herdr's linked, then the Codex pin
+# 11. NetBird daemon, then Neovim's plugins installed, then the Codex pin
 sudo netbird service install && sudo netbird service start
 PATH=~/.local/share/mise/shims:$PATH nvim --headless "+Lazy! install" \
   "+luafile $HOME/.local/share/chezmoi/.scripts/nvim-finish-install.lua" "+cq 2"
-for dir in ~/.config/herdr/plugin-*(N/) ~/.local/share/nvim/lazy/smart-splits.nvim; do
-  herdr plugin link "$dir"
-done
 #     the pin only if ~/.codex/packages/app-server-daemon/current did not exist before step 9,
 #     from a plain terminal, not a Herdr pane
 "$(codex-daemon real-bin)" app-server daemon update --from-cli --yes

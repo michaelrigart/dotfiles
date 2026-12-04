@@ -736,8 +736,8 @@ fi
 # ============================================================================
 # A pin restarts the daemon, which would interrupt a running review on a machine that has
 # one, so only a machine with no daemon package is pinned; `codex-daemon-pin` in the
-# checklist reports the rest. env -i, with the LaunchAgent's PATH and XDG variables: a
-# daemon restarted from a Herdr pane keeps its HERDR_* variables and fails `codex-daemon check`.
+# checklist reports the rest. A daemon restarted from a Herdr terminal keeps that terminal's
+# variables, so the pin runs with the LaunchAgent's environment (env -i, its PATH and XDG variables).
 if [ "$CODEX_FRESH" -eq 1 ]; then
   log_info "Pinning the Codex daemon to the CLI's package..."
   CODEX_PIN_CMD='codex app-server daemon update --from-cli --yes'

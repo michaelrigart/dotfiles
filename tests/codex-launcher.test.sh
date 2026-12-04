@@ -25,7 +25,7 @@ echo "codex-daemon $*" >> "$CALLS"
 case "$1" in
   real-bin) echo "$REALBIN" ;;
   ensure) exit "${ENSURE_RC:-0}" ;;
-  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: the daemon carries a herdr pane's environment" >&2
+  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: the daemon is not a Codex process" >&2
          exit "${CHECK_RC:-0}" ;;
 esac
 D
@@ -71,7 +71,7 @@ done
 echo "E. --remote is refused for an interactive start"
 out="$(run --remote ws://h:1)"; rc=$?
 is "--remote <addr> is refused" "$rc" 2
-is "and says herdr cannot map it" "$(grep -c 'herdr' "$T/err")" 1
+is "and names the shared daemon" "$(grep -c 'shared daemon' "$T/err")" 1
 is "and never touches the daemon" "$(ensured)" 0
 out="$(run --remote=ws://h:1)"; rc=$?
 is "--remote=<addr> is refused" "$rc" 2
@@ -105,7 +105,7 @@ echo "codex-daemon $*" >> "$CALLS"
 case "$1" in
   real-bin) echo "$REALBIN" ;;
   ensure) exit "${ENSURE_RC:-0}" ;;
-  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: the daemon carries a herdr pane's environment" >&2
+  check) [ "${CHECK_RC:-0}" = 0 ] || echo "codex-daemon: the daemon is not a Codex process" >&2
          exit "${CHECK_RC:-0}" ;;
 esac
 D

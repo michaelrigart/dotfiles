@@ -37,14 +37,10 @@ Running a zsh suite under `bash` reports bogus syntax errors that read exactly l
 regression, because it stubs zsh builtins. `./tests/x.test.sh` is always right;
 `bash tests/x.test.sh` is the footgun. `run.sh` executes them for this reason.
 
-Two suite-specific gotchas worth keeping: `codex-config` drives the `modify_` **template**
+One suite-specific gotcha worth keeping: `codex-config` drives the `modify_` **template**
 via `chezmoi execute-template --with-stdin --file` — without `--with-stdin` every case dies
 on "map has no entry for key stdin", and its empty-input fixture is `''`, not `'{}'`,
-because that file is TOML. `herdr-phase` stubs `herdr`, `glab` and `gh` on `PATH`; the script it
-tests is not runnable sandboxed, since it cannot create its run lock in `~/.cache` and exits 2.
-The script itself needs `/usr/bin/jq` and `/usr/bin/timeout` (and
-`/usr/bin/lockf`); the stubs do not replace them, and `refresh` exits 2 when any of them is
-missing.
+because that file is TOML.
 
 `xreview-guard-cli` (its exit 2: the root `AGENTS.md`, Testing): the pin in the suite is updated
 in the change that weighs the new command or flag (gate it, deny it or leave it).
@@ -63,14 +59,3 @@ look clean, so it is reported `INCONSISTENT` instead of folded into a total.
 
 A handoff once claimed "324 assertions green" when it was 321 green / 3 red — 324 was the
 *total*.
-
-**Inside a Herdr pane, `HERDR_SESSION` does not pick the session.** herdr 0.9.3 reads
-`HERDR_SESSION`, but `HERDR_SOCKET_PATH`, which herdr exports into every pane, outranks it;
-only `--session` outranks the socket (measured 2026-09-30 with `herdr status`). So
-`layout.sh`, `tab-goto.sh` and `phase.sh` thread `--session` in themselves, and nothing in
-them may call `command herdr` bare — from inside a pane a bare call targets the pane's own
-session, whatever `HERDR_SESSION` says. That is what made `dev-topology`'s isolation a
-fiction: it built its fixtures into the live session and then asserted against an empty
-`dev-test`. `layout.sh` also starts a server whenever `HERDR_SESSION` is set, even inside a
-Herdr pane, because the pane you are in belongs to a different session than the one you
-named.

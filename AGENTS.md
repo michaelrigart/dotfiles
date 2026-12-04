@@ -83,10 +83,6 @@ every agent: Claude Code and Codex both load it natively.
   runs the repository's own one after its scan). Edit the source; never the deployed copy.
 - `tests/` holds every test suite, one `<subject>.test.sh` per script, mode `755`; the shebang is
   load-bearing (see Testing).
-- `layout.sh`, `tab-goto.sh` and `phase.sh` thread `--session` into every herdr call and never call
-  `command herdr` bare: inside a Herdr pane `HERDR_SOCKET_PATH` outranks `HERDR_SESSION`, so a bare
-  call targets the pane's own session. `layout.sh` starts a server whenever `HERDR_SESSION` is set,
-  even inside a pane. History: `tests/AGENTS.md`.
 - Third-party skills are pinned archive externals in `.chezmoiexternal.toml`, each with a `symlink_`
   in `dot_claude/skills/` and a `.chezmoiignore` re-include. `.scripts/skill-updates.sh`, run weekly
   by the `skill-updates` workflow, reports new releases as `skill-update` issues. Closing one
@@ -147,7 +143,7 @@ Suites run in parallel (`RUN_JOBS`, default: half the online CPUs, at least 2; a
 the same either way; a load-sensitive suite's assertion count can differ (`xreview-packet`
 F7 slices a 20,000-file case into 8 or 9). A suite that cannot share the machine carries a
 `# test-serial` line and runs alone after the parallel ones (no suite carries it today), and so does
-every suite gated on a condition other than `heavy` (a live herdr, a pty, the real daemon).
+every suite gated on a condition other than `heavy` (a live app, a pty, the real daemon).
 A `# test-slow` line (optionally followed by a comment) moves a parallel-phase suite (a `heavy` one too, when selected) ahead of the unmarked ones, the marked ones longest first by the first integer in that comment (none counts as 0), ties by name; it orders dispatch only, and serial suites and suites gated on anything but `heavy` are unaffected.
 The runner gives its suites the first `jq` on `PATH` that is not a mise shim (about 6 ms a call, against
 about 90 ms through the shim), and exits 2 before any suite when there is none or it is older than 1.8.1.
@@ -161,9 +157,8 @@ a value that is not a non-negative integer exits 2. A nested runner sees `RUN_SH
 not lock again. Never wrap it in `lockf` yourself.
 
 **Execute suites, never prefix an interpreter.** Every suite carries a correct shebang (most bash;
-`chezmoi-wrapper`, `dev`, `dev-integrations`, `dev-topology`, `herdr-app`, `herdr-app-xreview`,
-`op-edit`, `wt-functions` and `xreview-app-pane` are zsh). `./tests/x.test.sh` is always right; `bash tests/x.test.sh`
-on a zsh suite reports bogus syntax errors that read exactly like a regression.
+`chezmoi-wrapper`, `dev`, `herdr-app`, `op-edit`, `wt-functions` and `xreview-app-pane` are zsh).
+`./tests/x.test.sh` is always right; `bash tests/x.test.sh` on a zsh suite reports bogus syntax errors that read exactly like a regression.
 
 Suites needing conditions `run.sh` cannot create carry a `# test-requires:` line and are skipped by
 default (a `heavy` tag gives only the suite's timing; what the suite loads is in the subject map
@@ -178,9 +173,7 @@ suite, which run beside it at no extra wall time):
 | `reconcile-agents` | unsandboxed | writes temp dirs and an XDG config dir; sandboxed, mktemp is denied and it exits 2 |
 | `ssh-credential-inventory` | unsandboxed | the `Read(~/.ssh/**)` deny blocks enumeration; it then exits 2 (INCONCLUSIVE) rather than green |
 | `zshrc` | unsandboxed | drives a real zsh on a pseudo-terminal (Alt-k and SIGURG), and the sandbox has no pty devices; it then exits 2 (INCONCLUSIVE) |
-| `dev-topology` | unsandboxed + live `herdr` | drives the real binary, whose socket the sandbox denies |
-| `dev-integrations` | live `herdr` + **interactive** | stops midway for an operator to attach the session and start both agents; it exits 2 with no TTY rather than half-running |
-| `live-codex-daemon` | unsandboxed + live `herdr` + clean daemon | drives the real Codex daemon and a scratch tab; the canary for Codex protocol changes. Run from inside a herdr pane after `chezmoi apply` |
+| `live-codex-daemon` | unsandboxed + the Herdr app + clean daemon | drives the real Codex daemon and a scratch app tab; the canary for Codex protocol changes. Run from a terminal of the app after `chezmoi apply`, when no review is active |
 | `live-deny-modes` | unsandboxed + model | spends model calls (four modes and a control, each capped by `--max-budget-usd`), and `claude` writes session state under `~/.claude`, which the sandbox denies. Run after each Claude Code upgrade |
 | `live-rm-denies` | unsandboxed + model | spends haiku calls (about 24 runs when no retry is needed, each capped by `--max-budget-usd`; a run the model did not send faithfully is retried once) against throwaway copies of the rm deny roots under `~/.cache`, and `claude` writes session state under `~/.claude`, which the sandbox denies. Run after each Claude Code upgrade |
 | `live-weekly-research` | unsandboxed + model | spends a few cents of model calls on the weekly research job's `sandbox-exec` profile and network proxy, and a `sandbox-exec` cannot start inside the sandbox; `claude` also writes session state under `~/.claude`, which the sandbox denies. Run after each Claude Code upgrade |
