@@ -2,7 +2,9 @@
 
 > **Completed 2026-12-04.** Every task below is done and committed on
 > `chore/retire-herdr-tui-c`; do not run this plan again. What the run changed against the
-> plan as written is under "After the run", at the end.
+> plan as written is under "After the run", at the end. The controller's last step (the
+> pre-merge review, `merge-state`, the pull request and the stack watch) comes after this
+> record is committed, so its box stays open here: the pull request holds its receipts.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [x]`) syntax for tracking.
@@ -295,7 +297,8 @@ Per-task review: yes (agent instruction text).
   Report to the driver which notes and what was removed.
 - [x] Final commit: the spec's `**Status:** Implemented`, citing PRs #74, #75, #76 and this
   one; this plan marked complete.
-- [x] Codex pre-merge review against `origin/chore/retire-herdr-tui-b2...` (or `origin/main...`
+- [ ] (after this commit; its receipts are in the pull request, not here) Codex pre-merge
+  review against `origin/chore/retire-herdr-tui-b2...` (or `origin/main...`
   once #76 has merged), `merge-state` with `--boundary` for `codex-daemon check` and the agent
   instruction text, the PR, the stack watch.
 
@@ -305,6 +308,9 @@ Per-task review: yes (agent instruction text).
   active tab and space, select them again once); the final review pointed at
   `tab.new {…, focus: false}`, which the app documents as keeping the shown space and the
   selected tab. The canary now passes that flag and holds no focus state.
+- **Pre-merge fixes.** The canary closes its scratch tab only while its own terminal is all
+  the tab holds. xreview's two refusals no longer call `codex-daemon restart` the fix of
+  every failed check: they say only that an agent never runs it.
 - **Measured:** `change-facts`, 87 lines of non-test code against the limit of 90, so no split.
   `./tests/run.sh --changed`: 82/82 suites. The canary, for real against the app and the
   daemon: 62/62.

@@ -52,7 +52,7 @@ space="$(printf '%s' "$my_space" | jq -r '.id // empty' 2>/dev/null)"
 [ -n "$space" ] || { echo "INCONCLUSIVE: run from a terminal of the Herdr app" >&2; exit 2; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/live-codex.XXXXXX")"
-tab=""; pane=""; thread=""; prefix=""; wait_pid=""; f22_thread=""; rel_thread=""; cl_thread=""
+tab=""; term=""; pane=""; thread=""; prefix=""; wait_pid=""; f22_thread=""; rel_thread=""; cl_thread=""
 cleanup() {
   # A turn-wait backgrounded for F16/F17 must never outlive an early exit above it.
   if [ -n "$wait_pid" ] && kill -0 "$wait_pid" 2>/dev/null; then
@@ -62,7 +62,16 @@ cleanup() {
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 1
   fi
-  [ -n "$tab" ] && herdr-app do tab.close "$(jq -nc --arg id "$tab" '{id: $id, confirmed: true}')" >/dev/null 2>&1
+  # The tab is closed only while the scratch terminal is all it holds: a terminal somebody
+  # split in beside it is theirs, and a listing that cannot be read is no evidence either way.
+  if [ -n "$tab" ]; then
+    mine="$(herdr-app ls 2>/dev/null | jq -c --arg id "$tab" '[.spaces[].tabs[] | select(.id == $id) | .terminals[].terminal]' 2>/dev/null)"
+    if [ "$mine" = "$(jq -nc --arg t "$term" '[$t]')" ]; then
+      herdr-app do tab.close "$(jq -nc --arg id "$tab" '{id: $id, confirmed: true}')" >/dev/null 2>&1
+    else
+      echo "live-codex-daemon: left the scratch tab $tab open (it holds: ${mine:-unreadable})" >&2
+    fi
+  fi
   # thread is only set once F11/F21/F14 resolves it; an earlier exit leaves it empty even
   # though a title prefix was already seen. Resolve it here too, so the scratch thread this
   # run actually started still gets archived instead of leaking.

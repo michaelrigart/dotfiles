@@ -532,7 +532,7 @@ fresh; out="$(CHECK_RC=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)";
 is "C2 a contaminated daemon refuses" "$rc" 1
 is "C2 and says why" "$(printf '%s' "$out" | grep -c 'refusing to dispatch while the daemon')" 1
 is "C2 R3 the message names the fix, codex-daemon restart, and its cost" \
-   "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | grep -c 'codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it')" 1
+   "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | grep -c 'an agent never runs codex-daemon restart, which disconnects every open Codex TUI')" 1
 is "C2 R3 the message ends with the marker" "$(refusal_msg 'refusing to dispatch while the daemon' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
 is "C2 untouched" "$(untouched)" yes
 fresh; out="$(RPC_HEALTH_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
@@ -3148,7 +3148,7 @@ CHECK_RC=1 bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
 is "SL5 a daemon that fails codex-daemon check refuses, the round on record, the pane untouched" \
    "$rc/$(grep -c "the round is on record for $nonce" "$ROOT/err")/$(untouched)" "1/1/yes"
 is "SL5 R4 its message names the fix, codex-daemon restart, and its cost, and ends with the marker" \
-   "$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | grep -c 'its fix, codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it[.] ')/$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | tail -n 1 | grep -c "$MARK_END")" "1/1"
+   "$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | grep -c 'an agent never runs codex-daemon restart, which disconnects every open Codex TUI[.] ')/$(refusal_msg 'refusing to start the next slice while the daemon' "$(cat "$ROOT/err")" | tail -n 1 | grep -c "$MARK_END")" "1/1"
 : > "$CALLS"
 PROCINFO_FAIL=1 bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
 is "SL5 a pane whose process cannot be read refuses, the round on record, nothing started" \

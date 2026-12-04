@@ -1299,7 +1299,7 @@ cmd_dispatch() {
     _dispatch_decide ""
   fi
   codex-daemon ensure || die "the Codex daemon is not running; no review was started. Michael's call: report this and stop."
-  codex-daemon check || die "refusing to dispatch while the daemon fails codex-daemon check (see above); its fix, codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it. Michael's call: report this and stop."
+  codex-daemon check || die "refusing to dispatch while the daemon fails codex-daemon check (see above); an agent never runs codex-daemon restart, which disconnects every open Codex TUI. Michael's call: report this and stop."
   xreview-rpc health || die "cannot reach the Codex daemon through xreview-rpc (see above); no review was started"
   # With fit or delta on the decision depends on the thread (its context, its turns), and
   # reading them takes time: all of it is done BEFORE the pane is looked at, so the observation
@@ -1892,7 +1892,7 @@ _slice_start() {
   guard_project_config
   pane_command >/dev/null
   codex-daemon ensure || die "the Codex daemon is not running. Michael's call: report this and stop."
-  codex-daemon check || die "refusing to start the next slice while the daemon fails codex-daemon check (see above); its fix, codex-daemon restart, disconnects every open Codex TUI, so an agent never runs it. Michael's call: report this and stop."
+  codex-daemon check || die "refusing to start the next slice while the daemon fails codex-daemon check (see above); an agent never runs codex-daemon restart, which disconnects every open Codex TUI. Michael's call: report this and stop."
   xreview-rpc health || die "cannot reach the Codex daemon through xreview-rpc (see above)"
   pane="$(find_pane)"
   lock_pane "$pane" "$(pane_root)"
