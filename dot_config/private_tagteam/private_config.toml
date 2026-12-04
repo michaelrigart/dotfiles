@@ -5,6 +5,10 @@
 [autoswitch]
 # Switch away above 95% of a window (tagteam's default is 90).
 threshold = 95
+# Treat an account at 98% as full: leave it at once, without waiting for the cooldown, and
+# never move onto one. Both Macs use the same accounts, so usage tagteam did not see here
+# arrives between two checks (tagteam's default is 100: only a real limit counts).
+ceiling = 98
 # Use up the account whose weekly window resets soonest first, so less capacity expires
 # unused; the weekly window is the one that runs out.
 strategy = "consume-first"

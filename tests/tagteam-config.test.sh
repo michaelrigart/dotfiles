@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the chezmoi-managed tagteam settings with tagteam itself. A copy of the source file
-# is read through XDG_CONFIG_HOME; it must yield threshold 95, strategy consume-first and
-# keychain.file_fallback false, all from the file (source "global"), and leave every other
-# key at its default. `config list` does not show the login browsers, so `tagteam doctor`
+# is read through XDG_CONFIG_HOME; it must yield threshold 95, ceiling 98, strategy
+# consume-first and keychain.file_fallback false, all from the file (source "global"), with
+# no warning (tagteam warns about, and ignores, a ceiling that is not above the threshold),
+# and leave every other key at its default. `config list` does not show the login browsers, so `tagteam doctor`
 # reads a second copy whose programs do not exist: it must name exactly the entries nx and
 # viu (the aliases of the machine checklist's tagteam-accounts row, never an email: this
 # repository is public) and find nothing else wrong with them. The
@@ -33,6 +34,10 @@ if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.threshold")
   _pass "autoswitch.threshold is 95, from the file"
 else _fail "autoswitch.threshold" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.threshold")') stderr: $err"; fi
 
+if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.ceiling") | .value == 98 and .source == "global"' >/dev/null && [ -z "$err" ]; then
+  _pass "autoswitch.ceiling is 98, from the file, and tagteam accepts it"
+else _fail "autoswitch.ceiling" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.ceiling")') stderr: $err"; fi
+
 if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.strategy") | .value == "consume-first" and .source == "global"' >/dev/null; then
   _pass "autoswitch.strategy is consume-first, from the file"
 else _fail "autoswitch.strategy" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.strategy")') stderr: $err"; fi
@@ -42,9 +47,9 @@ if printf '%s' "$json" | jq -e '.keys[] | select(.key == "keychain.file_fallback
 else _fail "keychain.file_fallback" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "keychain.file_fallback")') stderr: $err"; fi
 
 others=$(printf '%s' "$json" | jq -c '[.keys[]? | select(.source != "default") | .key] | sort')
-if [ "$others" = '["autoswitch.strategy","autoswitch.threshold","keychain.file_fallback"]' ]; then
+if [ "$others" = '["autoswitch.ceiling","autoswitch.strategy","autoswitch.threshold","keychain.file_fallback"]' ]; then
   _pass "no other key leaves its default"
-else _fail "only the two autoswitch keys and keychain.file_fallback may be set" "$others stderr: $err"; fi
+else _fail "only the three autoswitch keys and keychain.file_fallback may be set" "$others stderr: $err"; fi
 
 # The same file with every program moved to a path that does not exist, and an empty data
 # directory: doctor then warns once per entry it read as a command, and says why.
