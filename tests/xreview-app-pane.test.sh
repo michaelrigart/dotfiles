@@ -23,7 +23,7 @@ root=$(mktemp -d "${TMPDIR:-/tmp}/xreview-app-pane-tests.XXXXXX") || exit 1
 root=${root:A}
 trap 'rm -rf "$root"' EXIT
 export HC_TERMINAL_ID=t87 HC_SCOPE=s1
-unset HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+unset HC_TERMINAL_SOCKET
 
 typeset -i passed=0 total=0
 exec 9>&1  # check reports here, so a check called with its output redirected still counts for run.sh

@@ -21,7 +21,7 @@ root=$(mktemp -d "${TMPDIR:-/tmp}/wt-message-tests.XXXXXX")
 root=${root:A}
 trap 'rm -rf "$root"' EXIT
 [[ $root =~ '^[A-Za-z0-9/.-]+$' ]] || { print -u2 -- "INCONCLUSIVE: the scratch folder $root holds a character the notification does not allow"; exit 2 }
-unset ZDOTDIR HC_TERMINAL_SOCKET HERDR_ENV HERDR_PANE_ID
+unset ZDOTDIR HC_TERMINAL_SOCKET
 
 typeset -i passed=0 total=0
 exec 9>&1  # check reports here, so a check called with its output redirected still counts for run.sh
