@@ -116,8 +116,8 @@ case "$PASSTHROUGH" in *" $sub "*) exec "$real" "$@" ;; esac
 # flag such as --remote.
 if [ "$helpver" = 1 ]; then exec "$real" "$@"; fi
 
-# A resumed thread that last ran read-only resumes read-only (spec 2026-10-01 §4.7): herdr's
-# restore types a bare `codex resume <id>`, which would otherwise come back workspace-write.
+# A resumed thread that last ran read-only resumes read-only (spec 2026-10-01 §4.7): a bare
+# `codex resume <id>` would otherwise come back workspace-write.
 # Never widens a sandbox; any explicit sandbox, approval, config override or profile flag wins.
 if [ "$sub" = resume ] && [ "$modeflag" = 0 ]; then
   mode="$(thread_mode "$arg2")"
@@ -130,8 +130,8 @@ if [ "$nodaemon" = 1 ]; then exec "$real" "$@"; fi
 
 if [ "$remote" = 1 ]; then
   cat >&2 <<'MSG'
-codex: refusing --remote for an interactive session. A remote server runs its own hooks, so
-herdr could never learn this session's thread id. Start it on this machine's daemon instead.
+codex: refusing --remote for an interactive session. xreview finds and drives a session only on
+this machine's shared daemon. Start it on this machine's daemon instead.
 MSG
   exit 2
 fi

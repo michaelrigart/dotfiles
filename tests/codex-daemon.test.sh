@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Tests dot_local/bin/executable_codex-daemon and the LaunchAgent that starts the daemon.
 #
-# The daemon must be started by launchd, never by a TUI: a TUI-spawned daemon keeps that
-# pane's HERDR_* environment, and herdr's hook then reports every thread against that one
-# pane (spec section 1). `check` is what detects that state, and `restart` is its fix.
+# `check` passes only a daemon that answers and whose pid is a Codex app-server process;
+# `restart` is its fix.
 # Every external command is stubbed: the real codex, launchctl and ps.
 #
 # Run: ./tests/run.sh codex-daemon   (sandboxed is fine)
@@ -57,7 +56,7 @@ cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
 if [ "$1" = eww ]; then
   case " ${DIRTY_PIDS:-} " in
-    *" $pid "*) cmd="$cmd HOME=/h HERDR_PANE_ID=wE:p2" ;;
+    *" $pid "*) cmd="$cmd HOME=/h HERDR_LEFTOVER=1" ;;
     *) cmd="$cmd HOME=/h" ;;
   esac
 fi
@@ -130,15 +129,13 @@ echo running > "$STATE"
 printf '{"pid":%s,"processStartTime":"x"}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 printf '{"pid":%s,"processStartTime":"x"}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
 run check; is "a clean running daemon passes" "$?" 0
-out="$(DIRTY_PIDS=$B_PID run check 2>&1)"; rc=$?
-is "a daemon process carrying HERDR_* fails" "$rc" 1
-is "the fix is named" "$(printf '%s' "$out" | grep -c 'codex-daemon restart')" 1
-# A recycled pid is not scanned for HERDR_ at all unless it is actually still a Codex
-# process (same guard as restart): a pid file outliving its process can be recycled by
-# something else entirely, and that something else's environment says nothing about the
-# daemon's.
+out="$(DIRTY_PIDS="$A_PID $B_PID" run check 2>&1)"; rc=$?
+is "a daemon whose environment still holds a HERDR_ variable passes" "$rc" 0
+# A recycled pid is not held against the daemon unless it is still a Codex process (same
+# guard as restart): a pid file outliving its process can be recycled by something else
+# entirely, and that something else says nothing about the daemon.
 out="$(DIRTY_PIDS=$B_PID FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
-is "a recycled updater pid now held by a non-Codex process carrying HERDR_ does not fail" "$rc" 0
+is "a recycled updater pid now held by a non-Codex process does not fail" "$rc" 0
 out="$(DIRTY_PIDS=$A_PID FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
 is "but a recycled SERVER pid held by a non-Codex process is a hard failure" "$rc" 1
 is "and says it is not a Codex process" "$(printf '%s' "$out" | grep -c 'not a Codex process')" 1
@@ -227,8 +224,6 @@ is "it appends stdout and stderr to ~/.local/state/codex-daemon.log" \
 is "it runs at load" "$(x RunAtLoad)" true
 is "launchd does not reap the daemon when start returns" "$(x AbandonProcessGroup)" true
 is "it is not kept alive by launchd (the daemon supervises itself)" "$(x KeepAlive >/dev/null 2>&1 && echo set || echo unset)" unset
-is "no HERDR_ variable is handed to the daemon" \
-   "$(plutil -extract EnvironmentVariables json -o - "$rendered" 2>/dev/null | grep -c 'HERDR_')" 0
 for r in "$rendered" "$rendered_intel"; do
   tag="$(basename "$r" .plist)"
   xr() { plutil -extract "EnvironmentVariables.$1" raw -o - "$r" 2>/dev/null; }
@@ -236,8 +231,6 @@ for r in "$rendered" "$rendered_intel"; do
   is "$tag: XDG_DATA_HOME mirrors the strict XDG layout" "$(xr XDG_DATA_HOME)" "$HOME/.local/share"
   is "$tag: XDG_STATE_HOME mirrors the strict XDG layout" "$(xr XDG_STATE_HOME)" "$HOME/.local/state"
   is "$tag: XDG_CACHE_HOME mirrors the strict XDG layout" "$(xr XDG_CACHE_HOME)" "$HOME/.cache"
-  is "$tag: no EnvironmentVariables key starts with HERDR_" \
-     "$(plutil -extract EnvironmentVariables xml1 -o - "$r" 2>/dev/null | grep -c '<key>HERDR_')" 0
 done
 is "the PATH covers the mise shims" "$(x EnvironmentVariables.PATH | grep -c '/.local/share/mise/shims')" 1
 
