@@ -5,8 +5,8 @@
 # ceiling that is not above the threshold is ignored and reads "default"), and leave every other key at its default. `config list` does not show the login browsers, so the suite reads the
 # table from the file: exactly nx and viu (the aliases of the machine checklist's
 # tagteam-accounts row, never an email: this repository is public), each with its whole
-# command; and `tagteam doctor`, on a copy whose programs exist everywhere, must find no
-# entry it cannot use. The
+# command; and `tagteam doctor` must use both entries, on copies whose programs exist
+# everywhere and nowhere. The
 # source path carries private_ on the directory and the file, so chezmoi deploys them
 # 0700/0600 as `tagteam doctor` requires; a rename away from that fails the existence check.
 #
@@ -58,17 +58,26 @@ if [ "$browsers" = '{"nx":["/Applications/Zen.app/Contents/MacOS/zen"],"viu":["/
   _pass "nx logs in through a regular Zen window, viu through a private one, and no other account has a browser"
 else _fail "login browsers: nx a regular Zen window, viu a private one" "$browsers stderr: $(cat "$T/toml-err")"; fi
 
-# The same file with every program replaced by one that exists on any machine, and an empty
-# data directory: doctor reports a login.browser check only for an entry it cannot use.
-mkdir -p "$T/any/tagteam" "$T/data"
-sed 's#"/[^"]*"#"/usr/bin/true"#' "$CFG" > "$T/any/tagteam/config.toml"
-chmod 700 "$T/any/tagteam"
-chmod 600 "$T/any/tagteam/config.toml"
-doctor=$(XDG_CONFIG_HOME="$T/any" XDG_DATA_HOME="$T/data" tagteam doctor --json 2>"$T/doctor-err") || true
-refused=$(printf '%s' "$doctor" | jq -c 'if (.checks | type) == "array" then [.checks[] | select(.id == "login.browser")] else "no checks" end' 2>/dev/null)
-if [ "$refused" = '[]' ]; then
+# The same file with every program replaced, and an empty data directory. doctor reports a
+# login.browser check for each entry it cannot use: none when the program exists on any
+# machine, so every entry is a command; one per entry when it exists nowhere, so tagteam
+# reads the table.
+_browser_checks() {  # <name> <program> -> the number of login.browser checks, or doctor's failure
+  mkdir -p "$T/$1/tagteam" "$T/$1/data"
+  sed "s#\"/[^\"]*\"#\"$2\"#" "$CFG" > "$T/$1/tagteam/config.toml"
+  chmod 700 "$T/$1/tagteam"
+  chmod 600 "$T/$1/tagteam/config.toml"
+  XDG_CONFIG_HOME="$T/$1" XDG_DATA_HOME="$T/$1/data" tagteam doctor --json 2>"$T/$1/err" |
+    jq -c '[.checks[] | select(.id == "login.browser")] | length' 2>>"$T/$1/err" || cat "$T/$1/err"
+}
+n=$(_browser_checks any /usr/bin/true)
+if [ "$n" = 0 ]; then
   _pass "tagteam reads every login browser as a command"
-else _fail "tagteam doctor refuses a login browser" "$refused stderr: $(cat "$T/doctor-err")"; fi
+else _fail "login.browser checks with a program that exists (want 0)" "$n $(cat "$T/any/err")"; fi
+n=$(_browser_checks gone /nonexistent/browser)
+if [ "$n" = 2 ]; then
+  _pass "tagteam checks the program of both login browsers"
+else _fail "login.browser checks with a program that does not exist (want 2)" "$n $(cat "$T/gone/err")"; fi
 
 echo "tagteam-config: $pass passed, $fail failed"
 exit "$fail"
