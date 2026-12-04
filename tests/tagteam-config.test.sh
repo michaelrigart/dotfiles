@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Checks the chezmoi-managed tagteam settings with tagteam itself. A copy of the source file
 # is read through XDG_CONFIG_HOME; it must yield threshold 95, ceiling 98, strategy
-# consume-first and keychain.file_fallback false, all from the file (source "global"), with
-# no warning (tagteam warns about, and ignores, a ceiling that is not above the threshold),
-# and leave every other key at its default. `config list` does not show the login browsers, so `tagteam doctor`
-# reads a second copy whose programs do not exist: it must name exactly the entries nx and
-# viu (the aliases of the machine checklist's tagteam-accounts row, never an email: this
-# repository is public) and find nothing else wrong with them. The
+# consume-first and keychain.file_fallback false, all from the file (source "global": a
+# ceiling that is not above the threshold is ignored and reads "default"), and leave every other key at its default. `config list` does not show the login browsers, so the suite reads the
+# table from the file: exactly nx and viu (the aliases of the machine checklist's
+# tagteam-accounts row, never an email: this repository is public), each with its whole
+# command; and `tagteam doctor`, on a copy whose programs exist everywhere, must find no
+# entry it cannot use. The
 # source path carries private_ on the directory and the file, so chezmoi deploys them
 # 0700/0600 as `tagteam doctor` requires; a rename away from that fails the existence check.
 #
@@ -17,6 +17,7 @@ CFG="$SRC/dot_config/private_tagteam/private_config.toml"
 [ -f "$CFG" ] || { echo "missing file under test: $CFG" >&2; exit 2; }
 command -v tagteam >/dev/null 2>&1 || { echo "tagteam is not installed (Brewfile)" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "jq is required" >&2; exit 2; }
+command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi is required" >&2; exit 2; }
 pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
@@ -34,8 +35,8 @@ if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.threshold")
   _pass "autoswitch.threshold is 95, from the file"
 else _fail "autoswitch.threshold" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.threshold")') stderr: $err"; fi
 
-if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.ceiling") | .value == 98 and .source == "global"' >/dev/null && [ -z "$err" ]; then
-  _pass "autoswitch.ceiling is 98, from the file, and tagteam accepts it"
+if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.ceiling") | .value == 98 and .source == "global"' >/dev/null; then
+  _pass "autoswitch.ceiling is 98, from the file"
 else _fail "autoswitch.ceiling" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.ceiling")') stderr: $err"; fi
 
 if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.strategy") | .value == "consume-first" and .source == "global"' >/dev/null; then
@@ -51,17 +52,23 @@ if [ "$others" = '["autoswitch.ceiling","autoswitch.strategy","autoswitch.thresh
   _pass "no other key leaves its default"
 else _fail "only the three autoswitch keys and keychain.file_fallback may be set" "$others stderr: $err"; fi
 
-# The same file with every program moved to a path that does not exist, and an empty data
-# directory: doctor then warns once per entry it read as a command, and says why.
-mkdir -p "$T/gone/tagteam" "$T/data"
-sed 's#"/[^"]*"#"/nonexistent/browser"#' "$CFG" > "$T/gone/tagteam/config.toml"
-chmod 700 "$T/gone/tagteam"
-chmod 600 "$T/gone/tagteam/config.toml"
-doctor=$(XDG_CONFIG_HOME="$T/gone" XDG_DATA_HOME="$T/data" tagteam doctor --json 2>"$T/doctor-err") || true
-browsers=$(printf '%s' "$doctor" | jq -c '[.checks[]? | select(.id == "login.browser") | .message | sub("^[^`]*`provider\\.claude-code\\.login\\."; "") | sub("`, which is not an executable file$"; "")] | sort' 2>/dev/null)
-if [ "$browsers" = '["browsers.\"nx\"` runs `/nonexistent/browser","browsers.\"viu\"` runs `/nonexistent/browser"]' ]; then
-  _pass "the login browsers are the commands of nx and viu, and nothing else"
-else _fail "login browsers: one command each for nx and viu" "$browsers stderr: $(cat "$T/doctor-err")"; fi
+# The table as the file holds it, at the path tagteam reads: each alias and its whole command.
+browsers=$(command chezmoi --source "$SRC" execute-template '{{ include "dot_config/private_tagteam/private_config.toml" | fromToml | toJson }}' 2>"$T/toml-err" | jq -cS '.provider["claude-code"].login.browsers')
+if [ "$browsers" = '{"nx":["/Applications/Zen.app/Contents/MacOS/zen"],"viu":["/Applications/Zen.app/Contents/MacOS/zen","--private-window"]}' ]; then
+  _pass "nx logs in through a regular Zen window, viu through a private one, and no other account has a browser"
+else _fail "login browsers: nx a regular Zen window, viu a private one" "$browsers stderr: $(cat "$T/toml-err")"; fi
+
+# The same file with every program replaced by one that exists on any machine, and an empty
+# data directory: doctor reports a login.browser check only for an entry it cannot use.
+mkdir -p "$T/any/tagteam" "$T/data"
+sed 's#"/[^"]*"#"/usr/bin/true"#' "$CFG" > "$T/any/tagteam/config.toml"
+chmod 700 "$T/any/tagteam"
+chmod 600 "$T/any/tagteam/config.toml"
+doctor=$(XDG_CONFIG_HOME="$T/any" XDG_DATA_HOME="$T/data" tagteam doctor --json 2>"$T/doctor-err") || true
+refused=$(printf '%s' "$doctor" | jq -c 'if (.checks | type) == "array" then [.checks[] | select(.id == "login.browser")] else "no checks" end' 2>/dev/null)
+if [ "$refused" = '[]' ]; then
+  _pass "tagteam reads every login browser as a command"
+else _fail "tagteam doctor refuses a login browser" "$refused stderr: $(cat "$T/doctor-err")"; fi
 
 echo "tagteam-config: $pass passed, $fail failed"
 exit "$fail"
