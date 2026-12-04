@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Checks the chezmoi-managed tagteam settings with tagteam itself. A copy of the source file
-# is read through XDG_CONFIG_HOME; it must yield threshold 95 and strategy consume-first,
-# both from the file (source "global"), and leave every other key at its default. The
+# is read through XDG_CONFIG_HOME; it must yield threshold 95, strategy consume-first and
+# keychain.file_fallback false, all from the file (source "global"), and leave every other
+# key at its default. `config list` does not show the login browsers, so `tagteam doctor`
+# reads a second copy whose programs do not exist: it must name exactly the entries nx and
+# viu (the aliases of the machine checklist's tagteam-accounts row, never an email: this
+# repository is public) and find nothing else wrong with them. The
 # source path carries private_ on the directory and the file, so chezmoi deploys them
 # 0700/0600 as `tagteam doctor` requires; a rename away from that fails the existence check.
 #
@@ -33,10 +37,26 @@ if printf '%s' "$json" | jq -e '.keys[] | select(.key == "autoswitch.strategy") 
   _pass "autoswitch.strategy is consume-first, from the file"
 else _fail "autoswitch.strategy" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "autoswitch.strategy")') stderr: $err"; fi
 
+if printf '%s' "$json" | jq -e '.keys[] | select(.key == "keychain.file_fallback") | .value == false and .source == "global"' >/dev/null; then
+  _pass "keychain.file_fallback is false, from the file"
+else _fail "keychain.file_fallback" "$(printf '%s' "$json" | jq -c '.keys[]? | select(.key == "keychain.file_fallback")') stderr: $err"; fi
+
 others=$(printf '%s' "$json" | jq -c '[.keys[]? | select(.source != "default") | .key] | sort')
-if [ "$others" = '["autoswitch.strategy","autoswitch.threshold"]' ]; then
+if [ "$others" = '["autoswitch.strategy","autoswitch.threshold","keychain.file_fallback"]' ]; then
   _pass "no other key leaves its default"
-else _fail "only the two autoswitch keys may be set" "$others stderr: $err"; fi
+else _fail "only the two autoswitch keys and keychain.file_fallback may be set" "$others stderr: $err"; fi
+
+# The same file with every program moved to a path that does not exist, and an empty data
+# directory: doctor then warns once per entry it read as a command, and says why.
+mkdir -p "$T/gone/tagteam" "$T/data"
+sed 's#"/[^"]*"#"/nonexistent/browser"#' "$CFG" > "$T/gone/tagteam/config.toml"
+chmod 700 "$T/gone/tagteam"
+chmod 600 "$T/gone/tagteam/config.toml"
+doctor=$(XDG_CONFIG_HOME="$T/gone" XDG_DATA_HOME="$T/data" tagteam doctor --json 2>"$T/doctor-err") || true
+browsers=$(printf '%s' "$doctor" | jq -c '[.checks[]? | select(.id == "login.browser") | .message | sub("^[^`]*`provider\\.claude-code\\.login\\."; "") | sub("`, which is not an executable file$"; "")] | sort' 2>/dev/null)
+if [ "$browsers" = '["browsers.\"nx\"` runs `/nonexistent/browser","browsers.\"viu\"` runs `/nonexistent/browser"]' ]; then
+  _pass "the login browsers are the commands of nx and viu, and nothing else"
+else _fail "login browsers: one command each for nx and viu" "$browsers stderr: $(cat "$T/doctor-err")"; fi
 
 echo "tagteam-config: $pass passed, $fail failed"
 exit "$fail"

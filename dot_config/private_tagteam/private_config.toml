@@ -8,3 +8,18 @@ threshold = 95
 # Use up the account whose weekly window resets soonest first, so less capacity expires
 # unused; the weekly window is the one that runs out.
 strategy = "consume-first"
+
+[keychain]
+# Where the Keychain refuses a write (a pane of an SSH login), refuse it: tagteam's default
+# stores the login in plain text instead, in ~/.claude/.credentials.json.
+file_fallback = false
+
+# `tagteam login` opens each account in the browser session that is signed in to it, so a
+# fresh login needs no logging out of the other one. A key is the account's alias, not its
+# email: this file is public. `tagteam config list` does not show these, `tagteam doctor`
+# checks them.
+[provider.claude-code.login.browsers]
+# A regular Zen window.
+nx = ["/Applications/Zen.app/Contents/MacOS/zen"]
+# A private window.
+viu = ["/Applications/Zen.app/Contents/MacOS/zen", "--private-window"]
