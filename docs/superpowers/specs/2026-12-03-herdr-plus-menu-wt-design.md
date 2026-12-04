@@ -101,6 +101,13 @@ design choice.
    checks ran only when all four shipped mods were present, so a Herdr update that renamed one
    would have skipped them. Taken: the checks are gated on the two mods that mean "the app is
    installed" (`menu`, `spaces`), as before this change (2026-12-03). To reverse: gate on four.
+6. **Size: 129 lines against 75 estimated, not split.** `change-facts` on the final branch counts
+   129 lines of non-test code, more than half again over the estimate. The growth is decisions
+   3 and 4 (the signature entry, `clone`'s restore and its message) and comments brought up to
+   date. Options: split the `clone` restore into a second pull request, or keep one. Taken: one
+   pull request (2026-12-04), because the restore is what makes done-when 2 true on its own
+   merge, each part is a few lines, and the whole stays far under an increment's usual size.
+   To reverse: move the `clone` changes of `bin/respaces` and their cases to a follow-up.
 
 ## Why
 
