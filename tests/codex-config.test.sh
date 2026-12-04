@@ -72,8 +72,8 @@ hooks = true
 tq "'hooks' in d['features']" 'False' "features.hooks is removed even when the live file sets it"
 
 echo "A2. the shared app-server daemon stays off"
-# Hooks run inside the daemon, which keeps the environment of whichever pane spawned
-# it, so every Herdr session report lands on that one pane. See the template comment.
+# A daemon spawned by a Codex TUI keeps the environment of the terminal it happened to
+# start in; launchd starts the shared one. See the template comment.
 emit '[features]
 daemon_auto_start = true
 '
@@ -96,7 +96,7 @@ has '^\s*check_for_update_on_startup = false' "and pinned off on an empty live f
 top_level_update_off "and it is top-level on an empty live file too"
 
 echo "A3. every TUI puts its thread id first in its title"
-# The pane-map hook and xreview join a pane to its thread through the title. Codex
+# xreview and the app's resume mod join a pane to its thread through the title. Codex
 # truncates long titles, so thread-id must be FIRST or it is the part that gets cut.
 emit 'tui.terminal_title = ["current-dir"]'
 has '^\s*terminal_title = \["thread-id", "thread-title", "current-dir"\]' "terminal_title pinned with thread-id first"

@@ -44,31 +44,20 @@ command -v herdr-app >/dev/null || { echo "INCONCLUSIVE: herdr-app not on PATH" 
 command -v hc >/dev/null || { echo "INCONCLUSIVE: hc not on PATH" >&2; exit 2; }
 command -v jq >/dev/null || { echo "INCONCLUSIVE: jq not on PATH" >&2; exit 2; }
 codex-daemon check || { echo "INCONCLUSIVE: the Codex daemon is not running clean" >&2; exit 2; }
-# The space this terminal is in, the tab that is active in it, and the space that is active in
-# the window (which may be another one): focus goes back to the last two after the scratch tab.
+# The space this terminal is in: the scratch tab is made there.
 listing="$(herdr-app ls 2>/dev/null)"
 my_space="$(printf '%s' "$listing" | jq -c --arg t "${HC_TERMINAL_ID:-}" \
   'first(.spaces[] | select(.machine == null and any(.tabs[].terminals[]; .terminal == $t))) // empty' 2>/dev/null)"
 space="$(printf '%s' "$my_space" | jq -r '.id // empty' 2>/dev/null)"
 [ -n "$space" ] || { echo "INCONCLUSIVE: run from a terminal of the Herdr app" >&2; exit 2; }
-prev_tab="$(printf '%s' "$my_space" | jq -r 'first(.tabs[] | select(.active) | .id) // empty' 2>/dev/null)"
-prev_space="$(printf '%s' "$listing" | jq -r 'first(.spaces[] | select(.active) | .id) // empty' 2>/dev/null)"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/live-codex.XXXXXX")"
 tab=""; pane=""; thread=""; prefix=""; wait_pid=""; f22_thread=""; rel_thread=""; cl_thread=""
-# Focus back where it was before the scratch tab took it. It runs once and clears the two ids,
-# so a focus the user moves during the run is never taken back at the end.
-refocus() {
-  [ -n "$prev_tab" ] && herdr-app do tab.select "$(jq -nc --arg id "$prev_tab" '{id: $id}')" >/dev/null 2>&1
-  [ -n "$prev_space" ] && herdr-app do space.select "$(jq -nc --arg id "$prev_space" '{id: $id}')" >/dev/null 2>&1
-  prev_tab=""; prev_space=""
-}
 cleanup() {
   # A turn-wait backgrounded for F16/F17 must never outlive an early exit above it.
   if [ -n "$wait_pid" ] && kill -0 "$wait_pid" 2>/dev/null; then
     kill "$wait_pid" 2>/dev/null
   fi
-  [ -n "$prev_tab$prev_space" ] && refocus
   if [ -n "$pane" ]; then
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 0.5
     xreview-app-pane pane send-keys "$pane" ctrl+c >/dev/null 2>&1; sleep 1
@@ -88,7 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-out="$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg f "$SRC" '{name: "live-codex", space: $s, folder: $f}')")"
+out="$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg f "$SRC" '{name: "live-codex", space: $s, folder: $f, focus: false}')")"
 tab="$(printf '%s' "$out" | jq -r '.tab // empty' 2>/dev/null)"
 term="$(printf '%s' "$out" | jq -r '.terminal // empty' 2>/dev/null)"
 if [ -z "$tab" ] || [ -z "$term" ]; then
@@ -97,7 +86,6 @@ if [ -z "$tab" ] || [ -z "$term" ]; then
   exit 2
 fi
 pane="app:$term"
-refocus
 xreview-app-pane pane run "$pane" "$(grep -v '^[[:space:]]*#' "$PCMD" | grep . | head -1)" >/dev/null
 
 echo "F11/F21/F14: the title carries a thread-id prefix at launch, and it resolves to one loaded thread"
