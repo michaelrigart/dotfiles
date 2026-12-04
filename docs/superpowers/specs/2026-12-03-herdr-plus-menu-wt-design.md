@@ -102,12 +102,16 @@ design choice.
    would have skipped them. Taken: the checks are gated on the two mods that mean "the app is
    installed" (`menu`, `spaces`), as before this change (2026-12-03). To reverse: gate on four.
 6. **Size: 129 lines against 75 estimated, not split.** `change-facts` on the final branch counts
-   129 lines of non-test code, more than half again over the estimate. The growth is decisions
-   3 and 4 (the signature entry, `clone`'s restore and its message) and comments brought up to
-   date. Options: split the `clone` restore into a second pull request, or keep one. Taken: one
-   pull request (2026-12-04), because the restore is what makes done-when 2 true on its own
-   merge, each part is a few lines, and the whole stays far under an increment's usual size.
-   To reverse: move the `clone` changes of `bin/respaces` and their cases to a follow-up.
+   129 lines of non-test code, 72% over the estimate, where half again over calls for a split.
+   The growth is decisions 3 and 4 (the signature entry, `clone`'s restore and its message) and
+   comments brought up to date. Options: (a) a first pull request with `clone`'s restore for the
+   two clones `main` already has, and this one stacked on it; (b) this one first and the restore
+   after it, which would leave done-when 2 untrue in between; (c) one pull request. Taken: (c)
+   (2026-12-04). The split exists to keep each merge small enough to read, and the whole is
+   under the 150 lines of a small change; (a) is possible, and costs a second line, a held
+   stacked pull request, a second merge and a further review round for about 40 lines.
+   To reverse: before merging, ask for (a); the restore is the `clone` function of
+   `bin/respaces` with its cases in the suite, and moves out as one commit.
 
 ## Why
 
