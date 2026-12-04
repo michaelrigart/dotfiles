@@ -203,8 +203,11 @@ Per-task review: yes (`codex-daemon check` guards which daemon reviews run again
 - [ ] Check without running it: `bash -n tests/live-codex-daemon.test.sh`; `rg -n 'herdr '
   tests/live-codex-daemon.test.sh` shows only `herdr-app` calls; `rg 'HERDR_'` on it prints
   nothing; `./tests/missing-subject.test.sh` passes with one case more than before (the new
-  guard row; with the driver taken out of the `for f in` loop by hand it fails, then restore
-  it); `./tests/test-audit.test.sh` total unchanged.
+  guard row). Its revert check never reaches the live part: with the driver taken out of
+  the `for f in` loop by hand, run `env PATH=/usr/bin:/bin ./tests/missing-subject.test.sh`
+  sandboxed (no `herdr-app`, no `hc`, so the canary stops at its first precondition before any
+  tab exists); the driver's row fails, since the diagnostic names the tool and not the file;
+  then restore the line. `./tests/test-audit.test.sh` total unchanged.
 
 Per-task review: no (controller's check; the controller then runs the suite for real).
 
