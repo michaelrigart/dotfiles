@@ -2,7 +2,7 @@
 # Tests dot_local/bin/executable_codex-daemon and the LaunchAgent that starts the daemon.
 #
 # `check` passes only a daemon that answers and whose pid is a Codex app-server process;
-# `restart` is its fix.
+# `restart` restarts it, which disconnects every open Codex TUI.
 # Every external command is stubbed: the real codex, launchctl and ps.
 #
 # Run: ./tests/run.sh codex-daemon   (sandboxed is fine)
