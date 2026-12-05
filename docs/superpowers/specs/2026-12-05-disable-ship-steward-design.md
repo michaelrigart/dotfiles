@@ -22,12 +22,13 @@ change, but it gets a spec because it changes the guard layer.
   2. `tests/claude-settings.test.sh` asserts all three. It passes, and it fails again when any of
      the three lines is removed from the modify script.
   3. `./tests/run.sh --changed` passes, with totals reported as passed/total.
-  4. Check by hand in the PR: in a fresh session after `chezmoi apply`, typing `/ship` or
-     `/steward` offers neither command, and the session's skill list names neither.
-- **May touch.** In this repository: `dot_claude/modify_private_settings.json`,
-  `tests/claude-settings.test.sh`, and this spec. It must not touch the managed policy
-  (`.scripts/claude-managed-settings.json` or its installer), any deployed file, or
-  `~/.claude/settings.json`.
+  4. One look by Michael after the merge and `chezmoi apply`, in a session started afterwards:
+     neither the built-in `/ship` nor `/steward` is in the `/` menu, and typing either starts
+     nothing. The PR lists this under `After merge` and as a check by hand.
+- **May touch.** This repository: `dot_claude/modify_private_settings.json`,
+  `tests/claude-settings.test.sh` and `docs/superpowers/` (this spec and its plan); and the queue
+  folder in the vault. Not the managed policy (`.scripts/claude-managed-settings.json` or its
+  installer), and no deployed file: `~/.claude/settings.json` changes only at Michael's apply.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
@@ -39,27 +40,30 @@ change, but it gets a spec because it changes the guard layer.
 
 ## Why
 
-During a watch, `/ship` and `/steward` run their own git fetches, merges, commits and pushes, with
-`core.hooksPath=/dev/null`. They run these outside the sandbox. Neither auto mode's check nor
-`PreToolUse` hooks apply to them (https://code.claude.com/docs/en/ship-command.md, the table
-"Permission rules and hooks that apply to /ship and /steward"). That skips the global pre-push
-secret scan, on a public repository; the forge guard; and the xreview pre-merge gate. On GitLab,
-a watch also merges the base branch and other people's commits into the branch, then pushes the
-result. Michael's lines already watch their own CI and fix review findings with every guard in
-place, so these commands add little.
+The docs (https://code.claude.com/docs/en/ship-command.md, "Permission rules and hooks that apply
+to /ship and /steward") describe two kinds of steps:
+- **`/ship`'s own steps.** Claude Code runs its own commit, push and pull request commands outside
+  the sandbox, and neither auto mode's check nor `PreToolUse` hooks run for them. That skips the
+  forge guard, the push guard and the xreview pre-merge gate.
+- **During a watch.** Claude writes its fetches, merges, commits and pushes as
+  `git -c core.hooksPath=/dev/null …`, so no git hook runs. That skips the global pre-push secret
+  scan, on a public repository. A watch also merges the base branch into the branch, and it is told
+  to merge other people's pushes too.
+
+Michael's lines already watch their own CI and fix review findings with every guard in place, so
+these commands add little.
 
 ## Design
 
-There are two layers. Each one is enough on its own on 2.1.337. Both are forced on every apply.
-
-- **`env.CLAUDE_CODE_DISABLE_SHIP = "1"`** goes in the owned `env` object. That object replaces the
-  live `env` wholesale, so the value cannot drift. The docs require v2.1.331 or later; 2.1.337 is
-  installed. The binary's own help text says the variable works "in your shell or under "env" in a
-  settings file", and that it turns off both `/ship` and `/steward`.
+There are two layers. Both are forced on every apply, and either one alone turns the commands off.
+- **`env.CLAUDE_CODE_DISABLE_SHIP = "1"`** goes in the owned `env` object, which replaces the live
+  `env` wholesale. The variable needs v2.1.331 or later; 2.1.337 is installed. The binary's own
+  help text says it works "in your shell or under "env" in a settings file" and "turns off both
+  built-in commands, /ship and /steward".
 - **`skillOverrides`: `"ship-local": "off"` and `"steward": "off"`.** These are forced entry by
-  entry, like the synced skills already listed there. Every other live override is carried.
-  `ship-local` is the skill behind `/ship`. At user level, entries match skill names only, so the
-  alias `ship` would match nothing. `"off"` hides a skill from the model and from the `/` menu.
-  This layer still holds if a later release drops or renames the variable.
+  entry, like the synced skills already there; other live overrides are carried. `ship-local` is
+  the skill behind `/ship`. At user level, entries match skill names only, so the alias `ship`
+  would match nothing. The binary's hint tells users to put `"ship-local": "off"` in
+  `~/.claude/settings.json`. This layer still holds if a release drops the variable.
 
 **Rejected:** the managed policy; `disableBundledSkills`; a `Bash(git push *)` deny rule.
