@@ -91,7 +91,7 @@ setExec(async (command, args, options) => {
 });
 
 // `top` is the worktree's top-level folder, which git says: the identity of a checkout. `tip` is HEAD's commit
-// when origin has no such branch and the tree is clean, else "-".
+// when origin has no such branch and the only work is commits beyond the default branch, else "-".
 const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", branch, o.url ?? GL, o.top ?? "/checkout", o.tip ?? "-"].join(T);
 const says = (...lines) => `${[...lines, "end"].join("\n")}\n`;
 const far = (n, folder = "/checkout", tabs = []) => ({ id: `otherbox/${n}`, name: `r${n}`, folder, machine: "otherbox", tabs });
@@ -898,7 +898,7 @@ locals["/w/8"] = { branch: "l-kept", url: GL, ahead: 23, head: "c9" };
 locals["/w/9"] = pruned("h-unknown", { url: GH, head: "" });
 reads.otherbox = says(wt(1, "l-squashed", { work: true, pushed: "-", tip: "c9" }), wt(2, "l-new", { work: true, pushed: "-", tip: "c10" }),
   wt(3, "l-dirty", { work: true, pushed: "-" }), wt(4, "l-open", { work: true, pushed: "-", tip: "c4" }), wt(5, "h-merge", { url: GH }),
-  wt(6, "h-merge", { url: GH, pushed: "-", tip: "d12" }), wt(7, "h-squash", { url: GH, work: true, pushed: "-", tip: "d13" }),
+  wt(6, "h-merge", { url: GH, pushed: "-" }), wt(7, "h-squash", { url: GH, work: true, pushed: "-", tip: "d13" }),
   wt(8, "l-kept", { pushed: "c9" }), wt(9, "h-unknown", { url: GH, work: true, pushed: "-" }));
 setSpaces([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [here(n, `/w/${n}`), far(n)]));
 s = await boot();
