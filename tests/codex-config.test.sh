@@ -101,23 +101,24 @@ echo "A3. every TUI puts its thread id first in its title"
 emit 'tui.terminal_title = ["current-dir"]'
 has '^\s*terminal_title = \["thread-id", "thread-title", "current-dir"\]' "terminal_title pinned with thread-id first"
 
-echo "C. model preferences are seeded, not enforced"
-# /model, /effort and fast-mode changes must persist across an apply.
+echo "C. the reviewer's model and effort are enforced; tier and plan-mode effort are seeded"
+# The Codex panes are reviewers: a /model or /effort change must not survive an apply.
+# Fast-mode and plan-mode effort changes still persist.
 emit 'model = "gpt-5.9-custom"
 model_reasoning_effort = "low"
 service_tier = "flex"
 plan_mode_reasoning_effort = "low"
 '
-has 'model = "gpt-5.9-custom"'      "runtime model kept"
-has 'model_reasoning_effort = "low"' "runtime effort kept"
-has 'service_tier = "flex"'          "runtime service_tier kept"
-has 'plan_mode_reasoning_effort = "low"' "runtime plan-mode effort kept"
+tq 'd["model"]' "'gpt-6.2-sol'"                "model forced over a runtime value"
+tq 'd["model_reasoning_effort"]' "'high'"      "effort forced over a runtime value"
+tq 'd["service_tier"]' "'flex'"                "runtime service_tier kept"
+tq 'd["plan_mode_reasoning_effort"]' "'low'"   "runtime plan-mode effort kept"
 
 emit ''
-has 'model = "gpt-6-astra"'          "model seeded when absent"
-has 'model_reasoning_effort = "medium"' "effort seeded when absent"
-has 'service_tier = "default"'       "service_tier seeded when absent"
-has 'plan_mode_reasoning_effort = "high"' "plan-mode effort seeded when absent"
+tq 'd["model"]' "'gpt-6.2-sol'"                "model set when absent"
+tq 'd["model_reasoning_effort"]' "'high'"      "effort set when absent"
+tq 'd["service_tier"]' "'default'"             "service_tier seeded when absent"
+tq 'd["plan_mode_reasoning_effort"]' "'high'"  "plan-mode effort seeded when absent"
 
 echo "D. Codex-written state survives untouched"
 # These are written by the tool at runtime and must never be reverted by an apply:

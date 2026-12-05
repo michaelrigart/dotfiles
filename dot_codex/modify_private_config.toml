@@ -1,8 +1,9 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- /* Manage ~/.codex/config.toml declaratively.                             */ -}}
 {{- /* Parse the live file so Codex-managed state is preserved, then:         */ -}}
-{{- /*   - seed model/effort/tier prefs ONLY when absent (so /model and       */ -}}
-{{- /*     fast-mode changes persist),                                        */ -}}
+{{- /*   - enforce the reviewer's model and effort,                           */ -}}
+{{- /*   - seed service tier and plan-mode effort ONLY when absent (so        */ -}}
+{{- /*     fast-mode and plan-mode changes persist),                          */ -}}
 {{- /*   - enforce UI / keybindings / notify / prevent_idle_sleep,            */ -}}
 {{- /*   - delete the retired js_repl flag,                                   */ -}}
 {{- /*   - keep the node_repl / cua_repl MCP servers off,                     */ -}}
@@ -13,13 +14,14 @@
 {{-   $config = fromToml .chezmoi.stdin -}}
 {{- end -}}
 
-{{- /* Seed model preferences only when absent */ -}}
-{{- if not (hasKey $config "model") -}}
-{{-   $config = setValueAtPath "model" "gpt-6-astra" $config -}}
-{{- end -}}
-{{- if not (hasKey $config "model_reasoning_effort") -}}
-{{-   $config = setValueAtPath "model_reasoning_effort" "medium" $config -}}
-{{- end -}}
+{{- /* Enforce the reviewer's model and effort. The Codex panes are reviewers, so one
+       setting holds on every machine and a /model or /effort change is undone at the next
+       apply: seeded only when absent, the setting drifted outside chezmoi and review
+       approval fell with it. Change the reviewer here, never in a pane.               */ -}}
+{{- $config = setValueAtPath "model" "gpt-6.2-sol" $config -}}
+{{- $config = setValueAtPath "model_reasoning_effort" "high" $config -}}
+
+{{- /* Seed the remaining model preferences only when absent */ -}}
 {{- if not (hasKey $config "service_tier") -}}
 {{-   $config = setValueAtPath "service_tier" "default" $config -}}
 {{- end -}}
