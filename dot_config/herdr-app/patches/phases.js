@@ -40,11 +40,14 @@ const GH_PEND = ["QUEUED", "IN_PROGRESS", "PENDING", "EXPECTED", "REQUESTED", "W
 const GH_GOOD = ["SUCCESS", "SKIPPED", "NEUTRAL"];
 const GL_RUN = ["running", "pending", "created", "preparing", "waiting_for_resource", "scheduled"];
 
-// One call per repository: open MRs with draft and their latest pipeline, and merged MRs,
-// newest first. The latest pipeline, not `headPipeline`, which is empty when the newest
-// commit has none of its own: this matches the REST head_pipeline the TUI badges show.
+// One call per repository: open MRs with draft and their pipelines, and merged MRs, newest
+// first. An open MR's mark is its `headPipeline`'s, the newest commit's; when that commit has
+// none of its own, the newest pipeline's: the highest iid. In a list of MRs GitLab returns each
+// MR's pipelines in no fixed order, so `first: 1` can be an old one and a short page can leave
+// the newest out; 100 is a page's most. The whole query scores 47 of gitlab.com's 250.
 const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
-  open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch draft pipelines(first: 1) { nodes { status } } } }
+  open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch draft
+    headPipeline { status } pipelines(first: 100) { nodes { iid status } } } }
   merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch } } } }`;
 
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
@@ -105,8 +108,9 @@ function ghCi(rollup) {
   return states.every((s) => GH_GOOD.includes(s)) ? "ok" : "";
 }
 
-function glCi(status) {
-  const s = String(status ?? "").toLowerCase();
+function glCi(mr) {
+  const newest = (mr.pipelines?.nodes ?? []).reduce((a, p) => (a && Number(a.iid) >= Number(p?.iid) ? a : p), null);
+  const s = String((mr.headPipeline ?? newest)?.status ?? "").toLowerCase();
   return s === "success" ? "ok" : s === "failed" ? "fail" : GL_RUN.includes(s) ? "run" : "";
 }
 
@@ -452,7 +456,7 @@ export class Phases {
     if (!project || r.errors) return null;
     for (const m of project.merged?.nodes ?? []) mrs[m.sourceBranch] ??= { state: "merged", ref: `!${m.iid}` };
     for (const m of (project.open?.nodes ?? []).slice().reverse()) {
-      mrs[m.sourceBranch] = { state: "open", ref: `!${m.iid}`, draft: m.draft === true, ci: glCi(m.pipelines?.nodes?.[0]?.status) };
+      mrs[m.sourceBranch] = { state: "open", ref: `!${m.iid}`, draft: m.draft === true, ci: glCi(m) };
     }
     return mrs;
   }
