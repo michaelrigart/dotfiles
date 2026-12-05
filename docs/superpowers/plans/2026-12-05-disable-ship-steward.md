@@ -54,18 +54,27 @@ Read its Mandate and Design before the task.
   - In the existing live-file case for `skillOverrides` (around line 1232): add
     `"ship-local":"on","steward":"user-invocable-only"` to the fixture, and assert both render
     `off`.
-  - Add one live-file case for `env`: a fixture with `{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}`
-    renders `1`.
+  - Add one live-file case for `env` in section E2, beside the `ANTHROPIC_*` cases (around line
+    418), which already emit a live fixture and then `{}` again: a fixture with
+    `{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}` renders `1`.
 - [ ] **Step 2: run it and see it fail.** `./tests/claude-settings.test.sh`: the new assertions and
   the two `length` ones fail; nothing else does.
 - [ ] **Step 3: implement.** In `dot_claude/modify_private_settings.json`:
   - Add `"CLAUDE_CODE_DISABLE_SHIP": "1"` to the owned `env` object, with a short comment: why
-    (as in step 1, citing https://code.claude.com/docs/en/ship-command.md), that it turns off both
-    commands, and that it needs v2.1.331 or later.
-  - Add `ship-local` and `steward` to the forced `skillOverrides` entries as `"off"`, as a second
-    layer that holds if a release drops the variable. They are bundled skills, keyed by bare name
-    (the `ship` alias matches nothing at user level), so they join the forced entries without the
-    `anthropic-skills:` prefix. Update the comment above `$off_synced` so it stays true.
+    (their own steps and watch turns run outside the forge guard, the push guard, the xreview gate
+    and git hooks; https://code.claude.com/docs/en/ship-command.md), that it turns off both
+    commands, and that it needs v2.1.331 or later. No apostrophes: the comment sits inside the
+    single-quoted jq program.
+  - Leave `$off_synced` and its comment as they are. Add a separate list,
+    `["ship-local", "steward"] as $off_bundled`, with its own short comment: the second layer of
+    the same guard, which holds if a release drops the variable; bundled skills, keyed by bare
+    name (the `ship` alias matches nothing at user level). Merge both lists into the forced
+    entries: `(($off_synced + $off_bundled) | map({key: ., value: "off"}) | from_entries)`.
 - [ ] **Step 4: run it green.** `./tests/claude-settings.test.sh` passes; report passed/total.
 - [ ] **Step 5: revert check.** Remove each of the three new values from the modify script in turn,
   run the suite, see its assertion fail, restore it. Report the three failing labels.
+
+## After the task
+
+Done-when 3: the controller runs `./tests/run.sh --changed` on the final commit, reports
+passed/total, and quotes the heavy-suite lines (`needs: heavy …`) in the pre-merge report.
