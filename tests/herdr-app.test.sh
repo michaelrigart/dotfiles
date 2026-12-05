@@ -916,7 +916,7 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/w-squashed commit -q --allow-empty -m five
   g -C $fr/w-squashed push -q origin squashed
   g -C $fr/origin.git branch -q -D squashed
-  g -C $fr/w-squashed fetch -q --prune origin
+  g -C $fr/main update-ref -d refs/remotes/origin/squashed # a pruning fetch's effect; a real fetch would also create origin/HEAD and hide the fallback to origin/main
   facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
   sha=$(g -C $fr/w-clean rev-parse origin/clean)
   check "jsc exported the FACTS script from the stubbed phases.js (exit $facts_rc, a non-empty script)" test $facts_rc -eq 0 -a -s $d/facts.sh
