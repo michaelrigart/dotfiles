@@ -2,7 +2,10 @@
 
 **Status:** In progress — branch `feat/disable-ship-steward`
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-05, in the line's own pane: "continue, I follow your
+recommendations", to the spec as presented at `956a85f`, after `sp-architect`'s spec review
+(standing in for Codex, whose dispatch `xr-1796502631-dff01b4e` is recorded unavailable) approved
+it in round 2.
 
 **Size:** about 12 lines of non-test code, all in `dot_claude/modify_private_settings.json`: one
 `env` entry, two `skillOverrides` entries, and the comments that say why. The suite grows by about
@@ -67,3 +70,10 @@ There are two layers. Both are forced on every apply, and either one alone turns
   `~/.claude/settings.json`. This layer still holds if a release drops the variable.
 
 **Rejected:** the managed policy; `disableBundledSkills`; a `Bash(git push *)` deny rule.
+
+## Decisions made without you
+
+1. **Spec review by `sp-architect`.** Codex's spec dispatch `xr-1796502631-dff01b4e` ended out of
+   usage (until 2026-12-10), recorded unavailable. Options: wait for Codex, or let `sp-architect`
+   review in its place as the cross-review skill allows. Taken: `sp-architect`, cold; round 1 asked
+   for four changes, round 2 approved `956a85f`. Reverse: have Codex review the spec when it is back.
