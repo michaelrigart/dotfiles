@@ -25,7 +25,10 @@ let calls, reads, gl, gh, locals, gate;
 // gl["Org/repo"] and gh["github.com/Org/other"]: { open: [{ iid|number, branch, draft?, status? }], merged: [...] };
 // a GitLab MR's `status` is its one pipeline's, the head one, or it lists `pipelines` (P("<id> <status>", ...),
 // in the order GitLab returns them) and names the head pipeline's id in `head`, absent when it has none.
-// locals[cwd]: { branch, url } for a local linked worktree; `gate.git` holds all its git calls and
+// A merged one's `head` is its last commit, given only when the query or --json names that field.
+// locals[cwd]: { branch, url, pushed?, ahead?, unpushed?, dirty?, head? } for a local linked worktree: origin has
+// the branch unless `pushed` is false; `ahead` and `unpushed` count the commits beyond the default branch and beyond
+// origin's branch (0 when absent); `dirty` is an uncommitted change; `head` is HEAD's commit. `gate.git` holds all its git calls and
 // `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup;
 // `gate.gh` holds every gh call and `gate.gl` every glab call.
 setExec(async (command, args, options) => {
@@ -48,6 +51,7 @@ setExec(async (command, args, options) => {
     const pick = (o, fields) => Object.fromEntries(fields.map((f) => [f, o[f]]));
     const [, first = "0", each] = /pipelines\(first: (\d+)\) \{ nodes \{ ([^}]*) \} \}/.exec(query) ?? [];
     const head = names(/headPipeline \{ ([^}]*) \}/.exec(query)?.[1]);
+    const mergedFields = names(/merged: mergeRequests\([^)]*\) \{ nodes \{ ([^}]*) \} \}/.exec(query)?.[1]);
     const nodes = (l, f) => ({ nodes: l.map((m) => ({ iid: m.iid, sourceBranch: m.branch, ...f(m) })) });
     return ok(JSON.stringify({ data: { project: {
       open: nodes(g.open, (m) => {
@@ -56,15 +60,17 @@ setExec(async (command, args, options) => {
         return { draft: m.draft === true, ...(head.length ? { headPipeline: top ? pick(top, head) : null } : {}),
           pipelines: { nodes: all.slice(0, Number(first)).map((p) => pick(p, names(each))) } };
       }),
-      merged: nodes(g.merged ?? [], () => ({})) } } }));
+      merged: nodes(g.merged ?? [], (m) => (mergedFields.includes("diffHeadSha") ? { diffHeadSha: m.head ?? null } : {})) } } }));
   }
   if (command === "gh") {
     if (gate.gh) await gate.gh;
     const g = gh[args[args.indexOf("-R") + 1]];
     if (!g) return { code: 1, stdout: "", stderr: "" };
     const open = args[args.indexOf("--state") + 1] === "open";
+    const fields = args[args.indexOf("--json") + 1].split(",");
     return ok(JSON.stringify((open ? g.open : g.merged ?? []).map((m) => ({
-      headRefName: m.branch, number: m.number, isDraft: m.draft === true, isCrossRepository: false, statusCheckRollup: [] }))));
+      headRefName: m.branch, number: m.number, isDraft: m.draft === true, isCrossRepository: false, statusCheckRollup: [],
+      ...(fields.includes("headRefOid") ? { headRefOid: m.head ?? "" } : {}) }))));
   }
   // This computer's git, for a local linked worktree.
   const l = locals[options.cwd];
@@ -72,18 +78,21 @@ setExec(async (command, args, options) => {
   if (!l) return { code: 1, stdout: "", stderr: "" };
   if (gate.git) await gate.git;
   if (key === "remote get-url origin" && gate.url?.[options.cwd]) await gate.url[options.cwd];
-  if (key.includes("status")) return ok("");
+  if (key.includes("status")) return ok(l.dirty ? " M file\n" : "");
   if (key.endsWith("--show-toplevel")) return ok(`${options.cwd}\n`);
   if (key.endsWith("--git-common-dir")) return ok("/main/.git\n");
   if (key.endsWith("-q refs/remotes/origin/HEAD")) return ok("origin/main\n");
   if (key.endsWith("-q HEAD")) return ok(`${l.branch}\n`);
   if (key === "remote get-url origin") return ok(`${l.url}\n`);
-  if (key.startsWith("rev-list")) return ok("0\n");
+  if (key === `rev-parse --verify --quiet origin/${l.branch}`) return l.pushed === false ? { code: 1, stdout: "", stderr: "" } : ok(`${l.head ?? "aaa"}\n`);
+  if (/^rev-parse( --verify --quiet)? HEAD$/.test(key)) return l.head ? ok(`${l.head}\n`) : { code: 128, stdout: "", stderr: "" };
+  if (key.startsWith("rev-list")) return ok(`${(key.includes(`origin/${l.branch}..`) ? l.unpushed : l.ahead) ?? 0}\n`);
   return { code: 0, stdout: "", stderr: "" };
 });
 
-// The last field is the worktree's top-level folder, which git says: the identity of a checkout.
-const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", branch, o.url ?? GL, o.top ?? "/checkout"].join(T);
+// `top` is the worktree's top-level folder, which git says: the identity of a checkout. `tip` is HEAD's commit
+// when origin has no such branch and the only work is commits beyond the default branch, else "-".
+const wt = (n, branch, o = {}) => [n, "wt", o.work ? 1 : 0, o.pushed ?? "aaa", branch, o.url ?? GL, o.top ?? "/checkout", o.tip ?? "-"].join(T);
 const says = (...lines) => `${[...lines, "end"].join("\n")}\n`;
 const far = (n, folder = "/checkout", tabs = []) => ({ id: `otherbox/${n}`, name: `r${n}`, folder, machine: "otherbox", tabs });
 const here = (n, folder) => ({ id: `s${n}`, name: `s${n}`, folder, machine: null, tabs: [] });
@@ -801,13 +810,15 @@ for (const [before, after] of [["", ""], ["/checkout", ""], ["", "/checkout"]]) 
   is(`38: (top ${JSON.stringify(before)} then ${JSON.stringify(after)}) ...nor 15 s later: the repository is not hot`, forgeCalls("glab").length, 1);
 }
 
-// --- the old six-field wt line gives no fact ----------------------------------------------------------------------------------------
-reset();
-gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
-setSpaces([far(1)]);
-reads.otherbox = says([1, "wt", 0, "aaa", "feature", GL].join(T));
-s = await boot();
-is("39: a six-field wt line gives no badge and asks no forge", [show(s.p, R(1)), forgeCalls("glab").length], ["none", 0]);
+// --- the old six- and seven-field wt lines give no fact ------------------------------------------------------------------------------
+for (const old of [[1, "wt", 0, "aaa", "feature", GL], [1, "wt", 0, "aaa", "feature", GL, "/checkout"]]) {
+  reset();
+  gl["Org/repo"] = { open: [{ iid: 7, branch: "feature", status: "success" }] };
+  setSpaces([far(1)]);
+  reads.otherbox = says(old.join(T));
+  s = await boot();
+  is(`39: a ${old.length}-field wt line gives no badge and asks no forge`, [show(s.p, R(1)), forgeCalls("glab").length], ["none", 0]);
+}
 
 // --- a due forge refresh does not wait for a machine's read that is still out, but publishes nothing before it ends ------------------------
 for (const [what, answer, mark] of [["from the same facts", wt(1, "b-review"), "review !7 ok"], ["from new facts", wt(1, "b-gh", { url: GH }), "review #9"]]) {
@@ -865,4 +876,39 @@ for (const mode of ["answered", "held", "in flight before the read"]) {
   reads.otherbox = says(wt(1, "b-gh", { url: GH }));
   await tick(s, 30000);
   is(`41: (${mode}) when the machine answers again its badge follows the new facts`, show(s.p, R(1)), "review #9");
+}
+
+// --- a squash merge whose source branch a fetch pruned ---------------------------------------------------------------------------------
+// GitLab squashes the MR and deletes its source branch; a pruning fetch then drops origin/<branch>, so the count runs against
+// the default branch, which never holds the branch's own commits. The MR's last commit tells landed work from new work.
+const pruned = (branch, o = {}) => ({ branch, url: GL, pushed: false, ahead: 23, head: "c9", ...o });
+reset();
+gl["Org/repo"] = { open: [{ iid: 4, branch: "l-open" }],
+  merged: [{ iid: 9, branch: "l-squashed", head: "c9" }, { iid: 8, branch: "l-new", head: "c9" }, { iid: 7, branch: "l-dirty", head: "c9" },
+    { iid: 6, branch: "l-kept", head: "c9" }] };
+gh["github.com/Org/other"] = { open: [], merged: [{ number: 12, branch: "h-merge", head: "d12" }, { number: 13, branch: "h-squash", head: "d13" }, { number: 14, branch: "h-unknown" }] };
+locals["/w/1"] = pruned("l-squashed");
+locals["/w/2"] = pruned("l-new", { ahead: 24, head: "c10" });
+locals["/w/3"] = pruned("l-dirty", { dirty: true });
+locals["/w/4"] = pruned("l-open", { ahead: 3, head: "c4" });
+locals["/w/5"] = { branch: "h-merge", url: GH, head: "d12" };
+locals["/w/6"] = pruned("h-merge", { url: GH, ahead: 0, head: "d12" });
+locals["/w/7"] = pruned("h-squash", { url: GH, head: "d13" });
+locals["/w/8"] = { branch: "l-kept", url: GL, ahead: 23, head: "c9" };
+locals["/w/9"] = pruned("h-unknown", { url: GH, head: "" });
+reads.otherbox = says(wt(1, "l-squashed", { work: true, pushed: "-", tip: "c9" }), wt(2, "l-new", { work: true, pushed: "-", tip: "c10" }),
+  wt(3, "l-dirty", { work: true, pushed: "-" }), wt(4, "l-open", { work: true, pushed: "-", tip: "c4" }), wt(5, "h-merge", { url: GH }),
+  wt(6, "h-merge", { url: GH, pushed: "-" }), wt(7, "h-squash", { url: GH, work: true, pushed: "-", tip: "d13" }),
+  wt(8, "l-kept", { pushed: "c9" }), wt(9, "h-unknown", { url: GH, work: true, pushed: "-" }));
+setSpaces([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [here(n, `/w/${n}`), far(n)]));
+s = await boot();
+for (const [where, id] of [["here", (n) => `s${n}`], ["on another machine", R]]) {
+  is(`42: (${where}) a squash-merged MR, its branch pruned, a clean checkout at its last commit gives merged with its ref`, show(s.p, id(1)), "merged !9");
+  is(`42: (${where}) ...one commit after that commit gives no badge`, [show(s.p, id(2)), badges(s.p, id(2))], ["active", 0]);
+  is(`42: (${where}) ...an uncommitted change at that commit gives no badge`, [show(s.p, id(3)), badges(s.p, id(3))], ["active", 0]);
+  is(`42: (${where}) an open MR on a pruned branch still gives review`, show(s.p, id(4)), "review !4");
+  is(`42: (${where}) a GitHub merge-commit PR, its branch kept or pruned, gives merged as before`, [show(s.p, id(5)), show(s.p, id(6))], ["merged #12", "merged #12"]);
+  is(`42: (${where}) a squash-merged GitHub PR, its branch pruned, gives merged`, show(s.p, id(7)), "merged #13");
+  is(`42: (${where}) a merged MR whose branch origin still has gives merged as before`, show(s.p, id(8)), "merged !6");
+  is(`42: (${where}) a pruned branch whose HEAD and whose PR's last commit are both unknown (empty) gives no badge`, show(s.p, id(9)), "active");
 }

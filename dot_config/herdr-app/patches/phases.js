@@ -40,20 +40,22 @@ const GH_PEND = ["QUEUED", "IN_PROGRESS", "PENDING", "EXPECTED", "REQUESTED", "W
 const GH_GOOD = ["SUCCESS", "SKIPPED", "NEUTRAL"];
 const GL_RUN = ["running", "pending", "created", "preparing", "waiting_for_resource", "scheduled"];
 
-// One call per repository: open MRs with draft and their pipelines, and merged MRs, newest
-// first. An open MR's mark is its `headPipeline`'s, the newest commit's; when that commit has
-// none of its own, the newest pipeline's: the highest id (an iid counts per project, and a fork
-// MR's pipelines run in the fork). In a list of MRs GitLab returns each MR's pipelines in no
-// fixed order, so `first: 1` can be an old one and a short page can leave the newest out; 500 is
-// this field's most. The whole query scores 87 of gitlab.com's 250.
+// One call per repository: open MRs with draft and their pipelines, and merged MRs with their
+// last commit (see settle), newest first. An open MR's mark is its `headPipeline`'s, the newest
+// commit's; when that commit has none of its own, the newest pipeline's: the highest id (an iid
+// counts per project, and a fork MR's pipelines run in the fork). In a list of MRs GitLab returns
+// each MR's pipelines in no fixed order, so `first: 1` can be an old one and a short page can leave
+// the newest out; 500 is this field's most. The whole query scored 87 of gitlab.com's 250 before
+// diffHeadSha, one plain field, joined it.
 const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
   open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch draft
     headPipeline { status } pipelines(first: 500) { nodes { id status } } } }
-  merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch } } } }`;
+  merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch diffHeadSha } } } }`;
 
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
 // and each prints at most one line, then "end". No field can hold a tab or a newline: a URL or a
-// worktree folder (the last field of a wt line, the checkout's identity) that does is printed empty.
+// worktree folder (the checkout's identity) that does is printed empty. The tip is HEAD's commit when
+// origin has no such branch and the only work is commits beyond the default branch (see settle), else "-".
 // A scheme URL is printed without its userinfo (https://user:token@host/... never leaves the machine).
 export const FACTS = `n=0
 while [ $# -ge 2 ]; do
@@ -72,15 +74,18 @@ while [ $# -ge 2 ]; do
   tp=$top; [ "$(printf '%s\\n' "$top" | wc -l)" -eq 1 ] || tp=
   case $tp in *"$(printf '\\t')"*) tp= ;; esac
   pushed=$(git rev-parse --verify --quiet "origin/$branch")
-  work=0
+  work=0 tip=-
   if [ -n "$(git --no-optional-locks status --porcelain 2>/dev/null)" ]; then work=1
   else
     from=$(git symbolic-ref --short -q refs/remotes/origin/HEAD) || from=origin/main
     [ -n "$pushed" ] && from=origin/$branch
-    [ "$(git rev-list --count "$from..HEAD" 2>/dev/null || echo 0)" -gt 0 ] && work=1
+    if [ "$(git rev-list --count "$from..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
+      work=1
+      [ -n "$pushed" ] || tip=$(git rev-parse --verify --quiet HEAD) || tip=-
+    fi
   fi
   [ -n "$pushed" ] || pushed=-
-  printf '%s\\twt\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$n" "$work" "$pushed" "$branch" "$url" "$tp"
+  printf '%s\\twt\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$n" "$work" "$pushed" "$branch" "$url" "$tp" "$tip"
 done
 echo end`;
 
@@ -278,8 +283,8 @@ export class Phases {
       const i = items[Number(f[0]) - 1];
       if (!i) continue;
       if (f.length === 2 && (f[1] === "gone" || f[1] === "not wt")) facts[i.id] = f[1];
-      else if (f.length === 7 && f[1] === "wt") {
-        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5], top: f[6] };
+      else if (f.length === 8 && f[1] === "wt") {
+        facts[i.id] = { work: f[2] === "1", pushed: f[3], branch: f[4], url: f[5], top: f[6], tip: f[7] === "-" ? "" : f[7] };
         // A moved remote ref, a first push too, as watch() sees it for a local repository. A space new to this read has no
         // before, and another worktree (git's `top`; empty when unknown), branch or repository is a checkout, not a push.
         const before = st.facts[i.id];
@@ -305,7 +310,7 @@ export class Phases {
         if (f === "gone") return { id: s.id, phase: "gone", ref: "", ci: "" };
         if (f === "not wt") return this.outside(s);
         const where = remote(f.url);
-        return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work);
+        return this.settle(s.id, where ? (await this.mrs(where, home(), took))[f.branch] : null, f.work, f.tip);
       }).map((row) => row.catch(() => null)));
       if (gen !== st.gen || !st.ok) return; // outdated, or the machine stopped answering meanwhile: its badges stay
       st.applied = took; // also unpublished, so the next tick does not take the same answer for news
@@ -382,6 +387,7 @@ export class Phases {
     if (where) { this.forgeOf[dir] = where.key; this.used.keys.add(where.key); }
     const mr = where ? (await this.mrs(where, p.cwd, this.used.took))[branch] : null;
     let work = false;
+    let tip = "";
     if (mr?.state !== "open") {
       // --no-optional-locks: a status that refreshed the index would wake the watch above.
       work = Boolean(out(await git("--no-optional-locks", "status", "--porcelain")));
@@ -389,20 +395,25 @@ export class Phases {
         const base = out(await git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")) || "origin/main";
         const pushed = (await git("rev-parse", "--verify", "--quiet", `origin/${branch}`)).code === 0;
         work = Number(out(await git("rev-list", "--count", `${pushed ? `origin/${branch}` : base}..HEAD`)) ?? 0) > 0;
+        if (work && !pushed && mr?.state === "merged") tip = out(await git("rev-parse", "--verify", "--quiet", "HEAD")) ?? "";
       }
     }
-    return this.settle(p.id, mr, work);
+    return this.settle(p.id, mr, work, tip);
   }
 
   // What a row says from its MR and whether the checkout has local work; shared with the rows of
   // other machines. An open MR outranks everything git can see locally: somebody else is waiting
   // on it. Local work outranks a merged MR: once landed, new work in that worktree is new work.
   // Only a merged MR is evidence that something landed: a new worktree is contained in the base
-  // too, and a squash merge is never an ancestor.
-  settle(id, mr, work) {
+  // too, and a squash merge is never an ancestor. When origin no longer has the branch (the merge
+  // deleted it, a fetch pruned it), work is counted against the default branch, which never holds
+  // a squash-merged branch's own commits: `tip`, HEAD's commit in a clean checkout, then tells
+  // landed work from new work. A checkout whose HEAD is the merged MR's last commit has none.
+  settle(id, mr, work, tip = "") {
     const row = { id, phase: "active", ref: "", ci: "" };
     if (mr?.state === "open") return { ...row, phase: mr.draft ? "draft" : "review", ref: mr.ref, ci: mr.ci };
-    return !work && mr?.state === "merged" ? { ...row, phase: "merged", ref: mr.ref } : row;
+    const landed = mr?.state === "merged" && (!work || (Boolean(tip) && tip === mr.head));
+    return landed ? { ...row, phase: "merged", ref: mr.ref } : row;
   }
 
   // A checkout the app's own New worktree made: reported once per space.
@@ -447,16 +458,16 @@ export class Phases {
     if (forge === "github") {
       const fields = "headRefName,number,isDraft,isCrossRepository";
       const ask = (state, extra) => call("gh", ["pr", "list", "-R", `${host}/${slug}`, "--state", state, "--limit", "100", "--json", fields + extra]);
-      const [open, merged] = await Promise.all([ask("open", ",statusCheckRollup"), ask("merged", "")]);
+      const [open, merged] = await Promise.all([ask("open", ",statusCheckRollup"), ask("merged", ",headRefOid")]);
       if (!Array.isArray(open)) return null;
-      for (const pr of (Array.isArray(merged) ? merged : []).filter((pr) => !pr.isCrossRepository)) mrs[pr.headRefName] ??= { state: "merged", ref: `#${pr.number}` };
+      for (const pr of (Array.isArray(merged) ? merged : []).filter((pr) => !pr.isCrossRepository)) mrs[pr.headRefName] ??= { state: "merged", ref: `#${pr.number}`, head: pr.headRefOid };
       for (const pr of open.filter((pr) => !pr.isCrossRepository).reverse()) mrs[pr.headRefName] = { state: "open", ref: `#${pr.number}`, draft: pr.isDraft === true, ci: ghCi(pr.statusCheckRollup) };
       return mrs;
     }
     const r = await call("glab", ["api", "graphql", "--hostname", host, "-f", `query=${GL_QUERY}`, "-f", `p=${slug}`]);
     const project = r?.data?.project;
     if (!project || r.errors) return null;
-    for (const m of project.merged?.nodes ?? []) mrs[m.sourceBranch] ??= { state: "merged", ref: `!${m.iid}` };
+    for (const m of project.merged?.nodes ?? []) mrs[m.sourceBranch] ??= { state: "merged", ref: `!${m.iid}`, head: m.diffHeadSha };
     for (const m of (project.open?.nodes ?? []).slice().reverse()) {
       mrs[m.sourceBranch] = { state: "open", ref: `!${m.iid}`, draft: m.draft === true, ci: glCi(m) };
     }
