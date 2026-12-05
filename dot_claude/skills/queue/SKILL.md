@@ -9,9 +9,21 @@ One list of work items, independent of any client, plus whatever waits on Michae
 
 - **Where.** A `Queue/` folder in the vault the `second-brain` skill names.
 - **One note per item, and one per open question.** Named `<date> <short title>.md`, so two lines never edit the same file.
-- **The note.** Its fields are `Why`, `Done when` (for client work, the acceptance criteria agreed
-  with the client), `Links` (to the client's own tool) and `State`: `todo`, `doing`,
-  `waiting-on-michael` or `done`.
+- **The note.** Its frontmatter carries the same properties in every note, because the vault's
+  `Queue/Queue.base` view filters and sorts on them: `State` (`todo`, `doing`,
+  `waiting-on-michael` or `done`), `Owner` (who acts next: `michael` or `agent`), `Kind`
+  (`decision`, `sign-off`, `question`, `merge`, `deploy`, `build`, `fix`, `review`, `cleanup` or
+  `research`), `Project` (`<Org>/<repo>` as under `~/Code`, or `dotfiles`), `Machine` (the
+  project's home in `~/.config/code/config.json`: `fenrir` or `hercules`, else `none`),
+  `Priority` (`1` blocks other work or is a production, client or security risk; `2` is for this
+  week; `3` can wait), `Size` (`S`, `M` or `L`), `Next` (one line, the single next action; for
+  Michael, where he answers or the exact command), `Line` (the checkout path of the `wt` line
+  working on it, or empty) and, on a question or parked-step note, `Item` (a quoted wikilink to the
+  item note it belongs to, `"[[<date> <short title>]]"`). Its body holds `Why`, `Done when` (for
+  client work, the acceptance criteria agreed with the client) and `Links` (to the client's own
+  tool), plus, on a question or parked-step note, the question or command and the pane. A question
+  or parked-step note copies `Project`, `Machine` and `Priority` from its item and sets
+  `Owner: michael`. Starting or finishing an item updates its `State`, `Owner`, `Next` and `Line`.
 - **What a line does.** A line that needs an answer or a sign-off adds a note of its own in state
   `waiting-on-michael`, with the question, the item it belongs to and the pane to answer in; it
   still asks in its own pane, and sets its own note to `done` when answered. An answer or sign-off
