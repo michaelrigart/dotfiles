@@ -77,3 +77,6 @@ There are two layers. Both are forced on every apply, and either one alone turns
    usage (until 2026-12-10), recorded unavailable. Options: wait for Codex, or let `sp-architect`
    review in its place as the cross-review skill allows. Taken: `sp-architect`, cold; round 1 asked
    for four changes, round 2 approved `956a85f`. Reverse: have Codex review the spec when it is back.
+2. **Plan review by `sp-architect`.** Codex's plan dispatch `xr-1796503562-14377f91` ended out of
+   usage too, recorded unavailable. Taken, as in 1: `sp-architect` reviews the plan cold. Reverse:
+   have Codex review the plan when it is back.
