@@ -150,7 +150,12 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # which would drop glab out of the sandbox altogether. Trade-off: file
         # verification sees only the system roots, not keychain-added private CAs;
         # nothing here needs one.
-        "SSL_CERT_FILE": "/etc/ssl/cert.pem"
+        "SSL_CERT_FILE": "/etc/ssl/cert.pem",
+        # /ship runs its own commit, push and pull request outside the forge guard, the
+        # push guard and the xreview gate, and a /ship or /steward watch runs git with
+        # hooks off (https://code.claude.com/docs/en/ship-command.md). This turns both
+        # commands off; it needs v2.1.331 or later.
+        "CLAUDE_CODE_DISABLE_SHIP": "1"
       } + $agent_tokens,
       # No agent attribution in git history or MR/PR descriptions. `attribution`
       # supersedes the deprecated `includeCoAuthoredBy` and adds `sessionUrl`, which is
@@ -710,10 +715,14 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
       "morning", "skill-creator", "mcp-builder", "internal-comms", "canvas-design",
       "algorithmic-art", "theme-factory", "brand-guidelines", "slack-gif-creator",
       "import-memory"] | map("anthropic-skills:" + .)) as $off_synced
+  # The second layer of the CLAUDE_CODE_DISABLE_SHIP guard, which holds if a release drops
+  # the variable. Bundled skills, keyed by bare name (the ship alias matches nothing at
+  # user level).
+  | ["ship-local", "steward"] as $off_bundled
   | .enabledPlugins = (((.enabledPlugins | objects) // {})
       + ($disabled_plugins | map({key: ., value: false}) | from_entries))
   | .skillOverrides = (((.skillOverrides | objects) // {})
-      + ($off_synced | map({key: ., value: "off"}) | from_entries))
+      + (($off_synced + $off_bundled) | map({key: ., value: "off"}) | from_entries))
   # Retired keys: owned once, owned no more. Starting from the live file keeps a key
   # forever unless it is deleted here by name. includeCoAuthoredBy is superseded by
   # attribution, voiceEnabled by the voice object; subagentStatusLine never rendered and
