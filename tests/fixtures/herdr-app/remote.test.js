@@ -14,6 +14,7 @@ const GL = "git@gitlab.com:Org/repo.git";
 const GH = "git@github.com:Org/other.git";
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const NEVER = new Promise(() => {});
+const P = (...l) => l.map((p) => { const [n, status] = p.split(" "); return { id: `gid://gitlab/Ci::Pipeline/${n}`, status }; });
 
 const clock = { now: 1_000_000 };
 Date.now = () => clock.now;
@@ -22,8 +23,8 @@ Date.now = () => clock.now;
 let calls, reads, gl, gh, locals, gate;
 // reads[machine]: the script's stdout; a raw exec result; "reject"; "hang"; or a function of the arguments.
 // gl["Org/repo"] and gh["github.com/Org/other"]: { open: [{ iid|number, branch, draft?, status? }], merged: [...] };
-// a GitLab MR's `status` is its one pipeline's, the head one, or it lists `pipelines` ([{ iid, status }],
-// in the order GitLab returns them) and names the head pipeline's iid in `head`, absent when it has none.
+// a GitLab MR's `status` is its one pipeline's, the head one, or it lists `pipelines` (P("<id> <status>", ...),
+// in the order GitLab returns them) and names the head pipeline's id in `head`, absent when it has none.
 // locals[cwd]: { branch, url } for a local linked worktree; `gate.git` holds all its git calls and
 // `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup;
 // `gate.gh` holds every gh call and `gate.gl` every glab call.
@@ -50,8 +51,8 @@ setExec(async (command, args, options) => {
     const nodes = (l, f) => ({ nodes: l.map((m) => ({ iid: m.iid, sourceBranch: m.branch, ...f(m) })) });
     return ok(JSON.stringify({ data: { project: {
       open: nodes(g.open, (m) => {
-        const all = m.pipelines ?? (m.status ? [{ iid: "1", status: m.status }] : []);
-        const top = all.find((p) => p.iid === (m.pipelines ? m.head : "1"));
+        const all = m.pipelines ?? (m.status ? P(`1 ${m.status}`) : []);
+        const top = all.find((p) => p.id === `gid://gitlab/Ci::Pipeline/${m.pipelines ? m.head : "1"}`);
         return { draft: m.draft === true, ...(head.length ? { headPipeline: top ? pick(top, head) : null } : {}),
           pipelines: { nodes: all.slice(0, Number(first)).map((p) => pick(p, names(each))) } };
       }),
@@ -108,10 +109,9 @@ const forgeCalls = (cmd) => calls.filter((c) => c.command === cmd);
 
 // --- what a machine's lines show (done when 1 and 2) ----------------------------------------------
 reset();
-const P = (...l) => l.map((p) => { const [iid, status] = p.split(" "); return { iid, status }; });
 gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }, { iid: 8, branch: "b-draft", draft: true },
   { iid: 9, branch: "b-head", pipelines: P("1032 FAILED", "1052 SUCCESS", "1036 FAILED"), head: "1052" },
-  { iid: 10, branch: "b-head-failed", pipelines: P("1040 SUCCESS", "1060 FAILED", "1045 SUCCESS"), head: "1060" },
+  { iid: 10, branch: "b-head-failed", pipelines: P("1040 SUCCESS", "1060 FAILED", "1065 SUCCESS"), head: "1060" },
   { iid: 11, branch: "b-no-head", pipelines: P("999 SUCCESS", "1000 FAILED", "998 SUCCESS") }],
   merged: [{ iid: 6, branch: "b-merged" }, { iid: 5, branch: "b-work" }] };
 setSpaces([1, 2, 3, 4, 5, 6, 7, 8].map((n) => far(n)));
@@ -120,8 +120,8 @@ reads.otherbox = says(wt(1, "b-review"), wt(2, "b-draft"), wt(3, "b-merged"), wt
 let s = await boot();
 is("1: an open MR gives review with its ref and pipeline mark", show(s.p, R(1)), "review !7 ok");
 is("1: the mark is the head pipeline's, wherever the MR list puts it among older ones", show(s.p, R(6)), "review !9 ok");
-is("1: ...a failed head pipeline marks a failure although older ones passed", show(s.p, R(7)), "review !10 fail");
-is("1: with no head pipeline, the mark is the newest pipeline's: the highest iid, as a number", show(s.p, R(8)), "review !11 fail");
+is("1: ...a failed head pipeline marks a failure although a newer pipeline passed", show(s.p, R(7)), "review !10 fail");
+is("1: with no head pipeline, the mark is the newest pipeline's: the highest id, as a number", show(s.p, R(8)), "review !11 fail");
 is("1: a draft gives draft with its ref", show(s.p, R(2)), "draft !8");
 is("1: a merged MR with no local work gives merged with its ref", show(s.p, R(3)), "merged !6");
 is("1: a merged MR with local work gives no badge", [show(s.p, R(4)), badges(s.p, R(4))], ["active", 0]);

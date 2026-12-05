@@ -42,12 +42,13 @@ const GL_RUN = ["running", "pending", "created", "preparing", "waiting_for_resou
 
 // One call per repository: open MRs with draft and their pipelines, and merged MRs, newest
 // first. An open MR's mark is its `headPipeline`'s, the newest commit's; when that commit has
-// none of its own, the newest pipeline's: the highest iid. In a list of MRs GitLab returns each
-// MR's pipelines in no fixed order, so `first: 1` can be an old one and a short page can leave
-// the newest out; 100 is a page's most. The whole query scores 47 of gitlab.com's 250.
+// none of its own, the newest pipeline's: the highest id (an iid counts per project, and a fork
+// MR's pipelines run in the fork). In a list of MRs GitLab returns each MR's pipelines in no
+// fixed order, so `first: 1` can be an old one and a short page can leave the newest out; 500 is
+// this field's most. The whole query scores 87 of gitlab.com's 250.
 const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
   open: mergeRequests(state: opened, first: 100) { nodes { iid sourceBranch draft
-    headPipeline { status } pipelines(first: 100) { nodes { iid status } } } }
+    headPipeline { status } pipelines(first: 500) { nodes { id status } } } }
   merged: mergeRequests(state: merged, first: 100) { nodes { iid sourceBranch } } } }`;
 
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
@@ -109,7 +110,8 @@ function ghCi(rollup) {
 }
 
 function glCi(mr) {
-  const newest = (mr.pipelines?.nodes ?? []).reduce((a, p) => (a && Number(a.iid) >= Number(p?.iid) ? a : p), null);
+  const id = (p) => Number(String(p.id).split("/").pop()); // gid://gitlab/Ci::Pipeline/<n>
+  const newest = (mr.pipelines?.nodes ?? []).reduce((a, p) => (p && (!a || id(p) > id(a)) ? p : a), null);
   const s = String((mr.headPipeline ?? newest)?.status ?? "").toLowerCase();
   return s === "success" ? "ok" : s === "failed" ? "fail" : GL_RUN.includes(s) ? "run" : "";
 }
