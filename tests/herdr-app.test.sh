@@ -906,27 +906,35 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/main worktree add -q -b landed $fr/w-landed
   g -C $fr/main worktree add -q -b local $fr/w-local
   g -C $fr/main worktree add -q --detach $fr/w-det
+  g -C $fr/main worktree add -q -b squashed $fr/w-squashed
   g -C $fr/main worktree add -q -b nw $fh/.herdr/worktrees/nw
   print x > $fr/w-dirty/new.txt
   g -C $fr/w-ahead commit -q --allow-empty -m two
   g -C $fr/w-landed commit -q --allow-empty -m three
   g -C $fr/w-landed push -q origin landed
   g -C $fr/w-local commit -q --allow-empty -m four
+  g -C $fr/w-squashed commit -q --allow-empty -m five
+  g -C $fr/w-squashed push -q origin squashed
+  g -C $fr/origin.git branch -q -D squashed
+  g -C $fr/w-squashed fetch -q --prune origin
   facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
   sha=$(g -C $fr/w-clean rev-parse origin/clean)
   check "jsc exported the FACTS script from the stubbed phases.js (exit $facts_rc, a non-empty script)" test $facts_rc -eq 0 -a -s $d/facts.sh
-  check "a clean linked worktree whose branch is pushed prints its wt line, ending on its resolved top-level folder" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git${T}${fr:A}/w-clean
+  check "a clean linked worktree whose branch is pushed prints its wt line, ending on its resolved top-level folder" test "$(facts $fr/w-clean $fr/w-clean)" = "1${T}wt${T}0${T}$sha${T}clean${T}$fr/origin.git${T}${fr:A}/w-clean${T}-
 end"
   check "a pair whose git folder is a subdirectory of the worktree prints the worktree's top-level folder, not the subdirectory" test "$(facts $fr/w-clean $fr/w-clean/sub | sed -n 1p | cut -f7)" = "${fr:A}/w-clean"
-  last_field_empty() { [[ ${#${(@f)1}} -eq 2 && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($7 == "")}') == "7 1" ]] }
+  top_field_empty() { [[ ${#${(@f)1}} -eq 2 && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($7 == "")}') == "8 1" ]] }
   for p in $odd; do
-    check "a worktree whose path holds a ${p%%:*} prints an empty last field: seven fields on one line, then end" last_field_empty "$(facts ${p#*:} ${p#*:})"
+    check "a worktree whose path holds a ${p%%:*} prints an empty top-level folder field: eight fields on one line, then end" top_field_empty "$(facts ${p#*:} ${p#*:})"
   done
-  check "a dirty worktree has work 1" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a dirty worktree has work 1 and no tip" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3,8)" = "1${T}wt${T}1${T}-"
   check "a worktree with an unpushed commit has work 1" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
-  check "a never pushed worktree with no commit has work 0 and no pushed commit" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4)" = "1${T}wt${T}0${T}-"
-  check "a pushed branch with a commit beyond the default branch and nothing unpushed has work 0" test "$(facts $fr/w-landed $fr/w-landed | sed -n 1p | cut -f1-3)" = "1${T}wt${T}0"
-  check "a never pushed branch with a local commit has work 1 and no pushed commit" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4)" = "1${T}wt${T}1${T}-"
+  check "a never pushed worktree with no commit has work 0, no pushed commit and no tip" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}0${T}-${T}-"
+  check "a pushed branch with a commit beyond the default branch and nothing unpushed has work 0 and no tip" test "$(facts $fr/w-landed $fr/w-landed | sed -n 1p | cut -f1-3,8)" = "1${T}wt${T}0${T}-"
+  check "a never pushed branch with a local commit has work 1, no pushed commit, and HEAD as its tip" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}1${T}-${T}$(g -C $fr/w-local rev-parse HEAD)"
+  check "a branch origin deleted and a fetch pruned, clean, has work 1, no pushed commit, and HEAD as its tip" test "$(facts $fr/w-squashed $fr/w-squashed | sed -n 1p | cut -f1-5,8)" = "1${T}wt${T}1${T}-${T}squashed${T}$(g -C $fr/w-squashed rev-parse HEAD)"
+  print x > $fr/w-squashed/new.txt
+  check "...and with an uncommitted change it has work 1 and no tip" test "$(facts $fr/w-squashed $fr/w-squashed | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}1${T}-${T}-"
   check "the main checkout prints no line" test "$(facts $fr/main $fr/main)" = end
   check "a folder that is no repository prints no line" test "$(facts $fr/plain $fr/plain)" = end
   check "a detached HEAD prints no line" test "$(facts $fr/w-det $fr/w-det)" = end
@@ -938,7 +946,7 @@ end"
   check "a checkout under HOME/.herdr/worktrees is not wt" test "$(facts $fh/.herdr/worktrees/nw $fh/.herdr/worktrees/nw)" = "1${T}not wt
 end"
   check "an empty git folder prints no line and does not read the previous pair's folder" test "$(facts $fr/w-clean $fr/w-clean '' '' | cut -f1-2 | tr '\t\n' ' ')" = "1 wt end "
-  one_line_each() { [[ ${#${(@f)1}} -eq 3 && $1 != *gone* && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($6 == ""), ($7 != "")}') == "7 1 1" ]] }
+  one_line_each() { [[ ${#${(@f)1}} -eq 3 && $1 != *gone* && $(print -r -- ${${(@f)1}[1]} | awk -F'\t' '{print NF, ($6 == ""), ($7 != "")}') == "8 1 1" ]] }
   for u in $'u\n2\tgone' $'u\n' $'u\tv'; do
     g -C $fr/w-urlb config remote.origin.url $u
     facts_out=$(facts $fr/w-urlb $fr/w-urlb $fr/w-clean $fr/w-clean)
@@ -946,19 +954,19 @@ end"
   done
   # An origin's credentials never leave the machine: only a scheme URL's userinfo goes, an scp-style user and an `@` in a path stay.
   url_line() { g -C $fr/w-urlb config remote.origin.url $1; facts_out=$(facts $fr/w-urlb $fr/w-urlb) }
-  url_is() { url_line $1; [[ ${#${(@f)facts_out}} -eq 2 && $(print -r -- ${${(@f)facts_out}[1]} | awk -F'\t' '{print NF, $6}') == "7 $2" ]] }
+  url_is() { url_line $1; [[ ${#${(@f)facts_out}} -eq 2 && $(print -r -- ${${(@f)facts_out}[1]} | awk -F'\t' '{print NF, $6}') == "8 $2" ]] }
   url_line https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git
   check "an origin URL with credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*someone}" = "$facts_out"
-  check "an origin URL with credentials gives one 7-field line whose URL field has no userinfo" url_is https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git https://gitlab.example/Org/repo.git
+  check "an origin URL with credentials gives one 8-field line whose URL field has no userinfo" url_is https://someone:s3cr3t-synthetic@gitlab.example/Org/repo.git https://gitlab.example/Org/repo.git
   for u in https://gitlab.example/Org/repo.git git@gitlab.example:Org/repo.git https://gitlab.example/Org/re@po.git; do
     check "an origin URL of $u is printed as it is" url_is $u $u
   done
   url_line $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git'
   check "an origin URL with a tab in its credentials prints them nowhere in the output" test "${facts_out#*s3cr3t-synthetic}" = "$facts_out" -a "${facts_out#*some}" = "$facts_out"
-  check "...and gives one 7-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
+  check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=39; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, plus row and patched new-menu checks did not run"
+  skipped+=41; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, plus row and patched new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.
