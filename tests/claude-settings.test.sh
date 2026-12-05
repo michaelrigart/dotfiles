@@ -418,6 +418,8 @@ emit '{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_API_KEY":"k","
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "live ANTHROPIC_* env keys never survive an apply"
 emit '{}'
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "the owned env carries no ANTHROPIC_* key"
+emit '{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}'
+jq_is '.env.CLAUDE_CODE_DISABLE_SHIP' 1 "a live CLAUDE_CODE_DISABLE_SHIP of 0 is forced back to 1"
 emit "$FIRST"
 if [ "$(printf '%s' "$OUT" | jq -S .)" = "$(printf '%s' "$FIRST" | jq -S .)" ]; then
   _pass "a second apply changes nothing"
@@ -491,6 +493,9 @@ jq_is '.env.PATH | contains("/.codex/tmp/")' false "Claude PATH contains no sess
 # because losing the key silently returns glab to "needs the sandbox off".
 jq_is '.env.SSL_CERT_FILE' /etc/ssl/cert.pem \
       "Go TLS verification reads a root bundle instead of trustd"
+# /ship pushes and opens pull requests outside the forge guard, the push guard and the
+# xreview gate, and a watch runs git with hooks off, so the variable turns both commands off.
+jq_is '.env.CLAUDE_CODE_DISABLE_SHIP' 1 "/ship and /steward are disabled by environment"
 if [ -s /etc/ssl/cert.pem ]; then
   _pass "the pinned root bundle exists on this machine"
 else
@@ -1219,7 +1224,9 @@ else
   _pass "unifi-network is no longer declared in plugins.conf"
 fi
 jq_is '.skillOverrides | keys | map(select(startswith("cowork-plugin-management"))) | length' 0 "no plugin skill is listed in skillOverrides"
-jq_is '.skillOverrides | length' 17 "exactly 17 skills are overridden on a bare file"
+jq_is '.skillOverrides["ship-local"]' off "the bundled ship skill is off on a bare file"
+jq_is '.skillOverrides.steward'        off "the bundled steward skill is off on a bare file"
+jq_is '.skillOverrides | length' 19 "exactly 19 skills are overridden on a bare file"
 jq_is '.skillOverrides | to_entries | all(.value == "off")' true "every owned override is off"
 jq_is '.enabledPlugins | length' 4 "only the four disabled plugins are named on a bare file"
 # Skills that stay on are never named.
@@ -1229,16 +1236,18 @@ done
 for p in ruby-lsp rust-analyzer-lsp; do
   jq_is ".enabledPlugins | has(\"$p@claude-plugins-official\") | not" true "plugin $p stays on"
 done
-emit '{"enabledPlugins":{"x@y":true,"unifi-network@unifi-plugins":true,"claude-code-setup@claude-plugins-official":true,"rust-analyzer-lsp@claude-plugins-official":true},"skillOverrides":{"mine":"name-only","anthropic-skills:pdf":"on"}}'
+emit '{"enabledPlugins":{"x@y":true,"unifi-network@unifi-plugins":true,"claude-code-setup@claude-plugins-official":true,"rust-analyzer-lsp@claude-plugins-official":true},"skillOverrides":{"mine":"name-only","anthropic-skills:pdf":"on","ship-local":"on","steward":"user-invocable-only"}}'
 jq_is '.enabledPlugins["x@y"]'                                       true  "a live plugin entry is carried"
 jq_is '.enabledPlugins["rust-analyzer-lsp@claude-plugins-official"]' true  "an enabled live plugin stays enabled"
 jq_is '.enabledPlugins["claude-code-setup@claude-plugins-official"]' false "a live enabled retired plugin is forced off"
 jq_is '.enabledPlugins["unifi-network@unifi-plugins"]'               false "a live enabled unifi-network plugin is forced off"
 jq_is '.skillOverrides.mine'                                         name-only "a live skill override is carried"
 jq_is '.skillOverrides["anthropic-skills:pdf"]'                      off   "a live override of an owned skill is forced off"
+jq_is '.skillOverrides["ship-local"]'                                off   "a live ship-local override is forced off"
+jq_is '.skillOverrides.steward'                                      off   "a live steward override is forced off"
 emit '{"enabledPlugins":"junk","skillOverrides":["junk"]}'
 jq_is '.enabledPlugins | type'   object "a malformed live enabledPlugins is replaced"
-jq_is '.skillOverrides | length' 17     "a malformed live skillOverrides is replaced"
+jq_is '.skillOverrides | length' 19     "a malformed live skillOverrides is replaced"
 emit '{}'
 SECOND=$(printf '%s' "$OUT" | /bin/bash "$MOD")
 if [ "$SECOND" = "$OUT" ]; then _pass "applying twice is a no-op"; else _fail "applying twice is a no-op" "second pass differs"; fi
