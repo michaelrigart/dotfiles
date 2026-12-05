@@ -25,8 +25,9 @@ One list of work items, independent of any client, plus whatever waits on Michae
   | `Line` | the checkout path of the `wt` line working on it, or empty |
   | `Item` | on a question or parked-step note, a wikilink to the item note it belongs to |
 
-  `Next`, `Line` and `Item` are double-quoted YAML strings (`\"` for a quote inside), as in
-  `Item: "[[<date> <short title>]]"`: a bare `: `, ` #` or backtick breaks the note's properties.
+  `Next`, `Line` and `Item` are double-quoted YAML strings (`\"` for a quote, `\\` for a
+  backslash), as in `Item: "[[<date> <short title>]]"`: a bare `: `, ` #` or backtick breaks the
+  note's properties.
   The body holds `Why`, `Done when` (for client work, the acceptance criteria agreed with the
   client) and `Links` (to the client's own tool), plus, on a question or parked-step note, the
   question or command and the pane. A question or parked-step note copies `Project`, `Machine` and
