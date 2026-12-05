@@ -1,6 +1,7 @@
 # Claude Code's `/ship` and `/steward` stay off
 
-**Status:** In progress — branch `feat/disable-ship-steward`
+**Status:** Implemented — the pull request from branch `feat/disable-ship-steward`; done when 4
+is Michael's look after the merge and `chezmoi apply`
 
 **Sign-off:** Michael, 2026-12-05, in the line's own pane: "continue, I follow your
 recommendations", to the spec as presented at `956a85f`, after `sp-architect`'s spec review

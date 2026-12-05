@@ -1,5 +1,7 @@
 # `/ship` and `/steward` stay off: implementation plan
 
+> **Completed 2026-12-05** on branch `feat/disable-ship-steward`; do not run it again.
+>
 > **For agentic workers:** run by its controller with the `plan-run` skill. Steps use checkbox
 > (`- [ ]`) syntax for tracking.
 
@@ -43,7 +45,7 @@ Read its Mandate and Design before the task.
 
 **Files:** `tests/claude-settings.test.sh`, `dot_claude/modify_private_settings.json`
 
-- [ ] **Step 1: write the failing assertions.** In `tests/claude-settings.test.sh`:
+- [x] **Step 1: write the failing assertions.** In `tests/claude-settings.test.sh`:
   - Beside the `SSL_CERT_FILE` assertion (section around line 490), on the bare file: assert
     `.env.CLAUDE_CODE_DISABLE_SHIP` is `1`, with a one-line comment on why (the docs' table: their
     own steps and watch turns run outside the forge guard, the push guard, the xreview gate and git
@@ -57,9 +59,9 @@ Read its Mandate and Design before the task.
   - Add one live-file case for `env` in section E2, beside the `ANTHROPIC_*` cases (around line
     418), which already emit a live fixture and then `{}` again: a fixture with
     `{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}` renders `1`.
-- [ ] **Step 2: run it and see it fail.** `./tests/claude-settings.test.sh`: the new assertions and
+- [x] **Step 2: run it and see it fail.** `./tests/claude-settings.test.sh`: the new assertions and
   the two `length` ones fail; nothing else does.
-- [ ] **Step 3: implement.** In `dot_claude/modify_private_settings.json`:
+- [x] **Step 3: implement.** In `dot_claude/modify_private_settings.json`:
   - Add `"CLAUDE_CODE_DISABLE_SHIP": "1"` to the owned `env` object, with a short comment: why
     (their own steps and watch turns run outside the forge guard, the push guard, the xreview gate
     and git hooks; https://code.claude.com/docs/en/ship-command.md), that it turns off both
@@ -70,8 +72,8 @@ Read its Mandate and Design before the task.
     the same guard, which holds if a release drops the variable; bundled skills, keyed by bare
     name (the `ship` alias matches nothing at user level). Merge both lists into the forced
     entries: `(($off_synced + $off_bundled) | map({key: ., value: "off"}) | from_entries)`.
-- [ ] **Step 4: run it green.** `./tests/claude-settings.test.sh` passes; report passed/total.
-- [ ] **Step 5: revert check.** Remove each of the three new values from the modify script in turn,
+- [x] **Step 4: run it green.** `./tests/claude-settings.test.sh` passes; report passed/total.
+- [x] **Step 5: revert check.** Remove each of the three new values from the modify script in turn,
   run the suite, see its assertion fail, restore it. Report the three failing labels.
 
 ## After the task
