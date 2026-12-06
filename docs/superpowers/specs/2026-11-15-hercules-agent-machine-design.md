@@ -137,7 +137,7 @@ The `hercules` entry in `op://Private/SSH config/notes` becomes, above any other
 
 ```
 # hercules: the LAN at home, NetBird away (spec 2026-11-15-hercules-agent-machine).
-Match originalhost hercules exec "/usr/bin/nc -z -G 1 <LAN-IP> 22"
+Match originalhost hercules exec "/usr/bin/nc -z -G 1 <LAN-IP> 22 >/dev/null 2>&1"
   HostName <LAN-IP>
 Host hercules
   HostName <NETBIRD-IP>
