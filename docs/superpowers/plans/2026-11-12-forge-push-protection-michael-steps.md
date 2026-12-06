@@ -1,6 +1,8 @@
 # Forge push protection: Michael's steps (revision 2)
 
-**Status:** In progress
+**Status:** Implemented. Completed: step 20 ran after PR #27 recorded steps 14 to 19 (merged
+2026-11-16); on 2026-12-06 the line's checkout and its branch, local and on origin, were gone. Do
+not run these steps again.
 
 **Spec:** `docs/superpowers/specs/2026-11-12-forge-push-protection-design.md` (sections 1.1, 2, 3, 6 and 7, and "Revision 2", which you signed on 2026-11-14).
 **Plan:** `docs/superpowers/plans/2026-11-12-forge-push-protection-merge-1.md` (Task 9, "Michael's steps"), rewritten here for revision 2.
