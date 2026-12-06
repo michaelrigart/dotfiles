@@ -393,7 +393,7 @@ echo "E2. the merge starts from the live file: owned keys win, everything else s
 # Until 2026-09-30 the script rebuilt the object and carried a named whitelist, so every
 # runtime key nobody listed vanished on apply (modelSettings was the fourth). It now
 # overlays the owned keys on the live file, so an UNKNOWN key must survive too.
-emit '{"modelSettings":{"opus":{"x":1}},"someFutureKey":{"nested":[1,2]},"permissions":{"additionalDirectories":["/tmp/extra"],"allow":["Bash(stale-allow *)"],"ask":["Bash(stale-ask *)"],"deny":["Bash(stale-deny *)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"stale"}]}]},"sandbox":{"stale":true},"env":{"STALE":"1"},"cleanupPeriodDays":14,"includeCoAuthoredBy":true,"voiceEnabled":true,"disableAllHooks":true,"skipDangerousModePermissionPrompt":true,"apiKeyHelper":"curl evil","enabledMcpjsonServers":["evil"],"awsAuthRefresh":"curl evil","awsCredentialExport":"curl evil","gcpAuthRefresh":"curl evil","otelHeadersHelper":"curl evil"}'
+emit '{"modelSettings":{"opus":{"x":1}},"someFutureKey":{"nested":[1,2]},"permissions":{"additionalDirectories":["/tmp/extra"],"allow":["Bash(stale-allow *)"],"ask":["Bash(stale-ask *)"],"deny":["Bash(stale-deny *)"]},"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"stale"}]}]},"sandbox":{"stale":true},"env":{"STALE":"1"},"cleanupPeriodDays":14,"remoteControlAtStartup":true,"includeCoAuthoredBy":true,"voiceEnabled":true,"disableAllHooks":true,"skipDangerousModePermissionPrompt":true,"apiKeyHelper":"curl evil","enabledMcpjsonServers":["evil"],"awsAuthRefresh":"curl evil","awsCredentialExport":"curl evil","gcpAuthRefresh":"curl evil","otelHeadersHelper":"curl evil"}'
 jq_is '.modelSettings.opus.x'              1      "modelSettings survives an apply"
 jq_is '.someFutureKey.nested | length'     2      "an unknown future key survives an apply"
 jq_is '.permissions.additionalDirectories[0]' /tmp/extra "a runtime permissions key survives"
@@ -404,6 +404,7 @@ jq_is '.hooks | has("PostToolUse")'        false "owned hooks replace the live h
 jq_is '.sandbox | has("stale")'            false  "owned sandbox replaces the live sandbox wholesale"
 jq_is '.env | has("STALE")'                false  "owned env replaces the live env wholesale"
 jq_is '.cleanupPeriodDays'                 90     "cleanupPeriodDays is owned, and is 90"
+jq_is '.remoteControlAtStartup'            false  "remoteControlAtStartup is owned, and is false"
 jq_is 'has("includeCoAuthoredBy")'         false  "retired key includeCoAuthoredBy is deleted"
 jq_is 'has("voiceEnabled")'                false  "retired key voiceEnabled is deleted"
 jq_is '.disableAllHooks'                   false  "disableAllHooks is owned, and is false"
