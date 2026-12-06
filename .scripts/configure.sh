@@ -123,6 +123,22 @@ log_info "Loading LaunchAgents..."
   || log_warn "Some LaunchAgents did not load — fix what the output above names, then re-run .scripts/load-launchagents.sh"
 
 # ============================================================================
+# tagteam daemon
+# ============================================================================
+# Switches Claude Code accounts at the threshold in ~/.config/tagteam/config.toml once two
+# are stored (the tagteam-accounts step), and only collects usage until then. tagteam writes
+# its own LaunchAgent; a re-run replaces it and restarts the daemon. The unit records this
+# shell's proxy variables, so this runs from a terminal, never an agent's sandboxed shell.
+log_info "Installing the tagteam daemon..."
+if ! command -v tagteam &> /dev/null; then
+  log_warn "tagteam is not installed — install the Brewfile, then re-run dotfiles-run configure"
+elif tagteam daemon install; then
+  log_info "✓ tagteam daemon installed"
+else
+  log_warn "tagteam daemon NOT installed — fix what the output above names, then run: tagteam daemon install"
+fi
+
+# ============================================================================
 # Keyboard Settings
 # ============================================================================
 log_info "Configuring keyboard settings..."

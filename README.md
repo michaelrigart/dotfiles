@@ -55,7 +55,7 @@ This will:
 11. Install development tools via mise
 12. Install the Neovim plugins
 13. Start Vorta once so it imports its own export, which holds the backup profile, only when not yet set up
-14. Apply macOS system settings, which loads the LaunchAgents, among them the one that opens the login apps
+14. Apply macOS system settings, which loads the LaunchAgents, among them the one that opens the login apps, and installs tagteam's daemon, which switches Claude Code accounts unattended
 15. Only if no Codex daemon package existed when the run started, pin the Codex daemon to the CLI's package
 16. Print what is left to do, from [machine-check.sh](.scripts/machine-check.sh)
 
