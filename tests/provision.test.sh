@@ -175,6 +175,14 @@ case "$verb" in
              grep -vx "$label" "$LAUNCHCTL_LOADED" > "$LAUNCHCTL_LOADED.n"; mv "$LAUNCHCTL_LOADED.n" "$LAUNCHCTL_LOADED" ;;
 esac
 L
+# tagteam logs its calls and never reaches the host's launchd; with $T/fail-tagteam it fails, as
+# `daemon install` does when launchd refuses its unit.
+cat > "$T/bin/tagteam" <<'TT'
+#!/usr/bin/env bash
+echo "tagteam $*" >> "$CALLS"
+[ -e "$SBX_ROOT/fail-tagteam" ] && exit 1
+exit 0
+TT
 # op also logs the app-integration switch it was started with (see section B). 1Password
 # authorizes each terminal session and `op whoami` only reports it: with $T/op-signed-out,
 # whoami fails until `op signin` has run ($T/op-authorized), or, with $T/op-manual (an account
@@ -819,6 +827,19 @@ has    "skipped be.netronix.removed-job: not in the source" "a deployed plist th
 not_called "launchctl bootstrap" "and is not bootstrapped"
 has    "macOS configuration complete" "and configure.sh completes"
 rm -f "$T/home/Library/LaunchAgents/be.netronix.removed-job.plist"; lc_reset
+
+echo "L2. configure.sh installs tagteam's daemon"
+: > "$CALLS"; cfg fenrir fenrir fenrir fenrir
+called "tagteam daemon install" "the daemon's service is installed"
+has    "✓ tagteam daemon installed" "and reported"
+: > "$T/fail-tagteam"; cfg fenrir fenrir fenrir fenrir
+has    "tagteam daemon NOT installed" "a failing install warns"
+has    "macOS configuration complete" "and configure.sh still completes"
+rm -f "$T/fail-tagteam"; mv "$T/bin/tagteam" "$T/tagteam.away"; : > "$CALLS"
+cfg fenrir fenrir fenrir fenrir
+has    "tagteam is not installed" "without tagteam it says so"
+has    "macOS configuration complete" "and configure.sh still completes"
+mv "$T/tagteam.away" "$T/bin/tagteam"
 
 echo "M. the unattended run sends no Apple Event; an attended one survives a refusal"
 # The wallpaper needs the chezmoi checkout's backgrounds; Alfred's block needs its prefs.json.

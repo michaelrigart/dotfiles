@@ -688,6 +688,9 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
       "showTurnDuration": true,
       "showMessageTimestamps": true,
       "terminalProgressBarEnabled": true,
+      # Owned, not seeded: lines are driven from the Herdr mobile app, not through Remote
+      # Control, and absent the key the account default turns it on in every session.
+      "remoteControlAtStartup": false,
       "skipAutoPermissionPrompt": true,
       "disableAllHooks": false
     }

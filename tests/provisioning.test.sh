@@ -69,7 +69,9 @@ forbid "herdr plugin change" "${B}herdr[[:space:]]+plugin[[:space:]]+(link|unlin
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise install'
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise use node@22'
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise trust'
-forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart)" '"$real" app-server daemon update --from-cli'
+forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" '"$real" app-server daemon update --from-cli'
+forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon install'
+forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon uninstall'
 forbid "launchctl change"  "${B}launchctl[[:space:]]+(setenv|unsetenv|config)" 'launchctl setenv X y'
 forbid "launchctl change"  "${B}launchctl[[:space:]]+(setenv|unsetenv|config)" 'launchctl config user path /x'
 forbid "sed -i"            "${B}sed[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*(-[A-Za-z]*i|--in-place)" "sed -i '' s/a/b/ x"
@@ -202,7 +204,7 @@ while [ "$i" -lt "${#F_NAME[@]}" ]; do
   i=$((i + 1))
 done
 # Words that merely contain a forbidden one are not that command.
-for v in 'perform=1; [ "$perform" = 1 ]' 'print -r -- "keep"' 'cmp -s a b' 'echo perform it; echo desktop stop' 'stop=1; true' 'brew bundle check --no-upgrade --file x' 'launchctl print gui/501/x' 'defaults read com.x y' 'xmllint --xpath "string(//a)" x' 'netbird status' 'herdr plugin list' 'mise ls --missing' '"$real" app-server daemon version' 'sqlite3 -readonly x.db "select 1"' 'sqlite3 -batch -readonly x.db "select 1"; sqlite3 -readonly y.db "select 2"' 'xattr -p a f' 'curl -sS --proto "=https" -w x https://x' 'sed -n "s/a/b/p" x' 'security find-generic-password -a x' 'launchctl print system/x'; do
+for v in 'perform=1; [ "$perform" = 1 ]' 'print -r -- "keep"' 'cmp -s a b' 'echo perform it; echo desktop stop' 'stop=1; true' 'brew bundle check --no-upgrade --file x' 'launchctl print gui/501/x' 'defaults read com.x y' 'xmllint --xpath "string(//a)" x' 'netbird status' 'herdr plugin list' 'mise ls --missing' '"$real" app-server daemon version' 'tagteam daemon status' 'sqlite3 -readonly x.db "select 1"' 'sqlite3 -batch -readonly x.db "select 1"; sqlite3 -readonly y.db "select 2"' 'xattr -p a f' 'curl -sS --proto "=https" -w x https://x' 'sed -n "s/a/b/p" x' 'security find-generic-password -a x' 'launchctl print system/x'; do
   { printf '%s\n' "$GOOD"; row w1 all script "Fine" "$v"; } > "$fx"
   lint_of; rc_is 0 "'$v' is not flagged"
 done
