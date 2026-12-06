@@ -105,18 +105,18 @@ echo "C. the reviewer's model and effort are enforced; tier and plan-mode effort
 # The Codex panes are reviewers: a /model or /effort change must not survive an apply.
 # Fast-mode and plan-mode effort changes still persist.
 emit 'model = "gpt-5.9-custom"
-model_reasoning_effort = "low"
+model_reasoning_effort = "xhigh"
 service_tier = "flex"
 plan_mode_reasoning_effort = "low"
 '
 tq 'd["model"]' "'gpt-6.2-sol'"                "model forced over a runtime value"
-tq 'd["model_reasoning_effort"]' "'high'"      "effort forced over a runtime value"
+tq 'd["model_reasoning_effort"]' "'low'"       "effort forced over a runtime value"
 tq 'd["service_tier"]' "'flex'"                "runtime service_tier kept"
 tq 'd["plan_mode_reasoning_effort"]' "'low'"   "runtime plan-mode effort kept"
 
 emit ''
 tq 'd["model"]' "'gpt-6.2-sol'"                "model set when absent"
-tq 'd["model_reasoning_effort"]' "'high'"      "effort set when absent"
+tq 'd["model_reasoning_effort"]' "'low'"       "effort set when absent"
 tq 'd["service_tier"]' "'default'"             "service_tier seeded when absent"
 tq 'd["plan_mode_reasoning_effort"]' "'high'"  "plan-mode effort seeded when absent"
 

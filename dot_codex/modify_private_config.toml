@@ -19,7 +19,7 @@
        apply: seeded only when absent, the setting drifted outside chezmoi and review
        approval fell with it. Change the reviewer here, never in a pane.               */ -}}
 {{- $config = setValueAtPath "model" "gpt-6.2-sol" $config -}}
-{{- $config = setValueAtPath "model_reasoning_effort" "high" $config -}}
+{{- $config = setValueAtPath "model_reasoning_effort" "low" $config -}}
 
 {{- /* Seed the remaining model preferences only when absent */ -}}
 {{- if not (hasKey $config "service_tier") -}}
