@@ -135,9 +135,14 @@ file back.
 - **`claude-code.md`.** It stays unchanged. Agents have no use for tagteam, and inside the
   sandbox it fails visibly.
 - **Follow-ups in the tagteam repository.** The tested Claude Code version is 2.1.292, and
-  2.1.296 is installed. zsh completions belong in the Homebrew formula. SECURITY.md should
-  say that the stored logins are readable by anything that can run `/usr/bin/security` as the
-  user.
+  2.1.296 is installed. SECURITY.md should say that the stored logins are readable by
+  anything that can run `/usr/bin/security` as the user.
+
+> **Amended 2026-12-07:** this entry also said that zsh completions belong in the Homebrew
+> formula. Michael ruled otherwise on 2026-12-06: the formula's publish job stays as it is,
+> tagteam's README documents `tagteam completions zsh` (michaelrigart/tagteam#79), and his own
+> shells get the completion from a block in `dot_zshrc` (branch `feat/tagteam-zsh-completion`),
+> which writes it into Oh My Zsh's `$ZSH_CACHE_DIR/completions` at every shell start.
 
 ## The Keychain: accepted as known
 

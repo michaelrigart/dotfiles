@@ -15,6 +15,12 @@
 # on every key, as zsh-syntax-highlighting does. Typed text must read back once on the line as
 # a terminal shows it; the line editor without a terminfo entry repeats it ("eexxiit").
 #
+# Last, tagteam's completion. A stub Oh My Zsh does what oh-my-zsh.sh does before compinit
+# (ZSH_CACHE_DIR, its completions directory on fpath), and a stub tagteam prints a completion
+# offering switch and status, and otherwise the words it ran with. `tagteam sw`, Tab and Enter
+# must run `tagteam switch` in the first shell, which writes _tagteam, and in the next one,
+# which finds it stale and rewrites it. Without Oh My Zsh the block prints nothing.
+#
 # Needs a pseudo-terminal, which the sandbox does not provide; there it exits 2.
 #   ./tests/zshrc.test.sh
 # test-requires: unsandboxed  # opens a pseudo-terminal; the sandbox has no pty devices
@@ -206,6 +212,115 @@ case "$terms" in
     is "and keeps xterm-ghostty, through Ghostty.app's entry" "$t1" xterm-ghostty
     is "a TERM nothing here ships edits the line in place" "$s2" "P> exit"
     is "through xterm-256color" "$t2" xterm-256color ;;
+esac
+
+mkdir -p "$T/omz-comp" "$T/bin"
+cat > "$T/omz-comp/oh-my-zsh.sh" <<'ZSH'
+[[ -n "$ZSH_CACHE_DIR" ]] || ZSH_CACHE_DIR="$ZSH/cache"
+[[ -d "$ZSH_CACHE_DIR/completions" ]] || mkdir -p "$ZSH_CACHE_DIR/completions"
+fpath=("$ZSH_CACHE_DIR/completions" $fpath)
+autoload -U compinit
+compinit -u -d "$ZSH/zcompdump"
+ZSH
+cat > "$T/bin/tagteam" <<'SH'
+#!/bin/sh
+if [ "$*" = "completions zsh" ]; then
+  printf '#compdef tagteam\ncompadd -- switch status\n'
+else
+  printf 'RAN<%s>END\n' "$*"
+fi
+SH
+chmod +x "$T/bin/tagteam"
+
+# One line: "<written> <completed> <regenerated> <completed> <quiet>", the completed fields
+# being the words `tagteam sw`, Tab and Enter ran tagteam with; or a diagnostic starting
+# with "error".
+comp="$("$PY" -I - "$ZSHRC" "$T" <<'PY' 2>"$T/py-comp.err"
+import os, pty, re, select, sys, time
+zshrc, tmp = sys.argv[1], sys.argv[2]
+script = tmp + "/omz-comp/cache/completions/_tagteam"
+fresh = b"#compdef tagteam\ncompadd -- switch status\n"
+
+def read_until(fd, marker, timeout=5.0):
+    buf, end = b"", time.time() + timeout
+    while time.time() < end:
+        if marker is not None and marker in buf:
+            return buf
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+    return buf
+
+def start(omz):
+    env = {"HOME": tmp + "/home", "ZSH": tmp + "/" + omz, "HOMEBREW_PREFIX": tmp + "/brew",
+           "TERM": "xterm-256color", "PATH": tmp + "/bin:/usr/bin:/bin"}
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(tmp + "/home")
+        os.execve("/bin/zsh", ["zsh", "-f", "-i"], env)
+    read_until(fd, b"%", 3.0)
+    os.write(fd, ("source '%s'; PS1='READY''> '\r" % zshrc).encode())
+    out = read_until(fd, b"READY> ")
+    if b"READY> " not in out:
+        print("error: no prompt after sourcing dot_zshrc with ZSH=%s" % omz); sys.exit(0)
+    return pid, fd, out
+
+def stop(pid, fd):
+    os.kill(pid, 9)
+    os.close(fd)
+    os.waitpid(pid, 0)
+
+def written(want, timeout=5.0):
+    end = time.time() + timeout
+    while True:
+        try:
+            with open(script, "rb") as fh:
+                if fh.read() == want:
+                    return "yes"
+        except OSError:
+            pass
+        if time.time() > end:
+            return "no"
+        time.sleep(0.05)
+
+def completed(fd):
+    os.write(fd, b"tagteam sw\t\r")
+    m = re.search(rb"RAN<(.*?)>END", read_until(fd, b">END"))
+    return (m.group(1).decode() or "none") if m else "none"
+
+fields = []
+pid, fd, _ = start("omz-comp")
+fields += [written(fresh), completed(fd)]
+stop(pid, fd)
+with open(script, "wb") as fh:
+    fh.write(b"#compdef tagteam\ncompadd -- swoosh status\n")
+pid, fd, _ = start("omz-comp")
+fields += [written(fresh), completed(fd)]
+stop(pid, fd)
+pid, fd, out = start("omz")
+os.write(fd, b"print -r -- DONE-$((6*7))\r")
+out += read_until(fd, b"DONE-42")
+out += read_until(fd, None, 0.3)
+stop(pid, fd)
+fields.append("yes" if not re.search(rb"_tagteam|_comps|no such file", out) else "no")
+print(" ".join(fields))
+PY
+)"
+case "$comp" in
+  ''|error*) _fail "the completion pty runs completed" "${comp:-$(tail -3 "$T/py-comp.err")}" ;;
+  *)
+    read -r cw1 cr1 cw2 cr2 cq <<<"$comp"
+    is "a first shell writes _tagteam into Oh My Zsh's completions cache" "$cw1" yes
+    is "and tagteam sw, Tab completes to tagteam switch" "$cr1" switch
+    is "the next shell rewrites a stale _tagteam" "$cw2" yes
+    is "and completes from the new one" "$cr2" switch
+    is "without Oh My Zsh the block prints nothing" "$cq" yes ;;
 esac
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
