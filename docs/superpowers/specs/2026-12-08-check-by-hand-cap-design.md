@@ -147,8 +147,9 @@ character as `?`, as today.
 - **`autonomous-run`.** A small change's decisions are recorded in the PR and passed as the one
   `--check` the `merge-request` skill names. A parked step goes in the PR under `Parked for you`
   (due before the merge) or `After merge` (due after it), not under `Check by hand`.
-- **`cross-review`.** For the marked PR `merge-state`'s Merge line starts with `check first:
-  Codex pre-merge none`, and its stderr names the ledger's reason.
+- **`cross-review`.** For the marked PR `merge-state`'s Merge line names `Codex pre-merge none`
+  among its facts (after `check first:`, or after `then check first:` on a stacked PR's hold),
+  and its stderr names the ledger's reason.
 
 ## Test cases
 
@@ -163,8 +164,8 @@ Each in `tests/merge-state.test.sh`, test-first, each passing the revert check.
    listed before a path that sorts earlier.
 5. S2: two `--boundary` values in one item, in the order given.
 6. S3: the dependency lines beneath the item.
-7. R1, R2 and R4: S1, S2, S3 and four `--check`s print the three safety items and
-   `- and 4 more: …`.
+7. R1, R2 and R4: S1, S2, S3 and four `--check`s print S1, S2 and S3 as items 1, 2 and 3,
+   asserted by position, and `- and 4 more: …`.
 8. R1 and R3: two safety kinds and two `--check`s: the first `--check` third, `- and 1 more:
    <second>`.
 9. R4: exactly three items print no overflow line; five `--check`s only print three and
@@ -187,3 +188,11 @@ Each in `tests/merge-state.test.sh`, test-first, each passing the revert check.
 - **Test deletions as an item.** `Checked` shows the count, and the reviews read each deletion.
 - **Why Codex is `none` on the Merge line.** An outage already marks the PR's title; the reason
   stays on stderr.
+
+## Decisions made without you
+
+1. **The spec review.** Codex's spec dispatch `xr-1796741039-b26cd17c` is recorded `unavailable`
+   (out of usage until 2026-12-10 13:07), so `sp-architect` reviewed the spec in its place, cold:
+   round 1 asked for changes (nine findings, eight fixed, one ruled under Rejected), round 2
+   approved `57c6c34` with two minor findings, folded in after it. Reverse: have Codex review the
+   spec once it is back.
