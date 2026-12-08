@@ -117,8 +117,9 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
   recorded hash at start rebuilds once; a hash change while running rebuilds once, a failed one is
   not retried until start, and no second run starts during one. `open-space` (decision 1): a
   failed runtime split, after the Codex split was made, exits 0 with the warning and still selects
-  the agents tab; a failed Codex split still exits non-zero; under `--pick` the warning keeps the
-  tab open.
+  the agents tab; a runtime tab whose terminal the listing does not show exits 0 with the warning
+  and makes no runtime split; a failed Codex split still exits non-zero; under `--pick` the
+  warning keeps the tab open.
 - The probes: commands, outputs, and what failed and was fixed, in the PR.
 
 ## Risks
@@ -141,16 +142,25 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
    Exactly `tab.new` for the runtime tab, its `pane_of` and its split become best effort: a
    failure prints `open-space: the runtime tab is incomplete …` on stderr and the script goes on
    to the `tab.select` of the agents tab and exits 0. A failed `space.new` or Codex split still
-   fails, because a line without its Codex pane cannot be reviewed. Under `--pick` the warning
-   keeps the tab open, as a refusal does. The new-worktree popup still closes on a local
-   `open-space` warning (it holds on a failure or a hand-over); the missing runtime tab shows it.
+   fails, because a line without its Codex pane cannot be reviewed. Under `--pick` a warning from
+   this machine keeps the tab open, as a refusal does. Two cases still close on a warning and
+   leave only the missing runtime tab to show it: the new-worktree popup on a local `open-space`
+   (it holds on a failure or a hand-over), and `--pick` of a checkout homed on another machine.
    For you: hercules' app turns a `tab.new` tab into an adopted one (named `2`, panes
-   `adopt:p:<terminal>`), seen in three of its spaces; reproduce with `herdr-app ls` on hercules.
+   `adopt:p:<terminal>`), seen in three of its spaces. To reproduce, on hercules: `herdr-app do
+   tab.new '{"name":"runtime","space":"<a space id>","folder":"<its folder>"}'`, then `herdr-app
+   ls`: an adopted tab is named `2`, with `adopt:` panes.
    Reverse: revert the `open-space` commit.
 2. **No `autoMode` rule for `wt-message`** (mandate decision 1). Options: add the rule anyway, or
    none until a block is seen. Taken: none. Mandate decision 1 adds it only when the classifier
    blocks a brief, the probe met no block either way, and an unneeded allow rule only widens what
    the classifier passes. Reverse: if the re-probe after merge meets a block, a new line adds it.
+3. **`sp-architect` reviewed in Codex's place** (mandate decision 3). Codex was out of usage for
+   this line's spec dispatch `xr-1796767654-f71902b6` and plan dispatch `xr-1796768067-c5181464`
+   (both recorded unavailable). Options: wait until 2026-12-10, or the `cross-review` skill's
+   stand-in. Taken: the stand-in, cold. It approved this amended spec in its second round; its
+   three low findings are fixed in the commit after `a5356c5`. Reverse: a Codex review of the
+   spec and plan once it is back; the pre-merge round is retried hourly as the skill says.
 
 ## Actions performed
 
