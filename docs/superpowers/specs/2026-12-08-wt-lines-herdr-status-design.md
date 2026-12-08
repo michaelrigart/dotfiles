@@ -161,7 +161,8 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
    this line's spec dispatch `xr-1796767654-f71902b6` and plan dispatch `xr-1796768067-c5181464`
    (both recorded unavailable). Options: wait until 2026-12-10, or the `cross-review` skill's
    stand-in. Taken: the stand-in, cold. It approved this amended spec in its second round; its
-   three low findings are fixed in the commit after `a5356c5`. Reverse: a Codex review of the
+   three low findings are fixed in the commit after `a5356c5`. It approved the plan in its third
+   round, at `2e9917b`. Reverse: a Codex review of the
    spec and plan once it is back; the pre-merge round is retried hourly as the skill says.
 
 ## Actions performed
