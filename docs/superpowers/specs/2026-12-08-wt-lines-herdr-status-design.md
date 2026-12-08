@@ -1,0 +1,119 @@
+# `wt` from any checkout, cross-machine lines both ways, Herdr badges that stay
+
+**Status:** Approved
+
+**Sign-off:** pending
+
+**Size:** about 150 lines of non-test code: `patches/phases.js` 35, `mods/respaces-guard` 25,
+`wt -C` and the remote hints 30, `wt-message`'s path check 15, settings 10, `wt-line` text 25.
+One increment. The sandbox and a deny-adjacent setting are safety boundaries. Its sibling spec,
+`2026-12-08-human-facing-workflow-design.md`, holds Michael's other points.
+
+**Provisioning:** none — everything deploys with `chezmoi apply`; no machine setup.
+
+## Summary
+
+Michael's points 6 and 7 of 2026-12-08:
+1. A live probe opens and briefs a line from fenrir on hercules, and from there one on fenrir,
+   before any change; the same probe runs again after the merge.
+2. `wt -C <checkout>` opens a line in any project from any session; a failed remote hand-over
+   prints the exact command to finish it there.
+3. `wt-message` runs unsandboxed, and so first refuses to send a file outside the session's temp
+   folders or the checkout.
+4. The Herdr sidebar looks at six rows at a time, keeps a badge when a look fails, and rebuilds its
+   mod copies when the badge code changes.
+
+## Mandate
+
+- **Goal.** Lines open and get briefed across fenrir and hercules in both directions, from any
+  session, and the Herdr sidebar keeps showing every line's status.
+- **Done when.**
+  1. Before any code change, the baseline probe runs both ways and its outcome is in the PR; the
+     re-probe is under its After merge.
+  2. `wt -C` opens a line there, and a bad `-C` creates nothing: `wt-functions` cases.
+  3. `wt-message *` is in `sandbox.excludedCommands` (`claude-settings` case), and `wt-message`
+     sends only a file whose resolved path is under the allowed roots: `wt-message` cases.
+  4. `phases.js` looks at most six rows at once and keeps a row's last badge when its look fails;
+     `respaces-guard` rebuilds the clones when the patch files change while the app runs, once
+     per change and never twice at once: `herdr-app` cases.
+  5. The PR is open and assigned to Michael, its body in the new format; ready for review, or a
+     draft naming the owed review where a Codex outage outlasts the retries.
+- **May touch.** This repository only: `dot_config/zsh/functions` (`wt` only),
+  `dot_local/bin/executable_wt-message`, `dot_config/herdr-app/`,
+  `dot_claude/modify_private_settings.json` (`excludedCommands` and one `autoMode` allow rule for
+  `wt-message`), `.chezmoitemplates/agents/claude-code.md` (the excluded-tools line),
+  `dot_claude/skills/wt-line/`, `tests/`, `docs/superpowers/`. Outside it: the vault's `Queue/`,
+  and the probe checkouts. Not other repositories.
+- **Increments.** One.
+- **Dependencies.** None.
+- **Pre-authorised actions.** Owned by this spec's line, once, branches never pushed:
+  1. Baseline, from fenrir: `hc exec --on fenrir --cwd ~/Code/ViuMore/VM.Charts --timeout 600 --
+     /bin/zsh -ic 'wt --no-focus scout/wt-probe'` (home hercules), then `wt-message
+     hercules/<terminal> brief <file>` to the terminal it prints. The brief tells that session to
+     run, once, `hc exec --on hercules --cwd ~/Code/ViuMore/opsmaster --timeout 600 -- /bin/zsh
+     -ic 'wt --no-focus scout/wt-probe'` (home fenrir) and `wt-message fenrir/<terminal> brief
+     <file>` with a brief to reply in its pane and do nothing else, then to reply in its own pane
+     and stop.
+- **Decisions I expect to make without you.**
+  1. If the classifier blocks a baseline brief: one `autoMode` allow rule for `wt-message`
+     briefs and reports between this user's two machines, sending a file the script accepts,
+     proved by the re-probe.
+  2. A probe failure recon did not foresee: fixed here when it is in `wt`, `wt-message`,
+     `wt-line` or the Herdr mods; otherwise recorded with its command for Michael.
+  3. Codex out until 2026-12-10 13:07: as the sibling spec's decision 5. Until the sibling is
+     applied, the merge state comes from its checkout's `merge-state` by absolute path, in the
+     new body format.
+
+## Design
+
+**Baseline probe first** (the pre-authorised action), with the deployed tools; each failure is a
+finding, and the fixes below are what recon found.
+
+**`wt -C <checkout>`** runs `wt` as if started there, so a session in any checkout (a driver in
+the dotfiles, a line in another project) opens a line in any project; `wt-line` names it.
+
+**`wt-message` unsandboxed.** `wt-message *` joins `sandbox.excludedCommands`, plus decision 1's
+rule if needed; `claude-code.md`'s excluded-tools line and `wt-line` drop "sandboxed first, then
+retry". Unsandboxed, it could send any readable file, keys included, so it first refuses a file
+whose resolved path is outside `/private/tmp/claude-<uid>/` (the sessions' temp folders and
+scratchpads) and the git top level of the folder it runs in.
+
+**Remote failure hints.** When the hand-over fails after the checkout may exist (a hook failure,
+exit 124, a signal), `wt` prints the full command to run from this machine: `hc exec --on <home>
+--cwd ~/Code/<key> -- /bin/zsh -ic 'wt-prepare <branch> && wt --no-focus <branch>'`. `wt-line`
+says: run it unsandboxed; a home not `connected` in `hc machine ls`, or a project not cloned
+there, goes to Michael with the command.
+
+**Herdr badges.**
+- `lookHere` (`patches/phases.js`) looks at most six rows at once, as the shipped `spaces` mod's
+  `AT_ONCE` does, instead of all at once (measured: 247 open files, limit 256, 39 spaces).
+- A look fails only when an exec rejects or times out, or the two `rev-parse` calls that locate
+  the checkout exit non-zero while its folder exists; that row keeps its last badge until a look
+  succeeds. Every other exit code is an answer: a detached HEAD or the main checkout still
+  clears, an unpushed branch still shows `active`.
+- `respaces-guard` compares a hash of `patches/*.js` and `bin/patch-mod` every 60 seconds as
+  well as at start, and runs `respaces` when it differs from the last attempt's; a failed hash
+  is retried only at the next start, and no run starts while one is in flight (the 12-05
+  `phases.js` change ran stale for 21 hours, the app open throughout).
+
+**Re-probe (After merge in this PR).** Once both machines have applied both specs, Michael asks
+any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`, following
+`wt-line` only.
+
+## Tests and acceptance
+
+- `wt-functions`: `wt -C` opens there; a bad `-C` refuses, creating nothing; a failed hand-over
+  after the checkout may exist prints the full `hc exec` command.
+- `wt-message`: a file outside the allowed roots, or a symlink into one from outside, refuses with
+  nothing sent.
+- `herdr-app`: 40 spaces, a stub counting rows in flight: at most six; a rejected exec keeps the
+  previous badge; a detached checkout clears; a clean unpushed branch shows `active`; a hash
+  change while running rebuilds once, a failed one is not retried until start, and no second run
+  starts during one.
+- The probes: commands, outputs, and what failed and was fixed, in the PR.
+
+## Risks
+
+- The probes leave four checkouts (two per machine) for Michael's `wt-rm`, each listed after a
+  live check.
+- `respaces` reloads the sidebar's mods while the app runs, as it already does after an update.
