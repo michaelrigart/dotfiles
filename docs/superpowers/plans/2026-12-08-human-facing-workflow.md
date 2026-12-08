@@ -30,6 +30,21 @@ reason text, `mandate`, `wt-message`), each with its suite, and the instruction 
 - `global.md` stays within 150 lines, `claude-code.md` within 50, the `cross-review` skill within
   304 (`tests/xreview-skill.test.sh`). Text is wrapped at 100 columns.
 - The repository is public: no client name, no Basecamp project name, no real project-home pair.
+- Never change or rewrap a line that is an anchor in `.scripts/test-audit/pinned-rules.tsv`
+  (column 3 is the exact line; `.scripts/` is outside May touch). Check after an instruction
+  edit:
+  `awk -F'\t' '$2 ~ /agents\/(global|claude-code)\.md|cross-review/ {print $1"\t"$2"\t"$3}'
+  .scripts/test-audit/pinned-rules.tsv | while IFS=$'\t' read -r id f a; do grep -qF -- "$a"
+  "$f" || echo "MISSING $id"; done` prints nothing.
+
+## Batches
+
+1. Tasks 1, 3, 4, 5 (no shared file or suite).
+2. Task 2 (`hook-path` and `xreview-skill` load the guard beside Tasks 1 and 5's files).
+3. Task 6 (`rules.tsv`, after Task 5).
+
+The sibling spec's line was opened from the signed commit once this plan was committed (spec
+decision 6): `~/.local/share/chezmoi-feat-wt-lines-herdr-status`, briefed, not followed.
 
 ## Review Focus
 
@@ -43,9 +58,10 @@ reason text, `mandate`, `wt-message`), each with its suite, and the instruction 
 
 ### Task 1: `merge-state` prints plain words, `Checked` on stderr
 
-**Depends on:** none
+**Depends on:** none. Merge tooling: task review.
 
-**Files:** Modify `dot_local/bin/executable_merge-state`; test `tests/merge-state.test.sh`.
+**Files:** Modify `dot_local/bin/executable_merge-state`; test `tests/merge-state.test.sh`;
+suites `merge-state`, `hook-path`.
 
 - [ ] Fact labels on the Merge line (`conditions()`): `Codex pre-merge none` → `pre-merge review
   missing`; `Claude review none` → `final review missing`; `Claude review not of the head` →
@@ -59,14 +75,19 @@ reason text, `mandate`, `wt-message`), each with its suite, and the instruction 
 - [ ] Tests: each relabelled fact; `Check by hand` absent when there are no items; `Checked` on
   stderr only, unchanged in content; and a sweep: for every case whose `--check`, `--hold`,
   `--boundary` and paths hold none of them, stdout contains none of `Codex`, `Claude`, `xr-`.
-  Update the existing expectations that read `Checked` from stdout.
+  Update the existing expectations that read `Checked` from stdout. `chk` (about 58 call sites)
+  asserts that stderr is exactly one `merge-state:` line per fact and nothing else, and the
+  all-clear case that stderr is empty: change them to expect stderr line 1 to be the
+  `**Checked:** …` line, then exactly the fact lines; all-clear expects stderr to be exactly the
+  `Checked` line. Never relax them to "anything else allowed".
 
 ### Task 2: the outage gate wants a draft, not a title marker
 
 **Depends on:** none. Safety boundary: task review.
 
 **Files:** Modify `dot_claude/xreview-guard.py`, `dot_claude/xreview-ledger.py` (the reason text
-only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
+only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`; suites
+`xreview-guard`, `xreview-ledger`, `xreview-packet`, `hook-path`, `xreview-skill`.
 
 - [ ] `check()` keeps its signature's role: the creation callers pass a predicate that says
   whether the command opens a draft; the outage opening (`unavailable` set by `decide`) passes
@@ -80,17 +101,22 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
   `cross-review` skill's "Codex out of usage".
 - [ ] Ledger reason text (`xreview-ledger.py` around the `unavailable` branch): "…so gh pr create,
   glab mr create and az repos pr create pass only as a draft, and no merge does".
-- [ ] Tests (replace the marker cases around `tests/xreview-guard.test.sh:1620-1720`): with a
-  recorded outage, allowed: gh `--draft`, gh `-d`, glab `--draft`, az `--draft`, az `--draft
-  true`; denied with the new message: no draft flag, `--draft=false`, `-d --draft`, a
-  `[no Codex review]` title alone, glab `--wip`, gh `--editor --draft`; without an outage, a
-  draft is denied as before. Update `xreview-ledger` case M1b to the new reason.
+- [ ] Tests: convert section AA (`tests/xreview-guard.test.sh:1618-1720`), never drop a case:
+  swap `--title '$MK x'` for `--draft` in AA1, AA7-AA10 and AA12; AA8 becomes a REST create
+  with `draft=true`, still denied; AA10 asserts the new message is absent. With a recorded
+  outage, allowed: gh `--draft`, gh `-d`, glab `--draft`, az `--draft`, az `--draft true`.
+  Denied with the new message, per forge: gh: no flag, `--draft=false`, `-d --draft`,
+  `--editor --draft`, a `[no Codex review]` title alone; glab: no flag, `-d <desc>` with no
+  `--draft` (glab's `-d` is `--description`), `--draft=false`, `--draft --draft`, `--wip`; az:
+  no flag, `--draft false`, `--draft=false`, `--draft --draft`, `--draft yes`. Without an
+  outage, a draft is denied as before. Update `xreview-ledger` case M1b to the new reason.
 
 ### Task 3: `mandate end` checks the line's queue note
 
 **Depends on:** none. Guard-adjacent (the stop-guard's marker): task review.
 
-**Files:** Modify `dot_local/bin/executable_mandate`; test `tests/mandate.test.sh`.
+**Files:** Modify `dot_local/bin/executable_mandate`; test `tests/mandate.test.sh`; suites
+`mandate`, `mandate-stop-guard`.
 
 - [ ] For `end pr`, `end no-pr` and `end blocked` only, before the marker is written: the queue
   folder is `$QUEUE_DIR`, default `$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue`.
@@ -108,13 +134,14 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
   no-pr` and `end blocked`, each leaving the marker active; `done` and `waiting-on-michael`
   pass; another checkout's `doing` note passes; a `~/…` `Line` matches; an unreadable note
   (mode 000) passes with its message; no folder passes with its message; `end paused` with a
-  `doing` note passes.
+  `doing` note passes; a `doing` note with an empty `Line` passes.
 
 ### Task 4: a brief's notification carries no return address
 
 **Depends on:** none
 
-**Files:** Modify `dot_local/bin/executable_wt-message`; test `tests/wt-message.test.sh`.
+**Files:** Modify `dot_local/bin/executable_wt-message`; test `tests/wt-message.test.sh`; suite
+`wt-message`.
 
 - [ ] A brief's notification becomes `: driver brief <id> is in the file <dest> - read it and
   follow it`. The return-address code (`return_to`, the hostname and `HC_TERMINAL_ID` checks)
@@ -122,14 +149,17 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
   the brief file by the opener (a scout's).
 - [ ] Tests: the brief notification has no `report to`; a brief no longer needs
   `HC_TERMINAL_ID`. The three `refuses_with … HC_TERMINAL_ID` cases and the "holds the return
-  address" case are replaced by these; say so in your report.
+  address" case are replaced by these. The machine-name section (`:203-214`, a brief from
+  `Bad Name` or `''` refused) becomes "a brief from any machine name goes through", and the
+  `this=`/INCONCLUSIVE hostname guard at `:16-17` goes. Say so in your report.
 
 ### Task 5: `global.md`, `claude-code.md` and the `merge-request` skill
 
 **Depends on:** none. Instruction text: task review.
 
 **Files:** Modify `.chezmoitemplates/agents/global.md`, `.chezmoitemplates/agents/claude-code.md`,
-`dot_agents/skills/merge-request/SKILL.md`; pins `tests/fixtures/agent-instructions/rules.tsv`.
+`dot_agents/skills/merge-request/SKILL.md`; pins `tests/fixtures/agent-instructions/rules.tsv`;
+suites `agent-instructions`, `agent-skills`, and the pinned-anchor check (Global Constraints).
 
 - [ ] `global.md`, How to work: the first bullet becomes the writing rule: text a person reads
   (MRs, PRs, issues, cards, queue notes, reports, questions) is short, in plain words, and holds
@@ -139,7 +169,8 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
 - [ ] `global.md`: Rulings are recorded in the final report, not the MR. Finishing: every MR and
   PR "carries" its merge state (the `merge-request` skill). Reporting: before listing anything as
   open for Michael (a step, a cleanup, an owed review), check its live state and leave out what
-  is done. Stay within 150 lines by shortening other bullets without changing their meaning.
+  is done. Stay within 150 lines by shortening other bullets without changing their meaning,
+  only in lines that are no pinned anchor (p201, the no-attribution sentence, is one).
 - [ ] `claude-code.md`, Liveness: drop "(a `wt` line: only tell Michael)"; say a `wt` line is
   never awaited: it talks to Michael in its own pane.
 - [ ] `merge-request`: the body is the template filled in its order; the content of What and why
@@ -163,7 +194,7 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
 - [ ] `rules.tsv`: update every row whose terms these edits change (`mr-no-codex-title` and the
   merge-state rows among them) and add a row per new rule (writing rule, rulings to the report,
   live check, Liveness, body format, draft rule, Basecamp MR link). Run
-  `./tests/run.sh agent-instructions` and `./tests/run.sh test-audit`.
+  `./tests/run.sh agent-instructions agent-skills` and the pinned-anchor check.
 
 ### Task 6: `cross-review`, `autonomous-run`, `wt-line` and `queue`
 
@@ -171,20 +202,24 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`.
 
 **Files:** Modify `dot_claude/skills/{cross-review,autonomous-run,wt-line,queue}/SKILL.md`; pins
 `tests/fixtures/agent-instructions/rules.tsv`; `tests/xreview-skill.test.sh` only where it pins
-text that changes (the Rulings check at line 404).
+text that changes (the Rulings check at line 404); suites `agent-instructions`, `xreview-skill`,
+and the pinned-anchor check.
 
 - [ ] `cross-review`, "Codex out of usage": creation passes only as a draft (one draft flag, given
   once; never gh's `--editor`); with the PR already open, make it a draft (`gh pr ready <n>
   --undo`, `glab mr update <n> --draft`; Azure: hand Michael the command); the Merge line names
   `pre-merge review missing`; when a round approves, `gh pr ready <n>` (GitLab stays a draft;
   Azure: Michael's command); after 24 hours the draft and the merge state say what is owed.
-  "Acting on findings": rulings go to the final report. Stay within 304 lines.
+  "Acting on findings": rulings go to the final report. "pasting its three fields" (`:251`)
+  becomes "pasting its stdout". Stay within 304 lines.
 - [ ] `autonomous-run`: every `[no Codex review]` reference becomes the draft (`mandate end`, Codex
   out of usage, the end of a run). Sign-off: in a Viu More repository the line starts its
   Basecamp card (the `queue` skill). The end of a run: before `mandate end`, the line's queue
   note goes to `done` (PR open) or `waiting-on-michael` (a parked step, an owed review), answered
   question notes to `done`; `mandate end` refuses while it says `doing` or `todo`. Child lines: a
-  child asking its parent for a new line is the one message a child sends it.
+  child asking its parent for a new line is the one message a child sends it. Deciding without
+  Michael (`:40`): "list it at the top of the PR" becomes "list it in the PR's Decisions made
+  without you field".
 - [ ] `wt-line`: Opening: the opener keeps only briefing, never collects a report or watches the
   line, and ends with one sentence in its pane (the line, its machine, "follow it there").
   Briefing: the brief names no report; drop "what to report back", "The line reports back with
@@ -193,12 +228,21 @@ text that changes (the Rulings check at line 404).
   queue note or PR only when its own next step depends on it (the next increment, a stacked
   retarget, a parent waiting on a child), never to watch it or report to Michael; two messages
   stay: a scout's report (its brief file names the return address) and a child asking its parent
-  for a line. Stacking: "gives its `wt-rm` only once that increment has reported" becomes "once
-  that increment's PR is open". Finishing: list a `wt-rm` only after `git worktree list` on that
-  machine still shows the checkout; the line's queue note step as in `autonomous-run`. Leave the
+  for a line; a scout's brief carries the opener's address as `$(hostname -s)/$HC_TERMINAL_ID`
+  for its `wt-message <address> report <file>`. Stacking: "gives its `wt-rm` only once that
+  increment has reported" becomes "once that increment's PR is open"; the retarget's "pasting its
+  three fields" (`:76`) becomes "pasting its stdout". Finishing: before listing anything as open
+  for Michael, check it live (`git worktree list` on that machine for a `wt-rm`, the PR's state
+  for a merge, the path for a removal) and leave out what is done; the line's queue note step as
+  in `autonomous-run`; "A final report is the top-level session's report to Michael or to its
+  driver" (`:111`) drops "or to its driver" (its `rules.tsv` row `wl-final-report` with it). Leave the
   "run it sandboxed first and retry unsandboxed" sentence and the `herdr-app ls` retry as they
   are (the sibling spec changes them).
-- [ ] `queue`: each line keeps a note of its own, `Item` linking the work item's note; on
+- [ ] `queue`: `Line` is set only on a line's own note (and its question and parked-step notes);
+  the item note's `Line` stays empty; "Starting or finishing an item updates its State, Owner,
+  Next and Line" drops "and Line"; the `Item` row covers a line's note too; a line creates its
+  note (`doing`, `Line`, `Item`) when it starts. Each line keeps a note of its own, `Item`
+  linking the work item's note; on
   finishing, the line's note goes to `done` (PR open; the forge carries the merge) or
   `waiting-on-michael` (a parked step, an owed review), answered question notes to `done`, the
   item note to `done` with its last line's PR. Before saying what waits on Michael, check each
@@ -208,8 +252,8 @@ text that changes (the Rulings check at line 404).
   new card there (plain title, two or three lines); one card per piece of work; Michael's
   standing instruction, not a stop. The client's-tool bullet is narrowed to comments.
 - [ ] `rules.tsv` rows for each changed or new rule (`ar-codex-out`, `cr-out-premerge`, `ar-end`,
-  `ar-mandate-end` and the wt-line and queue rules among them). Run
-  `./tests/run.sh agent-instructions xreview-skill` and `./tests/run.sh test-audit`.
+  `ar-mandate-end`, `wl-final-report` and the wt-line and queue rules among them). Run
+  `./tests/run.sh agent-instructions xreview-skill` and the pinned-anchor check.
 
 ---
 
@@ -217,7 +261,11 @@ text that changes (the Rulings check at line 404).
 
 - [ ] Full suite: `./tests/run.sh --changed`, totals as passed/total.
 - [ ] Run the change: this branch's `merge-state` on its own head; `grep` of the instruction files
-  for `[no Codex review]` (only the one removal sentence), `report to`, `Rulings`.
+  for `[no Codex review]` (only the one removal sentence), `report to`, `Rulings`, `three
+  fields`, `top of the PR`, `to its driver`.
 - [ ] `change-facts origin/main...HEAD`; stop and split if code passes about 405 lines.
-- [ ] Final review `sp-architect`, whole range; Codex pre-merge dispatch; PR per the spec's
-  decision 5.
+- [ ] Final review `sp-architect`, whole range; Codex pre-merge dispatch. If it is recorded
+  unavailable, the deployed (old) gate applies: `gh pr create --draft --title "[no Codex review]
+  …" --head feat/human-facing-workflow --base main --assignee @me --body-file <f>`; once a
+  retried round approves, take the marker off (`gh pr edit <n> --title …`) and run `gh pr ready
+  <n>`; past 24 hours it stays a draft naming the owed review.
