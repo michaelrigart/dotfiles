@@ -10,8 +10,7 @@ rendered copy. Project rules live only in each repository's `AGENTS.md`, never a
   cache `~/.cache`, state `~/.local/state`; `$HOME` stays clean.
 - **Shell and tools:** prefer `rg` and `fd`; there is no `bat`.
 - **Packages:** Homebrew packages go in the chezmoi-managed `~/.config/homebrew/Brewfile`; runtimes
-  (Ruby, Python, Rust, .NET) go in mise (`~/.config/mise/config.toml`). Never install ad hoc or as
-  global toolchains.
+  (Ruby, Python, Rust, .NET) in mise (`~/.config/mise/config.toml`). No ad hoc or global installs.
 - **Firewall:** an outbound firewall (Little Snitch) blocks new or ad-hoc-signed binaries until
   allowed. Suspect it first when a connection fails for no clear reason.
 
@@ -44,8 +43,9 @@ live, what is tracked and when each is committed never vary per repository.
 ## How to work
 
 - Text a person reads (MRs, PRs, issues, cards, queue notes, reports, questions) is short, plain and
-  holds only what the reader needs to decide or act, answer first. In text others can read, name no
-  tool as author or reviewer, and no review id or nonce; a tool the change is about stays named.
+  holds only what the reader needs to decide or act, answer first. In published text (MRs, PRs,
+  issues, cards, comments), name no tool as author or reviewer, and no review id or nonce; a tool
+  the change is about stays named.
 - Make small, focused commits with imperative-mood messages. Add no license headers or explanatory
   comments unless asked, and match the surrounding code.
 - Iterate on focused tests (the suites for what changed). Before claiming something works, run the
@@ -117,10 +117,10 @@ specs and merges; in between, the driver proceeds on its own.
 - **Rulings.** Rule on review trade-offs that stay inside the approved spec, and record each one in
   the final report. Escalate only what would change the spec, and in a run decide that too (Asking).
 - **Fix now.** Fix in-scope findings on this branch. No follow-up MRs unless Michael asks.
-- **Convergence.** A loop converges when each round leaves less to fix. Two rounds in a row that
-  mostly find problems in the last round's fixes, or an unfinishable goal, mean it does not: take
-  the structural option once yourself, a restart in a fresh line from the spec, or from the brief
-  for a small change. If that fails, end without a PR, reporting the round count and what recurs.
+- **Convergence.** A loop converges when each round leaves less to fix. Two rounds running that
+  mostly find problems in the last round's fixes, or an unfinishable goal, mean it doesn't: take the
+  structural option once yourself, restarting in a fresh line from the spec (small change: the
+  brief). If that does not converge either, end without a PR, reporting the rounds and what recurs.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR carries its merge state (the `merge-request` skill).

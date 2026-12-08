@@ -285,6 +285,18 @@ else
   _pass "the Recursive search bullet is folded into the path-resolution rule"
 fi
 
+MRS="$SRC/dot_agents/skills/merge-request/SKILL.md"
+for pair in \
+  "$MRS|above the repository's own template|the merge-request skill no longer puts the merge state above the template" \
+  "$MRS|has a title that starts with \`[no Codex review]\`|the merge-request skill no longer asks for the title marker" \
+  "$FRAG/global.md|under \"Rulings\" in the MR|global.md no longer records rulings in the MR" \
+  "$FRAG/global.md|opens with its merge state|global.md no longer says an MR opens with its merge state" \
+  "$FRAG/claude-code.md|(a \`wt\` line: only tell Michael)|claude-code.md no longer has a wt line report to Michael as a silent child"; do
+  f=${pair%%|*}; rest=${pair#*|}; phrase=${rest%%|*}; label=${rest#*|}
+  if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then _fail "$label" "still present"
+  else _pass "$label"; fi
+done
+
 # Whole-line frontmatter pins: a row matches a substring, so an added tool or a commented-out
 # key would still pass it.
 WR="$SRC/dot_claude/agents/web-researcher.md"
