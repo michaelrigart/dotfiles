@@ -54,7 +54,9 @@ export const machines = () => listed;
 export const setMachines = (m) => { listed = m; };
 export const home = () => "/home";
 export const appHome = () => "/app";
-export const notify = () => {};
+// What notify was given, in order.
+export const notices = [];
+export const notify = (n) => { notices.push(n); };
 // A key's command reaches the newest waiter: each Phases keeps one pending.
 const waiting = [];
 export const nextCommand = () => new Promise((r) => waiting.push(r));
@@ -70,3 +72,19 @@ export class View {}
 let shownWindow = { visible: true };
 export const window = () => shownWindow;
 export const setWindow = (w) => { shownWindow = w; };
+
+// The guard's side of the app: Herdr's version, the values every mod shares (kept as JSON, as the
+// app persists them), the files it reads and writes, and whether `herdr-app check` is loading it.
+let appUpdates = { app: { version: "1.0.0" } };
+export const updates = () => appUpdates;
+export const setUpdates = (u) => { appUpdates = u; };
+let sharedValues = {};
+export const shared = (key) => sharedValues[key];
+export const setShared = (key, value) => { sharedValues[key] = JSON.parse(JSON.stringify(value)); return null; };
+export const clearShared = () => { sharedValues = {}; };
+export const files = {};
+export const readTextFile = async (path) => files[path] ?? null;
+export const writeTextFile = async (path, text) => { files[path] = text; return null; };
+let isChecking = false;
+export const checking = () => isChecking;
+export const setChecking = (c) => { isChecking = c; };
