@@ -198,3 +198,6 @@ Each in `tests/merge-state.test.sh`, test-first, each passing the revert check.
    round 1 asked for changes (nine findings, eight fixed, one ruled under Rejected), round 2
    approved `57c6c34` with two minor findings, folded in after it. Reverse: have Codex review the
    spec once it is back.
+2. **The plan review.** Codex's plan dispatch `xr-1796742007-e470f063` is recorded `unavailable`,
+   so `sp-architect` reviewed the plan in its place, cold: rounds 1 and 2 asked for changes, round
+   3 approved `a4671b8`. Reverse: have Codex review the plan once it is back.
