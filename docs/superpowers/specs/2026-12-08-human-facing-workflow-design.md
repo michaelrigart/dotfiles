@@ -1,6 +1,6 @@
 # Human-facing workflow: plain MRs, Basecamp cards, closed queue items, no report-back
 
-**Status:** Approved
+**Status:** In progress — branch `feat/human-facing-workflow`
 
 **Sign-off:** Michael, 2026-12-08, in the line's own pane: "sign both", to this spec and its
 sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing in for Codex,
