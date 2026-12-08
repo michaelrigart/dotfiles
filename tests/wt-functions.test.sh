@@ -2203,6 +2203,8 @@ setup
 run "$ROOTTMP" _wt_here -C "$ROOTTMP/no-such-folder" feature/c
 rc_is 1 "T -C: a missing folder is refused"
 has "$ROOTTMP/no-such-folder" "T -C: ... naming it"
+has "is not a folder" "T -C: ... as not a folder"
+hasnt "not inside a git repository" "T -C: ... and not as a folder outside a repository"
 has "nothing was created" "T -C: ... saying nothing was created"
 [[ -e "$HOME/Code/Org/repo-feature-c" ]] && _fail "T -C: a missing folder creates no checkout" \
                                          || _pass "T -C: a missing folder creates no checkout"
@@ -2214,11 +2216,26 @@ mkdir -p "$ROOTTMP/plain"
 run "$REPO" _wt_here -C "$ROOTTMP/plain" feature/c
 rc_is 1 "T -C: a folder outside any git repository is refused"
 has "$ROOTTMP/plain" "T -C: ... naming it"
+has "is not inside a git repository" "T -C: ... as outside a repository"
+hasnt "is not a folder" "T -C: ... and not as a missing folder"
 has "nothing was created" "T -C: ... saying nothing was created"
 [[ -e "$HOME/Code/Org/repo-feature-c" || -e "$ROOTTMP/plain-feature-c" ]] && _fail "T -C: no checkout is created for it" \
                                                                          || _pass "T -C: no checkout is created for it"
 eq "$(git -C "$REPO" branch --list feature/c)" "" "T -C: ... and no branch in the caller's repository"
 hasline "here=$REPO" "T -C: a refusal leaves the caller's folder alone, a repository here"
+
+# A folder named "-" is that folder: cd would take a bare "-" for the previous folder.
+_wt_dash() { builtin cd -q "$REPO"; builtin cd -q "$ROOTTMP/dash"; _wt_here -C - feature/c main }
+setup
+mkdir -p "$ROOTTMP/dash"
+git init -q -b main "$ROOTTMP/dash/-" && git -C "$ROOTTMP/dash/-" commit -q --allow-empty -m init
+run "$ROOTTMP" _wt_dash
+rc_is 0 "T -C: a folder named - opens a line there"
+[[ -d "$ROOTTMP/dash/--feature-c" ]] && _pass "T -C: ... beside that folder" || _fail "T -C: ... beside that folder"
+[[ -e "$HOME/Code/Org/repo-feature-c" ]] && _fail "T -C: ... and not beside the previous folder" \
+                                         || _pass "T -C: ... and not beside the previous folder"
+eq "$(git -C "$REPO" branch --list feature/c)" "" "T -C: ... nor a branch in the previous folder's repository"
+hasline "here=$ROOTTMP/dash" "T -C: ... leaving the caller's folder alone"
 
 setup
 run "$ROOTTMP" _wt_here -C
@@ -4608,7 +4625,7 @@ aa_remote() {   # the second home: its own Code/Org/repo, the functions and open
 aa_setup() {
   setup
   export CLOG="$ROOTTMP/hc.log" ALOG="$ROOTTMP/herdr-app.log" MOCK_REMOTE_HOME="$ROOTTMP/rhome"
-  unset MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR MOCK_HC_EXEC_AFTER_RC MOCK_HC_EXISTS MOCK_APP_LSMOCK_APP_LS_FROM MOCK_APP_LS_EARLY MOCK_APP_RC WT_DELEGATED
+  unset MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR MOCK_HC_EXEC_AFTER_RC MOCK_HC_EXISTS MOCK_APP_LS MOCK_APP_LS_FROM MOCK_APP_LS_EARLY MOCK_APP_RC WT_DELEGATED
   : > "$CLOG"; : > "$ALOG"
   aa_write_fakes
   aa_remote
@@ -5003,10 +5020,11 @@ MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt "$QB"
 rc_is 1 "AA13f a branch with a quote, a dollar sign and a bang: wt returns 1"
 HINT="$(print -r -- "$OUT" | grep '^ *hc exec --on')"
 [[ -n "$HINT" ]] && _pass "AA13f ... the command is printed on a line of its own" || _fail "AA13f ... the command is printed on a line of its own"
-PASTED="$(zsh -fc 'hc() { local a; for a in "$@"; do printf "%s\n" "$a"; done }; eval "$1"' _ "$HINT")"
+# pasted into an interactive shell, where history expansion is live, and run the same way on the home (zsh -ic)
+PASTED="$(printf '%s\n' 'PROMPT=' 'hc() { local a; for a in "$@"; do printf "%s\n" "$a"; done }' "$HINT" | zsh -fi 2>/dev/null)"
 INNER="${PASTED##*$'\n'}"
 [[ "$INNER" == "wt-prepare "* ]] && _pass "AA13f ... the shell it is pasted into hands hc one inner command" || { OUT="$PASTED"; _fail "AA13f ... the shell it is pasted into hands hc one inner command" }
-NAMED="$(zsh -fc 'wt-prepare() { print -r -- "P:$1" }; wt() { print -r -- "W:$1 $2" }; eval "$1"' _ "$INNER")"
+NAMED="$(zsh -fic 'wt-prepare() { print -r -- "P:$1" }; wt() { print -r -- "W:$1 $2" }; '"$INNER" 2>/dev/null)"
 eq "$NAMED" "P:$QB"$'\n'"W:--no-focus $QB" "AA13f ... and that, evaluated, names the branch exactly"
 
 # AA14 the popup holds what a hand-over printed
