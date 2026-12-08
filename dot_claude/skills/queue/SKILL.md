@@ -45,9 +45,9 @@ One list of work items, independent of any client, plus whatever waits on Michae
   current; the item note's `Line` stays empty, and a line that finds an item note with a `Line`,
   written under the old rule, empties it. On finishing, the line's note goes to `done` (PR open; the
   forge carries the merge, or its work moves to a restart line) or `waiting-on-michael` (a parked
-  step, an owed review), and every answered question note to `done`. The item note goes to `done`
-  with this line's PR only when no increment or child line of the item follows; otherwise its `Next`
-  names the next increment.
+  step, an owed review), and every answered question note to `done`. Only the item's last open line
+  (no increment, restart line or parent line still to finish) sets the item note to `done` with its
+  PR; otherwise the item note's `Next` names what follows.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
   waits on it and the pane; a credential appears by reference only, never by value, and no secret

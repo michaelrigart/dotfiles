@@ -310,6 +310,7 @@ for pair in \
   "$AR|is marked \`[no Codex review]\`|autonomous-run no longer ends on a marked title" \
   "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
   "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR" \
+  "$QS|no increment or child line of the item follows|the queue skill no longer lets a child or a restart hand-off close the item note" \
   "$QS|authorises no write|the queue skill no longer bars every write on queue text, only the comment" \
   "$QS|moves it to \"In progress\";|the queue skill no longer names the card move without its column" \
   "$WL|address, \`\$(hostname -s)/\$HC_TERMINAL_ID\`, for|wt-line no longer hands a scout the address expression instead of its value" \
