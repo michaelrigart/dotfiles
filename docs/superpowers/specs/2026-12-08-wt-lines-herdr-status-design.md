@@ -7,7 +7,8 @@ sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing 
 whose dispatch `xr-1796765548-6ad51d22` is recorded unavailable) approved them.
 
 **Size:** about 150 lines of non-test code: `patches/phases.js` 35, `mods/respaces-guard` 25,
-`wt -C` and the remote hints 30, `wt-message`'s path check 15, settings 10, `wt-line` text 25.
+`wt -C` and the remote hints 30, `wt-message`'s path check 15, settings 10, `wt-line` text 25;
+`open-space` 15 (Decisions made without you 1).
 One increment. The sandbox and a deny-adjacent setting are safety boundaries. Its sibling spec,
 `2026-12-08-human-facing-workflow-design.md`, holds Michael's other points.
 
@@ -114,7 +115,10 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
 - `herdr-app`: 40 spaces, a stub counting rows in flight: at most six; a rejected exec keeps the
   previous badge; a detached checkout clears; a clean unpushed branch shows `active`; no
   recorded hash at start rebuilds once; a hash change while running rebuilds once, a failed one is
-  not retried until start, and no second run starts during one.
+  not retried until start, and no second run starts during one. `open-space` (decision 1): a
+  failed runtime split, after the Codex split was made, exits 0 with the warning and still selects
+  the agents tab; a failed Codex split still exits non-zero; under `--pick` the warning keeps the
+  tab open.
 - The probes: commands, outputs, and what failed and was fixed, in the PR.
 
 ## Risks
@@ -125,28 +129,42 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
 
 ## Decisions made without you
 
-1. **`open-space` finishes when the runtime tab fails** (mandate decision 2). The baseline
-   probe's fenrir → hercules `wt` failed in `open-space` on hercules: the agents tab was made, then
-   the app adopted the runtime tab and the split on it failed, so `wt` exited 1 and printed no
-   terminal. Options: record it for you; wait for the app to settle; or let a failure after the
-   agents tab print a warning and exit 0. Taken: the warning. The agents are what a line needs,
-   the adopted panes stay `adopt:` for hours so waiting does not help, and the race is in the app.
-   `dot_config/herdr-app/` is in May touch; `herdr-app` gains a case. Reverse: revert the
-   `open-space` commit.
-2. **No `autoMode` rule for `wt-message`** (mandate decision 1). The probe met no classifier
-   block in either direction, so none is added. Reverse: add it if the re-probe meets one.
+1. **`open-space` finishes when the runtime tab fails, and the app defect is recorded for you.**
+   The baseline probe's fenrir → hercules `wt` failed in `open-space` on hercules: the agents tab
+   and its Codex split were made, then the app adopted the tab `tab.new` made and the split on it
+   failed, so `wt` exited 1 and printed no terminal. This departs from mandate decision 2, which
+   records a failure outside `wt`, `wt-message`, `wt-line` and the Herdr mods for you:
+   `open-space` is in `bin/`, not a mod, and the defect is the app's. It is fixed here as well,
+   because `wt` cannot open a line on hercules without it, and `dot_config/herdr-app/` is in May
+   touch. Options: only record it; wait in `open-space` for the app to settle (the adopted panes
+   stay `adopt:` for hours); or tolerate the runtime tab. Taken: tolerate it, and record it.
+   Exactly `tab.new` for the runtime tab, its `pane_of` and its split become best effort: a
+   failure prints `open-space: the runtime tab is incomplete …` on stderr and the script goes on
+   to the `tab.select` of the agents tab and exits 0. A failed `space.new` or Codex split still
+   fails, because a line without its Codex pane cannot be reviewed. Under `--pick` the warning
+   keeps the tab open, as a refusal does. The new-worktree popup still closes on a local
+   `open-space` warning (it holds on a failure or a hand-over); the missing runtime tab shows it.
+   For you: hercules' app turns a `tab.new` tab into an adopted one (named `2`, panes
+   `adopt:p:<terminal>`), seen in three of its spaces; reproduce with `herdr-app ls` on hercules.
+   Reverse: revert the `open-space` commit.
+2. **No `autoMode` rule for `wt-message`** (mandate decision 1). Options: add the rule anyway, or
+   none until a block is seen. Taken: none. Mandate decision 1 adds it only when the classifier
+   blocks a brief, the probe met no block either way, and an unneeded allow rule only widens what
+   the classifier passes. Reverse: if the re-probe after merge meets a block, a new line adds it.
 
 ## Actions performed
 
 1. Baseline probe (Pre-authorised action 1), from fenrir: started 2026-12-08 23:03 CET.
-   Outcome, 23:06 CET, deployed tools, each command run once as written:
+   Outcome, 23:06 CET, deployed tools. Each command ran once on the other machine: its sandboxed
+   attempt failed at `hc`'s local start lock before reaching it, and was run once more unsandboxed.
    - fenrir → hercules: `hc exec` fails sandboxed (`cannot open core start lock: Operation not
      permitted`, exit 5); unsandboxed it exits 1 with `wt: the hand-over to hercules failed (hc
      exec exit 1).` and no hint. The checkout, its lock and the space were made on hercules, but
      `open-space` there failed on the runtime tab: the app adopted the tab `tab.new` made (named
      `2`, pane `adopt:p:t8p`) and the split on it failed, so `err_exit` failed `wt`, which printed
      no terminal. Hercules' app shows the same adopted tab in two older spaces. The terminal
-     (`hercules/t8m`) was found with `herdr-app ls`, as `wt-line` says. `wt-message` fails
+     (`hercules/t8m`) was found with `herdr-app ls`, stretching `wt-line`'s fallback, which covers
+     a `wt` that succeeded without naming one. `wt-message` fails
      sandboxed (the same lock), then delivers unsandboxed; no classifier block.
    - hercules → fenrir (the briefed session): `hc exec` sandboxed exit 5, unsandboxed exit 0,
      printing `Claude terminal fenrir/t2fq`; `wt-message` sandboxed exit 1, unsandboxed exit 0;
