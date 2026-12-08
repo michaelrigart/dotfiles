@@ -765,8 +765,9 @@ done
 # Six entries, each because the tool reaches a resource the sandbox blocks: docker its
 # own socket, basecamp the macOS Keychain, xreview the herdr unix socket, review the
 # 1Password integration (op) and its state and session directories, wt git configuration
-# (git worktree add), the herdr socket and ~/.local/state, wt-message the herdr socket
-# (it sends a brief to another line's pane). basecamp and xreview earn it for a
+# (git worktree add), the herdr socket and ~/.local/state, wt-message hc's start lock in
+# ~/.local/state and its core socket (hc file write, hc get and hc send to another machine's
+# terminal). basecamp and xreview earn it for a
 # second reason — sandboxed they return confident wrong answers rather than failing, so the
 # "escalate only on sandbox evidence" rule has nothing to fire on. Adding a seventh entry
 # should require the same justification, which is why this is pinned rather than open-ended.
@@ -789,6 +790,7 @@ done
 # matched by any pattern starting with wt, so this guards only that no exclusion matches it.
 x_is 'command wt-rm feat/x' 0 "no exclusion matches the command-builtin spelling: command wt-rm feat/x"
 m_is 'wt --no-focus feat/x main' 0 "no allow rule lets an unsandboxed wt skip the classifier"
+m_is 'wt-message otherbox/t1 brief /private/tmp/claude-501/x.md' 0 "no allow rule lets an unsandboxed wt-message skip the classifier"
 m_is 'wt feat/x' 0 "no allow rule matches plain wt"
 jq_is ".sandbox.network.allowUnixSockets == [\"$AGENT_SOCKET\", \"$OP_AGENT_SOCKET\"]" true \
       "allowUnixSockets is exactly the native socket, then the 1Password socket"
