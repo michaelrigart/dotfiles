@@ -65,16 +65,45 @@ ms() {
   if [ "${#A_EXTRA[@]}" -gt 0 ]; then a+=("${A_EXTRA[@]}"); fi
   ms_in "$R" "${a[@]}"
 }
-numbered() { sed -n 's/^[0-9]*\. //p' "$T/out"; }
-# chk <label> <item>...: exit 0, `check first`, and exactly these numbered items
+numbered() { grep '^[0-9][0-9]*\. ' "$T/out"; }
+# numbered_want <item>...: the numbered lines those items print as: `1. <a>`, `2. <b>`, ...
+numbered_want() { local i=0 t; for t in "$@"; do i=$((i + 1)); printf '%d. %s\n' "$i" "$t"; done; }
+# chk <label> <Merge text> <item>...: exit 0, that Merge line, exactly these numbered lines in order
+# (`nothing` when none), and one `merge-state: ` line on stderr for each fact the Merge line names
 chk() {
-  local label=$1 bad="" i n; shift
-  n="$(grep -c '^[0-9][0-9]*\. ' "$T/out")"
-  grep -qxF '**Merge:** check first' "$T/out" || bad+="[state]"
-  for i in "$@"; do numbered | grep -qxF -- "$i" || bad+="[$i]"; done
-  [ "$n" = "$#" ] || bad+="[$n items, want $#]"
+  local label=$1 merge=$2 bad="" facts=0 want got; shift 2
+  case $merge in
+    hold:*"; then check first: "*) facts="${merge##*; then check first: }" ;;
+    hold:*) ;;
+    "check first: "*) facts="${merge#check first: }" ;;
+  esac
+  [ "$facts" = 0 ] || facts=$(( $(printf '%s' "$facts" | tr -cd ',' | wc -c) + 1 ))
+  want="$(numbered_want "$@")"; got="$(numbered)"
+  [ "$(sed -n 1p "$T/out")" = "**Merge:** $merge" ] || bad+="[merge line]"
+  [ "$got" = "$want" ] || bad+="[items]"
+  [ "$#" -gt 0 ] || [ "$(sed -n 3p "$T/out")" = '**Check by hand:** nothing' ] || bad+="[nothing]"
+  [ "$(wc -l < "$T/err" | tr -d ' ')" = "$facts" ] || bad+="[$facts stderr lines]"
+  ! grep -qv '^merge-state: ' "$T/err" || bad+="[stderr form]"
   [ "$rc" = 0 ] || bad+="[rc=$rc]"
   if [ -z "$bad" ]; then _pass "$label"; else _fail "$label" "$bad | $(head -c 900 "$T/out") | $(cat "$T/err")"; fi
+}
+# pos <label> <n> <text>: the n-th numbered line of the output is exactly `<n>. <text>`
+pos() {
+  local got; got="$(numbered | sed -n "${2}p")"
+  if [ "$got" = "$2. $3" ]; then _pass "$1"; else _fail "$1" "line $2: '$got' | $(head -c 900 "$T/out")"; fi
+}
+# more <label> <text>: the last line of the output is exactly <text>, the one line starting `- and`
+more() {
+  if [ "$(tail -n 1 "$T/out")" = "$2" ] && [ "$(grep -c '^- and ' "$T/out")" = 1 ]; then _pass "$1"
+  else _fail "$1" "$(tail -n 3 "$T/out")"; fi
+}
+# no_more <label>: no line of the output starts with `- and`
+no_more() {
+  if ! grep -q '^- and ' "$T/out"; then _pass "$1"; else _fail "$1" "$(grep '^- and ' "$T/out")"; fi
+}
+# err_has <label> <text>: a merge-state: line of stderr contains the text
+err_has() {
+  if grep '^merge-state: ' "$T/err" | grep -qF -- "$2"; then _pass "$1"; else _fail "$1" "stderr: $(cat "$T/err")"; fi
 }
 # state <label> <Merge text>: exit 0 and that Merge line
 state() {
@@ -107,7 +136,7 @@ else _fail "the ledger is asked about this destination, its remote-tracking ref 
 defaults; A_CI=pending; ms
 state "ci pending on the all-clear case" "safe to merge once CI is green"
 defaults; A_CI=pending; A_SUITE=none; ms
-chk "ci pending with an item that holds is check first, not once CI is green" "suite: none"
+chk "ci pending with a fact that holds is check first, not once CI is green" "check first: suite none"
 defaults; A_REVIEW=sp-reviewer:$(printf '%s' "$H" | tr a-f A-F); ms
 if [ "$rc" = 0 ] && cmp -s "$T/first" "$T/out"; then _pass "an upper-case review commit id is accepted and printed lower case"
 else _fail "an upper-case review commit id is accepted and printed lower case" "rc=$rc $(head -c 500 "$T/out") | $(cat "$T/err")"; fi
@@ -122,95 +151,107 @@ state "an sp-architect review of the head is clear" "safe to merge"
 # row 14: a destination that is not origin's default branch is a stacked PR, which is hold
 git -C "$R" update-ref refs/remotes/origin/lower main
 defaults; A_DEST=lower; ms
-chk "row 14: a destination other than the default branch" "destination lower is not the default branch main; a stacked PR is hold"
+chk "row 14: a destination other than the default branch" "check first: destination lower is not the default branch main"
+err_has "row 14: stderr says a stacked PR is hold" "a stacked PR is hold"
 defaults; A_DEST=lower; A_EXTRA=(--hold "until lower merges"); ms
-if [ "$rc" = 0 ] && [ "$(sed -n 1p "$T/out")" = "**Merge:** hold: until lower merges" ] && [ "$(sed -n 3p "$T/out")" = '**Check by hand:** nothing' ]; then _pass "row 14: with --hold the item is not listed"
-else _fail "row 14: with --hold the item is not listed" "rc=$rc $(cat "$T/out")"; fi
+chk "row 14: with --hold the fact is not named" "hold: until lower merges"
 defaults; A_DEST=lower; A_CHECK=(first); ms
-chk "row 14 comes after the --check items" "first" "destination lower is not the default branch main; a stacked PR is hold"
-if [ "$(numbered | sed -n 2p)" = "destination lower is not the default branch main; a stacked PR is hold" ]; then _pass "row 14 is the last item"; else _fail "row 14 is the last item" "$(cat "$T/out")"; fi
+chk "row 14 with a --check: the fact on the Merge line, the item numbered" "check first: destination lower is not the default branch main" "first"
 mk nohead; git -C "$R" symbolic-ref --delete refs/remotes/origin/HEAD
 defaults; ms
-chk "row 14: no origin/HEAD" "no Checks: strong line on origin's default branch: the missing check" "the default branch of origin cannot be read; a stacked PR is hold"
+chk "row 14: no origin/HEAD" "check first: Checks weak, default branch unknown"
+err_has "row 14: no origin/HEAD, stderr" "the default branch of origin cannot be read"
 defaults; A_EXTRA=(--hold "x"); ms
-state "row 14: no origin/HEAD under --hold is still hold" "hold: x"
+chk "row 14: no origin/HEAD under --hold is hold, then the tier" "hold: x; then check first: Checks weak"
 R="$T/clear"
 
 # 2. row 1: the ledger does not approve
 refuse "no full-range pre-merge review of this change is on record"; defaults; ms
-chk "row 1: the ledger's own reason" "Codex pre-merge: no full-range pre-merge review of this change is on record"
+chk "row 1: the fact is named" "check first: Codex pre-merge none"
+err_has "row 1: the ledger's own reason on stderr" "no full-range pre-merge review of this change is on record"
 if sed -n 2p "$T/out" | grep -q '^\*\*Checked:\*\* Codex pre-merge none; Claude review'; then _pass "row 1: Checked says none for Codex"; else _fail "row 1: Checked says none for Codex" "$(sed -n 2p "$T/out")"; fi
 printf '{"allow":true,"reason":"approved"}\n' > "$T/ledger/answer"; defaults; ms
-chk "row 1: an approval without a nonce is not one" "Codex pre-merge: the ledger approved without a nonce: approved"
+chk "row 1: an approval without a nonce is not one" "check first: Codex pre-merge none"
+err_has "row 1: stderr says the ledger approved without a nonce" "the ledger approved without a nonce"
 approve
 
 # 3. row 2: the Claude review
 defaults; A_REVIEW=none; ms
-chk "row 2: none" "Claude review: none"
+chk "row 2: none" "check first: Claude review none"
 P="$(git -C "$R" rev-parse HEAD~1)"
 defaults; A_REVIEW=sp-reviewer:$P; ms
-chk "row 2: another commit than the head" "Claude review read $P, not the head"
+chk "row 2: another commit than the head" "check first: Claude review not of the head"
+err_has "row 2: stderr names the commit read" "$P"
 
 # 4. row 3: the suite
-for v in none 9/10 0/0; do defaults; A_SUITE=$v; ms; chk "row 3: suite $v" "suite: $v"; done
+for v in none 9/10 0/0; do defaults; A_SUITE=$v; ms; chk "row 3: suite $v" "check first: suite $v"; err_has "row 3: stderr for suite $v" "suite: $v"; done
 
 # 5. row 4: lint
-for v in fail not-run; do defaults; A_LINT=$v; ms; chk "row 4: lint $v" "lint: $v"; done
+for v in fail not-run; do defaults; A_LINT=$v; ms; chk "row 4: lint $v" "check first: lint $v"; err_has "row 4: stderr for lint $v" "lint: $v"; done
 
 # 6. row 5: CI
-defaults; A_CI=failed; ms; chk "row 5: failed" "CI: failed"
+defaults; A_CI=failed; ms; chk "row 5: failed" "check first: CI failed"; err_has "row 5: stderr for failed" "CI: failed"
 mk ciyes "**Checks:** strong — make test; CI required to merge: yes"
-defaults; A_CI=none; ms; chk "row 5: none where the Checks line requires CI" "CI: none"
+defaults; A_CI=none; ms; chk "row 5: none where the Checks line requires CI" "check first: CI none"; err_has "row 5: stderr for none" "CI: none"
 defaults; A_CI=green; ms; state "CI green where required is clear" "safe to merge"
 defaults; A_CI=pending; ms; state "CI pending where required is still pending" "safe to merge once CI is green"
 
 # 7. row 6: the Checks tier, read from origin's default branch
 mk weak "**Checks:** weak — none; CI required to merge: yes"
-defaults; ms; chk "row 6: a weak line" "no Checks: strong line on origin's default branch: the missing check"
+defaults; ms; chk "row 6: a weak line" "check first: Checks weak"
+err_has "row 6: a weak line, stderr" "no Checks: strong line"
 mk noline "# a repository"
-defaults; ms; chk "row 6: no line" "no Checks: strong line on origin's default branch: the missing check"
+defaults; ms; chk "row 6: no line" "check first: Checks weak"
+err_has "row 6: no line, stderr" "no Checks: strong line"
 mk twice "$STRONG
 $STRONG"
-defaults; ms; chk "row 6: two Checks lines" "no Checks: strong line on origin's default branch: the missing check"
+defaults; ms; chk "row 6: two Checks lines" "check first: Checks weak"
+err_has "row 6: two Checks lines, stderr" "no Checks: strong line"
 mk bad '**Checks:** strong — ./tests/run.sh --changed'
-defaults; ms; chk "row 6: a line it cannot parse" "no Checks: strong line on origin's default branch: the missing check"
+defaults; ms; chk "row 6: a line it cannot parse" "check first: Checks weak"
+err_has "row 6: a line it cannot parse, stderr" "no Checks: strong line"
 mk headonly "# a repository"
 newhead; wt AGENTS.md "$STRONG"; commit h
 defaults; ms
-chk "row 6: a strong line only on the head, not on origin's main" \
-  "no Checks: strong line on origin's default branch: the missing check" \
-  "the change edits a Checks line: AGENTS.md" "agent instruction text: AGENTS.md"
+chk "row 6: a strong line only on the head, not on origin's main" "check first: Checks weak" \
+  "agent instruction text: AGENTS.md (edits its Checks line)"
 
 # 8. row 7: the change touches a Checks line
 mk edit; newhead; wt AGENTS.md '**Checks:** weak — none; CI required to merge: no'; commit h
-defaults; ms; chk "row 7: a Checks line edited" "the change edits a Checks line: AGENTS.md" "agent instruction text: AGENTS.md"
+defaults; ms; chk "row 7: a Checks line edited" "check first" "agent instruction text: AGENTS.md (edits its Checks line)"
 R0=$R; R="$R0/spec"; defaults; ms; R=$R0
-chk "row 7: a Checks line edited, run from a subdirectory" "the change edits a Checks line: AGENTS.md" "agent instruction text: AGENTS.md"
+chk "row 7: a Checks line edited, run from a subdirectory" "check first" "agent instruction text: AGENTS.md (edits its Checks line)"
 newhead; wt AGENTS.md '# a repository'; commit h
-defaults; ms; chk "row 7: a Checks line deleted" "the change edits a Checks line: AGENTS.md" "agent instruction text: AGENTS.md"
+defaults; ms; chk "row 7: a Checks line deleted" "check first" "agent instruction text: AGENTS.md (edits its Checks line)"
 newhead; wt sub/AGENTS.md "$STRONG"; commit h
-defaults; ms; chk "row 7: a Checks line added to another AGENTS.md" "the change edits a Checks line: sub/AGENTS.md" "agent instruction text: sub/AGENTS.md"
+defaults; ms; chk "row 7: a Checks line added to another AGENTS.md" "check first" "agent instruction text: sub/AGENTS.md (edits its Checks line)"
 newhead; printf '%s\nmore\n' "$STRONG" > "$R/AGENTS.md"; commit h
-defaults; ms; chk "row 7: an AGENTS.md edit that leaves the Checks line alone is row 8 only" "agent instruction text: AGENTS.md"
+defaults; ms; chk "row 7: an AGENTS.md edit that leaves the Checks line alone is row 8 only" "check first" "agent instruction text: AGENTS.md"
 
 newhead; wt dot_codex/AGENTS.md.tmpl "$STRONG"; commit h
-defaults; ms; chk "row 7: a Checks line added to a chezmoi template of AGENTS.md" "the change edits a Checks line: dot_codex/AGENTS.md.tmpl" "agent instruction text: dot_codex/AGENTS.md.tmpl"
+defaults; ms; chk "row 7: a Checks line added to a chezmoi template of AGENTS.md" "check first" "agent instruction text: dot_codex/AGENTS.md.tmpl (edits its Checks line)"
 newhead; wt sub/agents.md "$STRONG"; commit h
-defaults; ms; chk "row 7: the file name is compared without case" "the change edits a Checks line: sub/agents.md" "agent instruction text: sub/agents.md"
+defaults; ms; chk "row 7: the file name is compared without case" "check first" "agent instruction text: sub/agents.md (edits its Checks line)"
+newhead; wt sub/AGENTS.md "$STRONG"; wt CLAUDE.md x; commit h
+defaults; ms
+chk "rows 7 and 8 are one item: the paths that edit a Checks line first, though CLAUDE.md sorts earlier" "check first" "agent instruction text: sub/AGENTS.md (edits its Checks line), CLAUDE.md"
+newhead; wt AGENTS.md '**Checks:** weak — none; CI required to merge: no'; wt sub/AGENTS.md "$STRONG"; wt CLAUDE.md x; wt dot_codex/AGENTS.md.tmpl "$STRONG"; commit h
+defaults; ms
+chk "row 7 with several Checks-line edits: each group sorted, the marked ones first" "check first" "agent instruction text: AGENTS.md (edits its Checks line), dot_codex/AGENTS.md.tmpl (edits its Checks line), sub/AGENTS.md (edits its Checks line), CLAUDE.md"
 
 # 9. row 8: instruction text, once per path kind
 for p in sub/AGENTS.md CLAUDE.md skills/x/SKILL.md .chezmoitemplates/agents/global.md dot_claude/agents/a.md \
          .claude/agents/a.md .codex/agents/a.toml dot_codex/agents/a.toml dot_claude/agents/sub/nested.md \
          dot_claude/hooks/executable_subagent-shell-context.sh dot_codex/hooks/x.py .claude/hooks/sub/deep/a.sh dot_claude/exact_hooks/b.sh; do
-  newhead; wt "$p" x; commit h; defaults; ms; chk "row 8: $p" "agent instruction text: $p"
+  newhead; wt "$p" x; commit h; defaults; ms; chk "row 8: $p" "check first" "agent instruction text: $p"
 done
 for p in dot_claude/CLAUDE.md.tmpl dot_codex/AGENTS.md.tmpl dot_config/agents/GLOBAL.md.tmpl sub/claude.md sub/Agents.md \
          dot_claude/skills/x/private_SKILL.md dot_claude/skills/x/skill.md dot_claude/private_agents/a.md dot_codex/exact_agents/b.md \
          dot_claude/readonly_private_agents/executable_c.sh.tmpl .config/agents/x/y.md dot_config/agents/sub/z.json; do
-  newhead; wt "$p" x; commit h; defaults; ms; chk "row 8: $p" "agent instruction text: $p"
+  newhead; wt "$p" x; commit h; defaults; ms; chk "row 8: $p" "check first" "agent instruction text: $p"
 done
 newhead; wt sub/AGENTS.md x; wt CLAUDE.md x; commit h
-defaults; ms; chk "row 8: two files, comma-separated and sorted" "agent instruction text: CLAUDE.md, sub/AGENTS.md"
+defaults; ms; chk "row 8: two files, comma-separated and sorted" "check first" "agent instruction text: CLAUDE.md, sub/AGENTS.md"
 for p in dot_claude/skills/a.md agents/a.md foo/agents/a.md dot_claude/x/agents/a.md dot_claude/x/hooks/a.sh src/hooks/a.sh dot_config/git/hooks/pre-push dot_claude/hooksy/a.sh .chezmoitemplates/other/a.md notes/AGENTS.md.bak docs/CLAUDE.md.txt src/agents/a.md \
          dot_config/zsh/a.md dot_claude/skills/x/SKILL.md.bak dot_claude/xagents/a.md dot_dir/AGENTS.mdx; do
   newhead; wt "$p" x; commit h; defaults; ms; state "row 8: $p is not instruction text" "safe to merge"
@@ -218,7 +259,7 @@ done
 
 # 10. row 9: safety boundaries
 defaults; A_BOUNDARY=(migrations auth); ms
-chk "row 9: one item each" "safety boundary: migrations" "safety boundary: auth"
+chk "row 9: one item, the values joined by a semicolon" "check first" "safety boundary: migrations; auth"
 if sed -n '2p' "$T/out" | grep -q 'safety boundary migrations, auth$'; then _pass "row 9: Checked names the values, comma-separated"; else _fail "row 9: Checked names the values, comma-separated" "$(sed -n 2p "$T/out")"; fi
 
 # 11. row 10: dependency lines
@@ -233,34 +274,71 @@ else _fail "row 10: the lines as change-facts prints them" "rc=$rc $(cat "$T/out
 # 12. row 11: size
 newhead; wn app/big.rb 150; commit h; defaults; A_SPEC=none; ms; state "row 11: 150 lines without a spec is clear" "safe to merge"
 newhead; wn app/big.rb 151; commit h
-defaults; A_SPEC=none; ms; chk "row 11: 151 lines without a spec" "size: 151 code lines, over 150"
+defaults; A_SPEC=none; ms; chk "row 11: 151 lines without a spec" "check first: size 151 over 150"
+err_has "row 11: stderr for 151 lines" "151 code lines"
 defaults; ms; state "row 11: 151 lines with a spec is clear" "safe to merge"
 newhead; wn app/big.rb 2001; commit h
-defaults; ms; chk "row 11: 2001 lines with a spec" "size: 2001 code lines, over 2000"
+defaults; ms; chk "row 11: 2001 lines with a spec" "check first: size 2001 over 2000"
+err_has "row 11: stderr for 2001 lines" "2001 code lines"
 
 # 13. row 12: test lines deleted
 newhead; wn spec/x_spec.rb 7; commit h
-defaults; ms; chk "row 12: three test lines deleted" "3 test lines deleted: look at each"
+defaults; ms; chk "row 12: three test lines deleted" "check first: tests deleted 3"
+err_has "row 12: stderr for the deletions" "3 test lines deleted"
 
 # 14. row 13: declared checks
 newhead; wn app/a.rb 5; commit h
 defaults; A_CHECK=("run it by hand" "ruling on the retry waits for Michael"); ms
-chk "row 13: each as given" "run it by hand" "ruling on the retry waits for Michael"
+chk "row 13: each as given" "check first" "run it by hand" "ruling on the retry waits for Michael"
 
-# 15. two rows at once, in table order; hold
+# 15. facts and items together; hold
 defaults; A_SUITE=none; A_LINT=fail; A_CHECK=(last); A_BOUNDARY=(auth); ms
-if [ "$rc" = 0 ] && [ "$(sed -n '/^\*\*Check by hand:\*\*/,$p' "$T/out")" = '**Check by hand:**
-1. suite: none
-2. lint: fail
-3. safety boundary: auth
-4. last' ]; then _pass "several rows list their items numbered, in table order"
-else _fail "several rows list their items numbered, in table order" "$(cat "$T/out")"; fi
+chk "facts name themselves on the Merge line, the items stay numbered in order" "check first: suite none, lint fail" "safety boundary: auth" "last"
+defaults; A_CHECK=(x); ms
+chk "items only: a bare check first and nothing on stderr" "check first" "x"
 defaults; A_EXTRA=(--hold "waiting for Michael's manual test"); ms
-if [ "$rc" = 0 ] && [ "$(sed -n 1p "$T/out")" = "**Merge:** hold: waiting for Michael's manual test" ] && [ "$(sed -n 3p "$T/out")" = '**Check by hand:** nothing' ]; then _pass "hold with no item"
-else _fail "hold with no item" "$(cat "$T/out")"; fi
+chk "hold with no item" "hold: waiting for Michael's manual test"
 defaults; A_SUITE=none; A_EXTRA=(--hold "stacked"); ms
-if [ "$rc" = 0 ] && [ "$(sed -n 1p "$T/out")" = "**Merge:** hold: stacked" ] && numbered | grep -qxF "suite: none"; then _pass "hold still lists the items that hold"
-else _fail "hold still lists the items that hold" "$(cat "$T/out")"; fi
+chk "hold still names the facts that hold" "hold: stacked; then check first: suite none"
+defaults; A_CHECK=(y); A_EXTRA=(--hold "x"); ms
+chk "hold with only items is the hold line alone" "hold: x" "y"
+defaults; A_SUITE=none; A_LINT=fail; A_CI=failed; A_EXTRA=(--hold "a, b; c"); ms
+chk "a hold reason with separators is printed as given" "hold: a, b; c; then check first: suite none, lint fail, CI failed"
+
+# 15b. ranking and the cap: at most three numbered items, safety first, the rest on one line
+R0=$R; mk cap; newhead; wt CLAUDE.md x; wt Gemfile 'gem "rack"'; commit h
+defaults; A_BOUNDARY=(auth); A_CHECK=(c1 c2 c3 c4); ms
+chk "R2: instruction text, boundaries, dependency lines, then the checks" "check first" \
+  "agent instruction text: CLAUDE.md" "safety boundary: auth" "new dependency lines:"
+pos "R2: the first item is the instruction text" 1 "agent instruction text: CLAUDE.md"
+pos "R2: the second item is the boundary" 2 "safety boundary: auth"
+pos "R2: the third item is the dependency lines" 3 "new dependency lines:"
+if [ "$(sed -n '/^3\. /,$p' "$T/out")" = '3. new dependency lines:
+  Gemfile
+    + gem "rack"
+- and 4 more: c1; c2; c3; c4' ]; then _pass "R4: the extra lines stay under their item, the overflow line follows"
+else _fail "R4: the extra lines stay under their item, the overflow line follows" "$(cat "$T/out")"; fi
+more "R1, R4: no safety item is on the overflow line, every check is" "- and 4 more: c1; c2; c3; c4"
+newhead; wt Gemfile 'gem "rack"'; commit h
+defaults; A_BOUNDARY=(auth); A_CHECK=(c1 c2); ms
+chk "R1, R3: safety first, then the first check" "check first" "safety boundary: auth" "new dependency lines:" "c1"
+pos "R3: the third item is the first check" 3 "c1"
+more "R3: the second check is the overflow" "- and 1 more: c2"
+newhead; wn app/a.rb 5; commit h
+defaults; A_CHECK=(c1 c2 c3); ms
+chk "R4: exactly three items" "check first" "c1" "c2" "c3"
+no_more "R4: exactly three items print no overflow line"
+defaults; A_CHECK=(c1 c2 c3 c4 c5); ms
+chk "R4: five checks print three" "check first" "c1" "c2" "c3"
+more "R4: the other two are on one line" "- and 2 more: c4; c5"
+defaults; A_CHECK=(c1 c2 c3 "a; b" "c, d"); ms
+more "R4: a check with separators is printed as given" "- and 2 more: a; b; c, d"
+defaults; A_CHECK=(c1 c2 c3 $'x\x01y'); ms
+more "R4: a control character on the overflow line shows as ?" "- and 1 more: x?y"
+defaults; A_SUITE=none; A_CHECK=(c1 c2 c3 c4); A_EXTRA=(--hold "x"); ms
+chk "R4: under a hold with a fact, three items" "hold: x; then check first: suite none" "c1" "c2" "c3"
+more "R4: under a hold with a fact, the rest on one line" "- and 1 more: c4"
+R=$R0
 
 # 16. usage errors
 for opt in --claude-review --suite --lint --ci --spec --boundary --check; do defaults; A_SKIP=$opt; ms; usage_err "$opt left out"; done
@@ -295,14 +373,18 @@ R="$T/clear"
 
 # 17. a tool it depends on cannot run: check first with an item naming it
 defaults; XREVIEW_LEDGER="$T/none.py" ms
-chk "no ledger script" "Codex pre-merge: no review ledger script at $T/none.py"
+chk "no ledger script" "check first: Codex pre-merge none"
+err_has "no ledger script: stderr names the path" "$T/none.py"
 printf 'not json\n' > "$T/ledger/answer"; defaults; ms
-chk "a ledger that prints no JSON" "Codex pre-merge: the review ledger gave no usable answer"
+chk "a ledger that prints no JSON" "check first: Codex pre-merge none"
+err_has "a ledger that prints no JSON: stderr" "the review ledger gave no usable answer"
 printf '["a"]\n' > "$T/ledger/answer"; defaults; ms
-chk "a ledger that prints another JSON shape" "Codex pre-merge: the review ledger gave no usable answer"
+chk "a ledger that prints another JSON shape" "check first: Codex pre-merge none"
+err_has "a ledger that prints another JSON shape: stderr" "the review ledger gave no usable answer"
 approve
 defaults; ( CDPATH= cd -- "$R" && "$T/solo/merge-state" main HEAD --claude-review sp-reviewer:$(git -C "$R" rev-parse HEAD) --suite 10/10 --lint pass --ci green --spec "$SPEC" --boundary none --check none ) >"$T/out" 2>"$T/err"; rc=$?
-chk "no sibling change-facts" "size: unknown, change-facts is not beside merge-state (limit 2000)"
+chk "no sibling change-facts" "check first: size unknown" "new dependency lines unknown: change-facts is not beside merge-state"
+err_has "no sibling change-facts: stderr" "change-facts is not beside merge-state"
 mkdir "$T/stub"; cp "$MS" "$T/stub/merge-state"; chmod 755 "$T/stub/merge-state"
 stub_cf() { printf '#!/bin/sh\ncat <<EOF\n%s\nEOF\n' "$1" > "$T/stub/change-facts"; chmod 755 "$T/stub/change-facts"; }
 stub_run() { ( CDPATH= cd -- "$R" && "$T/stub/merge-state" main HEAD --claude-review sp-reviewer:$(git -C "$R" rev-parse HEAD) --suite 10/10 --lint pass --ci green --spec "$SPEC" --boundary none --check none ) >"$T/out" 2>"$T/err"; rc=$?; }
@@ -316,28 +398,68 @@ stub_cf "$REPORT
 dependency lines: none"; stub_run
 state "a stub change-facts report with every line the parse needs is clear" "safe to merge"
 stub_cf "$REPORT"; stub_run
-chk "a change-facts report without its dependency section" "size: unknown, change-facts printed a report merge-state cannot read (limit 2000)"
+chk "a change-facts report without its dependency section" "check first: size unknown" "new dependency lines unknown: change-facts printed a report merge-state cannot read"
 stub_cf "$REPORT
 dependency lines:
   Gemfile
     + gem \"rack\""; stub_run
-chk "a stub report listing a dependency" "new dependency lines:"
+chk "a stub report listing a dependency" "check first" "new dependency lines:"
 for gone in 'code: ' 'test: ' 'test lines deleted'; do
   stub_cf "$(printf '%s\n' "$REPORT" "dependency lines: none" | grep -v "^$gone")"; stub_run
-  chk "a change-facts report without its '$gone' line" "size: unknown, change-facts printed a report merge-state cannot read (limit 2000)"
+  chk "a change-facts report without its '$gone' line" "check first: size unknown" "new dependency lines unknown: change-facts printed a report merge-state cannot read"
 done
 mk gone; git -C "$R" update-ref -d refs/remotes/origin/main
 defaults; ms
-if [ "$rc" = 0 ] && sed -n 1p "$T/out" | grep -qx '\*\*Merge:\*\* check first' && numbered | grep -qxF 'Codex pre-merge: origin/main is not available locally; fetch it'; then _pass "no origin/<destination>: check first, naming it"
-else _fail "no origin/<destination>: check first, naming it" "rc=$rc $(cat "$T/out") | $(cat "$T/err")"; fi
+chk "no origin/<destination>: the facts on the Merge line, the unknown measurements as items" \
+  "check first: Codex pre-merge none, Checks weak, size unknown" \
+  "agent instruction text and Checks lines unknown: the change against origin/main cannot be read" \
+  "new dependency lines unknown: change-facts has no destination to compare with"
+err_has "no origin/<destination>: stderr says to fetch it" "origin/main is not available locally; fetch it"
+defaults; A_CHECK=(c1 c2 c3 c4); ms
+chk "unknown measurements rank before the checks" "check first: Codex pre-merge none, Checks weak, size unknown" \
+  "agent instruction text and Checks lines unknown: the change against origin/main cannot be read" \
+  "new dependency lines unknown: change-facts has no destination to compare with" "c1"
+pos "unknowns: the first item is the instruction-text unknown" 1 "agent instruction text and Checks lines unknown: the change against origin/main cannot be read"
+pos "unknowns: the second item is the dependency-lines unknown" 2 "new dependency lines unknown: change-facts has no destination to compare with"
+pos "unknowns: the third item is the first check" 3 "c1"
+more "unknowns: the other three checks on one line" "- and 3 more: c2; c3; c4"
 defaults; A_DEST=nobranch; ms
-if [ "$rc" = 0 ] && sed -n 1p "$T/out" | grep -qx '\*\*Merge:\*\* check first' && numbered | grep -qxF 'Codex pre-merge: origin/nobranch is not available locally; fetch it'; then _pass "a destination origin does not have"
-else _fail "a destination origin does not have" "rc=$rc $(cat "$T/out") | $(cat "$T/err")"; fi
+chk "a destination origin does not have" \
+  "check first: Codex pre-merge none, Checks weak, size unknown, destination nobranch is not the default branch main" \
+  "agent instruction text and Checks lines unknown: the change against origin/nobranch cannot be read" \
+  "new dependency lines unknown: change-facts has no destination to compare with"
+err_has "a destination origin does not have: stderr says to fetch it" "origin/nobranch is not available locally; fetch it"
 R="$T/clear"
 mk tagged; newhead; wn app/big.rb 151; commit h; git -C "$R" tag origin/main HEAD
 defaults; A_SPEC=none; ms
-chk "a local tag named origin/main does not stand for the destination" "size: 151 code lines, over 150"
+chk "a local tag named origin/main does not stand for the destination" "check first: size 151 over 150"
 R="$T/clear"
+
+# a stderr that cannot be written never changes the block on stdout or the exit status
+H="$(git -C "$R" rev-parse HEAD)"
+shut_args=(main HEAD --claude-review "sp-reviewer:$H" --suite none --lint pass --ci green --spec "$SPEC" --boundary none --check none)
+# three_fields <label>: exit 0 and the three fields of a check first block on stdout
+three_fields() {
+  local bad=""
+  [ "$rc" = 0 ] || bad+="[rc=$rc]"
+  sed -n 1p "$T/out" | grep -q '^\*\*Merge:\*\* check first' || bad+="[merge]"
+  [ "$(grep -c '^\*\*Checked:\*\* ' "$T/out")" = 1 ] || bad+="[checked]"
+  [ "$(grep -c '^\*\*Check by hand:\*\*' "$T/out")" = 1 ] || bad+="[check by hand]"
+  if [ -z "$bad" ]; then _pass "$1"; else _fail "$1" "$bad $(cat "$T/out")"; fi
+}
+( CDPATH= cd -- "$R" && "$BIN/merge-state" "${shut_args[@]}" ) >"$T/out" 2>&-; rc=$?
+three_fields "stderr closed: the three fields on stdout, exit 0"
+rc=$(/usr/bin/python3 -I -c '
+import os, subprocess, sys
+r, w = os.pipe()
+os.close(r)
+with open(sys.argv[1], "wb") as out:
+    print(subprocess.run(sys.argv[3:], cwd=sys.argv[2], stdout=out, stderr=w).returncode)
+' "$T/out" "$R" "$BIN/merge-state" "${shut_args[@]}")
+three_fields "stderr a pipe with no reader: the three fields on stdout, exit 0"
+( CDPATH= cd -- "$R" && "$BIN/merge-state" "${shut_args[@]}" ) >"$T/out" 2>&1; rc=$?
+if [ "$rc" = 0 ] && [[ "$(sed -n 1p "$T/out")" == '**Merge:** '* ]] && [[ "$(tail -n 1 "$T/out")" == 'merge-state: '* ]]; then _pass "stdout and stderr in one file: the Merge line first, the merge-state: lines last"
+else _fail "stdout and stderr in one file: the Merge line first, the merge-state: lines last" "rc=$rc $(head -c 900 "$T/out")"; fi
 
 # 18. declared text shows control characters as ?
 defaults; A_CHECK=($'a\x01b\nc\x1b[2Kd'); ms
@@ -368,6 +490,24 @@ for c in "the ledger does not approve this change for this destination" "--claud
   grep -qF -- "$c" "$T/out" || miss+="[$c]"
 done
 if [ "$rc" = 0 ] && [ -z "$miss" ] && [ ! -s "$T/err" ]; then _pass "--help exits 0 and holds each of the fourteen conditions"; else _fail "--help exits 0 and holds each of the fourteen conditions" "rc=$rc missing: $miss"; fi
+miss=""
+for c in "Rows 1-6, 11, 12 and 14 are facts: each is named after the state on the Merge line" \
+         "(check first: <fact>, <fact>; or hold: <reason>; then check first: <facts>), and its detail" \
+         "goes to stderr as one merge-state: <detail> line. The others are items under Check by hand:" \
+         "  S1 (rows 7, 8)  agent instruction text: <paths>, those that edit a Checks line first" \
+         "  S2 (row 9)      safety boundary: <values>" \
+         "  S3 (row 10)     new dependency lines: and the lines" \
+         "  row 13          each --check, as given" \
+         "A measurement of the change that cannot run is a safety item: the change cannot be read" \
+         "(S1), or change-facts cannot answer (S3, with the fact size unknown)." \
+         "R1 safety items come before every --check." \
+         "R2 S1, S2, S3, each when present." \
+         "R3 each --check in the order given." \
+         "R4 the first three items print numbered; the rest on one line: - and N more: <a>; <b>"; do
+  grep -qxF -- "$c" "$T/out" || miss+="[$c]"
+done
+grep -q 'prints one numbered item' "$T/out" && miss+="[a stale one-item-per-condition sentence]"
+if [ -z "$miss" ]; then _pass "--help places each condition: facts, S1 to S3, the ranking and the cap"; else _fail "--help places each condition: facts, S1 to S3, the ranking and the cap" "missing: $miss"; fi
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
