@@ -2,11 +2,12 @@
 """merge-state <destination> <head> <declared facts>
 
 Print the first fields of a merge request's merge state: `Merge` and, when there are items,
-`Check by hand` on stdout, and `Checked` first on stderr. It measures what a tool on the machine records: the review ledger's own gate decision,
-`change-facts` for the sizes, the `Checks` line of AGENTS.md on origin's default branch, and the
-paths of the change. Every other fact is a required argument that it prints as given. It gates
-nothing: the exit status is 0 whenever a block is printed, whatever its state, and 2 for a usage
-error, a directory that is not a git repository or a commit that does not exist. It reads
+`Check by hand` on stdout, and `Checked` first on stderr. It measures what a tool on the machine
+records: the review ledger's own gate decision, `change-facts` for the sizes, the `Checks` line
+of AGENTS.md on origin's default branch, and the paths of the change. Every other fact is a
+required argument that it prints as given. It gates nothing: the exit status is 0 whenever a
+block is printed, whatever its state, and 2 for a usage error, a directory that is not a git
+repository or a commit that does not exist. It reads
 `origin/<destination>` and never fetches, writes nothing and calls no forge.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used. Git is pinned
 too (`/usr/bin/git`, never found through PATH) and runs in an environment built from scratch, so
@@ -74,8 +75,8 @@ R2 S1, S2, S3, each when present.
 R3 each --check in the order given.
 R4 the first three items print numbered; the rest on one line: - and N more: <a>; <b>
 
-The fact labels are plain words: pre-merge review missing, final review missing, final review not
-of the head, suite <s>, lint <l>, CI <c>, Checks weak, size <n> over <limit>, tests deleted <n>.
+The review facts read pre-merge review missing, final review missing and final review not of the
+head.
 Stdout holds the Merge line and, only when there are items, Check by hand. The Checked line goes
 to stderr, first, before the merge-state: lines.
 
