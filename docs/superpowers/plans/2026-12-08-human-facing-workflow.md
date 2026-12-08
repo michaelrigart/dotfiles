@@ -30,12 +30,21 @@ reason text, `mandate`, `wt-message`), each with its suite, and the instruction 
 - `global.md` stays within 150 lines, `claude-code.md` within 50, the `cross-review` skill within
   304 (`tests/xreview-skill.test.sh`). Text is wrapped at 100 columns.
 - The repository is public: no client name, no Basecamp project name, no real project-home pair.
-- Never change or rewrap a line that is an anchor in `.scripts/test-audit/pinned-rules.tsv`
-  (column 3 is the exact line; `.scripts/` is outside May touch). Check after an instruction
-  edit:
-  `awk -F'\t' '$2 ~ /agents\/(global|claude-code)\.md|cross-review/ {print $1"\t"$2"\t"$3}'
-  .scripts/test-audit/pinned-rules.tsv | while IFS=$'\t' read -r id f a; do grep -qF -- "$a"
-  "$f" || echo "MISSING $id"; done` prints nothing.
+- Never reword a sentence that holds an anchor of `.scripts/test-audit/pinned-rules.tsv`
+  (`.scripts/` is outside May touch); the audit matches across wraps, so rewrapping is fine. The
+  pinned-anchor check, after an instruction edit, must print exactly
+  `p168 p170 p172 p174 p176 p178 p188 p195 p196 p198 p199 p201 p215 p217 p228 p230 p231 p232
+  p233 p236 p237 p238 p240 p261 p263 p314 p318 p353 p355 p357 p359` (the set at the base):
+
+  ```
+  /usr/bin/python3 -I - . <<'PY' | tr '\n' ' '
+  import sys; sys.path.insert(0, sys.argv[1] + "/.scripts/test-audit"); import rules
+  for l in open(sys.argv[1] + "/.scripts/test-audit/pinned-rules.tsv"):
+      f = l.rstrip("\n").split("\t")
+      if len(f) > 2 and any(k in f[1] for k in ("agents/global.md", "agents/claude-code.md", "cross-review")) \
+         and rules.anchor_found(open(sys.argv[1] + "/" + f[1]).read(), f[2]): print(f[0])
+  PY
+  ```
 
 ## Batches
 
@@ -128,13 +137,15 @@ only); test `tests/xreview-guard.test.sh`, `tests/xreview-ledger.test.sh`; suite
   the checkout's root as `mandate` already finds it, or that root's physical path.
 - [ ] Any such note whose `State` is `doing` or `todo`: refuse (exit 1, marker unchanged) with
   `mandate: the queue note <name> for this checkout still says <state>: set it to done or
-  waiting-on-michael first`.
+  waiting-on-michael first; if it is the work item's own note, empty its Line instead (each line
+  keeps its own note)`.
 - [ ] `end paused`, `start` and `status` never read the folder.
 - [ ] Tests with a `QUEUE_DIR` fixture: `doing` refuses `end pr`, and `todo` refuses `end
   no-pr` and `end blocked`, each leaving the marker active; `done` and `waiting-on-michael`
   pass; another checkout's `doing` note passes; a `~/…` `Line` matches; an unreadable note
   (mode 000) passes with its message; no folder passes with its message; `end paused` with a
-  `doing` note passes; a `doing` note with an empty `Line` passes.
+  `doing` note passes; a `doing` note with an empty `Line` passes; the refusal names both
+  remedies.
 
 ### Task 4: a brief's notification carries no return address
 
@@ -241,7 +252,8 @@ and the pinned-anchor check.
 - [ ] `queue`: `Line` is set only on a line's own note (and its question and parked-step notes);
   the item note's `Line` stays empty; "Starting or finishing an item updates its State, Owner,
   Next and Line" drops "and Line"; the `Item` row covers a line's note too; a line creates its
-  note (`doing`, `Line`, `Item`) when it starts. Each line keeps a note of its own, `Item`
+  note (`doing`, `Line`, `Item`) when it starts; an item note written under the old rule, with
+  a `Line`, gets its `Line` emptied by the line that finds it. Each line keeps a note of its own, `Item`
   linking the work item's note; on
   finishing, the line's note goes to `done` (PR open; the forge carries the merge) or
   `waiting-on-michael` (a parked step, an owed review), answered question notes to `done`, the
