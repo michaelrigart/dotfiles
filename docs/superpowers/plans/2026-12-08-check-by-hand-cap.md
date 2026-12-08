@@ -106,9 +106,11 @@ Every value below comes from its sections "Where each condition prints", "Rankin
 
 - [ ] **Step 2: Run the suite, see the new cases fail**
 
-  Run: `./tests/merge-state.test.sh`. Expected: FAIL on the cases above, except the `2>&-` case,
-  which already passes (today prints nothing on stderr); its revert check is Step 3's `try`
-  removed. The all-clear, usage and environment cases still PASS.
+  Run: `./tests/merge-state.test.sh`. Expected: FAIL on the cases above, except four that already
+  pass on today's code and pin behaviour that must not change: the `2>&-` case and the
+  pipe-with-no-reader case (today writes nothing on stderr; their revert check is Step 3's `try`
+  and its `os.dup2` removed), "items only", and "`--hold x` with only `--check y`". The all-clear,
+  usage and environment cases still PASS.
 
 - [ ] **Step 3: Implement `conditions` and the new `main` output**
 
@@ -175,7 +177,8 @@ Every value below comes from its sections "Where each condition prints", "Rankin
 
 - [ ] **Step 2: Run the suite, see them fail**
 
-  Run: `./tests/merge-state.test.sh`. Expected: FAIL on the cases above only.
+  Run: `./tests/merge-state.test.sh`. Expected: FAIL on the cases above, except two that already
+  pass after Task 1: the S3 case and "exactly three items print no line starting `- and`".
 
 - [ ] **Step 3: Implement**
 
@@ -297,15 +300,17 @@ In rules.tsv a `;` inside a term is written `\;`. Wrap prose at 100 columns like
   F. autonomous-run, "Parked.": "in the PR under `After merge` or `Check by hand`" becomes "in the
   PR under `Parked for you` (a step due before the merge) or `After merge` (a step due after it),
   not under `Check by hand`".
-  G. cross-review, "Pre-merge.": "For the marked PR `merge-state`'s Merge line names `Codex
-  pre-merge none` among its facts (after `check first:`, or after `then check first:` on a stacked
-  PR's hold), and its stderr names the ledger's reason."
+  G. cross-review, "Pre-merge.": "For the marked PR the Merge line names `Codex pre-merge none`
+  among its facts and stderr the ledger's reason." (Shorter than the spec's sentence, without its
+  parenthetical: the skill is at its 304-line cap in `tests/xreview-skill.test.sh`, outside `May
+  touch`; "among its facts" covers both `check first:` and `then check first:`. A wording ruling.)
 
-  Every other sentence of those blocks stays.
+  Every other sentence of those blocks stays. `cross-review/SKILL.md` stays at most 304 lines.
 
-- [ ] **Step 4: Run the pin suite**
+- [ ] **Step 4: Run the pin suite and the suites that own the edited skills**
 
-  Run: `./tests/agent-instructions.test.sh`. Expected: `failed: 0`.
+  Run: `./tests/agent-instructions.test.sh`, `./tests/xreview-skill.test.sh` and
+  `./tests/agent-skills.test.sh`. Expected: `failed: 0` in each.
 
 - [ ] **Step 5: Commit**
 
