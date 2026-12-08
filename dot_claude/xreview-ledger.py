@@ -1058,8 +1058,8 @@ def decide(repo, dest, dest_rev, tip, branch=None):
             else:
                 out["unavailable"] = reviews[-1]["nonce"]
                 out["reason"] += ("; Codex was out of usage, so gh pr create, glab mr create and "
-                                  "az repos pr create pass with a title that starts with "
-                                  "[no Codex review], and no merge does")
+                                  "az repos pr create pass only as a draft, and no merge "
+                                  "does")
     else:
         out["reason"] = "no full-range pre-merge review of this change is on record"
     return out

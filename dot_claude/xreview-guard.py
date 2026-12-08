@@ -98,10 +98,10 @@ FETCH_HEADS = ("Pre-merge gate: git merge FETCH_HEAD merges every head the last 
                "while it holds exactly one ({}). Merge the one you mean by name: git merge "
                "origin/<branch>.")
 ONCE = "Pre-merge gate: name {} once."
-NO_CODEX = "[no Codex review]"
-NEEDS_MARKER = ("While Codex is out of usage, creation passes only with a literal --title that starts "
-                "with [no Codex review] and without gh's --editor; the cross-review skill's \"Codex out "
-                "of usage\" holds the steps.")
+NEEDS_DRAFT = ("While Codex is out of usage, creation passes only as a draft, with one draft flag "
+               "given once (gh -d or --draft; glab --draft, without --wip; az --draft or --draft "
+               "true) and without gh's --editor; the cross-review skill's \"Codex out of usage\" "
+               "holds the steps.")
 NO_ORIGIN = ("Pre-merge gate: {} has no origin remote, so the forge project cannot be checked. "
              "Run the command from the project's own checkout.")
 OTHER_PROJECT = ("Pre-merge gate: the command acts on the project {} (named by -R, or by GH_REPO or "
@@ -1318,19 +1318,17 @@ def listing(items):
     return "; ".join(items) if items else "nothing"
 
 
-def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, title=None):
+def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, draft=None):
     """Allow (return) when the ledger approves tip landing on dest; deny otherwise, naming the
     change, what is on record, the dispatch that opens the gate, and merge_step, the sentence
     naming the merge to run once approved. A creation passes the outage opening instead
-    (decide's unavailable) when title, a function, returns a literal title with the marker."""
+    (decide's unavailable) when draft, a function, returns True: the command opens a draft."""
     d = ledger.decide(top, dest, dest_rev, tip, branch=source)
     if d["allow"]:
         return
-    opened = title is not None and isinstance(d.get("unavailable"), str) and d["unavailable"]
-    if opened:
-        found = title()
-        if isinstance(found, str) and found.startswith(NO_CODEX):
-            return
+    opened = draft is not None and isinstance(d.get("unavailable"), str) and d["unavailable"]
+    if opened and draft() is True:
+        return
     text = ("Pre-merge gate: {reason}.\n\n"
             "The change: {repo}, {source} -> {dest}, tip {tip}, fingerprint {fp}.\n"
             "On record for this change: {change}.\n"
@@ -1348,7 +1346,7 @@ def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, 
     if merge_step:
         text += "\n\n" + merge_step
     if opened:
-        text += "\n\n" + NEEDS_MARKER
+        text += "\n\n" + NEEDS_DRAFT
     raise Deny(text)
 
 
@@ -1619,6 +1617,26 @@ def current_source(ledger, top, name):
     return branch
 
 
+def gh_draft(flags):
+    """Whether gh pr create opens a draft: exactly one of -d and --draft, bare."""
+    values = flags.get("-d", []) + flags.get("--draft", [])
+    return len(values) == 1 and values[0] is None
+
+
+def glab_draft(flags):
+    """Whether glab mr create opens a draft: exactly one bare --draft, and no --wip. glab's -d is
+    --description."""
+    values = flags.get("--draft", [])
+    return len(values) == 1 and values[0] is None and "--wip" not in flags
+
+
+def az_draft(opts):
+    """Whether az repos pr create opens a draft: exactly one --draft, bare or true (any case). az's
+    -d is --description."""
+    found = [values for name, values in opts if name == "--draft"]
+    return (len(found) == 1 and (not found[0] or (len(found[0]) == 1 and found[0][0].lower() == "true")))
+
+
 def judge_create_cli(shape, ledger):
     """glab mr create|new, gh pr create|new: the source is --source-branch/--head or the
     current branch, as origin has it; the destination must be named. Only the flags in
@@ -1665,12 +1683,13 @@ def judge_create_cli(shape, ledger):
         local = (run(["git", "-C", top, "rev-parse", "HEAD"]) or "").strip()
         if local != head:
             raise Deny(PUSHES.format(pushing[0], local or "unknown", source, head))
-    def title():
+    def draft():
         if tool == "gh" and (flag_on(flags.get("-e")) or flag_on(flags.get("--editor"))):
-            raise Deny("Pre-merge gate: gh's --editor writes the title anew. " + NEEDS_MARKER)
-        return one(flags, ("-t", "--title"), "--title")
+            raise Deny("Pre-merge gate: gh's --editor is refused while Codex is out of usage. "
+                       + NEEDS_DRAFT)
+        return gh_draft(flags) if tool == "gh" else glab_draft(flags)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
-          "origin/{}...{}".format(dest, source), None, title)
+          "origin/{}...{}".format(dest, source), None, draft)
 
 
 # ------------------------------------------------------------------ az repos pr
@@ -1819,8 +1838,7 @@ def judge_az(shape, ledger):
     source = az_branch(source)
     head = remote_head(top, source)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
-          "origin/{}...{}".format(dest, source), None,
-          lambda: az_one(opts, ("--title",), "--title"))
+          "origin/{}...{}".format(dest, source), None, lambda: az_draft(opts))
 
 
 GITLAB_MR = re.compile(r"^projects/([^/]+)/merge_requests(?:/(\d+)(/merge)?)?$")

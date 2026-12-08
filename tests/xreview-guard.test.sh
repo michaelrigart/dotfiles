@@ -1616,7 +1616,7 @@ except g.Deny as d:
 PY
 )" unreadable
 
-echo "AA. a Codex outage opens creation only, with the title marker (spec 2026-12-01-autonomous-runs-design, entry 7)"
+echo "AA. a Codex outage opens creation only, as a draft (spec 2026-12-01-autonomous-runs-design, entry 7)"
 MK='[no Codex review]'
 ok() { "$@" >/dev/null 2>&1 || _fail "fixture: $*" refused; }
 ago() { /usr/bin/python3 -c 'import sys, datetime as d
@@ -1648,77 +1648,96 @@ mergeall() {
     "$(MR_SHA=$REBASED decision "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false")" "$(decision "$W" 'git merge feature')"
 }
 
-is "AA1 an approved change: a marked title, no title, and --editor all allow" \
-   "$(decision "$W" "$APPROVED --title '$MK x'") $(decision "$W" "$APPROVED --title x") $(decision "$W" "$APPROVED") $(decision "$W" "$APPROVED --editor") $(decision "$W" "$APPROVED --title '$MK x' --editor")" \
+is "AA1 an approved change: a draft, no draft flag, --editor and a draft with --editor all allow" \
+   "$(decision "$W" "$APPROVED --draft") $(decision "$W" "$APPROVED --title x") $(decision "$W" "$APPROVED") $(decision "$W" "$APPROVED --editor") $(decision "$W" "$APPROVED --draft --editor")" \
    "allow allow allow allow allow"
 is "AA1b the approved merges allow too" "$(mergeall)" "allow|allow|allow"
 ok outage "$W" origin/main...feature
 ok outage "$W" origin/main...ob1
-is "AA2 gh pr create with the marked title opens" "$(decision "$W" "$GHC --title \"$MK Add x\" --body b")" allow
-is "AA2b gh pr new, -t, single quotes, --title=, an escaped quote" \
-   "$(decision "$W" "${GHC/create/new} --title \"$MK Add x\" --body b") $(decision "$W" "$GHC -t \"$MK Add x\"") $(decision "$W" "$GHC --title '$MK Add x'") $(decision "$W" "$GHC --title=\"$MK Add x\"") $(decision "$W" "$GHC --title \"$MK say \\\"x\\\"\"")" \
+NEW='creation passes only as a draft'
+is "AA2 gh pr create with --draft opens" "$(decision "$W" "$GHC --draft --body b")" allow
+is "AA2b gh pr new, -d, -d with a title, --draft before and after the title, an escaped title" \
+   "$(decision "$W" "${GHC/create/new} --draft --body b") $(decision "$W" "$GHC -d") $(decision "$W" "$GHC -d --title 'Add x'") $(decision "$W" "$GHC --title 'Add x' --draft") $(decision "$W" "$GHC --draft --title \"say \\\"x\\\"\"")" \
    "allow allow allow allow allow"
-is "AA2c glab mr create, and with --draft" \
-   "$(decision "$W" "$GLC --title \"$MK Add x\" --description d") $(decision "$W" "$GLC --draft --title \"$MK Add x\" --description d")" "allow allow"
-is "AA2d an unquoted title with its spaces escaped: the guard reads the value, not the shell's expansion" \
-   "$(decision "$W" "$GHC --title [no\\ Codex\\ review]\\ Add\\ x")" allow
+is "AA2c glab mr create --draft, with a title, before the description, and with -d as the description" \
+   "$(decision "$W" "$GLC --draft --description d") $(decision "$W" "$GLC --draft --title 'Add x' --description d") $(decision "$W" "$GLC --description d --draft") $(decision "$W" "$GLC -d d --draft")" "allow allow allow allow"
+is "AA2d an unquoted title with its spaces escaped and --draft: the title no longer matters" \
+   "$(decision "$W" "$GHC --draft --title Add\\ x")" allow
 AAD=''
-for t in 'Add x' 'Add x [no Codex review]' '[No Codex Review] x'; do
-  AAD="$AAD $(decision "$W" "$GHC --title '$t'")/$(denies "$W" "$GHC --title '$t'" 'only with a literal --title that starts with [no Codex review]')"
-  AAD="$AAD $(decision "$W" "$GLC --title '$t'")/$(denies "$W" "$GLC --title '$t'" 'only with a literal --title that starts with [no Codex review]')"
+for t in 'Add x' 'Add x [no Codex review]' '[no Codex review] x'; do
+  AAD="$AAD $(decision "$W" "$GHC --title '$t'")/$(denies "$W" "$GHC --title '$t'" "$NEW")"
+  AAD="$AAD $(decision "$W" "$GLC --title '$t'")/$(denies "$W" "$GLC --title '$t'" "$NEW")"
 done
-is "AA3 gh and glab with a title that lacks the marker, has it later or in another case: denied, naming it" \
+is "AA3 gh and glab with a title and no draft flag, the old marker title included: denied, naming the draft" \
    "$AAD" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
-is "AA4 no title: denied, naming the marker, for gh, glab and gh --fill" \
-   "$(decision "$W" "$GHC")/$(denies "$W" "$GHC" 'only with a literal --title') $(decision "$W" "$GLC")/$(denies "$W" "$GLC" 'only with a literal --title') $(decision "$W" "$GHC --fill")/$(denies "$W" "$GHC --fill" 'only with a literal --title')" \
+is "AA4 no draft flag: denied, naming the draft, for gh, glab and gh --fill" \
+   "$(decision "$W" "$GHC")/$(denies "$W" "$GHC" "$NEW") $(decision "$W" "$GLC")/$(denies "$W" "$GLC" "$NEW") $(decision "$W" "$GHC --fill")/$(denies "$W" "$GHC --fill" "$NEW")" \
    "deny/1 deny/1 deny/1"
-is "AA5 a title in a variable, with a substitution, or given twice: denied" \
-   "$(decision "$W" "$GHC --title \"\$T\"") $(decision "$W" "$GHC --title \"$MK \$(x)\"") $(decision "$W" "$GHC --title '$MK a' --title '$MK b'")" \
+AAG=''
+for c in "$GHC --draft=false" "$GHC --draft=0" "$GHC -d --draft" "$GHC --draft --draft" "$GHC -dd" "$GHC --draft=true" "$GHC -d=true" "$GHC --editor --draft" "$GHC -e -d" "$GHC -de" "$GHC --draft --title '$MK x' --editor"; do
+  AAG="$AAG $(decision "$W" "$c")/$(denies "$W" "$c" "$NEW")"
+done
+is "AA5 gh: --draft=false, =0, =true, -d --draft, --draft twice, -dd, and --editor with a draft: denied, naming the draft" \
+   "$AAG" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
+AAL=''
+for c in "$GLC -d d" "$GLC --description d" "$GLC --draft=false" "$GLC --draft --draft" "$GLC --wip" "$GLC --draft --wip" "$GLC --wip --draft" "$GLC --draft=true"; do
+  AAL="$AAL $(decision "$W" "$c")/$(denies "$W" "$c" "$NEW")"
+done
+is "AA5b glab: -d is the description, --draft=false and =true, --draft twice, --wip alone or with --draft: denied, naming the draft" \
+   "$AAL" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
+is "AA5c a draft flag in a variable or with a substitution: denied" \
+   "$(decision "$W" "$GHC --draft=\"\$D\"") $(decision "$W" "$GHC --draft=\"\$(x)\"") $(decision "$W" "$GLC --draft=\"\$D\"")" \
    "deny deny deny"
-is "AA6 --editor and -e with the marked title: denied, naming --editor" \
-   "$(decision "$W" "$GHC --title '$MK x' --editor")/$(denies "$W" "$GHC --title '$MK x' --editor" '--editor') $(decision "$W" "$GHC --title '$MK x' -e")/$(denies "$W" "$GHC --title '$MK x' -e" '--editor')" \
-   "deny/1 deny/1"
+is "AA6 --editor and -e with a draft: denied, naming --editor and the draft" \
+   "$(decision "$W" "$GHC --draft --editor")/$(denies "$W" "$GHC --draft --editor" '--editor')/$(denies "$W" "$GHC --draft --editor" "$NEW") $(decision "$W" "$GHC --draft -e")/$(denies "$W" "$GHC --draft -e" '--editor')/$(denies "$W" "$GHC --draft -e" "$NEW")" \
+   "deny/1/1 deny/1/1"
 is "AA7 no merge passes on an outage: each is not an approval" \
    "$(mergeall)/$(PR_SHA=$REBASED denies "$W" "gh pr merge 9 --merge --match-head-commit $REBASED" 'not an approval')$(MR_SHA=$REBASED denies "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false" 'not an approval')$(denies "$W" 'git merge feature' 'not an approval')" \
    "deny|deny|deny/111"
 ok outage "$W" origin/main...obrest
 RGL="glab api -X POST projects/acme%2Fapp/merge_requests -f source_branch=obrest -f target_branch=main"
 RGH="gh api repos/acme/app/pulls -f head=obrest -f base=main"
-is "AA8 the REST creates with a marked title are not an approval, and are denied" \
-   "$(decision "$W" "$RGL -f title='$MK x'")/$(denies "$W" "$RGL -f title='$MK x'" 'not an approval') $(decision "$W" "$RGH -f title='$MK x'")/$(denies "$W" "$RGH -f title='$MK x'" 'not an approval')" \
+is "AA8 the REST creates with draft=true are not an approval, and are denied" \
+   "$(decision "$W" "$RGL -f draft=true")/$(denies "$W" "$RGL -f draft=true" 'not an approval') $(decision "$W" "$RGH -f draft=true")/$(denies "$W" "$RGH -f draft=true" 'not an approval')" \
    "deny/1 deny/1"
 ok review "$W" origin/main...obrestap approve
 is "AA8b with an approving receipt instead they pass" \
-   "$(decision "$W" "${RGL//obrest/obrestap} -f title='$MK x'") $(decision "$W" "${RGH//obrest/obrestap} -f title='$MK x'")" "allow allow"
+   "$(decision "$W" "${RGL//obrest/obrestap} -f draft=true") $(decision "$W" "${RGH//obrest/obrestap} -f draft=true")" "allow allow"
 ok outage "$W" origin/main...ob25 25
 is "AA9 an outage dispatched 25 hours ago opens nothing" \
-   "$(decision "$W" "${GHC/ob1/ob25} --title '$MK x'")/$(denies "$W" "${GHC/ob1/ob25} --title '$MK x'" 'not within the last 24 hours')" "deny/1"
+   "$(decision "$W" "${GHC/ob1/ob25} --draft")/$(denies "$W" "${GHC/ob1/ob25} --draft" 'not within the last 24 hours')" "deny/1"
 ok review "$W" origin/main...obch changes
 ok outage "$W" origin/main...obch
 is "AA9b nor does one after a changes receipt" \
-   "$(decision "$W" "${GHC/ob1/obch} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obch} --title '$MK x'" 'the latest verdict on this change is')" "deny/1"
+   "$(decision "$W" "${GHC/ob1/obch} --draft")/$(denies "$W" "${GHC/ob1/obch} --draft" 'the latest verdict on this change is')" "deny/1"
 ok outage "$W" origin/main...obmv
 ok git -C "$W" switch -q obmv; printf 'moved\n' >> "$W/obmv.txt"; ok git -C "$W" commit -q -am moved; ok git -C "$W" switch -q main; ok publish obmv
 is "AA9c nor does one once the branch head moved after the dispatch" \
-   "$(decision "$W" "${GHC/ob1/obmv} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obmv} --title '$MK x'" 'no full-range pre-merge review of this change is on record')" "deny/1"
-is "AA10 no entry at all: denied with today's reason, and no marker advice" \
-   "$(decision "$W" "${GHC/ob1/obnone} --title '$MK x'")/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'no full-range pre-merge review of this change is on record')/$(denies "$W" "${GHC/ob1/obnone} --title '$MK x'" 'only with a literal --title')" \
+   "$(decision "$W" "${GHC/ob1/obmv} --draft")/$(denies "$W" "${GHC/ob1/obmv} --draft" 'no full-range pre-merge review of this change is on record')" "deny/1"
+NOREC='no full-range pre-merge review of this change is on record'
+is "AA10 no entry at all: denied with today's reason, and no draft advice" \
+   "$(decision "$W" "${GHC/ob1/obnone} --draft")/$(denies "$W" "${GHC/ob1/obnone} --draft" "$NOREC")/$(denies "$W" "${GHC/ob1/obnone} --draft" "$NEW")" \
    "deny/1/0"
+is "AA10b the same for glab and az: a draft without an outage is denied with today's reason" \
+   "$(decision "$W" "${GLC/ob1/obnone} --draft")/$(denies "$W" "${GLC/ob1/obnone} --draft" "$NOREC")/$(denies "$W" "${GLC/ob1/obnone} --draft" "$NEW") $(decision "$AZ" "az repos pr create --source-branch feat --target-branch main --draft")/$(denies "$AZ" "az repos pr create --source-branch feat --target-branch main --draft" "$NOREC")/$(denies "$AZ" "az repos pr create --source-branch feat --target-branch main --draft" "$NEW")" \
+   "deny/1/0 deny/1/0"
 
 AZB=feat2
 ok git -C "$AZ" switch -q -c "$AZB" develop; printf 'three\n' >> "$AZ/a.txt"; ok git -C "$AZ" commit -q -am "edit a again"; ok git -C "$AZ" switch -q feat
 ok git -C "$AZORIGIN" fetch -q "$AZ" "+refs/heads/$AZB:refs/heads/$AZB"; ok git -C "$AZ" fetch -q origin
 ok outage "$AZ" "origin/develop...$AZB"
 AZO="az repos pr create --organization https://dev.azure.com/acme --project Proj --repository Repo --source-branch $AZB --target-branch develop"
-is "AA12 az repos pr create with the marked title opens" "$(decision "$AZ" "$AZO --title \"$MK Add x\"")" allow
+is "AA12 az repos pr create --draft opens, as does --draft true in either case and --draft=true" \
+   "$(decision "$AZ" "$AZO --draft") $(decision "$AZ" "$AZO --draft true") $(decision "$AZ" "$AZO --draft True") $(decision "$AZ" "$AZO --draft=true") $(decision "$AZ" "$AZO --draft --title 'Add x'") $(decision "$AZ" "$AZO --title 'Add x' --draft true")" \
+   "allow allow allow allow allow allow"
 AAZ=''
-for t in 'Add x' 'Add x [no Codex review]' '[No Codex Review] x'; do
-  AAZ="$AAZ $(decision "$AZ" "$AZO --title '$t'")/$(denies "$AZ" "$AZO --title '$t'" 'only with a literal --title that starts with [no Codex review]')"
+for c in "$AZO" "$AZO --title 'Add x'" "$AZO --title '$MK x'" "$AZO -d '$MK x'" "$AZO --description d" "$AZO --draft false" "$AZO --draft=false" "$AZO --draft --draft" "$AZO --draft true --draft" "$AZO --draft yes" "$AZO --draft 1" "$AZO --draft=" "$AZO --draft true true"; do
+  AAZ="$AAZ $(decision "$AZ" "$c")/$(denies "$AZ" "$c" "$NEW")"
 done
-is "AA12b az with a title that lacks the marker, has it later or in another case: denied, naming it" "$AAZ" " deny/1 deny/1 deny/1"
-is "AA12c az with no title: denied, naming the marker" "$(decision "$AZ" "$AZO")/$(denies "$AZ" "$AZO" 'only with a literal --title')" "deny/1"
-is "AA12d az with a title in a variable, with a substitution, or given twice: denied" \
-   "$(decision "$AZ" "$AZO --title \"\$T\"") $(decision "$AZ" "$AZO --title \"$MK \$(x)\"") $(decision "$AZ" "$AZO --title '$MK a' --title '$MK b'")" "deny deny deny"
+is "AA12b az: no draft flag (a marked title or -d, the description, alone included), --draft false, =false, twice, yes, 1, empty, two values: denied, naming the draft" \
+   "$AAZ" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
+is "AA12c az: a draft value in a variable or with a substitution: denied" \
+   "$(decision "$AZ" "$AZO --draft \"\$D\"") $(decision "$AZ" "$AZO --draft=\"\$(x)\"")" "deny deny"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
