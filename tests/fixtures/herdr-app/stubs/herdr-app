@@ -8,14 +8,19 @@
 #                            prints {"error":"stub"} and exits 1 when that exists or the source is missing
 #   $STUB_DIR/clonefail-<as> `mod.clone` to that name prints {"error":"stub"} over three lines and exits 1, whatever else holds
 #   $STUB_DIR/clonepartial-<as> `mod.clone` to that name makes its folder with nothing in it, answers {} and exits 0
+#   $STUB_DIR/splitfail-<pane> `pane.split` of that pane prints {"error":"stub"} and exits 1
+#   $STUB_DIR/lsmiss-<terminal> `ls` leaves that terminal out of every tab
 echo "herdr-app $*" >> "$STUB_LOG"
 case "$1" in
   status) [ -z "$STUB_DOWN" ] || exit 1; echo '{"errors":[]}' ;;
   ls)
     [ -z "${STUB_LS_DOWN:-}" ] || exit 1
     if [ -f "$STUB_DIR/ls-raw" ]; then cat "$STUB_DIR/ls-raw"; exit 0; fi
-    jq --rawfile c "$STUB_DIR/closed" \
-      '($c | split("\n")) as $x | .spaces |= map(select(.id as $i | $x | index($i) | not))' "$STUB_LS" ;;
+    miss=$(for f in "$STUB_DIR"/lsmiss-*; do [ -e "$f" ] && basename "$f" | sed 's/^lsmiss-//'; done)
+    jq --rawfile c "$STUB_DIR/closed" --arg m "$miss" \
+      '($c | split("\n")) as $x | ($m | split("\n")) as $miss
+       | .spaces |= map(select(.id as $i | $x | index($i) | not))
+       | if $m == "" then . else .spaces[].tabs[].terminals |= map(select(.terminal as $t | $miss | index($t) | not)) end' "$STUB_LS" ;;
   do)
     case "$2" in
       space.close)
@@ -28,6 +33,10 @@ EOT
         # The app forgets nothing itself, but resume's records follow its terminals: gone
         # once the space is, so checkout-spaces has to have read them first.
         rm -f "$HERDR_APP_HOME/shared.json"
+        echo '{}' ;;
+      pane.split)
+        pane=$(printf '%s' "$3" | jq -r .pane)
+        if [ -f "$STUB_DIR/splitfail-$pane" ]; then echo '{"error":"stub"}'; exit 1; fi
         echo '{}' ;;
       space.new) echo '{"space":"spNEW","tab":"tbNEW","terminal":"tNEW1"}' ;;
       tab.new) echo '{"space":"spNEW","tab":"tbNEW2","terminal":"tNEW2"}' ;;

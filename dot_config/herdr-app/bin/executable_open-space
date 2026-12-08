@@ -11,7 +11,8 @@
 #                       recorded resume commands; without them nothing below changes.
 #
 # A new space gets two tabs: "agents" (Claude left, Codex right) and "runtime" (two shells
-# stacked). A folder that already has a space is focused instead.
+# stacked). A folder that already has a space is focused instead. The runtime tab is best effort:
+# if it fails, a line on stderr says so and the agents tab is still open and the exit status 0.
 #
 # Claude starts as plain `claude`. Codex runs the Codex pane command
 # (~/.config/herdr-app/codex-pane-command) on the shared launchd daemon: this pane is the
@@ -124,8 +125,22 @@ split=$(jq -nc --arg p "$pane" --arg sh "$sh" --arg c "$codex_cmd" \
   '{direction: "right", pane: $p, argv: [$sh, "-lic", "trap : INT; eval \"$1\"; exec \"$0\" -li", $sh, $c]}')
 app do pane.split "$split" >/dev/null
 
-made=$(app do tab.new "$(jq -nc --arg s "$space" --arg f "$repo" '{name: "runtime", space: $s, folder: $f}')")
-pane=$(pane_of "$(jq -er .terminal <<<"$made")")
-app do pane.split "$(jq -nc --arg p "$pane" '{direction: "down", pane: $p}')" >/dev/null
+# The runtime tab is best effort: the app can turn a tab made by tab.new into an adopted one whose
+# split fails. A line needs its agents tab, not this one, so a failure here is a warning, set
+# down in $why by the step that failed (a function run under `if` has err_exit off).
+why=
+runtime_tab() {
+  local made pane terminal
+  made=$(app do tab.new "$(jq -nc --arg s "$space" --arg f "$repo" '{name: "runtime", space: $s, folder: $f}')") ||
+    { why="tab.new failed"; return 1 }
+  terminal=$(jq -er .terminal <<<"$made") || { why="tab.new named no terminal"; return 1 }
+  pane=$(pane_of "$terminal") || { why="$terminal is not in the window's listing"; return 1 }
+  app do pane.split "$(jq -nc --arg p "$pane" '{direction: "down", pane: $p}')" >/dev/null ||
+    { why="splitting $pane failed"; return 1 }
+}
+if ! runtime_tab; then
+  pick=  # a --pick tab stays open, with this on screen, as it does for a refusal
+  print -ru2 -- "open-space: the runtime tab is incomplete ($why); the agents tab is open."
+fi
 
 app do tab.select "$(jq -nc --arg id "$agents" '{id: $id}')" >/dev/null

@@ -601,6 +601,32 @@ newworld panecmd-pick-existing; rm $HOME/.config/herdr-app/codex-pane-command
 check "--pick of an existing space needs no pane command file" test $rc -eq 0
 check "...and closes its own tab" did 'tab.close {"id":"tb-r","confirmed":true}'
 
+# The runtime tab is best effort: the app can adopt the tab tab.new made and refuse its split. The
+# agents tab, with Claude and Codex, is what a line needs; Codex's pane is not optional.
+# The stub's terminals: tNEW1 (pane pN1) is the agents tab's, tNEW2 (pN2) the runtime tab's.
+newworld runtime-split-fails; : > $STUB_DIR/splitfail-pN2
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>$world/err; rc=$?
+check "a runtime split that fails still exits 0" test $rc -eq 0
+check "...with one line saying the runtime tab is incomplete" test "$(grep -c 'open-space: the runtime tab is incomplete (.*); the agents tab is open\.$' $world/err)" -eq 1
+check "...and the line is the only thing on stderr" test "$(wc -l < $world/err)" -eq 1
+check "...the Codex split came before it" before 'pane.split.*"pane":"pN1"' 'pane.split.*"pane":"pN2"'
+check "...and the agents tab is selected after it" before 'pane.split.*"pane":"pN2"' 'tab.select {"id":"tbNEW"}'
+newworld runtime-terminal-missing; : > $STUB_DIR/lsmiss-tNEW2
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>$world/err; rc=$?
+check "a runtime terminal missing from ls still exits 0" test $rc -eq 0
+check "...with the incomplete line" grep -q 'open-space: the runtime tab is incomplete' $world/err
+check "...splits no runtime pane" not_did 'pane.split.*"direction":"down"'
+check "...and selects the agents tab" did 'tab.select {"id":"tbNEW"}'
+newworld codex-split-fails; : > $STUB_DIR/splitfail-pN1
+"$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>&1; rc=$?
+check "a Codex split that fails exits non-zero" test $rc -ne 0
+check "...and makes no runtime tab" not_did 'tab.new'
+newworld runtime-fails-pick; git init -q $world/repos/fresh; : > $STUB_DIR/splitfail-pN2
+( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
+check "--pick with the runtime split failing exits 0" test $rc -eq 0
+check "...keeps its own tab open" not_did 'tab.close'
+check "...with the warning on screen" grep -q 'the runtime tab is incomplete' $world/out
+
 # --pick follows the project's home (~/.config/code/config.json): dev hands the selection to the
 # machine the project lives on. The checkouts are under the scratch ~/Code/Org/repo, inside the
 # rule; the stub fzf picks the first row (the primary checkout), `lastrow` swaps in one that picks
