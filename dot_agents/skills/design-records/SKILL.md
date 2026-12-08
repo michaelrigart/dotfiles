@@ -9,6 +9,16 @@ description: Use when creating, updating, reviewing, completing, abandoning or d
 
 Every change except a small one (see Sizing) has a spec and a plan, versioned with the code.
 
+## Summary and length
+
+Every spec opens with a `## Summary` directly under the header fields: at most 10 lines on what Michael signs (the goal, the done-when in short, and the choices that are his). It grants nothing: where it differs from the `## Mandate`, the mandate governs.
+
+A spec stays under about 200 lines, not counting the sections a run adds (`## Decisions made without you`, `## Actions performed`). Both counts are of lines wrapped at 100 columns. It cuts repetition, narration, process, and context that lives elsewhere, and links to it instead. It never cuts what a line needs for a quality result: the decisions and their reasons, the constraints, the done-when, the test cases or acceptance checks, the rejected alternatives that matter, and the risks and how they are caught.
+
+A design that needs more is split into separate changes, each with its own spec, signed on its own. Never pad a small spec, and never squeeze a needed one below what it needs: the cap is about size, Michael's condition that a spec still holds enough for a quality result is about content, and the condition wins.
+
+A spec already signed without a `## Summary` predates this rule and keeps its shape.
+
 ## Size and increments
 
 Every spec has a `**Size:**` line: the estimated lines of non-test code (added plus deleted; design records and other docs not counted) and what the estimate rests on, such as the files it expects to touch or a comparable earlier change. Michael never has to produce or check this number; it is there so the split happens before the code exists.
@@ -27,7 +37,7 @@ A spec with no `**Size:**` line predates v2 and finishes without increments.
 
 ## The mandate
 
-Every spec opens with a `## Mandate` section, directly under the header fields. Among those fields a root spec carries `**Sign-off:**`, which reads `pending` until Michael signs and then names him, the date and his words. The section reads:
+Every spec has a `## Mandate` section, directly under its `## Summary`. Among the header fields a root spec carries `**Sign-off:**`, which reads `pending` until Michael signs and then names him, the date and his words. The section reads:
 
 ```
 ## Mandate
@@ -59,6 +69,8 @@ A child spec carries two header lines and its own, narrower mandate: a `**Mandat
 **Mandate:** <repository>:<parent spec path> at <40-character commit>
 **Sign-off:** delegated under that mandate; Codex spec review <nonce> approved its fit
 ```
+
+A child spec's `## Summary` says what its delegated review approves.
 
 ## Commit at each checkpoint
 

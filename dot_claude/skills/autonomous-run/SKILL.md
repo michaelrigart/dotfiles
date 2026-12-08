@@ -20,8 +20,8 @@ Momentum binds a line working from one, which asks Michael as before.
   include which actions from the stops list the run needs and whether the mandate may pre-authorise
   them, whether the run may add dependencies and which, and which repositories and paths it may
   touch; a question recon can answer is not asked. Third, present the whole spec in one message,
-  opening with its mandate, and list the decisions you expect to meet mid-run and how you will take
-  each, so he overrules before signing.
+  opening with its summary and mandate, and list the decisions you expect to meet mid-run and how
+  you will take each, so he overrules before signing.
 - **Sign-off.** Codex's spec review runs before Michael is asked to sign, and his sign-off in the
   line's own pane is then the last thing he types until the PR. The line no longer suggests `/clear`
   at sign-off; it still does in the final report.

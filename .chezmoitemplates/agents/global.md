@@ -89,12 +89,12 @@ does only its assigned task and reports back, and Codex keeps its reviewer role.
 specs and merges; in between, the driver proceeds on its own.
 
 - **Asking.** Before sign-off, interview: draft the goal and its done-when, ask everything left in
-  one batch with a recommendation each, then present the whole design, opening with its mandate
-  (the `autonomous-run` skill; it overrides one-question-at-a-time brainstorming). From sign-off to
-  the PR never ask, and never end a turn on a question, a menu or an offer: decide for the spec's
-  goal, record it for the PR, and go on. A small change runs the same way from its brief. A spec
-  without a `## Mandate` section finishes under the rules it was signed with (the `design-records`
-  skill).
+  one batch with a recommendation each, then present the whole design, opening with its summary and
+  mandate (the `autonomous-run` skill; it overrides one-question-at-a-time brainstorming). From
+  sign-off to the PR never ask, and never end a turn on a question, a menu or an offer: decide for
+  the spec's goal, record it for the PR, and go on. A small change runs the same way from its brief.
+  A spec without a `## Mandate` section finishes under the rules it was signed with (the
+  `design-records` skill).
 - **Stops.** Only an action that takes effect outside the branch at once and that not merging
   cannot undo waits for Michael (the `autonomous-run` skill lists them), unless the signed
   mandate names it. Park it alone, with its exact command, in the queue and the final report, and
