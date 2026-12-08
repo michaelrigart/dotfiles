@@ -286,12 +286,29 @@ else
 fi
 
 MRS="$SRC/dot_agents/skills/merge-request/SKILL.md"
+WL="$SRC/dot_claude/skills/wt-line/SKILL.md"
+CR="$SRC/dot_claude/skills/cross-review/SKILL.md"
+AR="$SRC/dot_claude/skills/autonomous-run/SKILL.md"
 for pair in \
   "$MRS|above the repository's own template|the merge-request skill no longer puts the merge state above the template" \
   "$MRS|has a title that starts with \`[no Codex review]\`|the merge-request skill no longer asks for the title marker" \
   "$FRAG/global.md|under \"Rulings\" in the MR|global.md no longer records rulings in the MR" \
   "$FRAG/global.md|opens with its merge state|global.md no longer says an MR opens with its merge state" \
-  "$FRAG/claude-code.md|(a \`wt\` line: only tell Michael)|claude-code.md no longer has a wt line report to Michael as a silent child"; do
+  "$FRAG/claude-code.md|(a \`wt\` line: only tell Michael)|claude-code.md no longer has a wt line report to Michael as a silent child" \
+  "$WL|report to <machine>/<terminal>|wt-line no longer gives a brief a return address" \
+  "$WL|what to report back|wt-line no longer has a brief name a report" \
+  "$WL|reports back with \`wt-message|wt-line no longer has a line report back with wt-message" \
+  "$WL|collecting the report|wt-line no longer has the driver collect a report" \
+  "$WL|once that increment has reported|wt-line no longer waits for an increment's report" \
+  "$WL|or to its driver|wt-line no longer counts a report to the driver as a final report" \
+  "$WL|pasting its three fields|wt-line no longer pastes merge-state's three fields" \
+  "$CR|pasting its three fields|the cross-review skill no longer pastes merge-state's three fields" \
+  "$CR|starts with \`[no Codex review]\`|the cross-review skill no longer asks for the title marker" \
+  "$CR|under \"Rulings\"|the cross-review skill no longer records rulings in the MR" \
+  "$AR|opens marked \`[no Codex review]\`|autonomous-run no longer opens the PR marked in its title" \
+  "$AR|is marked \`[no Codex review]\`|autonomous-run no longer ends on a marked title" \
+  "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
+  "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR"; do
   f=${pair%%|*}; rest=${pair#*|}; phrase=${rest%%|*}; label=${rest#*|}
   if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then _fail "$label" "still present"
   else _pass "$label"; fi
