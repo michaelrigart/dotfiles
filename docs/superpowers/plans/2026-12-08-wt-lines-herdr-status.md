@@ -2,7 +2,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-wt-lines-herdr-status-design.md` (one increment).
 **Checkout:** `~/.local/share/chezmoi-feat-wt-lines-herdr-status`, branch `feat/wt-lines-herdr-status`.
-**Status:** In progress.
+**Status:** Complete: all seven tasks are on the branch; do not run it again.
 
 Every task: test first (the case fails before the change, passes after), run only the suites for
 what it changed (`./tests/run.sh <exact suite name>`; `wt-functions` is heavy, so name it exactly),

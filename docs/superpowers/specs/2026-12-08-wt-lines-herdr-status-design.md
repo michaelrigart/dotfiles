@@ -1,6 +1,6 @@
 # `wt` from any checkout, cross-machine lines both ways, Herdr badges that stay
 
-**Status:** In progress — branch `feat/wt-lines-herdr-status`
+**Status:** Implemented (branch `feat/wt-lines-herdr-status`, its PR against `main`)
 
 **Sign-off:** Michael, 2026-12-08, in the line's own pane: "sign both", to this spec and its
 sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing in for Codex,
