@@ -10,30 +10,41 @@ never the full suite. Execute suites, never prefix an interpreter. Read `tests/A
 touching a suite; a new file a suite loads gets its `tests/subjects/<suite>.tsv` row in the same
 commit. Implementers do not commit; the controller commits each task.
 
+**Order.** Batch A: Tasks 1, 2 and 3 (disjoint files; no suite of one loads another's files).
+Then Tasks 4, 5 and 6 one at a time, in that order: they share `tests/herdr-app.test.sh` (and 5
+and 6 its subject map), and that suite loads `dot_config/zsh/functions`, which Task 3 edits. Then
+Task 7.
+
 ## Task 1: `wt-message` refuses what it must not send
 
 **Depends on:** none. **Files:** `dot_local/bin/executable_wt-message`, `tests/wt-message.test.sh`.
 
-`wt-message` is about to run unsandboxed (Task 2), so it checks the file before anything else,
-before the existing "no message" check, and sends only what it checked:
+`wt-message` is about to run unsandboxed (Task 2), so it checks the file first, before the
+existing "no message" check, and sends only what it checked. The allowed root is one line,
+`allowed=/private/tmp/claude-$UID`, so the suite can point a copy at a scratch root.
 
-- `root=/private/tmp/claude-$UID`. The resolved path (`${file:A}`) must lie under `$root/` and not
-  under `$root/bash-edit-diff/`.
-- The given name and the resolved name must match none of the sandbox's read-deny globs, matched
+- The resolved path (`${file:A}`) lies under `$allowed/` and not under `$allowed/bash-edit-diff/`.
+- Neither the given name nor the resolved name matches the sandbox's read-deny globs, matched
   case-insensitively: `*.key`, `*.pem`, `.env.production*`, `secrets.*.yml`.
-- Open the resolved path once on a descriptor (`exec {fd}<…`), then `zstat -f $fd` it: a regular
-  file with exactly one link, whose device and inode equal `zstat -L` of the resolved path, which
-  must not be a link. A swap between the check and the open, or a hard link to a file elsewhere,
-  is refused. `hc file write` reads that descriptor, never the path again.
+- The resolved path is opened once on a descriptor (`exec {fd}<…`). The descriptor must be a
+  regular file with exactly one link (`zstat -f $fd`), and the path the descriptor really names,
+  `/usr/sbin/lsof -a -p $$ -d $fd -Fn` (exactly one `n` line), must equal the resolved path. That
+  refuses a hard link to a file elsewhere and a swap of the file or of any folder above it
+  between the check and the open. `hc file write` reads that descriptor, never the path again.
 - Each refusal is the script's usual one line (`wt-message: …`), names what was wrong, and sends
   nothing: no `hc` call at all.
 
-Tests (the suite's scratch root moves to `mktemp -d /private/tmp/claude-$UID/wt-message-tests.XXXXXX`
-so its message files lie inside the root whatever `TMPDIR` is): an existing file outside the root
-(`/etc/hosts`); a path in `$root/bash-edit-diff/` (it need not exist: the path check comes first);
-`x.key`, `X.PEM`, `.env.production.local` and `secrets.prod.yml` inside the root; a symlink inside
-the root to a file outside it; a hard link (two links) inside the root. Each: exit 1, one line, the
-log holds no `hc` call. Every existing delivery case still passes with its file inside the root.
+Tests. The suite's scratch root moves under the real allowed root: `mkdir -p -m 700
+/private/tmp/claude-$UID` first, then `mktemp -d /private/tmp/claude-$UID/wt-message-tests.XXXXXX`,
+so every existing delivery case (still passing) has its file inside it. New cases, each exit 1,
+one line naming the cause, and no `hc` call in the log: an existing file outside the root
+(`/etc/hosts`); `x.key`, `X.PEM`, `.env.production.local` and `secrets.prod.yml` inside the root;
+a link `brief.md` inside the root to `x.key` inside the root (only the resolved name matches); a
+symlink inside the root to a file outside it; a folder link inside the root to a folder outside it,
+with the file named through it; a hard link (two links) inside the root. The `bash-edit-diff/` case
+uses a copy of the script whose `allowed=` line the suite rewrites to its scratch root (as the
+suite already rewrites `/bin/hostname`), with an existing, non-empty
+`<scratch>/bash-edit-diff/x.md`: refused, and the line names `bash-edit-diff`.
 
 ## Task 2: `wt-message` unsandboxed, by declaration
 
@@ -48,7 +59,8 @@ or `test-audit` names for the changed sentence).
 - No `autoMode` rule (spec, Decisions made without you 2).
 - `claude-code.md` Excluded tools: `` `docker`, `basecamp`, `wt`, `wt-message`, `xreview` and
   `review` are declared unsandboxed in `sandbox.excludedCommands`. `` The file stays within 50
-  lines; the `rules.tsv` row `cc-excluded-tools` carries the new sentence.
+  lines; the `rules.tsv` row `cc-excluded-tools` carries the new sentence (updated first, so the
+  suite fails until the sentence changes).
 
 ## Task 3: `wt -C` and the remote hand-over hint
 
@@ -59,40 +71,51 @@ or `test-audit` names for the changed sentence).
   the branch. `-C` runs `wt` as if started in `<checkout>`: refuse, creating nothing, when it is
   not a folder or not inside a git repository (one line naming it, "nothing was created", exit
   1); otherwise `builtin cd -q` there, run the rest, and go back to the caller's folder in an
-  `always` block. Usage lines show `-C`.
-- `_code_wt_handover`: any non-zero status after the command was sent (`_CODE_SENT`) prints the
-  status and the full command to finish from this machine, `hc exec --on <home> --cwd
-  ~/Code/<key> -- /bin/zsh -ic '<inner>'`, where `<inner>` is `wt-prepare <branch> && wt
+  `always` block. `wt`'s own usage line becomes `usage: wt [-C <checkout>] [--no-focus] <branch>
+  [start-point]`; the pin at `tests/wt-functions.test.sh` ("T --no-focus: the usage names the
+  flag") follows. `_wt_create_or_prepare`'s usage line, which `wt` never reaches, is unchanged.
+- `_code_wt_handover`: after any non-zero status once the command was sent (`_CODE_SENT`), it asks
+  the home whether the checkout exists (one `hc exec --on <home> --cwd ~/Code --timeout 60 --
+  /bin/test -d <key>-<slug>`). When it exists, or the question gets no answer (any status but 0
+  or 1), it prints the status, that the checkout exists (or may exist) there, and the full
+  command to finish from this machine: `hc exec --on <home> --cwd ~/Code/<key> --timeout 600 --env
+  WT_DELEGATED=1 -- /bin/zsh -ic '<inner>'`, where `<inner>` is `wt-prepare <branch> && wt
   --no-focus <branch>` with the branch quoted by `_wt_q`, and the whole inner text quoted for the
   outer shell so a branch holding `'`, `!` or `$` pastes as itself; the folder via `_wt_tilde_q`.
-  The line says the checkout may exist there. wt cannot tell a refusal from a failure after the
-  checkout was made, because a hook failure and a missing start point both exit 1, so this
-  replaces the 124/signal-only hint.
-- Cases: `-C` from a folder outside the repository opens the checkout there (the same as AA-series
-  local wt) and leaves the caller's folder unchanged; `-C` with a missing folder and with a folder
-  outside any repository refuse with nothing created; `--no-focus -C` and `-C --no-focus` both
-  work; `-C` to a project homed on otherbox hands over from that project. AA13, AA13b and AA13c
-  now expect the full `hc exec … wt-prepare … && wt --no-focus …` line (exit 1, 124, 137 and 3),
-  and a branch with a `'` in it pastes back to itself (eval the printed inner command's quoting).
+  When the home answers that it does not exist, the line says only that the hand-over failed with
+  its status, as now. This replaces the 124/signal-only hint (Rulings: a hook failure and a
+  missing start point both exit 1, so the status cannot tell them apart; `--timeout 600` and
+  `WT_DELEGATED=1` are what the hand-over itself passes, and `hc exec` defaults to 60 s).
+- Cases: `-C` from a folder outside the repository opens the checkout there and leaves the
+  caller's folder unchanged; `-C` with a missing folder and with a folder outside any repository
+  refuse with nothing created; `--no-focus -C` and `-C --no-focus` both work; `-C` to a project
+  homed on otherbox hands over from that project. AA11 and AA13 (nothing made) keep "no
+  `wt-prepare`"; AA13b (124, 137) and AA13c (3, after the checkout was made) expect the full line,
+  `--timeout 600` and `--env WT_DELEGATED=1` in it; a failed existence question prints the line
+  too; a branch with a `'` in it pastes back to itself (the printed inner command, evaluated,
+  names the branch).
 
 ## Task 4: `open-space` finishes when the runtime tab fails
 
-**Depends on:** none. **Files:** `dot_config/herdr-app/bin/executable_open-space`,
-`tests/herdr-app.test.sh`, `tests/fixtures/herdr-app/stubs/herdr-app` if it needs a failure knob.
+**Depends on:** Task 3 (its suite loads `functions`). **Files:**
+`dot_config/herdr-app/bin/executable_open-space`, `tests/herdr-app.test.sh`,
+`tests/fixtures/herdr-app/stubs/herdr-app` (it answers `{}` to every `do`, so it needs a knob to
+fail one `pane.split` and to leave a terminal out of `ls`).
 
 Spec, Decisions made without you 1. Exactly the runtime tab's three steps (`tab.new`, its
 `pane_of`, its split) become best effort: a failure in any of them prints one line on stderr
 (`open-space: the runtime tab is incomplete (<what failed>); the agents tab is open.`), skips the
 rest of the three, and the script goes on to the `tab.select` of the agents tab and exits 0.
 `space.new`, the agents `pane_of` and the Codex split keep `err_exit`. Under `--pick` the warning
-path clears `pick` (as `die` does) so `finish` keeps the tab open with the message. Cases: the stub
-fails `pane.split` on the runtime tab's pane only: exit 0, the line on stderr, the Codex split in
-the log before it, `tab.select` after; the stub fails the Codex split: non-zero exit; under
-`--pick` with the runtime split failing, `close-own-tab` is not called.
+path sets `pick=` itself, as the refusals before it do, so `finish` keeps the tab open with the
+message. Cases: the runtime split fails: exit 0, the line on stderr, the Codex split in the log
+before it, `tab.select` after; the runtime tab's terminal is missing from `ls`: exit 0, the line,
+and no runtime `pane.split` in the log; the Codex split fails: non-zero exit; under `--pick` with
+the runtime split failing, `close-own-tab` is not called.
 
 ## Task 5: the local look, six rows at a time, keeping a badge on a failed look
 
-**Depends on:** none. **Files:** `dot_config/herdr-app/patches/phases.js`,
+**Depends on:** Task 4 (shared suite file). **Files:** `dot_config/herdr-app/patches/phases.js`,
 `tests/fixtures/herdr-app/rows.test.js` (or a new `local.test.js`, run from `herdr-app.test.sh`
 like the others, with its `tests/subjects/herdr-app.tsv` row), `tests/herdr-app.test.sh`.
 
@@ -104,12 +127,14 @@ like the others, with its `tests/subjects/herdr-app.tsv` row), `tests/herdr-app.
   `vanished`). A failed row keeps `this.by[id]` as it was; every other exit code is an answer.
 - Cases: 40 spaces, an exec stub that counts rows in flight: never more than six, all 40 drawn; a
   space whose git exec rejects keeps the badge an earlier look gave it, and loses it again when a
-  later look clears it; a detached checkout clears its badge; a clean branch with commits origin
-  does not have shows `active`.
+  later look clears it; a space whose two `rev-parse` calls exit 128 while `folder-gone` answers 1
+  keeps its earlier badge; a detached checkout clears its badge; a clean branch with commits
+  origin does not have shows `active`.
 
 ## Task 6: `respaces-guard` rebuilds when the patches change
 
-**Depends on:** none. **Files:** `dot_config/herdr-app/mods/respaces-guard/main.js`, a new
+**Depends on:** Task 5 (shared suite file and subject map). **Files:**
+`dot_config/herdr-app/mods/respaces-guard/main.js`, a new
 `tests/fixtures/herdr-app/respaces-guard.test.js` (stubs as the other jsc tests; extend
 `rows-stubs.js` or add a stub file), `tests/herdr-app.test.sh`, `tests/subjects/herdr-app.tsv`.
 
@@ -124,28 +149,48 @@ like the others, with its `tests/subjects/herdr-app.tsv` row), `tests/herdr-app.
 - The first start with no version record still records the version without a run, but a missing
   patch record runs once (the apply that deploys this rebuilds once).
 - Notifications as now; a run caused by the patches says so in its title.
-- Cases (each "start" a fresh module instance): no record at start runs once and records it; the
-  same hash at start and on later checks runs nothing; a change while running runs once; a failed
-  run is not retried on the timer, and is retried at the next start; a check during a run that
-  never settles starts no second run; a failed hash runs nothing.
+- A "start" in the tests is a fresh module instance: the harness writes the stubbed guard under
+  distinct file names (`respaces-guard-1.js`, `-2.js`, …) that import one shared stub module, so
+  `shared()` persists across starts while the module-scoped `started` does not. No test-only
+  export in the guard.
+- Cases: no record at start runs once and records it; the same hash at start and on later checks
+  runs nothing; a change while running runs once; a failed run is not retried on the timer, and
+  is retried at the next start; a check during a run that never settles starts no second run; a
+  failed hash runs nothing.
 
 ## Task 7: `wt-line` says how lines are opened and briefed now
 
-**Depends on:** Tasks 1–3 (it describes their behaviour). **Files:**
-`dot_claude/skills/wt-line/SKILL.md`, plus any pin naming a changed sentence.
+**Depends on:** Tasks 1–3 (it describes their behaviour) and 2 (`rules.tsv`). **Files:**
+`dot_claude/skills/wt-line/SKILL.md`, `tests/fixtures/agent-instructions/rules.tsv`.
 
-- Opening: a session in any checkout opens a line in another project with `wt -C <checkout>
-  --no-focus <branch> [start]`.
+First the `rules.tsv` rows, so `./tests/run.sh agent-instructions` fails before the text changes:
+`wl-open` gains the failed hand-over's route; new rows pin the `wt -C` sentence, the
+`wt-message` root and name rule, and the failed hand-over's route; `wl-remote-brief` drops the
+sandbox-first wording. Then the text:
+
+- Opening (`wl-open`'s sentence): a session in any checkout opens a line with `wt -C <checkout>
+  --no-focus <branch> [start]`. "If `wt` fails, it stops and tells Michael" stays for a failure
+  before the hand-over; after a failed hand-over that printed an `hc exec … wt-prepare …` command,
+  the driver runs that command (it fails sandboxed at `hc`'s start lock, so it is retried
+  unsandboxed after that failure), and tells Michael with the command when `hc machine ls` does
+  not list the home `connected` or the project is not cloned there.
 - `wt-message`: drop "it needs the sandbox off, so run it sandboxed first and retry unsandboxed";
-  it is declared unsandboxed and sends only a file under `/private/tmp/claude-<uid>/` (write the
-  brief in the scratchpad) not named like a secret; `herdr-app ls` keeps "(unsandboxed)".
-- A failed hand-over: run the `hc exec …` command `wt` printed, unsandboxed; when `hc machine ls`
-  does not list the home `connected`, or the project is not cloned there, tell Michael with that
-  command instead.
+  it is declared unsandboxed, and sends only a file under `/private/tmp/claude-<uid>/` (write the
+  brief in the scratchpad) not named like a secret. `herdr-app ls` keeps "(unsandboxed)" without
+  the comparison to `wt-message`.
 
 ## After the tasks
 
 - Full suite: `./tests/run.sh --changed` (runs `wt-functions` because its subject changed).
-- Use: `command chezmoi --source <checkout> apply --dry-run --verbose` for the changed targets;
-  `wt-message` against a scratch file outside the root, refused, with the real script.
+- Use, inside the sandbox: `command chezmoi --source <checkout> cat` of `~/.local/bin/wt-message`,
+  `~/.config/herdr-app/bin/open-space`, `~/.config/herdr-app/patches/phases.js`,
+  `~/.config/herdr-app/mods/respaces-guard/main.js`, `~/.claude/CLAUDE.md` and
+  `~/.claude/skills/wt-line/SKILL.md`; settings only through `command chezmoi --source <checkout>
+  cat ~/.claude/settings.json | jq 'del(.env.GH_TOKEN, .env.GITLAB_TOKEN) |
+  .sandbox.excludedCommands'` (never a whole dry-run diff of that file); the real `wt-message`
+  refusing a scratch file outside the root.
 - `change-facts origin/main...HEAD`; the final review (`sp-architect`), then the pre-merge round.
+- The PR carries the probe's commands, outputs and what was fixed (spec Actions performed), the
+  re-probe under After merge (Done-when 1), decision 1's record of the app defect, and the merge
+  state from `/Users/michael/.local/share/chezmoi-feat-human-facing-workflow/dot_local/bin/executable_merge-state`
+  in the sibling spec's body format (mandate decision 3).

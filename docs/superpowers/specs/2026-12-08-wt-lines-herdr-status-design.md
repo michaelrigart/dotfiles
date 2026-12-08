@@ -83,8 +83,10 @@ scratchpads, where briefs and reports are written), inside its `bash-edit-diff/`
 matches the sandbox's read-deny globs (`*.key`, `*.pem`, `.env.production*`, `secrets.*.yml`).
 
 **Remote failure hints.** When the hand-over fails after the checkout may exist (a hook failure,
-exit 124, a signal), `wt` prints the full command to run from this machine: `hc exec --on <home>
---cwd ~/Code/<key> -- /bin/zsh -ic 'wt-prepare <branch> && wt --no-focus <branch>'`. `wt-line`
+exit 124, a signal; `wt` asks the home, and only a checkout it says is absent gets no hint), `wt`
+prints the full command to run from this machine: `hc exec --on <home> --cwd ~/Code/<key>
+--timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic 'wt-prepare <branch> && wt --no-focus
+<branch>'`. `wt-line`
 says: run it unsandboxed; a home not `connected` in `hc machine ls`, or a project not cloned
 there, goes to Michael with the command.
 
