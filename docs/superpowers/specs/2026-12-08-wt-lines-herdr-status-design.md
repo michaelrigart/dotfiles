@@ -18,8 +18,8 @@ Michael's points 6 and 7 of 2026-12-08:
    before any change; the same probe runs again after the merge.
 2. `wt -C <checkout>` opens a line in any project from any session; a failed remote hand-over
    prints the exact command to finish it there.
-3. `wt-message` runs unsandboxed, and so first refuses to send a file outside the session's temp
-   folders or the checkout.
+3. `wt-message` runs unsandboxed, and so first refuses to send a file outside the sessions' temp
+   folders, or one named like a key or secret.
 4. The Herdr sidebar looks at six rows at a time, keeps a badge when a look fails, and rebuilds its
    mod copies when the badge code changes.
 
@@ -32,7 +32,7 @@ Michael's points 6 and 7 of 2026-12-08:
      re-probe is under its After merge.
   2. `wt -C` opens a line there, and a bad `-C` creates nothing: `wt-functions` cases.
   3. `wt-message *` is in `sandbox.excludedCommands` (`claude-settings` case), and `wt-message`
-     sends only a file whose resolved path is under the allowed roots: `wt-message` cases.
+     sends only a file under the allowed root and not named like a secret: `wt-message` cases.
   4. `phases.js` looks at most six rows at once and keeps a row's last badge when its look fails;
      `respaces-guard` rebuilds the clones when the patch files change while the app runs, once
      per change and never twice at once: `herdr-app` cases.
@@ -76,7 +76,8 @@ the dotfiles, a line in another project) opens a line in any project; `wt-line` 
 rule if needed; `claude-code.md`'s excluded-tools line and `wt-line` drop "sandboxed first, then
 retry". Unsandboxed, it could send any readable file, keys included, so it first refuses a file
 whose resolved path is outside `/private/tmp/claude-<uid>/` (the sessions' temp folders and
-scratchpads) and the git top level of the folder it runs in.
+scratchpads, where briefs and reports are written), inside its `bash-edit-diff/`, or whose name
+matches the sandbox's read-deny globs (`*.key`, `*.pem`, `.env.production*`, `secrets.*.yml`).
 
 **Remote failure hints.** When the hand-over fails after the checkout may exist (a hook failure,
 exit 124, a signal), `wt` prints the full command to run from this machine: `hc exec --on <home>
@@ -92,9 +93,10 @@ there, goes to Michael with the command.
   succeeds. Every other exit code is an answer: a detached HEAD or the main checkout still
   clears, an unpushed branch still shows `active`.
 - `respaces-guard` compares a hash of `patches/*.js` and `bin/patch-mod` every 60 seconds as
-  well as at start, and runs `respaces` when it differs from the last attempt's; a failed hash
-  is retried only at the next start, and no run starts while one is in flight (the 12-05
-  `phases.js` change ran stale for 21 hours, the app open throughout).
+  well as at start, and runs `respaces` when it differs from the last attempt's or none is
+  recorded (so the apply that deploys this rebuilds once); a failed hash is retried only at the
+  next start, and no run starts while one is in flight (the 12-05 `phases.js` change ran stale
+  for 21 hours, the app open throughout).
 
 **Re-probe (After merge in this PR).** Once both machines have applied both specs, Michael asks
 any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`, following
@@ -104,12 +106,12 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
 
 - `wt-functions`: `wt -C` opens there; a bad `-C` refuses, creating nothing; a failed hand-over
   after the checkout may exist prints the full `hc exec` command.
-- `wt-message`: a file outside the allowed roots, or a symlink into one from outside, refuses with
-  nothing sent.
+- `wt-message`: a file outside the allowed root, in `bash-edit-diff/`, named `*.key` (or any
+  deny glob) inside the root, or a symlink into the root from outside, refuses with nothing sent.
 - `herdr-app`: 40 spaces, a stub counting rows in flight: at most six; a rejected exec keeps the
-  previous badge; a detached checkout clears; a clean unpushed branch shows `active`; a hash
-  change while running rebuilds once, a failed one is not retried until start, and no second run
-  starts during one.
+  previous badge; a detached checkout clears; a clean unpushed branch shows `active`; no
+  recorded hash at start rebuilds once; a hash change while running rebuilds once, a failed one is
+  not retried until start, and no second run starts during one.
 - The probes: commands, outputs, and what failed and was fixed, in the PR.
 
 ## Risks
