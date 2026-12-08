@@ -281,47 +281,50 @@ def change(dest_id, head):
     return edited, [p for p in paths if instruction_text(target_parts(p))]
 
 
-def items_of(dest, head, opts, facts):
-    nonce, reason, review, size, why, tier, ci_required, default, touched = facts
-    items = []
+def conditions(dest, head, opts, measured):
+    """(facts as (label, detail), items as (text, extra lines)), each in the order they print."""
+    nonce, reason, review, size, why, tier, ci_required, default, touched = measured
+    facts, items = [], []
     suite = opts["--suite"]
     passed, _, total = suite.partition("/")
     if nonce is None:
-        items.append(("Codex pre-merge: " + reason, []))
+        facts.append(("Codex pre-merge none", "Codex pre-merge: " + reason))
     if review is None:
-        items.append(("Claude review: none", []))
+        facts.append(("Claude review none", "Claude review: none"))
     elif review[1] != head:
-        items.append(("Claude review read %s, not the head" % review[1], []))
+        facts.append(("Claude review not of the head", "Claude review read %s, not the head" % review[1]))
     if suite == "none" or int(passed) < int(total) or int(total) == 0:
-        items.append(("suite: " + suite, []))
+        facts.append(("suite " + suite, "suite: " + suite))
     if opts["--lint"] in ("fail", "not-run"):
-        items.append(("lint: " + opts["--lint"], []))
+        facts.append(("lint " + opts["--lint"], "lint: " + opts["--lint"]))
     if opts["--ci"] == "failed" or (opts["--ci"] == "none" and ci_required):
-        items.append(("CI: " + opts["--ci"], []))
+        facts.append(("CI " + opts["--ci"], "CI: " + opts["--ci"]))
     if tier == "weak":
-        items.append(("no Checks: strong line on origin's default branch: the missing check", []))
+        facts.append(("Checks weak", "no Checks: strong line on origin's default branch: the missing check"))
     if touched is None:
-        items.append(("the change against origin/%s cannot be read" % dest, []))
+        items.append(("agent instruction text and Checks lines unknown: the change against origin/%s cannot be read" % dest, []))
     else:
         if touched[0]:
             items.append(("the change edits a Checks line: " + ", ".join(touched[0]), []))
         if touched[1]:
             items.append(("agent instruction text: " + ", ".join(touched[1]), []))
     items += [("safety boundary: " + b, []) for b in opts["--boundary"] if b != "none"]
-    if size and size["deps"]:
+    if size is None:
+        items.append(("new dependency lines unknown: " + why, []))
+    elif size["deps"]:
         items.append(("new dependency lines:", size["deps"]))
     limit = 150 if opts["--spec"] == "none" else 2000
     if size is None:
-        items.append(("size: unknown, %s (limit %d)" % (why, limit), []))
+        facts.append(("size unknown", "size: unknown, %s (limit %d)" % (why, limit)))
     elif size["code"] > limit:
-        items.append(("size: %d code lines, over %d" % (size["code"], limit), []))
+        facts.append(("size %d over %d" % (size["code"], limit), "size: %d code lines, over %d" % (size["code"], limit)))
     if size and size["deleted"]:
-        items.append(("%d test lines deleted: look at each" % size["deleted"], []))
+        facts.append(("tests deleted %d" % size["deleted"], "%d test lines deleted: look at each" % size["deleted"]))
     items += [(c, []) for c in opts["--check"] if c != "none"]
     if "--hold" not in opts and dest != default:
-        items.append(("destination %s is not the default branch %s; a stacked PR is hold" % (dest, default), []) if default
-                     else ("the default branch of origin cannot be read; a stacked PR is hold", []))
-    return items
+        facts.append(("destination %s is not the default branch %s" % (dest, default), "destination %s is not the default branch %s; a stacked PR is hold" % (dest, default))
+                     if default else ("default branch unknown", "the default branch of origin cannot be read; a stacked PR is hold"))
+    return facts, items
 
 
 def main(argv):
@@ -356,12 +359,13 @@ def main(argv):
     nonce, reason = codex(dest, dest_id, head)
     size, why = sizes(dest_id, head)
     tier, ci_required, default = checks_line()
-    items = items_of(dest, head, opts, (nonce, reason, review, size, why, tier, ci_required, default, change(dest_id, head)))
+    facts, items = conditions(dest, head, opts, (nonce, reason, review, size, why, tier, ci_required, default, change(dest_id, head)))
     boundaries = [b for b in opts["--boundary"] if b != "none"]
+    labels = ", ".join(label for label, _ in facts)
     if "--hold" in opts:
-        state = "hold: " + opts["--hold"]
-    elif items:
-        state = "check first"
+        state = "hold: " + opts["--hold"] + ("; then check first: " + labels if facts else "")
+    elif facts or items:
+        state = "check first" + (": " + labels if facts else "")
     else:
         state = "safe to merge once CI is green" if opts["--ci"] == "pending" else "safe to merge"
     lines = [
@@ -392,6 +396,13 @@ def main(argv):
         sys.stdout.buffer.flush()
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    try:
+        sys.stderr.write("".join("merge-state: %s\n" % show(detail) for _, detail in facts))
+        sys.stderr.flush()
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+    except (ValueError, AttributeError):
+        pass
     return 0
 
 
