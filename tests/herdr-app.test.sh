@@ -877,7 +877,7 @@ fi
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
          $SRC/dot_config/herdr-app/patches/worktree-actions.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js; do
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -886,7 +886,7 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js $d/
   stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
   check "rows.js, phases.js and the usage mod import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js)"
@@ -899,7 +899,7 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   }
-  for t in rows hidden usage remote plus; do jstest $t; done
+  for t in rows hidden usage remote local plus; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
   if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
