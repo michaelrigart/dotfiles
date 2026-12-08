@@ -107,7 +107,8 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
 - `wt-functions`: `wt -C` opens there; a bad `-C` refuses, creating nothing; a failed hand-over
   after the checkout may exist prints the full `hc exec` command.
 - `wt-message`: a file outside the allowed root, in `bash-edit-diff/`, named `*.key` (or any
-  deny glob) inside the root, or a symlink into the root from outside, refuses with nothing sent.
+  deny glob) inside the root, or a link inside the root to a file outside it, refuses with nothing
+  sent.
 - `herdr-app`: 40 spaces, a stub counting rows in flight: at most six; a rejected exec keeps the
   previous badge; a detached checkout clears; a clean unpushed branch shows `active`; no
   recorded hash at start rebuilds once; a hash change while running rebuilds once, a failed one is
