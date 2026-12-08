@@ -2,7 +2,9 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-08, in the line's own pane: "sign both", to this spec and its
+sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing in for Codex,
+whose dispatch `xr-1796765548-6ad51d22` is recorded unavailable) approved them.
 
 **Size:** about 270 lines of non-test code: `merge-state` 35, `xreview-guard.py` and the ledger's
 reason text 35, `mandate` 40, `wt-message` 5, instruction text 155. One increment. Merge tooling

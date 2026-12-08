@@ -2,7 +2,9 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-08, in the line's own pane: "sign both", to this spec and its
+sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing in for Codex,
+whose dispatch `xr-1796765548-6ad51d22` is recorded unavailable) approved them.
 
 **Size:** about 150 lines of non-test code: `patches/phases.js` 35, `mods/respaces-guard` 25,
 `wt -C` and the remote hints 30, `wt-message`'s path check 15, settings 10, `wt-line` text 25.
