@@ -13,17 +13,13 @@ Merge tooling, a guard and the sandbox are safety boundaries.
 
 ## Summary
 
-Michael's nine points of 2026-12-08, in two increments:
-
-1. Text for people is short and plain. An MR or PR body is the repository's template, filled in
-   its order, with a few closing fields; no tool is named as its author or reviewer.
-2. During a Codex outage a PR opens as a draft instead of with a `[no Codex review]` title.
-3. Viu More work gets a Basecamp card, "In progress" when work starts, linked both ways with
-   its MR.
-4. A run cannot end with its queue note still `doing`; nothing is listed as open for Michael
-   until checked live.
-5. Lines stop reporting to their opener. `wt` works from any checkout and across machines both
-   ways (probed live before and after), and the Herdr sidebar stops losing badges.
+Michael's nine points of 2026-12-08, in two increments. (1) Text for people is short and plain;
+an MR or PR body is the repository's template plus a few closing fields, naming no tool as author
+or reviewer. (2) In a Codex outage a PR opens as a draft, not with a `[no Codex review]` title.
+(3) Viu More work gets a Basecamp card, "In progress" when work starts, linked both ways with its
+MR. (4) A run cannot end with its queue note `doing`; nothing is listed as open for Michael until
+checked live. (5) Lines stop reporting to their opener; `wt` works from any checkout and across
+machines (probed before and after); the Herdr sidebar stops losing badges.
 
 ## Mandate
 
@@ -221,16 +217,12 @@ B's PR targets `main`. It briefs B once and does not follow it.
 
 ## Risks
 
-- PRs lose the `Checked` line: the Merge line still names every failing fact; the final report
-  keeps the full line.
+- PRs lose `Checked`: the Merge line still names every failing fact; the final report keeps it.
 - A draft says less than a title marker: the Merge line and the queue note say what is owed.
 - `mandate end` reads iCloud files that may lag a sync: a refusal names the note.
-- The probes leave four checkouts (two per machine) for Michael's `wt-rm`, each listed after a
-  live check.
+- The probes leave four checkouts for Michael's `wt-rm`, each listed after a live check.
 
 ## Rejected
 
-- Merge state in a PR comment; merge state only in the final report; a `[review pending]` title
-  prefix; a label (must exist in each repository).
-- The Basecamp mapping in each repository's AGENTS.md (a dozen repositories) or in the Project
-  homes note (changes `wt`'s config parser).
+Merge state in a PR comment or only in the final report; a `[review pending]` title prefix; a
+label; the Basecamp mapping in each repository's AGENTS.md or in the Project homes note.
