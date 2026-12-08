@@ -204,17 +204,19 @@ check "an agent whose turn is done is sent to: one send" same "$(sends)" 1
 check "an agent whose turn is done is sent to: the send goes to it" same "$(<$STATE/sent-to)" otherbox/t13
 
 print -- "what is never sent"
-# unsent <description> <cause> <script> <file>: exit 1, one wt-message line naming the cause, no hc call
+# unsent <description> <cause> <script> <file> [not this cause]: exit 1, one wt-message line naming
+# the cause (and not the other), no hc call
 unsent() {
-  local what=$1 cause=$2 s=$3 f=$4
+  local what=$1 cause=$2 s=$3 f=$4 other=${5-}
   out=$($s otherbox/t7 report $f 2>&1); rc=$?
   check "$what: exit 1" same $rc 1
   check "$what: one wt-message line" one_line_refusal
   check "$what: the line names the cause" contains "$out" $cause
+  [[ -z $other ]] || check "$what: the line does not name $other" not contains "$out" $other
   check "$what: no hc call" same "$(wc -l < $LOG | tr -d ' ')" 0
 }
 newworld outside
-unsent "a file outside the allowed root" outside $script /etc/hosts
+unsent "a file outside the allowed root" outside $script /etc/hosts bash-edit-diff
 newworld names
 for nm in x.key X.PEM .env.production.local secrets.prod.yml; do
   print -r -- secret > $world/$nm
@@ -222,17 +224,20 @@ for nm in x.key X.PEM .env.production.local secrets.prod.yml; do
 done
 print -r -- secret > $world/real.key; ln -s $world/real.key $world/brief.md
 unsent "a link brief.md to x.key" hides $script $world/brief.md
+newworld givenname
+ln -s $msg $world/x.key
+unsent "a link x.key to a plain file" hides $script $world/x.key
 newworld links
 ln -s /etc/hosts $world/link.md
-unsent "a symlink to a file outside the root" outside $script $world/link.md
+unsent "a symlink to a file outside the root" outside $script $world/link.md bash-edit-diff
 ln -s /etc $world/dir
-unsent "a file named through a folder link to a folder outside the root" outside $script $world/dir/hosts
+unsent "a file named through a folder link to a folder outside the root" outside $script $world/dir/hosts bash-edit-diff
 ln $msg $world/hard.md
 unsent "a hard link" "one link" $script $world/hard.md
 newworld editdiff
 mkdir $world/bash-edit-diff; print -r -- text > $world/bash-edit-diff/x.md
 sed "s|^allowed=.*|allowed=$world|" $script > $world/wm; chmod 755 $world/wm
-unsent "a file under bash-edit-diff" bash-edit-diff $world/wm $world/bash-edit-diff/x.md
+unsent "a file under bash-edit-diff" "inside bash-edit-diff" $world/wm $world/bash-edit-diff/x.md outside
 newworld lsof
 printf '#!/bin/sh\nprintf "%%s\\n" p1 f9 n/somewhere/else.md\n' > $world/lsof-other
 printf '#!/bin/sh\nprintf "%%s\\n" p1 f9\n' > $world/lsof-none
@@ -244,6 +249,14 @@ done
 unsent "a descriptor naming another path" "descriptor names" $world/wm-other $msg
 unsent "a descriptor naming no path" "cannot tell" $world/wm-none $msg
 unsent "a descriptor naming two paths" "cannot tell" $world/wm-two $msg
+newworld swap
+cp $msg $world/original
+printf '#!/bin/sh\nprintf "other bytes\\n" > "%s.new"; mv -f "%s.new" "%s"\nprintf "%%s\\n" p1 f9 "n%s"\n' $msg $msg $msg $msg > $world/lsof-swap
+chmod 755 $world/lsof-swap
+sed "s|/usr/sbin/lsof|$world/lsof-swap|" $script > $world/wm-swap; chmod 755 $world/wm-swap
+out=$($world/wm-swap otherbox/t7 report $msg 2>&1); rc=$?
+check "a file swapped after the descriptor check: still sent" same $rc 0
+check "a file swapped after the descriptor check: the bytes sent are the ones checked" cmp -s $world/original $STATE/captured
 
 print -- "the machine's name"
 # a copy of the script that asks a stub instead of /bin/hostname

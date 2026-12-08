@@ -31,7 +31,8 @@ recipient=$1 kind=$2 file=$3
 machine=${recipient%%/*} terminal=${recipient#*/}
 [[ $machine =~ $name_form && $terminal =~ $name_form ]] || die "the recipient is <machine>/<terminal> of [a-z0-9-], not $recipient"
 resolved=${file:A}
-[[ $resolved == $allowed/* && $resolved != $allowed/bash-edit-diff/* ]] || die "$file resolves to $resolved, outside $allowed or in bash-edit-diff: nothing sent"
+[[ $resolved == $allowed/* ]] || die "$file resolves to $resolved, outside $allowed: nothing sent"
+[[ $resolved != $allowed/bash-edit-diff/* ]] || die "$file resolves to $resolved, inside bash-edit-diff: nothing sent"
 for n in ${file:t} ${resolved:t}; do
   [[ ${(L)n} == (*.key|*.pem|.env.production*|secrets.*.yml) ]] && die "$n is a name the sandbox hides from reads (*.key, *.pem, .env.production*, secrets.*.yml): nothing sent"
 done
