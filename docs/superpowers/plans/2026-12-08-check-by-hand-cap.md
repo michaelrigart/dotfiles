@@ -1,5 +1,7 @@
 # `Check by hand` cap Implementation Plan
 
+> **Completed 2026-12-08** on branch `feat/check-by-hand-cap`; do not run it again.
+>
 > **For agentic workers:** run by its controller with the `plan-run` skill, which overrides
 > superpowers' subagent-driven-development. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -1,6 +1,6 @@
 # `Check by hand` lists at most three items
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/check-by-hand-cap`
 
 **Sign-off:** Michael, 2026-12-08, in the line's own pane: "I follow your recommendations", to
 the spec as presented at `4791ab6`, after `sp-architect`'s spec review (standing in for Codex,
