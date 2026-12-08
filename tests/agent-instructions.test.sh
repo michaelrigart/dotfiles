@@ -287,6 +287,7 @@ fi
 
 MRS="$SRC/dot_agents/skills/merge-request/SKILL.md"
 WL="$SRC/dot_claude/skills/wt-line/SKILL.md"
+QS="$SRC/dot_claude/skills/queue/SKILL.md"
 CR="$SRC/dot_claude/skills/cross-review/SKILL.md"
 AR="$SRC/dot_claude/skills/autonomous-run/SKILL.md"
 for pair in \
@@ -308,7 +309,11 @@ for pair in \
   "$AR|opens marked \`[no Codex review]\`|autonomous-run no longer opens the PR marked in its title" \
   "$AR|is marked \`[no Codex review]\`|autonomous-run no longer ends on a marked title" \
   "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
-  "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR"; do
+  "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR" \
+  "$QS|authorises no write|the queue skill no longer bars every write on queue text, only the comment" \
+  "$QS|moves it to \"In progress\";|the queue skill no longer names the card move without its column" \
+  "$WL|address, \`\$(hostname -s)/\$HC_TERMINAL_ID\`, for|wt-line no longer hands a scout the address expression instead of its value" \
+  "$CR|(xreview <nonce>, unavailable); sp-architect review of <40-character commit> approved its fit\`, and the child's PR says so|the cross-review skill no longer has a child's PR carry the nonce"; do
   f=${pair%%|*}; rest=${pair#*|}; phrase=${rest%%|*}; label=${rest#*|}
   if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then _fail "$label" "still present"
   else _pass "$label"; fi

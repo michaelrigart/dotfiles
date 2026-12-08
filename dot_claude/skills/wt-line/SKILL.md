@@ -67,7 +67,8 @@ as the `autonomous-run` skill says and goes to a `spec` checkpoint review, not t
 sign-off is delegated; only a spec without a `## Mandate` section takes spec changes to him.
 
 A scout's brief carries the scout rules in full, because the scout's own session does not load
-this skill before it starts, and the driver's address, `$(hostname -s)/$HC_TERMINAL_ID`, for the
+this skill before it starts, and the driver's address: the value of `echo
+"$(hostname -s)/$HC_TERMINAL_ID"` run in the driver's shell, never the expression itself, for the
 scout's `wt-message <address> report <file>`.
 
 ## Increments and stacking

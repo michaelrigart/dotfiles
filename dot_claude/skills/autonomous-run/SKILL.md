@@ -198,10 +198,12 @@ the run ends and the report says so. A stacked line does not end on its own CI: 
 lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
 the run ends when that CI has finished or its hour is up. A run whose PR is a draft owed Codex's
-review does not end on its CI either: it ends when a retried round has approved and the PR is
-ready, or when its 24 hours are up, with its queue note `waiting-on-michael` and `Next` naming the
+review does not end on its CI either: it ends when a retried round has approved (on GitHub once
+`gh pr ready` has run; a GitLab MR stays a draft and on Azure the command is Michael's), or after 24
+hours with the review still owed, its queue note then `waiting-on-michael` and `Next` naming the
 review. An offer (a second-brain note, a follow-up) never ends a turn mid-run: it goes in the final
 report. The final report follows `wt-line`. Before `mandate end`, close the queue notes: the line's
-own note goes to `done` (PR open; the forge carries the merge) or `waiting-on-michael` (a parked
-step, an owed review), every answered question note to `done`; `mandate end` refuses while the note
-says `doing` or `todo`. Then end the mandate (The stop-guard).
+own note goes to `done` (PR open, the forge carries the merge; or `no-pr` because the work moves to
+a restart line) or `waiting-on-michael` (a parked step, an owed review), every answered question
+note to `done`; `mandate end` refuses while the note says `doing` or `todo`. Then end the mandate
+(The stop-guard).

@@ -252,12 +252,12 @@ commit, inline in the dispatch, and the constraint that the child serves that go
   say what is owed, and the final report names it.
 - **A spec or plan checkpoint.** Only when the line's own dispatch for that checkpoint ended in an
   `unavailable` entry, `sp-architect` reviews in its place, cold. The substitute is bound to that
-  dispatch: name its nonce, which `xreview receipts` shows with that checkpoint and branch; another
-  line's outage is not this line's. Record it under "Decisions made without you", so the PR is
-  `check first`. A child's spec then carries `**Sign-off:** delegated under that mandate; Codex out
-  of usage (xreview <nonce>, unavailable); sp-architect review of <40-character commit> approved
-  its fit`, and the child's PR says so. Any other Codex failure does not open this route: the child
-  waits.
+  dispatch: name its nonce, which `xreview receipts` shows with that checkpoint and branch, in the
+  spec and the final report; another line's outage is not this line's. Record it under "Decisions
+  made without you", so the PR is `check first`; the PR's entry says only that the spec review
+  stood in for the one owed. A child's spec then carries `**Sign-off:** delegated under that
+  mandate; Codex out of usage (xreview <nonce>, unavailable); sp-architect review of <40-character
+  commit> approved its fit`. Any other Codex failure does not open this route: the child waits.
 
 ## Consultation is not review
 
