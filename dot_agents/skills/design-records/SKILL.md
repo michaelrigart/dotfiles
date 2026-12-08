@@ -11,13 +11,13 @@ Every change except a small one (see Sizing) has a spec and a plan, versioned wi
 
 ## Summary and length
 
-Every spec opens with a `## Summary` directly under the header fields: at most 10 lines on what Michael signs (the goal, the done-when in short, and the choices that are his).
+Every spec opens with a `## Summary` directly under the header fields: at most 10 lines on what Michael signs (the goal, the done-when in short, and the choices that are his). It grants nothing: where it differs from the `## Mandate`, the mandate governs.
 
-A spec stays under about 200 lines, not counting the sections a run adds (`## Decisions made without you`, `## Actions performed`). It cuts repetition, narration, process, and context that lives elsewhere, and links to it instead. It never cuts what a line needs for a quality result: the decisions and their reasons, the constraints, the done-when, the test cases or acceptance checks, the rejected alternatives that matter, and the risks and how they are caught.
+A spec stays under about 200 lines, not counting the sections a run adds (`## Decisions made without you`, `## Actions performed`). Both counts are of lines wrapped at 100 columns. It cuts repetition, narration, process, and context that lives elsewhere, and links to it instead. It never cuts what a line needs for a quality result: the decisions and their reasons, the constraints, the done-when, the test cases or acceptance checks, the rejected alternatives that matter, and the risks and how they are caught.
 
-A design that needs more splits into increments or child specs, as Size and increments already favours. Never pad a small spec, and never squeeze a needed one below what it needs: the cap is about size, Michael's condition that a spec still holds enough for a quality result is about content, and the condition wins.
+A design that needs more is split into separate changes, each with its own spec, signed on its own. Never pad a small spec, and never squeeze a needed one below what it needs: the cap is about size, Michael's condition that a spec still holds enough for a quality result is about content, and the condition wins.
 
-A spec with no `## Summary` predates this rule and keeps its shape.
+A spec already signed without a `## Summary` predates this rule and keeps its shape.
 
 ## Size and increments
 
@@ -69,6 +69,8 @@ A child spec carries two header lines and its own, narrower mandate: a `**Mandat
 **Mandate:** <repository>:<parent spec path> at <40-character commit>
 **Sign-off:** delegated under that mandate; Codex spec review <nonce> approved its fit
 ```
+
+A child spec's `## Summary` says what its delegated review approves.
 
 ## Commit at each checkpoint
 
