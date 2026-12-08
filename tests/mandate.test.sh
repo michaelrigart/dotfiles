@@ -1008,6 +1008,17 @@ done
 qclear; qnote other "$ROOT/some-other-checkout" doing
 qend q4 pr "$URL"
 is "Q4 another checkout's doing note passes: exit 0" "$RC" 0
+mkdir -p "$RR-x"
+for l in "$ROOT" "$RR-x" "."; do
+  qclear; qnote other "$l" doing
+  qend q4 pr "$URL"
+  is "Q4 a note for '${l#"$ROOT"}' (not this checkout) passes: exit 0" "$RC" 0
+done
+ln -s "$RR" "$ROOT/lnk"
+qclear; qnote viaLink "$ROOT/lnk" doing
+qend q4l pr "$URL"
+is "Q4 a Line through a symlink to the checkout refuses: exit 1" "$RC" 1
+has "Q4 names the note" "$ERR" "the queue note viaLink.md"
 
 qclear; qnote home "~/${RR##*/}" doing
 M "$RR" start docs/s.md
@@ -1025,7 +1036,7 @@ if [ -r "$QD/mine.md" ]; then
 else
   qend q6 pr "$URL"
   is "Q6 an unreadable note passes: exit 0" "$RC" 0
-  has "Q6 says it skipped the note" "$ERR" "mandate: cannot read the queue note mine.md; skipped"
+  is "Q6 says only that it skipped the note" "$ERR" "mandate: cannot read the queue note mine.md; skipped"
 fi
 chmod 600 "$QD/mine.md"
 
@@ -1033,6 +1044,16 @@ QD=$ROOT/no-such-queue
 qend q7 pr "$URL"
 is "Q7 no folder passes: exit 0" "$RC" 0
 has "Q7 says so" "$ERR" "mandate: no queue folder at $ROOT/no-such-queue; the queue note was not checked"
+
+QD=$ROOT/queue-locked; mkdir -p "$QD"; qnote mine "$RR" doing; chmod 000 "$QD"
+if [ -r "$QD" ] || [ -x "$QD" ]; then
+  echo "  SKIP: Q7b (the folder stays listable, probably running as root)"
+else
+  qend q7b pr "$URL"
+  is "Q7b a folder that cannot be listed passes: exit 0" "$RC" 0
+  has "Q7b says so" "$ERR" "mandate: cannot read the queue folder $ROOT/queue-locked; the queue note was not checked"
+fi
+chmod 700 "$QD"
 
 QD=$ROOT/queue
 qclear; qnote mine "$RR" doing
@@ -1049,6 +1070,16 @@ M "$RR" start docs/s.md
 M "$RR" status
 is "Q10 status ignores a doing note: exit 0" "$RC" 0
 has "Q10 status is active" "$OUT" "active docs/s.md"
+
+qclear; qnote mine "$RR" doing
+M "$RR" start docs/s.md; QD=$ROOT/queue-empty; M "$RR" end paused; QD=$ROOT/queue
+M "$RR" end pr "$URL"
+is "Q11 an ended mandate says so before the queue is read: exit 0" "$RC" 0
+is "Q11 stdout" "$OUT" "mandate: already ended"
+is "Q11 no queue message" "$ERR" ""
+barerepo; QD=$ROOT/queue; qnote mine "$R" doing
+M "$R" end pr "$URL"
+is "Q11 no mandate: refused as before" "$ERR" "mandate: no mandate here"
 
 QD=$ROOT/queue-empty
 
