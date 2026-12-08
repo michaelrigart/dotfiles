@@ -122,3 +122,7 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
 - The probes leave four checkouts (two per machine) for Michael's `wt-rm`, each listed after a
   live check.
 - `respaces` reloads the sidebar's mods while the app runs, as it already does after an update.
+
+## Actions performed
+
+1. Baseline probe (Pre-authorised action 1), from fenrir: started 2026-12-08 23:03 CET.
