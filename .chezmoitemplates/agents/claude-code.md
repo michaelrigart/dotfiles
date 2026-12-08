@@ -5,8 +5,9 @@
     `clone`, `config`, `remote add`, `branch -u`, `submodule`, `worktree add`,
     `switch --track`, or a new branch started from a remote ref (`switch -c b origin/x`).
   - Works sandboxed: git `add`, `commit`, `push`/`fetch` over SSH, `mise exec`, local TCP.
-- **Excluded tools.** `docker`, `basecamp`, `wt`, `xreview` and `review` are declared
-  unsandboxed in `sandbox.excludedCommands`. Sandboxed they lie: "unauthenticated", "no Codex pane".
+- **Excluded tools.** `docker`, `basecamp`, `wt`, `wt-message`, `xreview` and `review` are
+  declared unsandboxed in `sandbox.excludedCommands`. Sandboxed they lie: "unauthenticated", "no
+  Codex pane".
   - The declaration only applies when the tool is the first command of the Bash call, on its own.
     Do setup in a separate call; never pipe or prefix these tools, or pass the escape flag for them.
   - `wt` opens a checkout's Herdr app space on the project's home machine; `xreview` finds its
