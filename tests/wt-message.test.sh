@@ -6,6 +6,8 @@
 # arguments, keeps the bytes of `file write` and answers `get <address> --json` in the three shapes
 # the real tool has (an agent terminal, a plain shell, an unknown terminal). The real hc is never
 # run. This machine's name is what /bin/hostname -s prints; the other machine is the invented otherbox.
+# The scratch folder lies under /private/tmp/claude-$UID, the one root the script sends from; copies
+# of the script with its allowed= line or its lsof path rewritten reach the cases that need another.
 emulate -L zsh
 setopt no_unset pipe_fail
 
@@ -16,7 +18,8 @@ script=$SRC/dot_local/bin/executable_wt-message
 this=$(/bin/hostname -s 2>/dev/null) || this=
 [[ $this =~ '^[a-z0-9][a-z0-9-]*$' ]] || { print -u2 -- "INCONCLUSIVE: this machine's name is not of the form [a-z0-9][a-z0-9-]*"; exit 2 }
 PATH_BASE=$PATH
-root=$(mktemp -d "${TMPDIR:-/tmp}/wt-message-tests.XXXXXX")
+mkdir -p -m 700 /private/tmp/claude-$UID
+root=$(mktemp -d /private/tmp/claude-$UID/wt-message-tests.XXXXXX)
 [[ -n $root && -d $root ]] || { print -u2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
 root=${root:A}
 trap 'rm -rf "$root"' EXIT
@@ -199,6 +202,48 @@ out=$($script otherbox/t13 report $msg 2>&1); rc=$?
 check "an agent whose turn is done is sent to: exit 0" same $rc 0
 check "an agent whose turn is done is sent to: one send" same "$(sends)" 1
 check "an agent whose turn is done is sent to: the send goes to it" same "$(<$STATE/sent-to)" otherbox/t13
+
+print -- "what is never sent"
+# unsent <description> <cause> <script> <file>: exit 1, one wt-message line naming the cause, no hc call
+unsent() {
+  local what=$1 cause=$2 s=$3 f=$4
+  out=$($s otherbox/t7 report $f 2>&1); rc=$?
+  check "$what: exit 1" same $rc 1
+  check "$what: one wt-message line" one_line_refusal
+  check "$what: the line names the cause" contains "$out" $cause
+  check "$what: no hc call" same "$(wc -l < $LOG | tr -d ' ')" 0
+}
+newworld outside
+unsent "a file outside the allowed root" outside $script /etc/hosts
+newworld names
+for nm in x.key X.PEM .env.production.local secrets.prod.yml; do
+  print -r -- secret > $world/$nm
+  unsent "the file $nm" hides $script $world/$nm
+done
+print -r -- secret > $world/real.key; ln -s $world/real.key $world/brief.md
+unsent "a link brief.md to x.key" hides $script $world/brief.md
+newworld links
+ln -s /etc/hosts $world/link.md
+unsent "a symlink to a file outside the root" outside $script $world/link.md
+ln -s /etc $world/dir
+unsent "a file named through a folder link to a folder outside the root" outside $script $world/dir/hosts
+ln $msg $world/hard.md
+unsent "a hard link" "one link" $script $world/hard.md
+newworld editdiff
+mkdir $world/bash-edit-diff; print -r -- text > $world/bash-edit-diff/x.md
+sed "s|^allowed=.*|allowed=$world|" $script > $world/wm; chmod 755 $world/wm
+unsent "a file under bash-edit-diff" bash-edit-diff $world/wm $world/bash-edit-diff/x.md
+newworld lsof
+printf '#!/bin/sh\nprintf "%%s\\n" p1 f9 n/somewhere/else.md\n' > $world/lsof-other
+printf '#!/bin/sh\nprintf "%%s\\n" p1 f9\n' > $world/lsof-none
+printf '#!/bin/sh\nprintf "%%s\\n" p1 f9 n/a.md n/b.md\n' > $world/lsof-two
+for st in other none two; do
+  chmod 755 $world/lsof-$st
+  sed "s|/usr/sbin/lsof|$world/lsof-$st|" $script > $world/wm-$st; chmod 755 $world/wm-$st
+done
+unsent "a descriptor naming another path" "descriptor names" $world/wm-other $msg
+unsent "a descriptor naming no path" "cannot tell" $world/wm-none $msg
+unsent "a descriptor naming two paths" "cannot tell" $world/wm-two $msg
 
 print -- "the machine's name"
 # a copy of the script that asks a stub instead of /bin/hostname
