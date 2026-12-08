@@ -67,8 +67,8 @@ goes to stderr as one merge-state: <detail> line. The others are items under Che
   S2 (row 9)      safety boundary: <values>
   S3 (row 10)     new dependency lines: and the lines
   row 13          each --check, as given
-A measurement that cannot run is a safety item: the change cannot be read (S1), or
-change-facts cannot answer (S3, with the fact size unknown).
+A measurement of the change that cannot run is a safety item: the change cannot be read
+(S1), or change-facts cannot answer (S3, with the fact size unknown).
 R1 safety items come before every --check.
 R2 S1, S2, S3, each when present.
 R3 each --check in the order given.

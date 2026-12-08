@@ -457,6 +457,9 @@ with open(sys.argv[1], "wb") as out:
     print(subprocess.run(sys.argv[3:], cwd=sys.argv[2], stdout=out, stderr=w).returncode)
 ' "$T/out" "$R" "$BIN/merge-state" "${shut_args[@]}")
 three_fields "stderr a pipe with no reader: the three fields on stdout, exit 0"
+( CDPATH= cd -- "$R" && "$BIN/merge-state" "${shut_args[@]}" ) >"$T/out" 2>&1; rc=$?
+if [ "$rc" = 0 ] && [[ "$(sed -n 1p "$T/out")" == '**Merge:** '* ]] && [[ "$(tail -n 1 "$T/out")" == 'merge-state: '* ]]; then _pass "stdout and stderr in one file: the Merge line first, the merge-state: lines last"
+else _fail "stdout and stderr in one file: the Merge line first, the merge-state: lines last" "rc=$rc $(head -c 900 "$T/out")"; fi
 
 # 18. declared text shows control characters as ?
 defaults; A_CHECK=($'a\x01b\nc\x1b[2Kd'); ms
@@ -495,8 +498,8 @@ for c in "Rows 1-6, 11, 12 and 14 are facts: each is named after the state on th
          "  S2 (row 9)      safety boundary: <values>" \
          "  S3 (row 10)     new dependency lines: and the lines" \
          "  row 13          each --check, as given" \
-         "A measurement that cannot run is a safety item: the change cannot be read (S1), or" \
-         "change-facts cannot answer (S3, with the fact size unknown)." \
+         "A measurement of the change that cannot run is a safety item: the change cannot be read" \
+         "(S1), or change-facts cannot answer (S3, with the fact size unknown)." \
          "R1 safety items come before every --check." \
          "R2 S1, S2, S3, each when present." \
          "R3 each --check in the order given." \

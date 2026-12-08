@@ -132,16 +132,16 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
   manual test, waiting for another repository's MR.
 - **In a run under a mandate,** write the two fields below directly under the merge-state block:
   what was decided without Michael, and what is parked for him, each `none` when empty. Pass the
-  decisions to `merge-state` as one `--check`, `accept or overrule the N decisions under Decisions
-  made without you`, and the parked steps due before the merge as one, `do the N steps under Parked
-  for you`, so that the state reads `check first` and `Check by hand` names them; each entry stays
-  in full in those fields, and a step due after the merge goes under `After merge` alone. A stacked
-  PR keeps its `--hold`, and the checks are passed all the same: `hold` outranks `check first`, and
-  the run of `merge-state` after the fresh review and the retarget, without `--hold`, then reads
-  `check first`. A parked command holds no secret: it names a credential by reference, never by
-  value. A small change's decisions and parked steps are passed the same way. It has no spec, so its
-  entry holds the decision, the why and the reversal itself: the template's "the spec section that
-  holds the rest" applies only where there is a spec.
+  parked steps due before the merge to `merge-state` as one `--check`, `do the N steps under Parked
+  for you`, then the decisions as one, `accept or overrule the N decisions under Decisions made
+  without you`, so that the state reads `check first` and `Check by hand` names them; each entry
+  stays in full in those fields, and a step due after the merge goes under `After merge` alone. A
+  stacked PR keeps its `--hold`, and the checks are passed all the same: `hold` outranks `check
+  first`, and the run of `merge-state` after the fresh review and the retarget, without `--hold`,
+  then reads `check first`. A parked command holds no secret: it names a credential by reference,
+  never by value. A small change's decisions and parked steps are passed the same way. It has no
+  spec, so its entry holds the decision, the why and the reversal itself: the template's "the spec
+  section that holds the rest" applies only where there is a spec.
 
   ```
   **Decisions made without you:** none | a numbered list: the decision, the option taken, how to
