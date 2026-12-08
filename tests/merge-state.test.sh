@@ -11,7 +11,7 @@ MS="$SRC/dot_local/bin/executable_merge-state"
 CF="$SRC/dot_local/bin/executable_change-facts"
 [ -f "$MS" ] || { echo "missing script under test: $MS" >&2; exit 2; }
 [ -f "$CF" ] || { echo "missing script under test: $CF" >&2; exit 2; }
-pass=0; fail=0
+pass=0; fail=0; swept=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
@@ -64,12 +64,16 @@ ms() {
   if [ "$A_SKIP" != --check ]; then for c in "${A_CHECK[@]}"; do a+=(--check "$c"); done; fi
   if [ "${#A_EXTRA[@]}" -gt 0 ]; then a+=("${A_EXTRA[@]}"); fi
   ms_in "$R" "${a[@]}"
+  if ! printf '%s\n' "${A_CHECK[@]}" "${A_BOUNDARY[@]}" ${A_EXTRA[@]+"${A_EXTRA[@]}"} | grep -qE 'Codex|Claude|xr-'; then
+    cat "$T/out" >> "$T/sweep"; swept=$((swept + 1))
+  fi
 }
 numbered() { grep '^[0-9][0-9]*\. ' "$T/out"; }
 # numbered_want <item>...: the numbered lines those items print as: `1. <a>`, `2. <b>`, ...
 numbered_want() { local i=0 t; for t in "$@"; do i=$((i + 1)); printf '%d. %s\n' "$i" "$t"; done; }
 # chk <label> <Merge text> <item>...: exit 0, that Merge line, exactly these numbered lines in order
-# (`nothing` when none), and one `merge-state: ` line on stderr for each fact the Merge line names
+# (no `Check by hand` line when none), no `Checked` on stdout, and on stderr the `Checked` line first,
+# then one `merge-state: ` line for each fact the Merge line names
 chk() {
   local label=$1 merge=$2 bad="" facts=0 want got; shift 2
   case $merge in
@@ -81,9 +85,12 @@ chk() {
   want="$(numbered_want "$@")"; got="$(numbered)"
   [ "$(sed -n 1p "$T/out")" = "**Merge:** $merge" ] || bad+="[merge line]"
   [ "$got" = "$want" ] || bad+="[items]"
-  [ "$#" -gt 0 ] || [ "$(sed -n 3p "$T/out")" = '**Check by hand:** nothing' ] || bad+="[nothing]"
-  [ "$(wc -l < "$T/err" | tr -d ' ')" = "$facts" ] || bad+="[$facts stderr lines]"
-  ! grep -qv '^merge-state: ' "$T/err" || bad+="[stderr form]"
+  [ "$#" -gt 0 ] || ! grep -q 'Check by hand' "$T/out" || bad+="[check by hand without items]"
+  [ "$#" -eq 0 ] || [ "$(sed -n 2p "$T/out")" = '**Check by hand:**' ] || bad+="[check by hand header]"
+  ! grep -q 'Checked' "$T/out" || bad+="[checked on stdout]"
+  [ "$(wc -l < "$T/err" | tr -d ' ')" = "$((facts + 1))" ] || bad+="[$facts fact lines and the Checked line on stderr]"
+  [[ "$(sed -n 1p "$T/err")" == '**Checked:** '* ]] || bad+="[Checked first on stderr]"
+  ! tail -n +2 "$T/err" | grep -qv '^merge-state: ' || bad+="[stderr form]"
   [ "$rc" = 0 ] || bad+="[rc=$rc]"
   if [ -z "$bad" ]; then _pass "$label"; else _fail "$label" "$bad | $(head -c 900 "$T/out") | $(cat "$T/err")"; fi
 }
@@ -125,11 +132,10 @@ usage_err() {
 # 1. the all-clear case
 mk clear; H="$(git -C "$R" rev-parse HEAD)"
 defaults; ms
-same_out="**Merge:** safe to merge
-**Checked:** Codex pre-merge approve xr-1-abc on $H into main; Claude review approve (sp-reviewer, on $H, whole range); suite 10/10; lint pass; CI green; Checks strong; size 5 / 0 lines; tests deleted 0; new dependencies none; spec $SPEC; safety boundary none
-**Check by hand:** nothing"
-if [ "$rc" = 0 ] && [ "$(cat "$T/out")" = "$same_out" ] && [ ! -s "$T/err" ]; then _pass "all clear prints the three lines of safe to merge"
-else _fail "all clear prints the three lines of safe to merge" "rc=$rc $(cat "$T/out") | $(cat "$T/err")"; fi
+same_out="**Merge:** safe to merge"
+same_err="**Checked:** Codex pre-merge approve xr-1-abc on $H into main; Claude review approve (sp-reviewer, on $H, whole range); suite 10/10; lint pass; CI green; Checks strong; size 5 / 0 lines; tests deleted 0; new dependencies none; spec $SPEC; safety boundary none"
+if [ "$rc" = 0 ] && [ "$(cat "$T/out")" = "$same_out" ] && [ "$(cat "$T/err")" = "$same_err" ]; then _pass "all clear prints the Merge line, and the Checked line on stderr alone"
+else _fail "all clear prints the Merge line, and the Checked line on stderr alone" "rc=$rc $(cat "$T/out") | $(cat "$T/err")"; fi
 cp "$T/out" "$T/first"
 if grep -qxF "decide . main refs/remotes/origin/main $H" "$T/ledger/args.log"; then _pass "the ledger is asked about this destination, its remote-tracking ref and the head's commit id"
 else _fail "the ledger is asked about this destination, its remote-tracking ref and the head's commit id" "$(cat "$T/ledger/args.log")"; fi
@@ -167,20 +173,20 @@ R="$T/clear"
 
 # 2. row 1: the ledger does not approve
 refuse "no full-range pre-merge review of this change is on record"; defaults; ms
-chk "row 1: the fact is named" "check first: Codex pre-merge none"
+chk "row 1: the fact is named" "check first: pre-merge review missing"
 err_has "row 1: the ledger's own reason on stderr" "no full-range pre-merge review of this change is on record"
-if sed -n 2p "$T/out" | grep -q '^\*\*Checked:\*\* Codex pre-merge none; Claude review'; then _pass "row 1: Checked says none for Codex"; else _fail "row 1: Checked says none for Codex" "$(sed -n 2p "$T/out")"; fi
+if sed -n 1p "$T/err" | grep -q '^\*\*Checked:\*\* Codex pre-merge none; Claude review'; then _pass "row 1: Checked says none for Codex"; else _fail "row 1: Checked says none for Codex" "$(sed -n 1p "$T/err")"; fi
 printf '{"allow":true,"reason":"approved"}\n' > "$T/ledger/answer"; defaults; ms
-chk "row 1: an approval without a nonce is not one" "check first: Codex pre-merge none"
+chk "row 1: an approval without a nonce is not one" "check first: pre-merge review missing"
 err_has "row 1: stderr says the ledger approved without a nonce" "the ledger approved without a nonce"
 approve
 
 # 3. row 2: the Claude review
 defaults; A_REVIEW=none; ms
-chk "row 2: none" "check first: Claude review none"
+chk "row 2: none" "check first: final review missing"
 P="$(git -C "$R" rev-parse HEAD~1)"
 defaults; A_REVIEW=sp-reviewer:$P; ms
-chk "row 2: another commit than the head" "check first: Claude review not of the head"
+chk "row 2: another commit than the head" "check first: final review not of the head"
 err_has "row 2: stderr names the commit read" "$P"
 
 # 4. row 3: the suite
@@ -260,7 +266,7 @@ done
 # 10. row 9: safety boundaries
 defaults; A_BOUNDARY=(migrations auth); ms
 chk "row 9: one item, the values joined by a semicolon" "check first" "safety boundary: migrations; auth"
-if sed -n '2p' "$T/out" | grep -q 'safety boundary migrations, auth$'; then _pass "row 9: Checked names the values, comma-separated"; else _fail "row 9: Checked names the values, comma-separated" "$(sed -n 2p "$T/out")"; fi
+if sed -n '1p' "$T/err" | grep -q 'safety boundary migrations, auth$'; then _pass "row 9: Checked names the values, comma-separated"; else _fail "row 9: Checked names the values, comma-separated" "$(sed -n 1p "$T/err")"; fi
 
 # 11. row 10: dependency lines
 newhead; wt Gemfile 'gem "rack"'; commit h
@@ -268,7 +274,7 @@ defaults; ms
 if [ "$rc" = 0 ] && [ "$(sed -n '/^\*\*Check by hand:\*\*/,$p' "$T/out")" = '**Check by hand:**
 1. new dependency lines:
   Gemfile
-    + gem "rack"' ] && sed -n 2p "$T/out" | grep -q 'new dependencies 1 lines;'; then _pass "row 10: the lines as change-facts prints them"
+    + gem "rack"' ] && sed -n 1p "$T/err" | grep -q 'new dependencies 1 lines;'; then _pass "row 10: the lines as change-facts prints them"
 else _fail "row 10: the lines as change-facts prints them" "rc=$rc $(cat "$T/out")"; fi
 
 # 12. row 11: size
@@ -373,13 +379,13 @@ R="$T/clear"
 
 # 17. a tool it depends on cannot run: check first with an item naming it
 defaults; XREVIEW_LEDGER="$T/none.py" ms
-chk "no ledger script" "check first: Codex pre-merge none"
+chk "no ledger script" "check first: pre-merge review missing"
 err_has "no ledger script: stderr names the path" "$T/none.py"
 printf 'not json\n' > "$T/ledger/answer"; defaults; ms
-chk "a ledger that prints no JSON" "check first: Codex pre-merge none"
+chk "a ledger that prints no JSON" "check first: pre-merge review missing"
 err_has "a ledger that prints no JSON: stderr" "the review ledger gave no usable answer"
 printf '["a"]\n' > "$T/ledger/answer"; defaults; ms
-chk "a ledger that prints another JSON shape" "check first: Codex pre-merge none"
+chk "a ledger that prints another JSON shape" "check first: pre-merge review missing"
 err_has "a ledger that prints another JSON shape: stderr" "the review ledger gave no usable answer"
 approve
 defaults; ( CDPATH= cd -- "$R" && "$T/solo/merge-state" main HEAD --claude-review sp-reviewer:$(git -C "$R" rev-parse HEAD) --suite 10/10 --lint pass --ci green --spec "$SPEC" --boundary none --check none ) >"$T/out" 2>"$T/err"; rc=$?
@@ -411,12 +417,12 @@ done
 mk gone; git -C "$R" update-ref -d refs/remotes/origin/main
 defaults; ms
 chk "no origin/<destination>: the facts on the Merge line, the unknown measurements as items" \
-  "check first: Codex pre-merge none, Checks weak, size unknown" \
+  "check first: pre-merge review missing, Checks weak, size unknown" \
   "agent instruction text and Checks lines unknown: the change against origin/main cannot be read" \
   "new dependency lines unknown: change-facts has no destination to compare with"
 err_has "no origin/<destination>: stderr says to fetch it" "origin/main is not available locally; fetch it"
 defaults; A_CHECK=(c1 c2 c3 c4); ms
-chk "unknown measurements rank before the checks" "check first: Codex pre-merge none, Checks weak, size unknown" \
+chk "unknown measurements rank before the checks" "check first: pre-merge review missing, Checks weak, size unknown" \
   "agent instruction text and Checks lines unknown: the change against origin/main cannot be read" \
   "new dependency lines unknown: change-facts has no destination to compare with" "c1"
 pos "unknowns: the first item is the instruction-text unknown" 1 "agent instruction text and Checks lines unknown: the change against origin/main cannot be read"
@@ -425,7 +431,7 @@ pos "unknowns: the third item is the first check" 3 "c1"
 more "unknowns: the other three checks on one line" "- and 3 more: c2; c3; c4"
 defaults; A_DEST=nobranch; ms
 chk "a destination origin does not have" \
-  "check first: Codex pre-merge none, Checks weak, size unknown, destination nobranch is not the default branch main" \
+  "check first: pre-merge review missing, Checks weak, size unknown, destination nobranch is not the default branch main" \
   "agent instruction text and Checks lines unknown: the change against origin/nobranch cannot be read" \
   "new dependency lines unknown: change-facts has no destination to compare with"
 err_has "a destination origin does not have: stderr says to fetch it" "origin/nobranch is not available locally; fetch it"
@@ -438,17 +444,17 @@ R="$T/clear"
 # a stderr that cannot be written never changes the block on stdout or the exit status
 H="$(git -C "$R" rev-parse HEAD)"
 shut_args=(main HEAD --claude-review "sp-reviewer:$H" --suite none --lint pass --ci green --spec "$SPEC" --boundary none --check none)
-# three_fields <label>: exit 0 and the three fields of a check first block on stdout
+# three_fields <label>: exit 0 and the Merge line of a check first block alone on stdout (no items,
+# and the Checked line is on stderr)
 three_fields() {
   local bad=""
   [ "$rc" = 0 ] || bad+="[rc=$rc]"
   sed -n 1p "$T/out" | grep -q '^\*\*Merge:\*\* check first' || bad+="[merge]"
-  [ "$(grep -c '^\*\*Checked:\*\* ' "$T/out")" = 1 ] || bad+="[checked]"
-  [ "$(grep -c '^\*\*Check by hand:\*\*' "$T/out")" = 1 ] || bad+="[check by hand]"
+  [ "$(wc -l < "$T/out" | tr -d ' ')" = 1 ] || bad+="[more than the Merge line]"
   if [ -z "$bad" ]; then _pass "$1"; else _fail "$1" "$bad $(cat "$T/out")"; fi
 }
 ( CDPATH= cd -- "$R" && "$BIN/merge-state" "${shut_args[@]}" ) >"$T/out" 2>&-; rc=$?
-three_fields "stderr closed: the three fields on stdout, exit 0"
+three_fields "stderr closed: the Merge line on stdout, exit 0"
 rc=$(/usr/bin/python3 -I -c '
 import os, subprocess, sys
 r, w = os.pipe()
@@ -456,10 +462,10 @@ os.close(r)
 with open(sys.argv[1], "wb") as out:
     print(subprocess.run(sys.argv[3:], cwd=sys.argv[2], stdout=out, stderr=w).returncode)
 ' "$T/out" "$R" "$BIN/merge-state" "${shut_args[@]}")
-three_fields "stderr a pipe with no reader: the three fields on stdout, exit 0"
+three_fields "stderr a pipe with no reader: the Merge line on stdout, exit 0"
 ( CDPATH= cd -- "$R" && "$BIN/merge-state" "${shut_args[@]}" ) >"$T/out" 2>&1; rc=$?
-if [ "$rc" = 0 ] && [[ "$(sed -n 1p "$T/out")" == '**Merge:** '* ]] && [[ "$(tail -n 1 "$T/out")" == 'merge-state: '* ]]; then _pass "stdout and stderr in one file: the Merge line first, the merge-state: lines last"
-else _fail "stdout and stderr in one file: the Merge line first, the merge-state: lines last" "rc=$rc $(head -c 900 "$T/out")"; fi
+if [ "$rc" = 0 ] && [[ "$(sed -n 1p "$T/out")" == '**Merge:** '* ]] && [[ "$(sed -n 2p "$T/out")" == '**Checked:** '* ]] && [[ "$(tail -n 1 "$T/out")" == 'merge-state: '* ]]; then _pass "stdout and stderr in one file: the Merge line first, the Checked line, the merge-state: lines last"
+else _fail "stdout and stderr in one file: the Merge line first, the Checked line, the merge-state: lines last" "rc=$rc $(head -c 900 "$T/out")"; fi
 
 # 18. declared text shows control characters as ?
 defaults; A_CHECK=($'a\x01b\nc\x1b[2Kd'); ms
@@ -507,7 +513,16 @@ for c in "Rows 1-6, 11, 12 and 14 are facts: each is named after the state on th
   grep -qxF -- "$c" "$T/out" || miss+="[$c]"
 done
 grep -q 'prints one numbered item' "$T/out" && miss+="[a stale one-item-per-condition sentence]"
+flat="$(tr '\n' ' ' < "$T/out" | tr -s ' ')"
+for c in "The Checked line goes to stderr, first" "pre-merge review missing" "final review missing" "final review not of the head"; do
+  [[ "$flat" == *"$c"* ]] || miss+="[$c]"
+done
+grep -qE 'Codex pre-merge none|Claude review none|Claude review not of the head' "$T/out" && miss+="[a stale fact label]"
 if [ -z "$miss" ]; then _pass "--help places each condition: facts, S1 to S3, the ranking and the cap"; else _fail "--help places each condition: facts, S1 to S3, the ranking and the cap" "missing: $miss"; fi
+
+# the Merge line and the items name no tool: where --check, --hold, --boundary hold none of them, stdout has none
+if [ "$swept" -gt 50 ] && [ -s "$T/sweep" ] && ! grep -qE 'Codex|Claude|xr-' "$T/sweep"; then _pass "sweep: $swept cases print none of Codex, Claude, xr- on stdout"
+else _fail "sweep: swept $swept cases, none of Codex, Claude, xr- may reach stdout" "$(grep -nE 'Codex|Claude|xr-' "$T/sweep" | head -n 5)"; fi
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

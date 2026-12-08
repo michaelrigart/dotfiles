@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
 """merge-state <destination> <head> <declared facts>
 
-Print the first three fields of a merge request's merge state (`Merge`, `Checked`, `Check by
-hand`). It measures what a tool on the machine records: the review ledger's own gate decision,
+Print the first fields of a merge request's merge state: `Merge` and, when there are items,
+`Check by hand` on stdout, and `Checked` first on stderr. It measures what a tool on the machine records: the review ledger's own gate decision,
 `change-facts` for the sizes, the `Checks` line of AGENTS.md on origin's default branch, and the
 paths of the change. Every other fact is a required argument that it prints as given. It gates
 nothing: the exit status is 0 whenever a block is printed, whatever its state, and 2 for a usage
@@ -73,6 +73,11 @@ R1 safety items come before every --check.
 R2 S1, S2, S3, each when present.
 R3 each --check in the order given.
 R4 the first three items print numbered; the rest on one line: - and N more: <a>; <b>
+
+The fact labels are plain words: pre-merge review missing, final review missing, final review not
+of the head, suite <s>, lint <l>, CI <c>, Checks weak, size <n> over <limit>, tests deleted <n>.
+Stdout holds the Merge line and, only when there are items, Check by hand. The Checked line goes
+to stderr, first, before the merge-state: lines.
 
 The Checks line is read from origin's default branch, never from the change. Instruction text is
 a changed AGENTS.md, CLAUDE.md or SKILL.md (any case), a path under .chezmoitemplates/agents/ or
@@ -302,11 +307,11 @@ def conditions(dest, head, opts, measured):
     suite = opts["--suite"]
     passed, _, total = suite.partition("/")
     if nonce is None:
-        facts.append(("Codex pre-merge none", "Codex pre-merge: " + reason))
+        facts.append(("pre-merge review missing", "Codex pre-merge: " + reason))
     if review is None:
-        facts.append(("Claude review none", "Claude review: none"))
+        facts.append(("final review missing", "Claude review: none"))
     elif review[1] != head:
-        facts.append(("Claude review not of the head", "Claude review read %s, not the head" % review[1]))
+        facts.append(("final review not of the head", "Claude review read %s, not the head" % review[1]))
     if suite == "none" or int(passed) < int(total) or int(total) == 0:
         facts.append(("suite " + suite, "suite: " + suite))
     if opts["--lint"] in ("fail", "not-run"):
@@ -383,8 +388,7 @@ def main(argv):
         state = "check first" + (": " + labels if facts else "")
     else:
         state = "safe to merge once CI is green" if opts["--ci"] == "pending" else "safe to merge"
-    lines = [
-        "**Merge:** " + state,
+    checked = (
         "**Checked:** Codex pre-merge %s; Claude review %s; suite %s; lint %s; CI %s; Checks %s; size %s / %s lines; "
         "tests deleted %s; new dependencies %s; spec %s; safety boundary %s" % (
             "approve %s on %s into %s" % (nonce, head, dest) if nonce else "none",
@@ -394,11 +398,10 @@ def main(argv):
             size["deleted"] if size else "unknown",
             ("%d lines" % len([d for d in size["deps"] if d.startswith("    ")]) if size["deps"] else "none") if size else "unknown",
             spec, ", ".join(boundaries) or "none",
-        ),
-    ]
-    if not items:
-        lines.append("**Check by hand:** nothing")
-    else:
+        )
+    )
+    lines = ["**Merge:** " + state]
+    if items:
         lines.append("**Check by hand:**")
         for number, (text, extra) in enumerate(items[:SHOWN], 1):
             lines.append("%d. %s" % (number, text))
@@ -408,13 +411,14 @@ def main(argv):
     out = "\n".join(
         show(line, keep_tab=line.startswith("  ")) for line in lines
     ) + "\n"
+    err = show(checked) + "\n" + "".join("merge-state: %s\n" % show(detail) for _, detail in facts)
     try:
         sys.stdout.buffer.write(out.encode("utf-8"))
         sys.stdout.buffer.flush()
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     try:
-        sys.stderr.write("".join("merge-state: %s\n" % show(detail) for _, detail in facts))
+        sys.stderr.write(err)
         sys.stderr.flush()
     except OSError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
