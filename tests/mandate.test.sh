@@ -1012,7 +1012,7 @@ mkdir -p "$RR-x"
 for l in "$ROOT" "$RR-x" "."; do
   qclear; qnote other "$l" doing
   qend q4 pr "$URL"
-  is "Q4 a note for '${l#"$ROOT"}' (not this checkout) passes: exit 0" "$RC" 0
+  is "Q4 a note for '${l#"$ROOT"/}' (not this checkout) passes: exit 0" "$RC" 0
 done
 ln -s "$RR" "$ROOT/lnk"
 qclear; qnote viaLink "$ROOT/lnk" doing
@@ -1080,6 +1080,11 @@ is "Q11 no queue message" "$ERR" ""
 barerepo; QD=$ROOT/queue; qnote mine "$R" doing
 M "$R" end pr "$URL"
 is "Q11 no mandate: refused as before" "$ERR" "mandate: no mandate here"
+barerepo; QD=$ROOT/queue; qnote mine "$R" doing
+set_marker 'not json {'
+M "$R" end pr "$URL"
+is "Q11 a corrupt marker still gets the queue check: exit 1" "$RC" 1
+has "Q11 corrupt: the queue refusal" "$ERR" "the queue note mine.md for this checkout still says doing"
 
 QD=$ROOT/queue-empty
 

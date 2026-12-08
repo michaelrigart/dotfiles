@@ -163,7 +163,7 @@ case $cmd in
       corrupt) current='{"version":1,"state":"active","spec":"","commit":"","started":"","session_id":""}' ;;
       active) current=$(cat "$marker") ;;
     esac
-    if [ "$kind" != paused ] && [ "$(marker_state)" = active ]; then
+    if [ "$kind" != paused ]; then
       qdir=${QUEUE_DIR:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue}
       if [ ! -d "$qdir" ]; then
         printf 'mandate: no queue folder at %s; the queue note was not checked\n' "$qdir" >&2
