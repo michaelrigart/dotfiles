@@ -1617,6 +1617,61 @@ def current_source(ledger, top, name):
     return branch
 
 
+DRAFT_SHELL = ("Pre-merge gate: the word {!r} holds a character the shell may expand or split "
+               "({{ }} * ? [ $ or a backtick), so the gate cannot tell whether the draft flag "
+               "survives it. Use a title without brackets, and give the body through a file (gh "
+               "--body-file <file>; glab and az --description \"$(cat <file>)\"). ")
+DRAFT_POSITIONAL = ("Pre-merge gate: the word {!r} is not the value of any flag, so the shell may "
+                    "have expanded it, from a glob or a substitution, into flags the gate cannot "
+                    "see. ")
+# The one expansion a draft may carry: a description read from a file, $(cat <literal path>). lex
+# takes a substitution's body out of the words (the word is $()) and reads it on its own, so the
+# word is exempt only when every substitution of the command is such a cat. The word is one
+# only when its space was quoted or escaped, so the shell cannot split it.
+DRAFT_SUB = "$()"
+DRAFT_CAT = re.compile(r"cat (?!-)[^\s$`{}*?\[\]()'\"\\;&|<>]+")
+AZ_MANY = {"--description", "-d", "--labels", "--work-items", "--required-reviewers",
+           "--optional-reviewers"}
+
+
+def substitutions(cmd):
+    """The bodies of every command substitution of cmd, as each of scan's readings finds them."""
+    bodies = []
+    for found in (lex(cmd)[1], lex(cmd, everywhere=True)[1], lex(cmd, naive=True)[1]):
+        bodies.extend(b for b in found if b not in bodies)
+    return bodies
+
+
+def shell_word(words, description_flags, subs):
+    """The first word of a creation that the shell may have expanded or split: one holding {, },
+    *, ? or [, or $ or a backtick - except a description flag's whole value $(cat <literal
+    path>), when subs, the command's substitution bodies, are all such a cat - or None."""
+    exempt = set()
+    plain = bool(subs) and all(DRAFT_CAT.fullmatch(b) for b in subs)
+    for i, w in enumerate(words):
+        name, eq, value = w.partition("=")
+        if plain and i and words[i - 1] in description_flags and w == DRAFT_SUB:
+            exempt.add(i)
+        elif plain and eq and name == "--description" and name in description_flags \
+                and value == DRAFT_SUB:
+            exempt.add(i)
+    for i, w in enumerate(words):
+        if any(c in w for c in "{}*?[") or (i not in exempt and ("$" in w or "`" in w)):
+            return w
+    return None
+
+
+def draft_readable(shape, description_flags, strays):
+    """Deny a creation whose draft flag the gate cannot trust the shell to have left alone: a
+    word that may have been expanded or split (shell_word), or a stray word, one that is no
+    flag's value."""
+    word = shell_word(shape["args"], description_flags, shape.get("subs"))
+    if word is not None:
+        raise Deny(DRAFT_SHELL.format(word) + NEEDS_DRAFT)
+    if strays:
+        raise Deny(DRAFT_POSITIONAL.format(strays[0]) + NEEDS_DRAFT)
+
+
 def gh_draft(flags):
     """Whether gh pr create opens a draft: exactly one of -d and --draft, bare."""
     values = flags.get("-d", []) + flags.get("--draft", [])
@@ -1630,9 +1685,11 @@ def glab_draft(flags):
     return len(values) == 1 and values[0] is None and "--wip" not in flags
 
 
-def az_draft(opts):
-    """Whether az repos pr create opens a draft: exactly one --draft, bare or true (any case). az's
-    -d is --description."""
+def az_draft(shape, opts):
+    """Whether az repos pr create opens a draft: exactly one --draft, bare or true (any case), in
+    a command whose words are readable (draft_readable). az's -d is --description."""
+    draft_readable(shape, ("-d", "--description"),
+                   [v for name, values in opts if name not in AZ_MANY for v in values[1:]])
     found = [values for name, values in opts if name == "--draft"]
     return (len(found) == 1 and (not found[0] or (len(found[0]) == 1 and found[0][0].lower() == "true")))
 
@@ -1645,7 +1702,7 @@ def judge_create_cli(shape, ledger):
     checkout's HEAD to the source branch, so they are allowed only when that push changes
     nothing: HEAD is already origin's head of the source."""
     tool = shape["tool"]
-    flags, _ = parse_flags(shape["args"], GLAB_CREATE_VALUE if tool == "glab" else GH_CREATE_VALUE)
+    flags, pos = parse_flags(shape["args"], GLAB_CREATE_VALUE if tool == "glab" else GH_CREATE_VALUE)
     named = one(flags, ("-R", "--repo"), "-R/--repo") or env_repo(tool)
     top, host, path = forge_context(shape["cwd"], named, tool)
     check_cli_host(tool, top, host, path, named)
@@ -1687,6 +1744,7 @@ def judge_create_cli(shape, ledger):
         if tool == "gh" and (flag_on(flags.get("-e")) or flag_on(flags.get("--editor"))):
             raise Deny("Pre-merge gate: gh's --editor is refused while Codex is out of usage. "
                        + NEEDS_DRAFT)
+        draft_readable(shape, ("-d", "--description") if tool == "glab" else (), pos)
         return gh_draft(flags) if tool == "gh" else glab_draft(flags)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
           "origin/{}...{}".format(dest, source), None, draft)
@@ -1838,7 +1896,7 @@ def judge_az(shape, ledger):
     source = az_branch(source)
     head = remote_head(top, source)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
-          "origin/{}...{}".format(dest, source), None, lambda: az_draft(opts))
+          "origin/{}...{}".format(dest, source), None, lambda: az_draft(shape, opts))
 
 
 GITLAB_MR = re.compile(r"^projects/([^/]+)/merge_requests(?:/(\d+)(/merge)?)?$")
@@ -2474,6 +2532,7 @@ def main():
         shape = None if hidden else parse_plain(tokens, cwd)
         if shape is None:
             raise Deny(PLAIN)
+        shape["subs"] = substitutions(cmd)
         judge(shape, load_ledger())
     except Deny as d:
         print(decision(str(d)))

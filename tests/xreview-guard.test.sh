@@ -1691,6 +1691,41 @@ is "AA5c a draft flag in a variable or with a substitution: denied" \
 is "AA6 --editor and -e with a draft: denied, naming --editor and the draft" \
    "$(decision "$W" "$GHC --draft --editor")/$(denies "$W" "$GHC --draft --editor" '--editor')/$(denies "$W" "$GHC --draft --editor" "$NEW") $(decision "$W" "$GHC --draft -e")/$(denies "$W" "$GHC --draft -e" '--editor')/$(denies "$W" "$GHC --draft -e" "$NEW")" \
    "deny/1/1 deny/1/1"
+# A word the shell may expand or split can hide a flag the gate never sees: gate the draft on
+# words that are what the program receives.
+SHELLW='may expand or split'; STRAYW='not the value of any flag'
+CATQ='"$(cat f)"'
+shellcase() { # shellcase <cwd> <command> <message part>: deny/names the draft/names the reason
+  printf '%s/%s/%s' "$(decision "$1" "$2")" "$(denies "$1" "$2" "$NEW")" "$(denies "$1" "$2" "$3")"
+}
+AAS=''
+for c in "$GHC --draft --body {b,--draft=false}" "$GHC --draft --body {b}" "$GHC --draft *" "$GHC --draft --title 'a [b]'" "$GHC --draft --title 'a?'" \
+         "$GHC --draft --body $CATQ" "$GHC --draft --body \"\$B\"" "$GHC --draft --body \`cat f\`" "$GHC --draft --title '[no Codex review] x'"; do
+  AAS="$AAS $(shellcase "$W" "$c" "$SHELLW")"
+done
+is "AA13 gh with --draft: a word holding { } * ? [ \$ or a backtick, a body from a substitution included, is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA13a an unquoted substitution word-splits into words the gate cannot read as a plain command: denied" \
+   "$(decision "$W" "$GHC --draft --body \$(cat f)") $(decision "$W" "$GLC --draft --description \$(cat f)")" "deny deny"
+is "AA13b gh with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
+   "$(shellcase "$W" "$GHC --draft extra" "$STRAYW") $(shellcase "$W" "$GHC extra --draft" "$STRAYW") $(shellcase "$W" "$GHC --draft -- --draft=false" "$STRAYW")" \
+   "deny/1/1 deny/1/1 deny/1/1"
+is "AA13c gh with --draft: the body through a file is allowed, with or without a title" \
+   "$(decision "$W" "$GHC --draft --body-file f") $(decision "$W" "$GHC --draft --body-file f --title 'Add x'") $(decision "$W" "$GHC -d -F f")" "allow allow allow"
+AAS=''
+for c in "$GLC --draft --description {d,--draft=false}" "$GLC --draft --description {d}" "$GLC --draft *" "$GLC --draft --title 'a [b]'" \
+         "$GLC --draft --description \"\$B\"" "$GLC --draft --description \`cat f\`" "$GLC --draft --title $CATQ" "$GLC --draft --description '\$(cat f) x'" \
+         "$GLC --draft --description '\$(cat \$F)'" "$GLC --draft --description '\$(cat *)'" "$GLC --draft --description '\$(rm f)'" "$GLC --draft --description '\$(cat f; rm g)'" "$GLC --draft --description '\$(cat -n)'" \
+         "$GLC --draft --label '\$(cat f)'" "$GLC --draft --description $CATQ --title 'a [b]'" "$GLC --draft --description $CATQ --title \"\$(rm f)\"" "$GLC --draft --description \"\$(rm f)\"" "$GLC --draft --description \"\$(cat *)\"" "$GLC --draft --description \"\$(cat -n)\"" "$GLC --draft --description \"\$(cat f; rm g)\"" "$GLC --draft --description \"\$(cat \$F)\""; do
+  AAS="$AAS $(shellcase "$W" "$c" "$SHELLW")"
+done
+is "AA14 glab with --draft: a brace, glob, bracket, an unquoted or any other substitution, or one that is not exactly \$(cat <path>) as a description's value is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA14b glab with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
+   "$(shellcase "$W" "$GLC --draft extra" "$STRAYW") $(shellcase "$W" "$GLC --draft --description d extra" "$STRAYW")" "deny/1/1 deny/1/1"
+is "AA14c glab with --draft: the description from a file is allowed, as --description, -d and --description=, before or after --draft" \
+   "$(decision "$W" "$GLC --draft --description $CATQ") $(decision "$W" "$GLC -d $CATQ --draft") $(decision "$W" "$GLC --draft --description=$CATQ") $(decision "$W" "$GLC --draft --description $CATQ --title 'Add x'") $(decision "$W" "$GLC --draft --description-file f")" \
+   "allow allow allow allow allow"
 is "AA7 no merge passes on an outage: each is not an approval" \
    "$(mergeall)/$(PR_SHA=$REBASED denies "$W" "gh pr merge 9 --merge --match-head-commit $REBASED" 'not an approval')$(MR_SHA=$REBASED denies "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false" 'not an approval')$(denies "$W" 'git merge feature' 'not an approval')" \
    "deny|deny|deny/111"
@@ -1738,6 +1773,20 @@ is "AA12b az: no draft flag (a marked title or -d, the description, alone includ
    "$AAZ" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
 is "AA12c az: a draft value in a variable or with a substitution: denied" \
    "$(decision "$AZ" "$AZO --draft \"\$D\"") $(decision "$AZ" "$AZO --draft=\"\$(x)\"")" "deny deny"
+AAS=''
+for c in "$AZO --draft --title {x,--draft=false}" "$AZO --draft --title {x}" "$AZO --draft *" "$AZO --draft --title 'a [b]'" \
+         "$AZO --draft --description \"\$B\"" "$AZO --draft --description \`cat f\`" "$AZO --draft --title $CATQ" "$AZO --draft --description '\$(cat f) x'" \
+         "$AZO --draft --description '\$(cat \$F)'" "$AZO --draft --description '\$(cat *)'" "$AZO --draft --description '\$(rm f)'" "$AZO --draft --labels '\$(cat f)'" "$AZO --draft --description a $CATQ" "$AZO --draft --description \"\$(rm f)\"" "$AZO --draft --description \"\$(cat *)\"" "$AZO --draft --description \"\$(cat -n)\"" "$AZO --draft --description \"\$(cat f; rm g)\"" "$AZO --draft --description \"\$(cat \$F)\""; do
+  AAS="$AAS $(shellcase "$AZ" "$c" "$SHELLW")"
+done
+is "AA15 az with --draft: a brace, glob, bracket or substitution word, but a description's whole \$(cat <path>), is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA15a an unquoted substitution word-splits: denied" "$(decision "$AZ" "$AZO --draft --description \$(cat f)")" deny
+is "AA15b az with --draft: an option with more values than it takes is denied, naming the draft and the reason" \
+   "$(shellcase "$AZ" "$AZO --draft --title a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft --squash a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft true yes" "$STRAYW")" "deny/1/1 deny/1/1 deny/1/1"
+is "AA15c az with --draft: the description from a file is allowed, as --description, -d and --description=, as are several plain description or label values" \
+   "$(decision "$AZ" "$AZO --draft --description $CATQ") $(decision "$AZ" "$AZO -d $CATQ --draft") $(decision "$AZ" "$AZO --draft --description=$CATQ") $(decision "$AZ" "$AZO --draft --description a b") $(decision "$AZ" "$AZO --draft --labels a b")" \
+   "allow allow allow allow allow"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
