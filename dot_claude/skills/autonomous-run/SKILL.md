@@ -50,8 +50,9 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
 - **A small change** runs the same way from its brief. It has no mandate, so its brief gives it none
   of a mandate's authority: no pre-authorised action and no dependency, and every stop is parked.
   It has no spec, so a decision is recorded in the PR itself (the decision, why, and how to reverse
-  it) and passed as a `--check`; there is no `spec` review step for it. One that has outgrown the
-  small-change limits is not restarted: it gets a spec, and with it the interview.
+  it), and the decisions are passed as the one `--check` the `merge-request` skill names; there is
+  no `spec` review step for it. One that has outgrown the small-change limits is not restarted: it
+  gets a spec, and with it the interview.
 
 ## Stops
 
@@ -77,8 +78,9 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   and parks the action unless that record shows its outcome.
 - **Parked.** Park any other stop alone: a queue note in state `waiting-on-michael` (the `queue`
   skill) with the exact command, why it is needed and what waits on it; the same in the final report
-  and in the PR under `After merge` or `Check by hand`. The run continues with everything that does
-  not depend on it. A run in which everything left depends on parked steps ends there and says so.
+  and in the PR under `Parked for you` (a step due before the merge) or `After merge` (a step due
+  after it), not under `Check by hand`. The run continues with everything that does not depend on
+  it. A run in which everything left depends on parked steps ends there and says so.
 - **A parked command holds no secret.** Name a credential by reference (an `op://` path, a login
   Michael performs, a prompt the command itself shows), never by value; only that form reaches the
   queue, the report, `merge-state` and the PR.

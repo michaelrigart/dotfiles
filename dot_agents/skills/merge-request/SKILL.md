@@ -80,21 +80,24 @@ description: Use before opening any merge request, pull request or issue, with g
 Every PR and MR an agent opens starts with this block, above the repository's own template:
 
 ```
-**Merge:** <safe to merge | safe to merge once CI is green | check first | hold: <reason>>
+**Merge:** <safe to merge | safe to merge once CI is green | check first[: <the facts that hold>] |
+  hold: <reason>[; then check first: <the facts that hold>]>
 **Checked:** Codex pre-merge <approve <nonce> on <head-id> into <destination> | none>;
   Claude review <approve (<type>, on <commit-id>, whole range) | none>; suite <value>;
   lint <value>; CI <value>; Checks <strong | weak>; size <code> / <test> lines;
   tests deleted <n>; new dependencies <none | <n> lines>; spec <path | none>;
   safety boundary <none | the values, comma-separated>
-**Check by hand:** nothing | a numbered list: what to look at, how, and what he should see
+**Check by hand:** nothing | at most three numbered items, safety first: what to look at, how, and
+  what he should see; then "- and N more: …" for the rest
 **After merge:** nothing | the commands to run
 **What and why:** at most five plain lines: what changes for a user, and why it was needed
 **Evidence:** the command that ran the change the way its user will, and what it showed; for a
   bug fix, the test, failing before and passing after
 ```
 
-- **`merge-state` writes the first three fields.** Run it in the checkout after the pre-merge
-  review and the last suite run, with this command, and paste what it prints unchanged:
+- **`merge-state` writes the first three fields.** Run it in the checkout after the pre-merge review
+  and the last suite run, with this command, and paste its stdout unchanged; its stderr notes are
+  for you:
   ```
   merge-state <destination> <head> --claude-review <type>:<40-character commit id> | none
       --suite <passed>/<total> | none  --lint pass | fail | not-run | none
@@ -102,10 +105,14 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
       --spec <path> | none  --boundary <what> | none  --check <what> | none
       [--hold <reason>]
   ```
-  Never write or edit `Merge`, `Checked` or `Check by hand` by hand. Run it again after every
-  new commit: its output names the head it measured. `merge-state --help` lists every condition
-  of `check first`; `safe to merge` is what remains when none holds. You add `After merge`,
-  `What and why` and `Evidence`.
+  Never write or edit `Merge`, `Checked` or `Check by hand` by hand. Run it again after every new
+  commit: its output names the head it measured. `merge-state --help` lists every condition of
+  `check first`, where each prints and how the items are ranked; `safe to merge` is what remains
+  when none holds. `Check by hand` holds only what needs Michael: the safety items first
+  (instruction text, boundaries, dependency lines, or a measurement of them that could not run),
+  then each `--check` in the order given, at most three numbered and the rest on one `- and N more:
+  …` line. A measured fact (a review, a suite, a size, the tier) is named after `check first` on the
+  Merge line instead. You add `After merge`, `What and why` and `Evidence`.
 - **Every option is a fact you declare, and every one is required.** Give what is true, and
   `none` or `not-run` where nothing ran; never the value that reads best. `--claude-review`: the
   type and the full commit id of an approving `sp-reviewer` or `sp-architect` run that read the
@@ -116,21 +123,25 @@ Every PR and MR an agent opens starts with this block, above the repository's ow
   `glab ci status` or `az pipelines runs list`. `--spec`: the signed spec the change belongs to.
   `--boundary`: each safety boundary the change touches, as Sizing lists them, and each line the
   change adds to a dependency manifest that `change-facts` does not know. `--check`: each thing
-  that needs Michael's eyes or hands before the merge, and each ruling waiting for him.
+  that needs Michael's eyes or hands before the merge (a parked step, a manual check, the decisions
+  made without him, a ruling waiting for him), his hands first; never a fact `Checked` shows, a
+  step due after the merge or a generic reminder.
 - **Without the tool** (not installed, or it exits 2 and you cannot fix the call), the state is
   `check first` and `Check by hand` says why. Never write `safe to merge` yourself.
 - **`hold`** means do not merge yet, with the reason: stacked on an open PR, waiting for his
   manual test, waiting for another repository's MR.
 - **In a run under a mandate,** write the two fields below directly under the merge-state block:
-  what was decided without Michael, and what is parked for him, each `none` when empty. Pass each
-  decision and each parked step to `merge-state` as a `--check` as well, so that the state reads
-  `check first` and `Check by hand` names them. A stacked PR keeps its `--hold`, and the checks are
-  passed all the same: `hold` outranks `check first`, and the run of `merge-state` after the fresh
-  review and the retarget, without `--hold`, then reads `check first`. A parked command holds no
-  secret: it names a credential by reference, never by value. A small change's decisions and
-  parked steps are each passed as a `--check` too. It has no spec, so its entry holds the decision,
-  the why and the reversal itself: the template's "the spec section that holds the rest" applies
-  only where there is a spec.
+  what was decided without Michael, and what is parked for him, each `none` when empty. Pass the
+  decisions to `merge-state` as one `--check`, `accept or overrule the N decisions under Decisions
+  made without you`, and the parked steps due before the merge as one, `do the N steps under Parked
+  for you`, so that the state reads `check first` and `Check by hand` names them; each entry stays
+  in full in those fields, and a step due after the merge goes under `After merge` alone. A stacked
+  PR keeps its `--hold`, and the checks are passed all the same: `hold` outranks `check first`, and
+  the run of `merge-state` after the fresh review and the retarget, without `--hold`, then reads
+  `check first`. A parked command holds no secret: it names a credential by reference, never by
+  value. A small change's decisions and parked steps are passed the same way. It has no spec, so its
+  entry holds the decision, the why and the reversal itself: the template's "the spec section that
+  holds the rest" applies only where there is a spec.
 
   ```
   **Decisions made without you:** none | a numbered list: the decision, the option taken, how to
