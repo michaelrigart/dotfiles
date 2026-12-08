@@ -2,7 +2,9 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-08, in the line's own pane: "I follow your recommendations", to
+the spec as presented at `4791ab6`, after `sp-architect`'s spec review (standing in for Codex,
+whose dispatch `xr-1796741039-b26cd17c` is recorded unavailable) approved it in round 2.
 
 **Size:** about 110 lines of non-test code, all in `dot_local/bin/executable_merge-state`: the
 item builder split into facts and items, the Merge line, the cap, the stderr notes and the help
