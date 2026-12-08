@@ -19,9 +19,12 @@ Task 7.
 
 **Depends on:** none. **Files:** `dot_local/bin/executable_wt-message`, `tests/wt-message.test.sh`.
 
-`wt-message` is about to run unsandboxed (Task 2), so it checks the file first, before the
-existing "no message" check, and sends only what it checked. The allowed root is one line,
-`allowed=/private/tmp/claude-$UID`, so the suite can point a copy at a scratch root.
+`wt-message` is about to run unsandboxed (Task 2), so it checks the file and sends only what it
+checked. Order: the path and name checks below first, then the existing `-f/-r/-s` "no message"
+check, then the open as `{ exec {fd}<$resolved } 2>/dev/null || die …` (a bare `2>/dev/null` on
+`exec` would silence every later `die`). The allowed root is one line,
+`allowed=/private/tmp/claude-$UID`, and `lsof` is called by its full path on one line, so the
+suite can point a copy at a scratch root or a stub.
 
 - The resolved path (`${file:A}`) lies under `$allowed/` and not under `$allowed/bash-edit-diff/`.
 - Neither the given name nor the resolved name matches the sandbox's read-deny globs, matched
@@ -44,7 +47,10 @@ symlink inside the root to a file outside it; a folder link inside the root to a
 with the file named through it; a hard link (two links) inside the root. The `bash-edit-diff/` case
 uses a copy of the script whose `allowed=` line the suite rewrites to its scratch root (as the
 suite already rewrites `/bin/hostname`), with an existing, non-empty
-`<scratch>/bash-edit-diff/x.md`: refused, and the line names `bash-edit-diff`.
+`<scratch>/bash-edit-diff/x.md`: refused, and the line names `bash-edit-diff`. The descriptor's
+path check gets two cases through a copy whose `/usr/sbin/lsof` the suite rewrites to a stub:
+the stub prints a different `n` path; the stub prints no `n` line (and, separately, two). Each:
+exit 1, one line naming the cause, no `hc` call.
 
 ## Task 2: `wt-message` unsandboxed, by declaration
 
@@ -75,9 +81,11 @@ or `test-audit` names for the changed sentence).
   [start-point]`; the pin at `tests/wt-functions.test.sh` ("T --no-focus: the usage names the
   flag") follows. `_wt_create_or_prepare`'s usage line, which `wt` never reaches, is unchanged.
 - `_code_wt_handover`: after any non-zero status once the command was sent (`_CODE_SENT`), it asks
-  the home whether the checkout exists (one `hc exec --on <home> --cwd ~/Code --timeout 60 --
-  /bin/test -d <key>-<slug>`). When it exists, or the question gets no answer (any status but 0
-  or 1), it prints the status, that the checkout exists (or may exist) there, and the full
+  the home whether the checkout exists: one `hc exec --on <home> --cwd ~/Code --timeout 60 --
+  /bin/sh -c 'if [ -d "$1" ]; then echo yes; else echo no; fi' sh <key>-<slug>`, read by its
+  stdout, so an `hc` error of any status is never taken for "absent". When the answer is `yes`, or
+  anything but exactly `yes` or `no` (no answer), it prints the status, that the checkout exists
+  (or may exist) there, and the full
   command to finish from this machine: `hc exec --on <home> --cwd ~/Code/<key> --timeout 600 --env
   WT_DELEGATED=1 -- /bin/zsh -ic '<inner>'`, where `<inner>` is `wt-prepare <branch> && wt
   --no-focus <branch>` with the branch quoted by `_wt_q`, and the whole inner text quoted for the
@@ -89,11 +97,16 @@ or `test-audit` names for the changed sentence).
 - Cases: `-C` from a folder outside the repository opens the checkout there and leaves the
   caller's folder unchanged; `-C` with a missing folder and with a folder outside any repository
   refuse with nothing created; `--no-focus -C` and `-C --no-focus` both work; `-C` to a project
-  homed on otherbox hands over from that project. AA11 and AA13 (nothing made) keep "no
-  `wt-prepare`"; AA13b (124, 137) and AA13c (3, after the checkout was made) expect the full line,
-  `--timeout 600` and `--env WT_DELEGATED=1` in it; a failed existence question prints the line
-  too; a branch with a `'` in it pastes back to itself (the printed inner command, evaluated,
-  names the branch).
+  homed on otherbox hands over from that project. The suite's fake `hc` applies
+  `MOCK_HC_EXEC_AFTER_RC` only to the hand-over exec (argv `/bin/zsh -ic …`), and a separate knob
+  sets the existence question's answer (default: the real `sh` run against the mock home). AA11
+  and AA13 (nothing made, the question answers `no`) keep "no `wt-prepare`"; AA13b (124, 137) and
+  AA13c (3), the checkout made, answer `yes` and expect the "exists there" wording and the full
+  line with `--timeout 600` and `--env WT_DELEGATED=1`; a new case has the remote `wt` exit 1
+  after making the checkout (a failing setup hook in the remote repository), the probe's case,
+  and expects the same; a question that fails (the knob makes it print nothing, exit 5) prints the
+  "may exist" line; a branch with a `'` in it pastes back to itself (the printed inner command,
+  evaluated, names the branch).
 
 ## Task 4: `open-space` finishes when the runtime tab fails
 
@@ -165,8 +178,9 @@ like the others, with its `tests/subjects/herdr-app.tsv` row), `tests/herdr-app.
 
 First the `rules.tsv` rows, so `./tests/run.sh agent-instructions` fails before the text changes:
 `wl-open` gains the failed hand-over's route; new rows pin the `wt -C` sentence, the
-`wt-message` root and name rule, and the failed hand-over's route; `wl-remote-brief` drops the
-sandbox-first wording. Then the text:
+`wt-message` root and name rule, and the failed hand-over's route. (The checker tests only that
+terms are present, so the dropped sandbox-first wording is checked by reading the diff.) Then the
+text:
 
 - Opening (`wl-open`'s sentence): a session in any checkout opens a line with `wt -C <checkout>
   --no-focus <branch> [start]`. "If `wt` fails, it stops and tells Michael" stays for a failure
