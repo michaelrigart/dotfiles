@@ -76,6 +76,7 @@ export default class RespacesGuard extends View {
     try {
       const hash = await patchHash();
       const version = updates()?.app?.version;
+      if (atStart && version && !shared(KEY)) setShared(KEY, version);
       const cause = this.cause(atStart, hash, version);
       if (cause) await this.rebuild(cause, hash, version);
     } finally {
@@ -88,11 +89,7 @@ export default class RespacesGuard extends View {
     const last = shared(PATCHES);
     const changed = hash !== null && last?.hash !== hash;
     if (!atStart) return changed ? "patches" : null;
-    if (version) {
-      const recorded = shared(KEY);
-      if (!recorded) setShared(KEY, version);
-      else if (recorded !== version) return "version";
-    }
+    if (version && shared(KEY) !== version) return "version";
     return changed || (hash !== null && !last.ok) ? "patches" : null;
   }
 

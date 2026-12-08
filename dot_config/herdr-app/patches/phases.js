@@ -7,8 +7,9 @@
 // app's own close, which asks first. Nothing closes by itself.
 //
 // Source of truth: ~/.config/herdr-app/patches/phases.js. bin/respaces copies it into the
-// michael-spaces clone of Herdr's `spaces` mod; edit it here, then run respaces. How the rows
-// are drawn from this data (labels, folding, the tail) is rows.js.
+// michael-spaces clone of Herdr's `spaces` mod; edit it here: respaces-guard rebuilds the clones
+// within a minute, so no manual run is needed. How the rows are drawn from this data (labels,
+// folding, the tail) is rows.js.
 //
 // When it looks:
 //   - at once when a repository's .git changes (a commit, a checkout, a push, a fetch);

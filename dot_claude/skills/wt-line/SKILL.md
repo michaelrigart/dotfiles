@@ -17,8 +17,10 @@ line's work.
 A session in any checkout opens a line with `wt -C <checkout> --no-focus <branch> [start]`.
 After a failed hand-over that printed an `hc exec` command running `wt-prepare`, the driver runs
 that command: it fails sandboxed at `hc`'s start lock, so retry it unsandboxed after that failure.
-When `hc machine ls` does not list the home `connected`, or the project is not cloned there, it
-tells Michael with the command instead.
+Once that command succeeds, the driver runs the same `wt` again from this machine: it reopens the
+line and prints its terminal. When `hc machine ls` does not list the home `connected`, or the
+project is not cloned there, it tells Michael with the command instead. A failed hand-over that
+printed no such command (the home says the checkout does not exist): it tells Michael.
 
 - **A child under a mandate** does not ask Michael for sign-off: its sign-off is delegated (the
   `autonomous-run` skill), and it decides in-scope amendments itself and takes nothing to him
