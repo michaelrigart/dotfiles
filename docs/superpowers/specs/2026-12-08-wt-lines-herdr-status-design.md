@@ -1,6 +1,6 @@
 # `wt` from any checkout, cross-machine lines both ways, Herdr badges that stay
 
-**Status:** Approved
+**Status:** In progress — branch `feat/wt-lines-herdr-status`
 
 **Sign-off:** Michael, 2026-12-08, in the line's own pane: "sign both", to this spec and its
 sibling as presented at `8574e21`, after `sp-architect`'s spec review (standing in for Codex,
@@ -123,6 +123,33 @@ any session on fenrir to run the probe again with `wt -C` and `scout/wt-probe-2`
   live check.
 - `respaces` reloads the sidebar's mods while the app runs, as it already does after an update.
 
+## Decisions made without you
+
+1. **`open-space` finishes when the runtime tab fails** (mandate decision 2). The baseline
+   probe's fenrir → hercules `wt` failed in `open-space` on hercules: the agents tab was made, then
+   the app adopted the runtime tab and the split on it failed, so `wt` exited 1 and printed no
+   terminal. Options: record it for you; wait for the app to settle; or let a failure after the
+   agents tab print a warning and exit 0. Taken: the warning. The agents are what a line needs,
+   the adopted panes stay `adopt:` for hours so waiting does not help, and the race is in the app.
+   `dot_config/herdr-app/` is in May touch; `herdr-app` gains a case. Reverse: revert the
+   `open-space` commit.
+2. **No `autoMode` rule for `wt-message`** (mandate decision 1). The probe met no classifier
+   block in either direction, so none is added. Reverse: add it if the re-probe meets one.
+
 ## Actions performed
 
 1. Baseline probe (Pre-authorised action 1), from fenrir: started 2026-12-08 23:03 CET.
+   Outcome, 23:06 CET, deployed tools, each command run once as written:
+   - fenrir → hercules: `hc exec` fails sandboxed (`cannot open core start lock: Operation not
+     permitted`, exit 5); unsandboxed it exits 1 with `wt: the hand-over to hercules failed (hc
+     exec exit 1).` and no hint. The checkout, its lock and the space were made on hercules, but
+     `open-space` there failed on the runtime tab: the app adopted the tab `tab.new` made (named
+     `2`, pane `adopt:p:t8p`) and the split on it failed, so `err_exit` failed `wt`, which printed
+     no terminal. Hercules' app shows the same adopted tab in two older spaces. The terminal
+     (`hercules/t8m`) was found with `herdr-app ls`, as `wt-line` says. `wt-message` fails
+     sandboxed (the same lock), then delivers unsandboxed; no classifier block.
+   - hercules → fenrir (the briefed session): `hc exec` sandboxed exit 5, unsandboxed exit 0,
+     printing `Claude terminal fenrir/t2fq`; `wt-message` sandboxed exit 1, unsandboxed exit 0;
+     `fenrir/t2fq` replied "probe brief received on fenrir". No classifier block.
+   - Left for `wt-rm scout/wt-probe`: `~/Code/ViuMore/VM.Charts-scout-wt-probe` on hercules,
+     `~/Code/ViuMore/opsmaster-scout-wt-probe` on fenrir.
