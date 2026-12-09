@@ -401,8 +401,10 @@ else
 fi
 
 # Policy 6 (spec 2026-09-30): a trade-off inside the approved spec is the agent's to rule
-# on and record under "Rulings" in the MR; only what would change the spec goes to Michael.
-if grep -q 'Rulings' "$SKILL" && grep -qi 'would change the approved spec' "$SKILL"; then
+# on and record in the final report; only what would change the spec goes to Michael. The MR
+# no longer carries rulings.
+if tr '\n' ' ' < "$SKILL" | sed 's/  */ /g' | grep -qF 'record the ruling in the final report' \
+   && ! grep -q 'Rulings' "$SKILL" && grep -qi 'would change the approved spec' "$SKILL"; then
   _pass "the skill routes in-spec trade-offs to a recorded ruling"
 else
   _fail "the skill routes in-spec trade-offs to a recorded ruling" "every trade-off still goes to Michael"

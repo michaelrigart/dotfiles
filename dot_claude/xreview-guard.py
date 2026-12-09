@@ -47,12 +47,14 @@
 # obfuscated spelling; the auto-mode classifier covers those.
 #
 # Written for /usr/bin/python3 (3.9): no match statements, no X | Y type unions.
+import fnmatch
 import importlib.util
 import json
 import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
@@ -98,10 +100,10 @@ FETCH_HEADS = ("Pre-merge gate: git merge FETCH_HEAD merges every head the last 
                "while it holds exactly one ({}). Merge the one you mean by name: git merge "
                "origin/<branch>.")
 ONCE = "Pre-merge gate: name {} once."
-NO_CODEX = "[no Codex review]"
-NEEDS_MARKER = ("While Codex is out of usage, creation passes only with a literal --title that starts "
-                "with [no Codex review] and without gh's --editor; the cross-review skill's \"Codex out "
-                "of usage\" holds the steps.")
+NEEDS_DRAFT = ("While Codex is out of usage, creation passes only as a draft, with one draft flag "
+               "given once (gh -d or --draft; glab --draft, without --wip; az --draft or --draft "
+               "true) and without gh's --editor; the cross-review skill's \"Codex out of usage\" "
+               "holds the steps.")
 NO_ORIGIN = ("Pre-merge gate: {} has no origin remote, so the forge project cannot be checked. "
              "Run the command from the project's own checkout.")
 OTHER_PROJECT = ("Pre-merge gate: the command acts on the project {} (named by -R, or by GH_REPO or "
@@ -1318,19 +1320,17 @@ def listing(items):
     return "; ".join(items) if items else "nothing"
 
 
-def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, title=None):
+def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, draft=None):
     """Allow (return) when the ledger approves tip landing on dest; deny otherwise, naming the
     change, what is on record, the dispatch that opens the gate, and merge_step, the sentence
     naming the merge to run once approved. A creation passes the outage opening instead
-    (decide's unavailable) when title, a function, returns a literal title with the marker."""
+    (decide's unavailable) when draft, a function, returns True: the command opens a draft."""
     d = ledger.decide(top, dest, dest_rev, tip, branch=source)
     if d["allow"]:
         return
-    opened = title is not None and isinstance(d.get("unavailable"), str) and d["unavailable"]
-    if opened:
-        found = title()
-        if isinstance(found, str) and found.startswith(NO_CODEX):
-            return
+    opened = draft is not None and isinstance(d.get("unavailable"), str) and d["unavailable"]
+    if opened and draft() is True:
+        return
     text = ("Pre-merge gate: {reason}.\n\n"
             "The change: {repo}, {source} -> {dest}, tip {tip}, fingerprint {fp}.\n"
             "On record for this change: {change}.\n"
@@ -1348,7 +1348,7 @@ def check(ledger, top, source, dest, dest_rev, tip, dispatch_range, merge_step, 
     if merge_step:
         text += "\n\n" + merge_step
     if opened:
-        text += "\n\n" + NEEDS_MARKER
+        text += "\n\n" + NEEDS_DRAFT
     raise Deny(text)
 
 
@@ -1619,6 +1619,155 @@ def current_source(ledger, top, name):
     return branch
 
 
+DRAFT_SHELL = ("Pre-merge gate: the word {!r} holds a character the shell may expand or split "
+               "({{ }} * ? [ $ or a backtick), so the gate cannot tell whether the draft flag "
+               "survives it. Use a title without brackets, and give the body through a file (gh "
+               "--body-file <file>; glab --description \"$(cat <file>)\"; az "
+               "--description=\"$(cat <file>)\"). ")
+DRAFT_POSITIONAL = ("Pre-merge gate: the word {!r} is not the value of any flag, so the shell may "
+                    "have expanded it, from a glob or a substitution, into flags the gate cannot "
+                    "see. ")
+# The one expansion a draft may carry: a description read from a file, $(cat <literal path>). lex
+# takes a substitution's body out of the words (the word is $()) and reads it on its own, so the
+# word is exempt only when every substitution of the command is such a cat. The word is one
+# only when its space was quoted or escaped, so the shell cannot split it.
+DRAFT_SUB = "$()"
+DRAFT_CAT = re.compile(r"cat (?![-=]|~(?!/))[^\s$`{}*?\[\]()'\"\\;&|<>]+")
+AZ_MANY = {"--description", "-d", "--labels", "--work-items", "--required-reviewers",
+           "--optional-reviewers"}
+
+
+def substitutions(cmd):
+    """The bodies of every command substitution of cmd, as each of scan's readings finds them."""
+    bodies = []
+    for found in (lex(cmd)[1], lex(cmd, everywhere=True)[1], lex(cmd, naive=True)[1]):
+        bodies.extend(b for b in found if b not in bodies)
+    return bodies
+
+
+def shell_word(words, subs, separate, equals):
+    """The first word of a creation that the shell may have expanded or split: one holding {, },
+    *, ? or [, or $ or a backtick - except a description's whole value $(cat <literal path>),
+    when subs, the command's substitution bodies, are all such a cat - or None. The value is
+    exempt as the word after one of the flags in separate, and, when equals, as
+    --description=<value>. az reads a separate word that looks like an option as an option (its
+    --description takes many values), so only the = form is safe there."""
+    exempt = set()
+    plain = bool(subs) and all(DRAFT_CAT.fullmatch(b) for b in subs)
+    for i, w in enumerate(words):
+        name, eq, value = w.partition("=")
+        if plain and i and words[i - 1] in separate and w == DRAFT_SUB:
+            exempt.add(i)
+        elif plain and equals and eq and name == "--description" and value == DRAFT_SUB:
+            exempt.add(i)
+    for i, w in enumerate(words):
+        if any(c in w for c in "{}*?[") or (i not in exempt and ("$" in w or "`" in w)):
+            return w
+    return None
+
+
+def draft_readable(shape, separate, equals, strays):
+    """Deny a creation whose draft flag the gate cannot trust the shell to have left alone: a
+    word that may have been expanded or split (shell_word), or a stray word, one that is no
+    flag's value."""
+    word = shell_word(shape["args"], shape.get("subs"), separate, equals)
+    if word is not None:
+        raise Deny(DRAFT_SHELL.format(word) + NEEDS_DRAFT)
+    if strays:
+        raise Deny(DRAFT_POSITIONAL.format(strays[0]) + NEEDS_DRAFT)
+
+
+def gh_draft(flags):
+    """Whether gh pr create opens a draft: exactly one of -d and --draft, bare."""
+    values = flags.get("-d", []) + flags.get("--draft", [])
+    return len(values) == 1 and values[0] is None
+
+
+DRAFT_QUICK = ("Pre-merge gate: {} - GitLab runs a quick action in an MR description when the MR is "
+               "created (a line starting with /, such as /ready), and it would undo the draft. ")
+GLAB_FILLS = ("-f", "--fill", "--fill-commit-body", "--template", "--description-file")
+CAT_FILE_LIMIT = 1 << 20
+
+
+def quick_action(text):
+    """Does a line of text start, after its leading whitespace, with a /?"""
+    return any(line.lstrip().startswith("/") for line in text.splitlines())
+
+
+DRAFT_FILE_ROOT = "/private/tmp/claude-{}".format(os.getuid())
+DRAFT_FILE_HIDDEN = ("*.key", "*.pem", ".env.production*", "secrets.*.yml")
+DRAFT_FILE_WHERE = ("the description file {} is read only from " + DRAFT_FILE_ROOT + "/ (not "
+                    "bash-edit-diff/), as a regular file with one link whose name the sandbox does "
+                    "not hide (" + ", ".join(DRAFT_FILE_HIDDEN) + "): write it in the scratchpad")
+
+
+def draft_file(path):
+    """The bytes of a description file, read as the sandbox would show it: the guard runs outside
+    it, so only a regular, single-link file under DRAFT_FILE_ROOT, outside bash-edit-diff, whose
+    name, given or resolved, is none the sandbox hides from reads. Deny anything else."""
+    resolved = os.path.realpath(path)
+    names = {os.path.basename(path).lower(), os.path.basename(resolved).lower()}
+    if (not resolved.startswith(DRAFT_FILE_ROOT + "/")
+            or resolved.startswith(DRAFT_FILE_ROOT + "/bash-edit-diff/")
+            or any(fnmatch.fnmatchcase(n, p) for n in names for p in DRAFT_FILE_HIDDEN)):
+        raise Deny(DRAFT_QUICK.format(DRAFT_FILE_WHERE.format(path)) + NEEDS_DRAFT)
+    try:
+        fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        os.close(fd)
+        raise Deny(DRAFT_QUICK.format(DRAFT_FILE_WHERE.format(path)) + NEEDS_DRAFT)
+    with os.fdopen(fd, "rb") as fh:
+        try:
+            return fh.read(CAT_FILE_LIMIT + 1)
+        except OSError:
+            return None
+
+
+def glab_quick_actions(shape, flags):
+    """Deny a glab creation whose description may hold a GitLab quick action: a flag that fills
+    the description from a commit or a file, a literal description with a line starting with /,
+    or a $(cat <path>) one whose file is not one draft_file reads, cannot be read or has such a
+    line."""
+    for name in GLAB_FILLS:
+        if name in flags:
+            raise Deny(DRAFT_QUICK.format("glab's " + name + " fills the description from "
+                                          "elsewhere") + NEEDS_DRAFT)
+    for value in flags.get("-d", []) + flags.get("--description", []):
+        if value is not None and value != DRAFT_SUB and quick_action(value):
+            raise Deny(DRAFT_QUICK.format("the description has a line starting with /")
+                       + NEEDS_DRAFT)
+    for body in shape.get("subs") or ():
+        if not DRAFT_CAT.fullmatch(body):
+            continue
+        path = os.path.join(shape["cwd"], os.path.expanduser(body[len("cat "):]))
+        data = draft_file(path)
+        if data is None or len(data) > CAT_FILE_LIMIT:
+            raise Deny(DRAFT_QUICK.format("the description file {} cannot be read, or is over "
+                                          "1 MiB".format(path)) + NEEDS_DRAFT)
+        if quick_action(data.decode("utf-8", "replace")):
+            raise Deny(DRAFT_QUICK.format("the description file {} has a line starting with /"
+                                          .format(path)) + NEEDS_DRAFT)
+
+
+def glab_draft(flags):
+    """Whether glab mr create opens a draft: exactly one bare --draft, and no --wip. glab's -d is
+    --description."""
+    values = flags.get("--draft", [])
+    return len(values) == 1 and values[0] is None and "--wip" not in flags
+
+
+def az_draft(shape, opts):
+    """Whether az repos pr create opens a draft: exactly one --draft, bare or true (any case), in
+    a command whose words are readable (draft_readable). az's -d is --description."""
+    draft_readable(shape, (), True,
+                   [v for name, values in opts if name not in AZ_MANY for v in values[1:]])
+    found = [values for name, values in opts if name == "--draft"]
+    return (len(found) == 1 and (not found[0] or (len(found[0]) == 1 and found[0][0].lower() == "true")))
+
+
 def judge_create_cli(shape, ledger):
     """glab mr create|new, gh pr create|new: the source is --source-branch/--head or the
     current branch, as origin has it; the destination must be named. Only the flags in
@@ -1627,7 +1776,7 @@ def judge_create_cli(shape, ledger):
     checkout's HEAD to the source branch, so they are allowed only when that push changes
     nothing: HEAD is already origin's head of the source."""
     tool = shape["tool"]
-    flags, _ = parse_flags(shape["args"], GLAB_CREATE_VALUE if tool == "glab" else GH_CREATE_VALUE)
+    flags, pos = parse_flags(shape["args"], GLAB_CREATE_VALUE if tool == "glab" else GH_CREATE_VALUE)
     named = one(flags, ("-R", "--repo"), "-R/--repo") or env_repo(tool)
     top, host, path = forge_context(shape["cwd"], named, tool)
     check_cli_host(tool, top, host, path, named)
@@ -1665,12 +1814,16 @@ def judge_create_cli(shape, ledger):
         local = (run(["git", "-C", top, "rev-parse", "HEAD"]) or "").strip()
         if local != head:
             raise Deny(PUSHES.format(pushing[0], local or "unknown", source, head))
-    def title():
+    def draft():
         if tool == "gh" and (flag_on(flags.get("-e")) or flag_on(flags.get("--editor"))):
-            raise Deny("Pre-merge gate: gh's --editor writes the title anew. " + NEEDS_MARKER)
-        return one(flags, ("-t", "--title"), "--title")
+            raise Deny("Pre-merge gate: gh's --editor is refused while Codex is out of usage. "
+                       + NEEDS_DRAFT)
+        draft_readable(shape, ("-d", "--description") if tool == "glab" else (), tool == "glab", pos)
+        if tool == "glab":
+            glab_quick_actions(shape, flags)
+        return gh_draft(flags) if tool == "gh" else glab_draft(flags)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
-          "origin/{}...{}".format(dest, source), None, title)
+          "origin/{}...{}".format(dest, source), None, draft)
 
 
 # ------------------------------------------------------------------ az repos pr
@@ -1819,8 +1972,7 @@ def judge_az(shape, ledger):
     source = az_branch(source)
     head = remote_head(top, source)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
-          "origin/{}...{}".format(dest, source), None,
-          lambda: az_one(opts, ("--title",), "--title"))
+          "origin/{}...{}".format(dest, source), None, lambda: az_draft(shape, opts))
 
 
 GITLAB_MR = re.compile(r"^projects/([^/]+)/merge_requests(?:/(\d+)(/merge)?)?$")
@@ -2456,6 +2608,7 @@ def main():
         shape = None if hidden else parse_plain(tokens, cwd)
         if shape is None:
             raise Deny(PLAIN)
+        shape["subs"] = substitutions(cmd)
         judge(shape, load_ledger())
     except Deny as d:
         print(decision(str(d)))

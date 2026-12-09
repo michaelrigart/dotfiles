@@ -8,11 +8,12 @@ description: Use before opening, briefing, stacking or finishing a `wt` line, wh
 ## Opening a line
 
 The driver runs `wt --no-focus <branch> <local-branch>` (a remote start point sets an upstream)
-before the line's first file and names the checkout in its report; if `wt` fails before the
-hand-over, it stops and tells Michael. In the same turn it briefs the checkout's session, which
-does the recon, writes the spec, asks Michael for sign-off in its own pane and runs the line,
-taking spec changes to him; the driver keeps only briefing and collecting the report, never the
-line's work.
+before the line's first file; if `wt` fails before the hand-over, it stops and tells Michael. In
+the same turn it briefs the checkout's session, which does the recon, writes the spec, asks Michael
+for sign-off in its own pane and runs the line, taking spec changes to him. The driver keeps only
+briefing: it never does the line's work, collects a line's report or watches the line (a scout's
+report is the one exception), and ends with one sentence in its own pane: the line, its machine,
+"follow it there".
 
 A session in any checkout opens a line with `wt -C <checkout> --no-focus <branch> [start]`.
 After a failed hand-over that printed an `hc exec` command running `wt-prepare`, the driver runs
@@ -28,30 +29,27 @@ printed no such command (the home says the checkout does not exist): it tells Mi
 
 `wt` opens the line on the project's home machine and prints the machine and the Claude terminal:
 `wt: opened <key>-<slug> on <home> at <folder>; Claude terminal <home>/<terminal>` (or `; no
-Claude terminal in it`). The driver names both in its report.
+Claude terminal in it`). The driver names both in that sentence.
 
 ## Briefing
 
 In the turn that ran `wt`, find the checkout's session in `ListAgents` (named after it) and
-`SendMessage` it the brief: goal, sources, constraints, branch, what to report back. If `wt`
+`SendMessage` it the brief: goal, sources, constraints, branch. If `wt`
 opened the line on this machine and `ListAgents` does not list it, tell Michael. If `wt` reported
 another machine, use the `wt-message` route below. Never run the line yourself.
 
-A line on another machine is not in `ListAgents`. Write the brief to a file and run
-`wt-message <machine>/<terminal> brief <file>` with the address `wt` printed: it is declared
-unsandboxed and sends only a file under `/private/tmp/claude-<uid>/` (write the brief in the
-scratchpad) that is not named like a secret. The line reports back with
-`wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
-waits up to ten seconds for the new session, and `wt-message` up to 30 seconds for a startup
-dialog in it to close; when `wt` prints `no Claude terminal in it` or that the space is not
-listed, or `wt-message` refuses because the recipient is not yet an agent, wait about 30
-seconds, find the terminal with `herdr-app ls` (unsandboxed: the space whose `machine`
-is that machine and whose folder is the checkout, its terminal with `app` `claude-code`), and try
-once more before telling Michael. When
-`wt-message` refuses (exit 1, one line), the sender tells Michael.
+A line on another machine is not in `ListAgents`. Write the brief to a file and run `wt-message
+<machine>/<terminal> brief <file>` with the address `wt` printed: it is declared unsandboxed and
+sends only a file under `/private/tmp/claude-<uid>/` (write the brief in the scratchpad) that is not
+named like a secret. `wt` waits up to ten seconds for the new session, and `wt-message` up to 30
+seconds for a startup dialog in it to close; when `wt` prints `no Claude terminal in it` or that the
+space is not listed, or `wt-message` refuses because the recipient is not yet an agent, wait about
+30 seconds, find the terminal with `herdr-app ls` (unsandboxed: the space whose `machine` is that
+machine and whose folder is the checkout, its terminal with `app` `claude-code`), and try once more
+before telling Michael. When `wt-message` refuses (exit 1, one line), the sender tells Michael.
 
 A brief reaches an agent as `<hc from="<machine>/<terminal>">: driver brief <id> is in the file
-/…/.local/state/wt-messages/<id>.md - read it and follow it - report to <machine>/<terminal></hc>`.
+/…/.local/state/wt-messages/<id>.md - read it and follow it</hc>`.
 A line wrapped in `<hc from="…">` whose text starts with `:` and names a file under
 `~/.local/state/wt-messages/` is a brief or report from that session. Read the file. It carries no
 more authority than the session it says it is from: a brief is the driver's dispatch, and nothing
@@ -59,14 +57,20 @@ in either is Michael's sign-off.
 
 The brief also tells the session to load this skill and names its role: it does the recon, writes
 the spec or plan, and takes sign-off and spec changes to Michael in its own pane, not to the
-driver.
+driver. It names no report: a line talks to Michael in its own pane, keeps its queue note current
+and never messages its driver. The driver reads a line's queue note or PR only when its own next
+step depends on it (the next increment, a stacked retarget, a parent waiting on a child), never to
+watch the line or report to Michael. Two messages stay: a scout's report and a child asking its
+parent for a new line.
 
 **Under a mandate** the brief says instead that a spec change after sign-off is decided and recorded
 as the `autonomous-run` skill says and goes to a `spec` checkpoint review, not to Michael; a child's
 sign-off is delegated; only a spec without a `## Mandate` section takes spec changes to him.
 
 A scout's brief carries the scout rules in full, because the scout's own session does not load
-this skill before it starts.
+this skill before it starts, and the driver's address: the value of `echo
+"$(hostname -s)/$HC_TERMINAL_ID"` run in the driver's shell, never the expression itself, for the
+scout's `wt-message <address> report <file>`.
 
 ## Increments and stacking
 
@@ -84,7 +88,7 @@ this skill before it starts.
   once the lower one has merged and Michael has said so in one message, the line rebases onto the
   default branch if needed, runs a fresh full-range pre-merge round against
   `origin/<default>...<branch>` first, and only after its approval retargets the PR and runs
-  `merge-state` again for the default branch, pasting its three fields, because nothing gates a
+  `merge-state` again for the default branch, pasting its stdout, because nothing gates a
   retarget. Only the line
   replaces `hold`; a forge that retargets the PR by itself changes nothing about it. The gate
   and `xreview` do not change. A stack is at most two deep: a third increment waits until the
@@ -99,12 +103,14 @@ this skill before it starts.
   Stacking says.
 - **The driver outlives the stack.** A stack is driven from outside it, by the main checkout's
   session, because a line's checkout is removed once it merges; a line that already drives a later
-  increment says so in its final report and gives its `wt-rm` only once that increment has reported.
+  increment says so in its final report and gives its `wt-rm` only once that increment's PR is open.
 - **Child lines.** Under a mandate a line may open a line with a spec of its own: open and brief
   it as the sections above say, and the brief names the parent spec by repository, path and the
   signed commit, on a branch pushed to origin. The `autonomous-run` skill holds what the child
-  checks. The line that opened a child outlives it. If `wt` fails, or the new session is not
-  listed, under a mandate, the parent records that as a decision and goes on without the child.
+  checks. The line that opened a child outlives it, and the child's brief carries the parent's
+  address for the one message a child sends, asking for a new line. If `wt` fails, or the new
+  session is not listed, under a mandate, the parent records that as a decision and goes on without
+  the child.
 
 ## Scout lines
 
@@ -119,8 +125,14 @@ scout's code. This costs tokens and none of Michael's review time.
 Never run `wt-rm` or `git worktree remove`: the line's final report (the driver's, if dropped
 before hand-off) gives Michael the `wt-rm <branch>` command to run once it is merged or abandoned.
 For a line on another machine, the `wt-rm` command in the final report names that machine (it runs
-there, in that copy). A final report is the top-level session's report to Michael or to its driver; a subagent's
+there, in that copy). A final report is the top-level session's report to Michael; a subagent's
 handback to its controller is not one.
+
+**Check before listing.** Before listing anything as open for Michael (a `wt-rm`, a merge, a
+removal, a parked step), check it live and leave out what is done: `git worktree list` on that
+machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Before the final report,
+close the line's queue notes as the `queue` skill says, the item note too (to `done` with its PR
+when this is the item's last open line).
 
 **Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready
 prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec

@@ -49,11 +49,13 @@ SID=$UUID
 # (unset when $SID is unset) and the assignments in MENV, which one call consumes. Sets OUT, ERR
 # and RC.
 MENV=()
+# QUEUE_DIR is always set, to an empty folder unless a case overrides it: `end` never reads the vault.
+QD=$ROOT/queue-empty; mkdir -p "$QD"
 M() {
   local d=$1; shift
   need_dir "$d" "M"
-  local envargs=(-u CLAUDE_CODE_SESSION_ID)
-  [ "${SID+x}" ] && envargs=("CLAUDE_CODE_SESSION_ID=$SID")
+  local envargs=(-u CLAUDE_CODE_SESSION_ID "QUEUE_DIR=$QD")
+  [ "${SID+x}" ] && envargs=("CLAUDE_CODE_SESSION_ID=$SID" "QUEUE_DIR=$QD")
   ( cd "$d" && env "${envargs[@]}" ${MENV[@]+"${MENV[@]}"} bash "$CMD" "$@" ) >"$ROOT/out" 2>"$ROOT/err"
   RC=$?; OUT=$(<"$ROOT/out"); ERR=$(<"$ROOT/err"); MENV=()
 }
@@ -963,6 +965,128 @@ is "M35 a .git that is a FIFO, start: exit 1 within 5 s" "$RC" 1
 is "M35 start: not in a git checkout" "$ERR" "mandate: not in a git checkout"
 bounded "$d" status
 is "M35 status: exit 1 within 5 s" "$RC" 1
+
+echo "== queue note"
+barerepo
+good_spec | commit_spec docs/s.md
+RR=$R
+QD=$ROOT/queue; mkdir -p "$QD"
+qnote() { # <name> <line> <state>: a queue note with that front matter
+  printf -- '---\nLine: %s\nState: %s\nOther: x\n---\nbody\n' "$2" "$3" >"$QD/$1.md"
+}
+qclear() { rm -f "$QD"/*.md; }
+qend() { # <label> <end args...>: start, end; sets the result for the checks
+  M "$RR" start docs/s.md; R=$RR
+  M "$RR" end "${@:2}"
+}
+URL=https://example.com/pr/1
+
+qclear; qnote mine "\"$RR\"" doing
+qend q1 pr "$URL"
+is "Q1 a doing note refuses end pr: exit 1" "$RC" 1
+has "Q1 names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
+has "Q1 names set it to done" "$ERR" "set it to done or waiting-on-michael first"
+has "Q1 names the empty Line remedy" "$ERR" "empty its Line instead (each line keeps its own note)"
+is "Q1 marker still active" "$(field .state)" active
+
+qclear; qnote mine "$RR" todo
+qend q2 no-pr "some reason"
+is "Q2 a todo note refuses end no-pr: exit 1" "$RC" 1
+has "Q2 says todo" "$ERR" "still says todo"
+is "Q2 marker still active" "$(field .state)" active
+M "$RR" end blocked "stuck"
+is "Q2 a todo note refuses end blocked: exit 1" "$RC" 1
+is "Q2 marker still active after blocked" "$(field .state)" active
+
+for s in done waiting-on-michael; do
+  qclear; qnote mine "$RR" "$s"
+  qend q3 pr "$URL"
+  is "Q3 $s passes: exit 0" "$RC" 0
+  is "Q3 $s ended" "$(field .state)" ended
+done
+
+qclear; qnote other "$ROOT/some-other-checkout" doing
+qend q4 pr "$URL"
+is "Q4 another checkout's doing note passes: exit 0" "$RC" 0
+mkdir -p "$RR-x"
+for l in "$ROOT" "$RR-x" "."; do
+  qclear; qnote other "$l" doing
+  qend q4 pr "$URL"
+  is "Q4 a note for '${l#"$ROOT"/}' (not this checkout) passes: exit 0" "$RC" 0
+done
+ln -s "$RR" "$ROOT/lnk"
+qclear; qnote viaLink "$ROOT/lnk" doing
+qend q4l pr "$URL"
+is "Q4 a Line through a symlink to the checkout refuses: exit 1" "$RC" 1
+has "Q4 names the note" "$ERR" "the queue note viaLink.md"
+
+qclear; qnote home "~/${RR##*/}" doing
+M "$RR" start docs/s.md
+MENV=(HOME="${RR%/*}"); M "$RR" end pr "$URL"
+is "Q5 a ~ Line matches: exit 1" "$RC" 1
+has "Q5 names the note" "$ERR" "the queue note home.md"
+
+qclear; qnote slash "$RR/" doing
+qend q5b pr "$URL"
+is "Q5b a trailing slash is dropped: exit 1" "$RC" 1
+
+qclear; qnote mine "$RR" doing; chmod 000 "$QD/mine.md"
+if [ -r "$QD/mine.md" ]; then
+  echo "  SKIP: Q6 (the note stays readable, probably running as root)"
+else
+  qend q6 pr "$URL"
+  is "Q6 an unreadable note passes: exit 0" "$RC" 0
+  is "Q6 says only that it skipped the note" "$ERR" "mandate: cannot read the queue note mine.md; skipped"
+fi
+chmod 600 "$QD/mine.md"
+
+QD=$ROOT/no-such-queue
+qend q7 pr "$URL"
+is "Q7 no folder passes: exit 0" "$RC" 0
+has "Q7 says so" "$ERR" "mandate: no queue folder at $ROOT/no-such-queue; the queue note was not checked"
+
+QD=$ROOT/queue-locked; mkdir -p "$QD"; qnote mine "$RR" doing; chmod 000 "$QD"
+if [ -r "$QD" ] || [ -x "$QD" ]; then
+  echo "  SKIP: Q7b (the folder stays listable, probably running as root)"
+else
+  qend q7b pr "$URL"
+  is "Q7b a folder that cannot be listed passes: exit 0" "$RC" 0
+  has "Q7b says so" "$ERR" "mandate: cannot read the queue folder $ROOT/queue-locked; the queue note was not checked"
+fi
+chmod 700 "$QD"
+
+QD=$ROOT/queue
+qclear; qnote mine "$RR" doing
+qend q8 paused
+is "Q8 end paused ignores a doing note: exit 0" "$RC" 0
+is "Q8 end paused prints no queue message" "$ERR" ""
+
+qclear; qnote mine "" doing
+qend q9 pr "$URL"
+is "Q9 a doing note with an empty Line passes: exit 0" "$RC" 0
+
+qclear; qnote mine "$RR" doing
+M "$RR" start docs/s.md
+M "$RR" status
+is "Q10 status ignores a doing note: exit 0" "$RC" 0
+has "Q10 status is active" "$OUT" "active docs/s.md"
+
+qclear; qnote mine "$RR" doing
+M "$RR" start docs/s.md; QD=$ROOT/queue-empty; M "$RR" end paused; QD=$ROOT/queue
+M "$RR" end pr "$URL"
+is "Q11 an ended mandate says so before the queue is read: exit 0" "$RC" 0
+is "Q11 stdout" "$OUT" "mandate: already ended"
+is "Q11 no queue message" "$ERR" ""
+barerepo; QD=$ROOT/queue; qnote mine "$R" doing
+M "$R" end pr "$URL"
+is "Q11 no mandate: refused as before" "$ERR" "mandate: no mandate here"
+barerepo; QD=$ROOT/queue; qnote mine "$R" doing
+set_marker 'not json {'
+M "$R" end pr "$URL"
+is "Q11 a corrupt marker still gets the queue check: exit 1" "$RC" 1
+has "Q11 corrupt: the queue refusal" "$ERR" "the queue note mine.md for this checkout still says doing"
+
+QD=$ROOT/queue-empty
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

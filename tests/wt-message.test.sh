@@ -7,7 +7,7 @@
 # the real tool has (an agent terminal, a plain shell, an unknown terminal); t20-t23 and t28 show
 # Claude Code's startup dialog for the first $STATE/dialog-gets asks (3 when absent), t21 for good.
 # The real hc is never run. A copy of the script whose /bin/sleep is a stub that logs its call
-# takes the dialog cases without waiting. This machine's name is what /bin/hostname -s prints; the other machine is the invented otherbox.
+# takes the dialog cases without waiting. The other machine is the invented otherbox.
 # The scratch folder lies under /private/tmp/claude-$UID, the one root the script sends from; copies
 # of the script with its allowed= line or its lsof path rewritten reach the cases that need another.
 emulate -L zsh
@@ -18,8 +18,6 @@ here=${0:A:h}
 SRC=${0:A:h:h}
 script=$SRC/dot_local/bin/executable_wt-message
 [[ -f $script ]] || { print -u2 -- "missing ${script#$SRC/}"; exit 2 }
-this=$(/bin/hostname -s 2>/dev/null) || this=
-[[ $this =~ '^[a-z0-9][a-z0-9-]*$' ]] || { print -u2 -- "INCONCLUSIVE: this machine's name is not of the form [a-z0-9][a-z0-9-]*"; exit 2 }
 PATH_BASE=$PATH
 mkdir -p -m 700 /private/tmp/claude-$UID
 root=$(mktemp -d /private/tmp/claude-$UID/wt-message-tests.XXXXXX)
@@ -131,7 +129,8 @@ check "exactly one send" same "$(sends)" 1
 n=$(sent)
 check "the brief notification starts with ': ' and names a brief" matches $n '^: driver brief '
 check "the brief notification holds the path" contains $n " $brief_path "
-check "the brief notification holds the return address" ends $n "report to $this/t3"
+check "the brief notification ends on what to do with the file" ends $n " - read it and follow it"
+check "the brief notification has no return address" not contains $n "report to"
 check "the brief notification is only letters, digits, spaces, / . and -" matches $n '^: [A-Za-z0-9 /.-]+$'
 check "the calls happen in the order write, get, send" \
   before '^hc \[file\] \[write\]' '^hc \[get\]'
@@ -155,6 +154,8 @@ check "the report notification has no return address" not contains $n "report to
 check "the report notification is only letters, digits, spaces, / . and -" matches $n '^: [A-Za-z0-9 /.-]+$'
 cp $STATE/sent $world/report-notification
 check "a report needs no HC_TERMINAL_ID" env -u HC_TERMINAL_ID $script otherbox/t7 report $msg
+check "a brief needs no HC_TERMINAL_ID" env -u HC_TERMINAL_ID $script otherbox/t7 brief $msg
+check "a brief with a malformed HC_TERMINAL_ID is still sent" env HC_TERMINAL_ID='t3;x' $script otherbox/t7 brief $msg
 check "a report with a malformed HC_TERMINAL_ID is still sent" env HC_TERMINAL_ID='t3;x' $script otherbox/t7 report $msg
 
 print -- "refusals"
@@ -179,9 +180,6 @@ refuses_with() { # <description> <wrote> <env prefix> <recipient> <kind> <file k
   if [[ $w == 1 ]]; then check "$what: written before the check" wrote
   else check "$what: nothing written" not grep -q '^hc \[file\]' $LOG; fi
 }
-refuses_with "a brief without HC_TERMINAL_ID" 0 "env -u HC_TERMINAL_ID" otherbox/t7 brief msg
-refuses_with "a brief with a malformed HC_TERMINAL_ID" 0 "env HC_TERMINAL_ID='t3;x'" otherbox/t7 brief msg
-refuses_with "a brief with an uppercase HC_TERMINAL_ID" 0 "env HC_TERMINAL_ID=T3" otherbox/t7 brief msg
 refuses_with "a recipient that is a plain shell" 1 "" otherbox/t8 brief msg
 refuses_with "an agent waiting on its user at a permission prompt" 1 "" otherbox/t10 brief msg
 refuses_with "an agent whose turn ended on an error" 1 "" otherbox/t16 brief msg
@@ -358,15 +356,14 @@ check "a file swapped after the descriptor check: still sent" same $rc 0
 check "a file swapped after the descriptor check: the bytes sent are the ones checked" cmp -s $world/original $STATE/captured
 
 print -- "the machine's name"
-# a copy of the script that asks a stub instead of /bin/hostname
+# a copy of the script that asks a stub instead of /bin/hostname (it no longer asks at all)
 for nm in 'Bad Name' ''; do
   newworld name
   printf '#!/bin/sh\nprintf "%%s" "%s"\n' "$nm" > $world/hostname; chmod 755 $world/hostname
   sed "s|/bin/hostname|$world/hostname|" $script > $world/wm; chmod 755 $world/wm
   out=$($world/wm otherbox/t7 brief $msg 2>&1); rc=$?
-  check "a brief from a machine named '$nm': exit 1" same $rc 1
-  check "a brief from a machine named '$nm': one wt-message line" one_line_refusal
-  check "a brief from a machine named '$nm': nothing written, nothing sent" not grep -q '^hc' $LOG
+  check "a brief from a machine named '$nm' goes through: exit 0" same $rc 0
+  check "a brief from a machine named '$nm' goes through: one send" same "$(sends)" 1
   out=$($world/wm otherbox/t7 report $msg 2>&1); rc=$?
   check "a report from a machine named '$nm' still goes through" same $rc 0
 done

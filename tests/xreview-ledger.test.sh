@@ -1224,7 +1224,7 @@ rawout() {
 }
 hm; nn; n=$NN; dispatch "$n"
 is "M1 an outage of the change, dispatched now, opens creation only" "$(opening)" "false/$n"
-is "M1b the reason names the review and the marker" "$(reason | grep -cF "pre-merge/unavailable $n at ")/$(reason | grep -cF '[no Codex review]')" "1/1"
+is "M1b the reason names the review and the draft" "$(reason | grep -cF "pre-merge/unavailable $n at ")/$(reason | grep -cF 'pass only as a draft')/$(reason | grep -cF 'no Codex review')" "1/1/0"
 hm; nn; n=$NN; dispatch "$n" "$(ago 23)"
 is "M2 dispatched 23 hours ago it still opens" "$(opening)" "false/$n"
 hm; nn; n=$NN; dispatch "$n" "$(ago 25)"

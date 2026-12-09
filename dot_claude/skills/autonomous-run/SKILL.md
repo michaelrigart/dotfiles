@@ -24,24 +24,27 @@ Momentum binds a line working from one, which asks Michael as before.
   you will take each, so he overrules before signing.
 - **Sign-off.** Codex's spec review runs before Michael is asked to sign, and his sign-off in the
   line's own pane is then the last thing he types until the PR. The line no longer suggests `/clear`
-  at sign-off; it still does in the final report.
+  at sign-off; it still does in the final report. In a repository under `~/Code/ViuMore/` the line
+  then starts its Basecamp card (the `queue` skill; not a stop).
 
 ## Deciding without Michael
 
 From sign-off to the PR never ask Michael and never end a turn on a question, a menu or an offer
-("shall I...?"). A trade-off inside the spec is a ruling: decide it and record it under "Rulings".
+("shall I...?"). A trade-off inside the spec is a ruling: decide it and record it in the final
+report.
 
 - **A decision that changes what gets built** (a design choice the spec left open, a finding that
   would change the spec, a disagreement with the reviewer that a second round does not settle, a
   size overrun that needs a split, a scope question) is decided for the option that best serves the
   mandate's goal. Write it into the spec under `## Decisions made without you` (what came up, the
   options, the one taken and why, and how to reverse it) and commit that; send the amended spec to a
-  `spec` checkpoint review, cold, before any code is built on the decision; list it at the top of
-  the PR. Michael overrules at merge, as a follow-up commit on the same PR. With an `xreview apply`
-  window open the spec is outside it: close the window (`xreview apply --done`), write and commit
-  the decision, and reopen the same review's window (`xreview apply <nonce>`) before any further fix
-  of that review. A decision its review keeps rejecting is a loop that does not converge: the
-  convergence rule applies, and the final report then names the disagreement and both positions.
+  `spec` checkpoint review, cold, before any code is built on the decision; list it in the PR's
+  `Decisions made without you` field. Michael overrules at merge, as a follow-up commit on the same
+  PR. With an `xreview apply` window open the spec is outside it: close the window (`xreview apply
+  --done`), write and commit the decision, and reopen the same review's window (`xreview apply
+  <nonce>`) before any further fix of that review. A decision its review keeps rejecting is a loop
+  that does not converge: the convergence rule applies, and the final report then names the
+  disagreement and both positions.
 - **A decision never widens the mandate.** `May touch`, `Dependencies`, `Pre-authorised actions` and
   the stops list are limits Michael signed, and no decision, review or child line moves them. The
   `## Mandate` section is not edited after sign-off; `design-records` defines the signed version.
@@ -118,12 +121,12 @@ From sign-off to the PR never ask Michael and never end a turn on a question, a 
   run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
   none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
   <url>` with the PR open and its CI wait over, for a stacked line only after the retarget or
-  when its watch expires, and with a PR marked `[no Codex review]` only once a retried round has
-  approved or its 24 hours are up; `mandate end no-pr <reason>` when the run ends without a PR (it moves to a
-  restart line, a restart did not converge, Codex cannot review); `mandate end blocked <reason>`
-  when everything left is parked, a review owed on an open PR included; `mandate end paused` when
-  Michael says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the
-  state.
+  when its watch expires, and with a draft PR owed Codex's review only once a retried round has
+  approved or its 24 hours are up; `mandate end no-pr <reason>` when the run ends without a PR (it
+  moves to a restart line, a restart did not converge, Codex cannot review); `mandate end blocked
+  <reason>` when everything left is parked, a review owed on an open PR included; `mandate end
+  paused` when Michael says to halt, and `mandate start` on the same spec resumes it. `mandate
+  status` prints the state.
 
 ## Child lines
 
@@ -142,8 +145,8 @@ parent's goal.
   branch at origin, and the spec's parent commit does not yet carry that sign-off.
 - **Widen nothing.** The child's `May touch` lies inside the parent's, its `Dependencies` are among
   the parent's, and its `Pre-authorised actions` are `none`, always. It opens no child with a spec
-  of its own: a child that finds such work reports it to its parent, which opens that line or
-  records why not.
+  of its own: a child that finds such work asks its parent for a line, the one message a child
+  sends it, and the parent opens that line or records why not.
 - **Codex decides fit.** The child's `spec` checkpoint dispatch carries the parent's mandate
   section, taken from the signed commit, inline, and the constraint: it serves that goal, stays
   inside `May touch`, widens nothing. An approval is the delegated sign-off. Without it the child
@@ -175,11 +178,11 @@ parent's goal.
   A child whose spec review cannot run waits. A guard bypass is not the way past it: that stays
   Michael's to ask for.
 - **Codex out of usage.** When `xreview collect` exits 7 it has recorded the outage, and the review
-  is not parked for that alone. At a spec or plan checkpoint `sp-architect` reviews in Codex's place and the run
-  goes on. At pre-merge Claude's review stands in, the PR opens marked `[no Codex review]`, and the
+  is not parked for that alone. At a spec or plan checkpoint `sp-architect` reviews in Codex's place
+  and the run goes on. At pre-merge Claude's review stands in, the PR opens as a draft, and the
   pre-merge dispatch is retried; the run then ends once a retried round has approved or its 24
   hours are up. Exit 7 records the outage; it does not promise the creation: where the gate still
-  denies the marked PR (Codex's earlier findings on that change stand, another dispatch of it is
+  denies the draft (Codex's earlier findings on that change stand, another dispatch of it is
   pending), the review is parked as "Codex cannot review" says and the run ends without a PR. The
   `cross-review` skill's "Codex out of usage" holds the steps for both. A usage limit that
   `collect` does not record (exit 1) parks the review like any other failed turn.
@@ -194,8 +197,14 @@ parked, a restart did not converge, or Codex cannot review. If CI is still runni
 the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
 lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
 or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
-the run ends when that CI has finished or its hour is up. A run whose PR is marked
-`[no Codex review]` does not end on its CI either: it ends when a retried round has approved and
-the title marker is off, or when its 24 hours are up. An offer (a second-brain note, a
-follow-up) never ends a turn mid-run: it goes in the final report. The final report follows
-`wt-line`. End the mandate first (The stop-guard).
+the run ends when that CI has finished or its hour is up. A run whose PR is a draft owed Codex's
+review does not end on its CI either: it ends when a retried round has approved (on GitHub once
+`gh pr ready` has run; a GitLab MR stays a draft and on Azure the command is Michael's), or after 24
+hours with the review still owed, its queue note then `waiting-on-michael` and `Next` naming the
+review. An offer (a second-brain note, a follow-up) never ends a turn mid-run: it goes in the final
+report. The final report follows `wt-line`. Before `mandate end`, close the queue notes: the line's
+own note goes to `done` (PR open, the forge carries the merge; or `no-pr` because the work moves to
+a restart line) or `waiting-on-michael` (a parked step, an owed review), every answered question
+note to `done`, and the item note as the `queue` skill says (to `done` with its PR when this is the
+item's last open line); `mandate end` refuses while the note says `doing` or `todo`. Then end the
+mandate (The stop-guard).

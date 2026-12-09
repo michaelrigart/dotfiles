@@ -10,7 +10,9 @@
 # same lines, so a marker the guard honours is one `mandate end` can end. Only `start` runs git;
 # `end` and `status` need the walk and jq. `start` refuses a spec that is not committed, has no
 # ## Mandate section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end`
-# works whenever the git directory can be written, and it repairs a corrupt marker.
+# works whenever the git directory can be written, and it repairs a corrupt marker. `end pr`,
+# `no-pr` and `blocked` also refuse while a queue note (QUEUE_DIR) for this checkout says doing or
+# todo; a folder or note that cannot be read never refuses.
 set -uo pipefail
 
 usage() {
@@ -161,6 +163,39 @@ case $cmd in
       corrupt) current='{"version":1,"state":"active","spec":"","commit":"","started":"","session_id":""}' ;;
       active) current=$(cat "$marker") ;;
     esac
+    if [ "$kind" != paused ]; then
+      qdir=${QUEUE_DIR:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue}
+      if [ ! -d "$qdir" ]; then
+        printf 'mandate: no queue folder at %s; the queue note was not checked\n' "$qdir" >&2
+      elif [ ! -r "$qdir" ] || [ ! -x "$qdir" ]; then
+        printf 'mandate: cannot read the queue folder %s; the queue note was not checked\n' "$qdir" >&2
+      else
+        for note in "$qdir"/*.md; do
+          [ -e "$note" ] || continue
+          name=${note##*/}
+          # The first front matter block: Line and State, a quoted or a bare value.
+          if ! fm=$(LC_ALL=C awk '
+            NR == 1 && $0 != "---" { exit }
+            NR > 1 && $0 == "---" { exit }
+            NR > 1 && /^(Line|State):/ {
+              k = substr($0, 1, index($0, ":") - 1); v = substr($0, index($0, ":") + 1)
+              sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
+              if (v ~ /^".*"$/) v = substr(v, 2, length(v) - 2)
+              print k "\t" v
+            }' 2>/dev/null <"$note") 2>/dev/null; then
+            printf 'mandate: cannot read the queue note %s; skipped\n' "$name" >&2
+            continue
+          fi
+          qline=$(printf '%s\n' "$fm" | LC_ALL=C awk -F'\t' '$1 == "Line" { print $2; exit }')
+          qstate=$(printf '%s\n' "$fm" | LC_ALL=C awk -F'\t' '$1 == "State" { print $2; exit }')
+          case $qstate in doing|todo) ;; *) continue ;; esac
+          case $qline in "~"|"~/"*) qline=$HOME${qline#"~"} ;; esac
+          case $qline in /*) ;; *) continue ;; esac
+          qphys=$(cd -P -- "$qline" 2>/dev/null && pwd -P) && [ "$qphys" = "$root" ] || continue
+          refuse "the queue note $name for this checkout still says $qstate: set it to done or waiting-on-michael first; if it is the work item's own note, empty its Line instead (each line keeps its own note)"
+        done
+      fi
+    fi
     json=$(printf '%s' "$current" | jq --arg ended "$(now)" --arg kind "$kind" --arg detail "$detail" \
       '.state = "ended" | .ended = $ended | .outcome = {kind: $kind, detail: $detail}') \
       || refuse "cannot write $marker"
