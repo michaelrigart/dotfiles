@@ -762,15 +762,17 @@ done
 # arbitrary socket added later, and "contains docker *" would admit extra excluded
 # commands — each a hole in the boundary this layer exists to draw.
 #
-# Five entries, each because the tool reaches a resource the sandbox blocks: docker its
+# Six entries, each because the tool reaches a resource the sandbox blocks: docker its
 # own socket, basecamp the macOS Keychain, xreview the herdr unix socket, review the
 # 1Password integration (op) and its state and session directories, wt git configuration
-# (git worktree add), the herdr socket and ~/.local/state. basecamp and xreview earn it for a
+# (git worktree add), the herdr socket and ~/.local/state, wt-message hc's start lock in
+# ~/.local/state and its core socket (hc file write, hc get and hc send to another machine's
+# terminal). basecamp and xreview earn it for a
 # second reason — sandboxed they return confident wrong answers rather than failing, so the
-# "escalate only on sandbox evidence" rule has nothing to fire on. Adding a sixth entry
+# "escalate only on sandbox evidence" rule has nothing to fire on. Adding a seventh entry
 # should require the same justification, which is why this is pinned rather than open-ended.
-jq_is '.sandbox.excludedCommands == ["docker *", "basecamp *", "xreview *", "review *", "wt *"]' true \
-      "excludedCommands is exactly the five socket/keychain/state tools"
+jq_is '.sandbox.excludedCommands == ["docker *", "basecamp *", "xreview *", "review *", "wt *", "wt-message *"]' true \
+      "excludedCommands is exactly the six socket/keychain/state tools"
 x_match() { # x_match <command> -> how many excludedCommands patterns match it
   printf '%s' "$OUT" | jq -r --arg c "$1" "$MATCHES"' [.sandbox.excludedCommands[] | ("Bash(" + . + ")") | select(hit($c))] | length'
 }
@@ -780,6 +782,7 @@ x_is() { # x_is <command> <expected count> <label>
 }
 x_is 'wt --no-focus feat/x main' 1 "wt with flags runs unsandboxed"
 x_is 'wt feat/x' 1 "plain wt runs unsandboxed"
+x_is 'wt-message otherbox/t1 brief /private/tmp/claude-501/x.md' 1 "wt-message runs unsandboxed, by one pattern"
 for c in 'wt-rm feat/x' 'wt-prepare feat/x' 'wt-teardown feat/x'; do
   x_is "$c" 0 "wt-* tool stays sandboxed: $c"
 done
@@ -787,6 +790,7 @@ done
 # matched by any pattern starting with wt, so this guards only that no exclusion matches it.
 x_is 'command wt-rm feat/x' 0 "no exclusion matches the command-builtin spelling: command wt-rm feat/x"
 m_is 'wt --no-focus feat/x main' 0 "no allow rule lets an unsandboxed wt skip the classifier"
+m_is 'wt-message otherbox/t1 brief /private/tmp/claude-501/x.md' 0 "no allow rule lets an unsandboxed wt-message skip the classifier"
 m_is 'wt feat/x' 0 "no allow rule matches plain wt"
 jq_is ".sandbox.network.allowUnixSockets == [\"$AGENT_SOCKET\", \"$OP_AGENT_SOCKET\"]" true \
       "allowUnixSockets is exactly the native socket, then the 1Password socket"

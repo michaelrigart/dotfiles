@@ -8,10 +8,19 @@ description: Use before opening, briefing, stacking or finishing a `wt` line, wh
 ## Opening a line
 
 The driver runs `wt --no-focus <branch> <local-branch>` (a remote start point sets an upstream)
-before the line's first file and names the checkout in its report; if `wt` fails, it stops and
-tells Michael. In the same turn it briefs the checkout's session, which does the recon, writes the
-spec, asks Michael for sign-off in its own pane and runs the line, taking spec changes to him; the
-driver keeps only briefing and collecting the report, never the line's work.
+before the line's first file and names the checkout in its report; if `wt` fails before the
+hand-over, it stops and tells Michael. In the same turn it briefs the checkout's session, which
+does the recon, writes the spec, asks Michael for sign-off in its own pane and runs the line,
+taking spec changes to him; the driver keeps only briefing and collecting the report, never the
+line's work.
+
+A session in any checkout opens a line with `wt -C <checkout> --no-focus <branch> [start]`.
+After a failed hand-over that printed an `hc exec` command running `wt-prepare`, the driver runs
+that command: it fails sandboxed at `hc`'s start lock, so retry it unsandboxed after that failure.
+Once that command succeeds, the driver runs the same `wt` again from this machine: it reopens the
+line and prints its terminal. When `hc machine ls` does not list the home `connected`, or the
+project is not cloned there, it tells Michael with the command instead. A failed hand-over that
+printed no such command (the home says the checkout does not exist): it tells Michael.
 
 - **A child under a mandate** does not ask Michael for sign-off: its sign-off is delegated (the
   `autonomous-run` skill), and it decides in-scope amendments itself and takes nothing to him
@@ -29,12 +38,13 @@ opened the line on this machine and `ListAgents` does not list it, tell Michael.
 another machine, use the `wt-message` route below. Never run the line yourself.
 
 A line on another machine is not in `ListAgents`. Write the brief to a file and run
-`wt-message <machine>/<terminal> brief <file>` with the address `wt` printed: it needs the sandbox
-off, so run it sandboxed first and retry unsandboxed after the sandbox failure. The line reports
-back with `wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
+`wt-message <machine>/<terminal> brief <file>` with the address `wt` printed: it is declared
+unsandboxed and sends only a file under `/private/tmp/claude-<uid>/` (write the brief in the
+scratchpad) that is not named like a secret. The line reports back with
+`wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
 waits up to ten seconds for the new session; when it prints `no Claude terminal in it` or that the
 space is not listed, or `wt-message` refuses because the recipient is not yet an agent, wait a few
-seconds, find the terminal with `herdr-app ls` (unsandboxed, like `wt-message`: the space whose `machine`
+seconds, find the terminal with `herdr-app ls` (unsandboxed: the space whose `machine`
 is that machine and whose folder is the checkout, its terminal with `app` `claude-code`), and try
 once more before telling Michael. When
 `wt-message` refuses (exit 1, one line), the sender tells Michael.

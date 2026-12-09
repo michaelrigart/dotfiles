@@ -16,8 +16,9 @@ the rest (previews, tests, the allowlist).
   are clones of Herdr's `spaces`, `menu`, `new-menu` and `tabs` mods: `bin/respaces` makes them
   again and applies `patches/` with `bin/patch-mod`.
   Never edit them or add them to the repository: change `patches/` or `bin/patch-mod` in the
-  source. Once Michael has applied it, `respaces` must be run to rebuild the clones; the app
-  runs it by itself only after a Herdr update.
+  source. Once Michael has applied it, the guard rebuilds the clones within a minute of a change
+  to `patches/*.js` or `bin/patch-mod`, and after an app update: no manual run is needed (run
+  `respaces` by hand only when the guard reports a failure).
 - **`settings.json`** is a `create_` seed: chezmoi writes it only when it is missing, and the
   app owns it after that. To bring a live change back into the source, run
   `command chezmoi --source <wt checkout> add --create ~/.config/herdr-app/settings.json`.

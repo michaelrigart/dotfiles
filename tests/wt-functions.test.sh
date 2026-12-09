@@ -2183,10 +2183,79 @@ run "$REPO" wt --no-focus
 # rc, directory and OLOG assertions are controls: git rejects that branch name, so the old code
 # passes them too. Only the usage assertion catches the regression.
 rc_is 1 "T --no-focus: control: the flag alone is a usage error"
-has "usage: wt [--no-focus] <branch> [start-point]" "T --no-focus: the usage names the flag"
+has "usage: wt [-C <checkout>] [--no-focus] <branch> [start-point]" "T --no-focus: the usage names the flag"
 [[ -e "$HOME/Code/Org/repo---no-focus" ]] && _fail "T --no-focus: control: the flag is not taken for a branch name" \
                                           || _pass "T --no-focus: control: the flag is not taken for a branch name"
 eq "$(<$OLOG)" "" "T --no-focus: control: open-space is never invoked after the usage error"
+
+# wt -C <checkout> runs wt as if started in <checkout>, whatever folder the caller is in, and
+# leaves the caller where it was.
+_wt_here() { wt "$@"; local rc=$?; print -r -- "here=$PWD"; return $rc }
+setup
+run "$ROOTTMP" _wt_here -C "$REPO" feature/c main
+rc_is 0 "T -C: wt opens a line in a checkout from a folder outside any repository"
+[[ -d "$HOME/Code/Org/repo-feature-c" ]] && _pass "T -C: the checkout is made beside the given one" \
+                                         || _fail "T -C: the checkout is made beside the given one"
+eq "$(<$OLOG)" "$HOME/Code/Org/repo-feature-c" "T -C: open-space opens it"
+hasline "here=$ROOTTMP" "T -C: the caller's folder is unchanged"
+
+setup
+run "$ROOTTMP" _wt_here -C "$ROOTTMP/no-such-folder" feature/c
+rc_is 1 "T -C: a missing folder is refused"
+has "$ROOTTMP/no-such-folder" "T -C: ... naming it"
+has "is not a folder" "T -C: ... as not a folder"
+hasnt "not inside a git repository" "T -C: ... and not as a folder outside a repository"
+has "nothing was created" "T -C: ... saying nothing was created"
+[[ -e "$HOME/Code/Org/repo-feature-c" ]] && _fail "T -C: a missing folder creates no checkout" \
+                                         || _pass "T -C: a missing folder creates no checkout"
+eq "$(<$OLOG)" "" "T -C: a missing folder opens no space"
+hasline "here=$ROOTTMP" "T -C: a refusal leaves the caller's folder alone"
+
+setup
+mkdir -p "$ROOTTMP/plain"
+run "$REPO" _wt_here -C "$ROOTTMP/plain" feature/c
+rc_is 1 "T -C: a folder outside any git repository is refused"
+has "$ROOTTMP/plain" "T -C: ... naming it"
+has "is not inside a git repository" "T -C: ... as outside a repository"
+hasnt "is not a folder" "T -C: ... and not as a missing folder"
+has "nothing was created" "T -C: ... saying nothing was created"
+[[ -e "$HOME/Code/Org/repo-feature-c" || -e "$ROOTTMP/plain-feature-c" ]] && _fail "T -C: no checkout is created for it" \
+                                                                         || _pass "T -C: no checkout is created for it"
+eq "$(git -C "$REPO" branch --list feature/c)" "" "T -C: ... and no branch in the caller's repository"
+hasline "here=$REPO" "T -C: a refusal leaves the caller's folder alone, a repository here"
+
+# A folder named "-" is that folder: cd would take a bare "-" for the previous folder.
+_wt_dash() { builtin cd -q "$REPO"; builtin cd -q "$ROOTTMP/dash"; _wt_here -C - feature/c main }
+setup
+mkdir -p "$ROOTTMP/dash"
+git init -q -b main "$ROOTTMP/dash/-" && git -C "$ROOTTMP/dash/-" commit -q --allow-empty -m init
+run "$ROOTTMP" _wt_dash
+rc_is 0 "T -C: a folder named - opens a line there"
+[[ -d "$ROOTTMP/dash/--feature-c" ]] && _pass "T -C: ... beside that folder" || _fail "T -C: ... beside that folder"
+[[ -e "$HOME/Code/Org/repo-feature-c" ]] && _fail "T -C: ... and not beside the previous folder" \
+                                         || _pass "T -C: ... and not beside the previous folder"
+eq "$(git -C "$REPO" branch --list feature/c)" "" "T -C: ... nor a branch in the previous folder's repository"
+hasline "here=$ROOTTMP/dash" "T -C: ... leaving the caller's folder alone"
+
+setup
+run "$ROOTTMP" _wt_here -C
+rc_is 1 "T -C: the option alone is a usage error"
+has "usage: wt [-C <checkout>] [--no-focus] <branch> [start-point]" "T -C: ... naming the usage"
+
+setup
+run "$ROOTTMP" _wt_here -C "$REPO"
+rc_is 1 "T -C: a checkout without a branch is a usage error"
+has "usage: wt [-C <checkout>] [--no-focus] <branch> [start-point]" "T -C: ... naming the usage too"
+
+setup
+run "$ROOTTMP" _wt_here --no-focus -C "$REPO" feature/d main
+rc_is 0 "T -C: --no-focus before -C works"
+eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-d" "T -C: ... and reaches open-space"
+setup
+run "$ROOTTMP" _wt_here -C "$REPO" --no-focus feature/d main
+rc_is 0 "T -C: --no-focus after -C works"
+eq "$(<$OLOG)" "--no-focus $HOME/Code/Org/repo-feature-d" "T -C: ... and reaches open-space"
+hasline "here=$ROOTTMP" "T -C: ... leaving the caller's folder alone"
 
 # Opening an ordinary wt-created checkout through dev must add the same lock. Otherwise
 # `dev <worktree>` would be the unguarded alternate entrance to native Herdr removal.
@@ -4518,11 +4587,16 @@ if [ "${1:-}" = exec ]; then
     esac
   done
   shift
+  handover=; [ "${1:-}" = /bin/zsh ] && [ "${2:-}" = -ic ] && handover=1
+  if [ -z "$handover" ] && [ -n "${MOCK_HC_EXISTS:-}" ]; then
+    [ "$MOCK_HC_EXISTS" = fail ] && exit 5
+    printf '%s\n' "$MOCK_HC_EXISTS"; exit 0
+  fi
   cwd="${cwd/#$HOME/$MOCK_REMOTE_HOME}"
   cd "$cwd" || exit 1
   env HOME="$MOCK_REMOTE_HOME" ${envs[@]+"${envs[@]}"} "$@"
   rc=$?
-  [ -n "${MOCK_HC_EXEC_AFTER_RC:-}" ] && { echo "timed out"; exit "$MOCK_HC_EXEC_AFTER_RC"; }
+  [ -n "$handover" ] && [ -n "${MOCK_HC_EXEC_AFTER_RC:-}" ] && { echo "timed out"; exit "$MOCK_HC_EXEC_AFTER_RC"; }
   exit "$rc"
 fi
 exit 2
@@ -4551,7 +4625,7 @@ aa_remote() {   # the second home: its own Code/Org/repo, the functions and open
 aa_setup() {
   setup
   export CLOG="$ROOTTMP/hc.log" ALOG="$ROOTTMP/herdr-app.log" MOCK_REMOTE_HOME="$ROOTTMP/rhome"
-  unset MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR MOCK_HC_EXEC_AFTER_RC MOCK_APP_LS MOCK_APP_LS_FROM MOCK_APP_LS_EARLY MOCK_APP_RC WT_DELEGATED
+  unset MOCK_HC_MACHINES MOCK_HC_LS_RC MOCK_HC_LS_ERR MOCK_HC_EXEC_AFTER_RC MOCK_HC_EXISTS MOCK_APP_LS MOCK_APP_LS_FROM MOCK_APP_LS_EARLY MOCK_APP_RC WT_DELEGATED
   : > "$CLOG"; : > "$ALOG"
   aa_write_fakes
   aa_remote
@@ -4844,7 +4918,19 @@ has "Claude terminal otherbox/t7" "AA12 --no-focus: the Claude terminal is still
 eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/repo-feature-b" "AA12 --no-focus: the remote call carries --no-focus too"
 eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/b)" "AA12 --no-focus is not passed on: the script adds it"
 
-# AA13 the remote wt failing is a failure of the hand-over, not a refusal
+# AA12b -C opens the line from the project the folder names, whatever folder the caller is in
+aa_setup
+home_entry
+aa_app Org/repo-feature-a
+arun "$ROOTTMP" _wt_here -C "$REPO" feature/a
+rc_is 0 "AA12b -C to a project homed elsewhere: wt succeeds"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA12b ... the checkout is made on the home machine"
+absent "$HOME/Code/Org/repo-feature-a" "AA12b ... none here"
+eq "$(<$CLOG)" "$(aa_expect "$HOME/Code/Org/repo" "$AAWT" wt Org/repo feature/a)" "AA12b ... handed over from that project"
+hasline "here=$ROOTTMP" "AA12b ... and the caller's folder is unchanged"
+
+# AA13 the remote wt failing is a failure of the hand-over, not a refusal; the home is asked
+# whether the checkout exists, and only a "no" leaves out the hint
 aa_setup
 home_entry
 arun "$REPO" wt feature/a no-such-start
@@ -4853,7 +4939,12 @@ has "no-such-start" "AA13 the remote message is shown"
 has "otherbox" "AA13 ... and the home is named"
 hasnt "nothing was created" "AA13 ... and it does not claim nothing was created"
 has "hand-over to otherbox failed (hc exec exit 1)" "AA13 ... and says the hand-over failed with its status"
-hasnt "wt-prepare" "AA13 ... and gives no recovery: the remote wt printed its own"
+absent "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA13 control: no checkout there"
+clog_has $'--cwd\n'"$HOME/Code"$'\n--timeout\n60\n--\n/bin/sh\n-c\n' "AA13 ... the home was asked, in ~/Code, for 60 s"
+clog_has $'\nsh\nOrg/repo-feature-a' "AA13 ... whether Org/repo-feature-a exists"
+hasnt "wt-prepare" "AA13 ... and gives no recovery: nothing was made there"
+hasnt "exists there" "AA13 ... and no claim that a checkout exists"
+hasnt "may exist" "AA13 ... or may exist"
 
 # AA13b a timeout may leave the checkout
 aa_setup
@@ -4863,25 +4954,78 @@ rc_is 1 "AA13b a timeout: wt returns 1"
 present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA13b control: the checkout exists there"
 has "timed out" "AA13b the hc output is shown"
 has "otherbox" "AA13b ... the home is named"
+has "Org/repo-feature-a exists there" "AA13b ... the checkout is said to exist there"
 has "wt-prepare feature/a" "AA13b ... with the command to run there"
+has "hc exec --on otherbox --cwd ~/Code/Org/repo --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic 'wt-prepare feature/a && wt --no-focus feature/a'" "AA13b ... the whole command, to run from this machine"
 hasnt "nothing was created" "AA13b ... and it does not claim nothing was created"
 has "exit 124" "AA13b ... naming the status"
 aa_setup
 home_entry
 MOCK_HC_EXEC_AFTER_RC=137 arun "$REPO" wt feature/a
 rc_is 1 "AA13b a remote shell ended by a signal: wt returns 1"
-has "wt-prepare feature/a" "AA13b ... with the command to run there too"
+has "Org/repo-feature-a exists there" "AA13b ... the checkout is said to exist there too"
+has "wt-prepare feature/a && wt --no-focus feature/a'" "AA13b ... with the command to run there too"
 has "exit 137" "AA13b ... naming the status"
 
-# AA13c any other status is a plain failure
+# AA13c any other status leaves the checkout just as well: a failing hook and a missing start
+# point both exit 1, so only the home can tell them apart
 aa_setup
 home_entry
 MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt feature/a
 rc_is 1 "AA13c an exit status of 3: wt returns 1"
 has "timed out" "AA13c the hc output is shown"
 has "hand-over to otherbox failed (hc exec exit 3)" "AA13c ... and the status is named"
-hasnt "wt-prepare" "AA13c ... with no recovery line"
+has "Org/repo-feature-a exists there" "AA13c ... the checkout is said to exist there"
+has "hc exec --on otherbox --cwd ~/Code/Org/repo --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic 'wt-prepare feature/a && wt --no-focus feature/a'" "AA13c ... with the whole command"
 hasnt "nothing was created" "AA13c ... and no claim that nothing was created"
+
+# AA13d the remote wt exits 1 after making the checkout: a failing setup hook there
+aa_setup
+home_entry
+mkhook "$MOCK_REMOTE_HOME/Code/Org/repo" '#!/bin/sh
+echo hook-says-no >&2
+exit 1'
+arun "$REPO" wt feature/a
+rc_is 1 "AA13d a failing setup hook on the home machine: wt returns 1"
+present "$MOCK_REMOTE_HOME/Code/Org/repo-feature-a" "AA13d control: the checkout exists there"
+has "hook-says-no" "AA13d the hook's own message is shown"
+has "hand-over to otherbox failed (hc exec exit 1)" "AA13d ... with the status"
+has "Org/repo-feature-a exists there" "AA13d ... the checkout is said to exist there"
+has "hc exec --on otherbox --cwd ~/Code/Org/repo --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic 'wt-prepare feature/a && wt --no-focus feature/a'" "AA13d ... with the whole command"
+
+# AA13e a question that gets no answer: the checkout may exist
+aa_setup
+home_entry
+MOCK_HC_EXISTS=fail MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt feature/a
+rc_is 1 "AA13e the existence question fails (exit 5, no output): wt returns 1"
+has "hand-over to otherbox failed (hc exec exit 3)" "AA13e ... naming the hand-over's status"
+has "Org/repo-feature-a may exist there" "AA13e ... the checkout is said to possibly exist there"
+hasnt "exists there" "AA13e ... not that it does"
+has "wt-prepare feature/a && wt --no-focus feature/a'" "AA13e ... with the command"
+aa_setup
+home_entry
+MOCK_HC_EXISTS=maybe MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt feature/a
+has "Org/repo-feature-a may exist there" "AA13e an answer that is neither yes nor no: may exist"
+aa_setup
+home_entry
+MOCK_HC_EXISTS=no MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt feature/a
+hasnt "wt-prepare" "AA13e a plain no, whatever the status: no hint"
+hasnt "may exist" "AA13e ... and no maybe"
+
+# AA13f the printed command pastes as itself, for a branch full of quotes, `!` and `$`
+aa_setup
+home_entry
+QB="it's\$HOME!x"
+MOCK_HC_EXEC_AFTER_RC=3 arun "$REPO" wt "$QB"
+rc_is 1 "AA13f a branch with a quote, a dollar sign and a bang: wt returns 1"
+HINT="$(print -r -- "$OUT" | grep '^ *hc exec --on')"
+[[ -n "$HINT" ]] && _pass "AA13f ... the command is printed on a line of its own" || _fail "AA13f ... the command is printed on a line of its own"
+# pasted into an interactive shell, where history expansion is live, and run the same way on the home (zsh -ic)
+PASTED="$(printf '%s\n' 'PROMPT=' 'hc() { local a; for a in "$@"; do printf "%s\n" "$a"; done }' "$HINT" | zsh -fi 2>/dev/null)"
+INNER="${PASTED##*$'\n'}"
+[[ "$INNER" == "wt-prepare "* ]] && _pass "AA13f ... the shell it is pasted into hands hc one inner command" || { OUT="$PASTED"; _fail "AA13f ... the shell it is pasted into hands hc one inner command" }
+NAMED="$(zsh -fic 'wt-prepare() { print -r -- "P:$1" }; wt() { print -r -- "W:$1 $2" }; '"$INNER" 2>/dev/null)"
+eq "$NAMED" "P:$QB"$'\n'"W:--no-focus $QB" "AA13f ... and that, evaluated, names the branch exactly"
 
 # AA14 the popup holds what a hand-over printed
 aa_setup

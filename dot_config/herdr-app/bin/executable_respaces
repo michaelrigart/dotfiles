@@ -7,7 +7,8 @@
 #   michael-new-menu  the `new-menu` mod ("+"), its New and Open worktree rows running the same
 #                     wt actions
 #   michael-tabs      the `tabs` mod, whose "+" button opens michael-new-menu
-# Run it after a Herdr update, or after editing patches/phases.js, patches/rows.js or patches/worktree-actions.js.
+# respaces-guard runs it within a minute of a change to patches/*.js or bin/patch-mod, and after an
+# app update, so no manual run is needed; run it by hand only when the guard reports a failure.
 #
 # Herdr's shipped mods are read-only and a clone is never updated, so each clone is made
 # again from the current mod and the same small edits are applied to it. Each edit must match

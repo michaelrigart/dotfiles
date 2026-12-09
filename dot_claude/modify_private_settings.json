@@ -534,7 +534,14 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # (mise trust, the layout lock). Sandboxed it fails partway and can leave a branch
         # behind. Like the others it has no allow rule, so an unsandboxed wt still reaches
         # the classifier (spec 2026-11-03-driver-wt, section 1).
-        "excludedCommands": ["docker *", "basecamp *", "xreview *", "review *", "wt *"],
+        #
+        # wt-message is here because it carries a brief or a report to a terminal on another
+        # machine through hc (hc file write, hc get, hc send), whose start lock lives under
+        # ~/.local/state and whose core socket the sandbox does not allow. Unsandboxed it could
+        # read what the sandbox hides, so it sends only a single-link regular file under
+        # /private/tmp/claude-<uid>/ not named like a secret (spec
+        # 2026-12-08-wt-lines-herdr-status). Like the others it has no allow rule.
+        "excludedCommands": ["docker *", "basecamp *", "xreview *", "review *", "wt *", "wt-message *"],
         "filesystem": {
           "allowRead": [
             "~/.ssh/config",

@@ -7,8 +7,9 @@
 // app's own close, which asks first. Nothing closes by itself.
 //
 // Source of truth: ~/.config/herdr-app/patches/phases.js. bin/respaces copies it into the
-// michael-spaces clone of Herdr's `spaces` mod; edit it here, then run respaces. How the rows
-// are drawn from this data (labels, folding, the tail) is rows.js.
+// michael-spaces clone of Herdr's `spaces` mod; edit it here: respaces-guard rebuilds the clones
+// within a minute, so no manual run is needed. How the rows are drawn from this data (labels,
+// folding, the tail) is rows.js.
 //
 // When it looks:
 //   - at once when a repository's .git changes (a commit, a checkout, a push, a fetch);
@@ -21,6 +22,9 @@
 //     that does not answer keeps its last badges, and "gone" only ever comes from its own answer.
 // None of it while the window is hidden: what fell due then is looked at on the first tick
 // after it shows again.
+// The local look works on six spaces at a time. A space whose look fails (a git call that times
+// out, a checkout git cannot locate) keeps the badge it had; one that has nothing to show (the
+// main checkout, a detached HEAD) loses it.
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -34,6 +38,8 @@ const AFTER_PUSH = 120000; // how long a moved remote ref keeps its repository h
 const CALL = 20000; // one git, glab or gh call
 const DEFAULT = 600000; // a repository's default branch is read again after this long
 const REMOTE = 30000; // another machine is read at least this often
+const AT_ONCE = 6; // spaces looked at together by the local look (two git runs each, then more): the spaces mod's own limit
+const FAILED = Symbol("failed"); // what a row's look answers when it did not work out: the space keeps its badge
 
 const GH_FAIL = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 const GH_PEND = ["QUEUED", "IN_PROGRESS", "PENDING", "EXPECTED", "REQUESTED", "WAITING"];
@@ -218,12 +224,16 @@ export class Phases {
     cx.spawn(async (cx) => {
       try {
         this.used = { dirs: new Set(), keys: new Set(), took: {} };
-        const rows = await Promise.all(places.map(async (p) =>
-          (await this.vanished(p.folder)) ? { id: p.id, phase: "gone", ref: "", ci: "" } : this.row(p, cx).catch(() => null)));
+        const rows = [];
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(AT_ONCE, places.length) }, async () => {
+          while (next < places.length) { const i = next++; rows[i] = await this.look(places[i], cx); }
+        }));
         // The rows of spaces on other machines are theirs: carried over as they are now.
         const far = Object.values(this.far ?? {});
         const theirs = new Set(far.flatMap((m) => m.ids));
-        this.by = { ...Object.fromEntries(Object.entries(this.by).filter(([id]) => theirs.has(id))), ...Object.fromEntries(rows.filter(Boolean).map((r) => [r.id, r])) };
+        const mine = places.map((p, i) => (rows[i] === FAILED ? this.by[p.id] : rows[i])).filter(Boolean);
+        this.by = { ...Object.fromEntries(Object.entries(this.by).filter(([id]) => theirs.has(id))), ...Object.fromEntries(mine.map((r) => [r.id, r])) };
         this.applied = this.used.took;
         // Repositories no space shows any more: no watch, no forge lookups. A machine's last answer still uses its own.
         for (const dir of this.watching) if (!this.used.dirs.has(dir)) this.watching.delete(dir);
@@ -323,6 +333,16 @@ export class Phases {
     }
   }
 
+  // A space's row: the row, null when there is nothing to show (its badge goes), or FAILED when the
+  // look did not work out (its badge stays).
+  async look(p, cx) {
+    try {
+      return (await this.vanished(p.folder)) ? { id: p.id, phase: "gone", ref: "", ci: "" } : await this.row(p, cx);
+    } catch {
+      return FAILED;
+    }
+  }
+
   // The folder the space was made at is positively gone (bin/folder-gone: ENOENT). A folder
   // that cannot be checked (no permission, an unmounted volume), or a check that cannot run,
   // says nothing: never "gone".
@@ -371,7 +391,7 @@ export class Phases {
       git("rev-parse", "--path-format=absolute", "--show-toplevel"),
       git("rev-parse", "--path-format=absolute", "--git-common-dir"),
     ]);
-    if (top.code !== 0 || common.code !== 0) return null;
+    if (top.code !== 0 || common.code !== 0) return FAILED;
     const dir = out(common);
     await this.defaultOf(dir, git);
     if (dir === `${out(top)}/.git`) return null;

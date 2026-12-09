@@ -379,7 +379,9 @@ _code_focus() {
 # _code_wt_handover <nofocus 0|1> <branch> [start-point] — wt for a project homed on another machine
 # (_code_home has answered). It leaves the old copy alone, names it when this computer has the
 # line's checkout, hands the whole command over, waits up to ten seconds for the new space, then
-# selects it here unless nofocus is 1.
+# selects it here unless nofocus is 1. When the hand-over fails after the send, the home is asked
+# whether the checkout exists; unless it says "no", the failure line carries the command that
+# finishes the line from this computer.
 _code_wt_handover() {
   emulate -L zsh
   local nofocus="$1" branch="$2" home="$_CODE_HOME" key="$_CODE_KEY" this="$_CODE_THIS"
@@ -392,10 +394,15 @@ _code_wt_handover() {
   _code_handover "$home" "$key" "$(_code_script wt)" wt "$key" "$@"; rc=$?
   if (( rc )); then
     if [[ -n "$_CODE_SENT" ]]; then
-      if (( rc == 124 || rc > 128 )); then
-        print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc); the checkout may exist there unprepared; on $home run: wt-prepare $(_wt_q "$branch")"
-      else
+      local there inner verb=exists
+      there="$("$HOME/.local/bin/hc" exec --on "$home" --cwd "$HOME/Code" --timeout 60 -- \
+        /bin/sh -c 'if [ -d "$1" ]; then echo yes; else echo no; fi' sh "$key-$slug" </dev/null 2>/dev/null)"
+      if [[ "$there" == no ]]; then
         print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc)."
+      else
+        [[ "$there" == yes ]] || verb="may exist"
+        inner="wt-prepare $(_wt_q "$branch") && wt --no-focus $(_wt_q "$branch")"
+        print -ru2 -- "wt: the hand-over to $home failed (hc exec exit $rc); $key-$slug $verb there. To finish it from this computer, run:"$'\n'"  hc exec --on $home --cwd $(_wt_tilde_q "$HOME/Code/$key") --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic ${(qq)inner}"
       fi
     fi
     return 1
@@ -1173,8 +1180,26 @@ _wt_create_or_prepare() {
 wt() {
   (( $+functions[_wt_create_or_prepare] )) || { functions-reload _wt_create_or_prepare && wt "$@"; return }
   local -a focus=()
-  [[ "${1-}" == --no-focus ]] && { focus=( --no-focus ); shift }
-  [[ -n "${1:-}" ]] || { print -ru2 -- "usage: wt [--no-focus] <branch> [start-point]"; return 1; }
+  local -a at=()
+  local usage="usage: wt [-C <checkout>] [--no-focus] <branch> [start-point]"
+  while [[ "${1-}" == --no-focus || "${1-}" == -C ]]; do
+    if [[ "$1" == -C ]]; then
+      (( $# > 1 )) || { print -ru2 -- "$usage"; return 1 }
+      at=( "$2" ); shift 2
+    else
+      focus=( --no-focus ); shift
+    fi
+  done
+  [[ -n "${1:-}" ]] || { print -ru2 -- "$usage"; return 1; }
+  if (( ${#at} )); then
+    local back="$PWD" rc to="${at[1]:+${at[1]:a}}"
+    [[ -d "$to" ]] || { print -ru2 -- "wt: -C ${at[1]} is not a folder; nothing was created."; return 1 }
+    _wt_git -C "$to" rev-parse --git-dir >/dev/null 2>&1 \
+      || { print -ru2 -- "wt: -C ${at[1]} is not inside a git repository; nothing was created."; return 1 }
+    builtin cd -q -- "$to" || return 1
+    { wt "${focus[@]}" "$@"; rc=$? } always { builtin cd -q -- "$back" }
+    return $rc
+  fi
   _WT_NOTICE=
   _code_home "$PWD" || return 1
   if [[ -n "$_CODE_HOME" && "$_CODE_HOME" != "$_CODE_THIS" ]]; then

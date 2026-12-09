@@ -7,15 +7,20 @@
 # `hc send`.
 #
 # It runs unsandboxed and types into other sessions, so zsh starts without startup files (-f: no
-# $ZDOTDIR/.zshenv) and its PATH is pinned before anything runs.
+# $ZDOTDIR/.zshenv) and its PATH is pinned before anything runs. Being unsandboxed it must not read
+# what the sandbox would hide, so it sends only a regular, single-link file that resolves under
+# /private/tmp/claude-$UID (not bash-edit-diff/) and whose name, given or resolved, is not one of
+# the sandbox's read-deny names; it opens the file once and sends that descriptor, after checking
+# the descriptor really names the resolved path, so a swap between check and read sends nothing.
 PATH=$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
 emulate -L zsh
 setopt err_exit no_unset pipe_fail
-zmodload zsh/datetime
+zmodload zsh/datetime zsh/stat
 
 die() { print -ru2 -- "wt-message: $*"; exit 1 }
 hc() { $HOME/.local/bin/hc "$@" }
 
+allowed=/private/tmp/claude-$UID
 name_form='^[a-z0-9][a-z0-9-]*$'
 text_form='^: [A-Za-z0-9 /.-]+$'
 
@@ -25,7 +30,19 @@ recipient=$1 kind=$2 file=$3
 [[ $recipient == */* && $recipient != */*/* ]] || die "the recipient is <machine>/<terminal>, not $recipient"
 machine=${recipient%%/*} terminal=${recipient#*/}
 [[ $machine =~ $name_form && $terminal =~ $name_form ]] || die "the recipient is <machine>/<terminal> of [a-z0-9-], not $recipient"
+resolved=${file:A}
+[[ $resolved == $allowed/* ]] || die "$file resolves to $resolved, outside $allowed: nothing sent"
+[[ $resolved != $allowed/bash-edit-diff/* ]] || die "$file resolves to $resolved, inside bash-edit-diff: nothing sent"
+for n in ${file:t} ${resolved:t}; do
+  [[ ${(L)n} == (*.key|*.pem|.env.production*|secrets.*.yml) ]] && die "$n is a name the sandbox hides from reads (*.key, *.pem, .env.production*, secrets.*.yml): nothing sent"
+done
 [[ -f $file && -r $file && -s $file ]] || die "no message in $file"
+{ exec {fd}<$resolved } 2>/dev/null || die "cannot open $resolved"
+zstat -H st -f $fd 2>/dev/null || die "cannot examine $resolved: nothing sent"
+(( (st[mode] & 8#170000) == 8#100000 && st[nlink] == 1 )) || die "$resolved is not a regular file with exactly one link: nothing sent"
+named=(${(M)${(f)"$(/usr/sbin/lsof -a -p $$ -d $fd -Fn 2>/dev/null || true)"}:#n*})
+(( $#named == 1 )) || die "cannot tell which file descriptor $fd names: nothing sent"
+[[ ${named[1]#n} == $resolved ]] || die "the descriptor names ${named[1]#n}, not $resolved: nothing sent"
 
 return_to=
 if [[ $kind == brief ]]; then
@@ -41,7 +58,7 @@ suffix=$(LC_ALL=C /usr/bin/tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | /usr/bin/
 id=$(strftime %Y%m%d $EPOCHSECONDS)-$kind-$suffix
 dest=$HOME/.local/state/wt-messages/$id.md
 
-hc file write --on $machine $dest <$file >/dev/null || die "could not write $dest on $machine"
+hc file write --on $machine $dest <&$fd >/dev/null || die "could not write $dest on $machine"
 
 if [[ $kind == brief ]]; then
   text=": driver brief $id is in the file $dest - read it and follow it - report to $return_to"
