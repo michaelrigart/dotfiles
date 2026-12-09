@@ -1642,18 +1642,20 @@ def substitutions(cmd):
     return bodies
 
 
-def shell_word(words, description_flags, subs):
+def shell_word(words, subs, separate, equals):
     """The first word of a creation that the shell may have expanded or split: one holding {, },
-    *, ? or [, or $ or a backtick - except a description flag's whole value $(cat <literal
-    path>), when subs, the command's substitution bodies, are all such a cat - or None."""
+    *, ? or [, or $ or a backtick - except a description's whole value $(cat <literal path>),
+    when subs, the command's substitution bodies, are all such a cat - or None. The value is
+    exempt as the word after one of the flags in separate, and, when equals, as
+    --description=<value>. az reads a separate word that looks like an option as an option (its
+    --description takes many values), so only the = form is safe there."""
     exempt = set()
     plain = bool(subs) and all(DRAFT_CAT.fullmatch(b) for b in subs)
     for i, w in enumerate(words):
         name, eq, value = w.partition("=")
-        if plain and i and words[i - 1] in description_flags and w == DRAFT_SUB:
+        if plain and i and words[i - 1] in separate and w == DRAFT_SUB:
             exempt.add(i)
-        elif plain and eq and name == "--description" and name in description_flags \
-                and value == DRAFT_SUB:
+        elif plain and equals and eq and name == "--description" and value == DRAFT_SUB:
             exempt.add(i)
     for i, w in enumerate(words):
         if any(c in w for c in "{}*?[") or (i not in exempt and ("$" in w or "`" in w)):
@@ -1661,11 +1663,11 @@ def shell_word(words, description_flags, subs):
     return None
 
 
-def draft_readable(shape, description_flags, strays):
+def draft_readable(shape, separate, equals, strays):
     """Deny a creation whose draft flag the gate cannot trust the shell to have left alone: a
     word that may have been expanded or split (shell_word), or a stray word, one that is no
     flag's value."""
-    word = shell_word(shape["args"], description_flags, shape.get("subs"))
+    word = shell_word(shape["args"], shape.get("subs"), separate, equals)
     if word is not None:
         raise Deny(DRAFT_SHELL.format(word) + NEEDS_DRAFT)
     if strays:
@@ -1678,6 +1680,46 @@ def gh_draft(flags):
     return len(values) == 1 and values[0] is None
 
 
+DRAFT_QUICK = ("Pre-merge gate: {} - GitLab runs a quick action in an MR description when the MR is "
+               "created (a line starting with /, such as /ready), and it would undo the draft. ")
+GLAB_FILLS = ("-f", "--fill", "--fill-commit-body", "--template", "--description-file")
+CAT_FILE_LIMIT = 1 << 20
+
+
+def quick_action(text):
+    """Does a line of text start, after its leading whitespace, with a /?"""
+    return any(line.lstrip().startswith("/") for line in text.splitlines())
+
+
+def glab_quick_actions(shape, flags):
+    """Deny a glab creation whose description may hold a GitLab quick action: a flag that fills
+    the description from a commit or a file, a literal description with a line starting with /,
+    or a $(cat <path>) one whose file cannot be read or has such a line."""
+    for name in GLAB_FILLS:
+        if name in flags:
+            raise Deny(DRAFT_QUICK.format("glab's " + name + " fills the description from "
+                                          "elsewhere") + NEEDS_DRAFT)
+    for value in flags.get("-d", []) + flags.get("--description", []):
+        if value is not None and value != DRAFT_SUB and quick_action(value):
+            raise Deny(DRAFT_QUICK.format("the description has a line starting with /")
+                       + NEEDS_DRAFT)
+    for body in shape.get("subs") or ():
+        if not DRAFT_CAT.fullmatch(body):
+            continue
+        path = os.path.join(shape["cwd"], os.path.expanduser(body[len("cat "):]))
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read(CAT_FILE_LIMIT + 1)
+        except OSError:
+            data = None
+        if data is None or len(data) > CAT_FILE_LIMIT:
+            raise Deny(DRAFT_QUICK.format("the description file {} cannot be read, or is over "
+                                          "1 MiB".format(path)) + NEEDS_DRAFT)
+        if quick_action(data.decode("utf-8", "replace")):
+            raise Deny(DRAFT_QUICK.format("the description file {} has a line starting with /"
+                                          .format(path)) + NEEDS_DRAFT)
+
+
 def glab_draft(flags):
     """Whether glab mr create opens a draft: exactly one bare --draft, and no --wip. glab's -d is
     --description."""
@@ -1688,7 +1730,7 @@ def glab_draft(flags):
 def az_draft(shape, opts):
     """Whether az repos pr create opens a draft: exactly one --draft, bare or true (any case), in
     a command whose words are readable (draft_readable). az's -d is --description."""
-    draft_readable(shape, ("-d", "--description"),
+    draft_readable(shape, (), True,
                    [v for name, values in opts if name not in AZ_MANY for v in values[1:]])
     found = [values for name, values in opts if name == "--draft"]
     return (len(found) == 1 and (not found[0] or (len(found[0]) == 1 and found[0][0].lower() == "true")))
@@ -1744,7 +1786,9 @@ def judge_create_cli(shape, ledger):
         if tool == "gh" and (flag_on(flags.get("-e")) or flag_on(flags.get("--editor"))):
             raise Deny("Pre-merge gate: gh's --editor is refused while Codex is out of usage. "
                        + NEEDS_DRAFT)
-        draft_readable(shape, ("-d", "--description") if tool == "glab" else (), pos)
+        draft_readable(shape, ("-d", "--description") if tool == "glab" else (), tool == "glab", pos)
+        if tool == "glab":
+            glab_quick_actions(shape, flags)
         return gh_draft(flags) if tool == "gh" else glab_draft(flags)
     check(ledger, top, source, dest, "refs/remotes/origin/" + dest, head,
           "origin/{}...{}".format(dest, source), None, draft)

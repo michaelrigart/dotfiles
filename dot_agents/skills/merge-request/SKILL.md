@@ -17,7 +17,8 @@ description: Use before opening any merge request, pull request or issue, with g
   before and passing after). None: `## What`, `## Why`, `## How to verify`.
 - **Render the text yourself,** because the CLIs don't expand templates:
   `gh pr create --body-file <f>`, `glab mr create --description "$(cat <f>)"`,
-  `az repos pr create --description "$(cat <f>)"`.
+  `az repos pr create --description="$(cat <f>)"` (az reads a separate word that starts with `-`
+  as an option).
 - **Assign Michael** to every PR, MR and issue you open, at creation, because agents act as
   him and the self-assignee is him: `gh pr create --assignee @me`,
   `gh issue create --assignee @me`. glab has no `@me`: take the login from

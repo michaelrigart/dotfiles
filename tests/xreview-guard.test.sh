@@ -1723,9 +1723,34 @@ is "AA14 glab with --draft: a brace, glob, bracket, an unquoted or any other sub
    "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
 is "AA14b glab with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
    "$(shellcase "$W" "$GLC --draft extra" "$STRAYW") $(shellcase "$W" "$GLC --draft --description d extra" "$STRAYW")" "deny/1/1 deny/1/1"
-is "AA14c glab with --draft: the description from a file is allowed, as --description, -d and --description=, before or after --draft" \
-   "$(decision "$W" "$GLC --draft --description $CATQ") $(decision "$W" "$GLC -d $CATQ --draft") $(decision "$W" "$GLC --draft --description=$CATQ") $(decision "$W" "$GLC --draft --description $CATQ --title 'Add x'") $(decision "$W" "$GLC --draft --description-file f")" \
+DESC_OK="$ROOT/desc-ok.txt"; DESC_RDY="$ROOT/desc-ready.txt"; DESC_SP="$ROOT/desc-space.txt"
+printf 'What\n\nfix a/b, see /docs\n' > "$DESC_OK"; printf 'What\n/ready\n' > "$DESC_RDY"; printf 'x\n   /draft\n' > "$DESC_SP"
+DOKQ="\"\$(cat $DESC_OK)\""; DRDYQ="\"\$(cat $DESC_RDY)\""; DSPQ="\"\$(cat $DESC_SP)\""; DNOQ="\"\$(cat $ROOT/no-such.txt)\""
+is "AA14c glab with --draft: the description from a readable file is allowed, as --description, -d and --description=, before or after --draft" \
+   "$(decision "$W" "$GLC --draft --description $DOKQ") $(decision "$W" "$GLC -d $DOKQ --draft") $(decision "$W" "$GLC --draft --description=$DOKQ") $(decision "$W" "$GLC --draft --description $DOKQ --title 'Add x'") $(decision "$W" "$GLC --draft --description 'fix a/b /c'")" \
    "allow allow allow allow allow"
+NL=$'\n'
+QUICK='quick action'
+AAS=''
+for c in "$GLC --draft --description '/ready'" "$GLC --draft --description '  /draft'" "$GLC --draft -d '/ready'" "$GLC --draft --description=/ready" "$GLC --draft --description 'What${NL}/ready'" \
+         "$GLC --draft --description $DRDYQ" "$GLC -d $DSPQ --draft" "$GLC --draft --description=$DRDYQ" "$GLC --draft --description $DNOQ" "$GLC --draft --description=$DNOQ" \
+         "$GLC --draft --description $DOKQ --description '/ready'" "$GLC --draft --description $DOKQ --description $DRDYQ" \
+         "$GLC --draft --fill-commit-body" "$GLC --draft --template x" "$GLC --draft --description-file f"; do
+  AAS="$AAS $(shellcase "$W" "$c" "$QUICK")"
+done
+is "AA14d glab with --draft: a description that may hold a GitLab quick action (a line starting with /, in the text or the file; an unreadable file; --fill, --template, --description-file) is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA14e the denial names what is wrong with the file: a line starting with /, or unreadable" \
+   "$(denies "$W" "$GLC --draft --description $DRDYQ" 'has a line starting with /')/$(denies "$W" "$GLC --draft --description $DNOQ" 'cannot be read')" "1/1"
+# --fill and -f push this checkout's HEAD, so they reach the outage test only from a checkout whose
+# HEAD is origin's head of the branch.
+OBW="$ROOT/work/app-ob1"; ok git -C "$W" worktree add -q "$OBW" ob1
+is "AA14g glab --fill and -f with the checkout on the source branch: denied, naming the draft and the reason" \
+   "$(shellcase "$OBW" "$GLC --draft --fill" "$QUICK") $(shellcase "$OBW" "$GLC --draft -f" "$QUICK") $(decision "$OBW" "$GLC --draft")" "deny/1/1 deny/1/1 allow"
+printf '/ready\n' > "$W/desc-rel.txt"
+is "AA14f a relative path is read from the command's directory" \
+   "$(decision "$W" "$GLC --draft --description \"\$(cat desc-rel.txt)\"")/$(denies "$W" "$GLC --draft --description \"\$(cat desc-rel.txt)\"" 'has a line starting with /')" "deny/1"
+rm -f "$W/desc-rel.txt"
 is "AA7 no merge passes on an outage: each is not an approval" \
    "$(mergeall)/$(PR_SHA=$REBASED denies "$W" "gh pr merge 9 --merge --match-head-commit $REBASED" 'not an approval')$(MR_SHA=$REBASED denies "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false" 'not an approval')$(denies "$W" 'git merge feature' 'not an approval')" \
    "deny|deny|deny/111"
@@ -1784,9 +1809,15 @@ is "AA15 az with --draft: a brace, glob, bracket or substitution word, but a des
 is "AA15a an unquoted substitution word-splits: denied" "$(decision "$AZ" "$AZO --draft --description \$(cat f)")" deny
 is "AA15b az with --draft: an option with more values than it takes is denied, naming the draft and the reason" \
    "$(shellcase "$AZ" "$AZO --draft --title a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft --squash a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft true yes" "$STRAYW")" "deny/1/1 deny/1/1 deny/1/1"
-is "AA15c az with --draft: the description from a file is allowed, as --description, -d and --description=, as are several plain description or label values" \
-   "$(decision "$AZ" "$AZO --draft --description $CATQ") $(decision "$AZ" "$AZO -d $CATQ --draft") $(decision "$AZ" "$AZO --draft --description=$CATQ") $(decision "$AZ" "$AZO --draft --description a b") $(decision "$AZ" "$AZO --draft --labels a b")" \
-   "allow allow allow allow allow"
+is "AA15c az with --draft: only --description=\"\$(cat <path>)\" is allowed, as are several plain description or label values: az reads a separate-word value that looks like an option as an option" \
+   "$(decision "$AZ" "$AZO --draft --description=$DOKQ") $(decision "$AZ" "$AZO --draft --description a b") $(decision "$AZ" "$AZO --draft --labels a b") $(decision "$AZ" "$AZO --draft --description=$DOKQ --title 'Add x'")" \
+   "allow allow allow allow"
+AAS=''
+for c in "$AZO --draft --description $DOKQ" "$AZO -d $DOKQ --draft" "$AZO --draft --description a $DOKQ"; do
+  AAS="$AAS $(shellcase "$AZ" "$c" "$SHELLW")"
+done
+is "AA15d az with --draft: the separate-word description from a file, with --description or -d, is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
