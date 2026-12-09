@@ -42,8 +42,9 @@ A line on another machine is not in `ListAgents`. Write the brief to a file and 
 unsandboxed and sends only a file under `/private/tmp/claude-<uid>/` (write the brief in the
 scratchpad) that is not named like a secret. The line reports back with
 `wt-message <machine>/<terminal> report <file>` to the address in the notification. `wt`
-waits up to ten seconds for the new session; when it prints `no Claude terminal in it` or that the
-space is not listed, or `wt-message` refuses because the recipient is not yet an agent, wait a few
+waits up to ten seconds for the new session, and `wt-message` up to 30 seconds for a startup
+dialog in it to close; when `wt` prints `no Claude terminal in it` or that the space is not
+listed, or `wt-message` refuses because the recipient is not yet an agent, wait about 30
 seconds, find the terminal with `herdr-app ls` (unsandboxed: the space whose `machine`
 is that machine and whose folder is the checkout, its terminal with `app` `claude-code`), and try
 once more before telling Michael. When
