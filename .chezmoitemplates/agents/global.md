@@ -43,9 +43,9 @@ live, what is tracked and when each is committed never vary per repository.
 ## How to work
 
 - Text a person reads (MRs, PRs, issues, cards, queue notes, reports, questions) is short, plain and
-  holds only what the reader needs to decide or act, answer first. In published text (MRs, PRs,
-  issues, cards, comments), name no tool as author or reviewer, and no review id or nonce; a tool
-  the change is about stays named.
+  holds only what the reader needs to decide or act, answer first. In published text (commits, MRs,
+  PRs, issues, cards, comments), name no tool as author or reviewer, and no review id or nonce; a
+  tool the change is about stays named.
 - Make small, focused commits with imperative-mood messages. Add no license headers or explanatory
   comments unless asked, and match the surrounding code.
 - Iterate on focused tests (the suites for what changed). Before claiming something works, run the

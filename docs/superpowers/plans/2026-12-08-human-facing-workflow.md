@@ -1,5 +1,8 @@
 # Human-facing workflow Implementation Plan
 
+> **Completed 2026-12-09** on `feat/human-facing-workflow` (PR #92): all six tasks are on the branch;
+> do not run it again.
+
 > **For agentic workers:** run by its controller with the `plan-run` skill, which overrides
 > superpowers' subagent-driven-development. Steps use checkbox (`- [ ]`) syntax for tracking.
 

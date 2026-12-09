@@ -125,13 +125,13 @@ never into the PR:
       [--hold <reason>]
   ```
   Never write or edit `Merge`, `Checked` or `Check by hand` by hand. Run it again after every new
-  commit: its output names the head it measured. `merge-state --help` lists every condition of
-  `check first`, where each prints and how the items are ranked; `safe to merge` is what remains
-  when none holds. `Check by hand` holds only what needs Michael: the safety items first
-  (instruction text, boundaries, dependency lines, or a measurement of them that could not run),
-  then each `--check` in the order given, at most three numbered and the rest on one `- and N more:
-  …` line. A measured fact (a review, a suite, a size, the tier) is named after `check first` on the
-  Merge line instead. You add the other fields.
+  commit and replace what you pasted: only the `Checked` line on stderr names the head it measured.
+  `merge-state --help` lists every condition of `check first`, where each prints and how the items
+  are ranked; `safe to merge` is what remains when none holds. `Check by hand` holds only what needs
+  Michael: the safety items first (instruction text, boundaries, dependency lines, or a measurement
+  of them that could not run), then each `--check` in the order given, at most three numbered and
+  the rest on one `- and N more: …` line. A measured fact (a review, a suite, a size, the tier) is
+  named after `check first` on the Merge line instead. You add the other fields.
 - **Every option is a fact you declare, and every one is required.** Give what is true, and
   `none` or `not-run` where nothing ran; never the value that reads best. `--claude-review`: the
   type and the full commit id of an approving `sp-reviewer` or `sp-architect` run that read the

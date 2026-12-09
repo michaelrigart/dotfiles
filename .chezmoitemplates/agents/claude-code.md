@@ -26,14 +26,15 @@
   Reviews never run as forks: a fork inherits the whole conversation, your reasoning included.
 - **Liveness.** Before a turn ends awaiting a child, background `sleep` for its expected time. After
   any wait or resume, tail each child's output. Stop or report one silent past its time; only its
-  parent redoes or parks its step, never what a prompt gated. A `wt` line is never awaited for a
-  report: it talks to Michael in its own pane.
+  parent redoes or parks its step, never what a prompt gated. A `wt` line other than a scout is
+  never awaited for a report: it talks to Michael in its own pane.
 - **Plan runs.** Plans give each task a `Depends on:` line and run in the line's checkout, never in
   a worktree per task. To run one, first load the `plan-run` skill: it overrides superpowers.
 - **Claude review findings.** For `sp-reviewer` and `sp-architect`, Fix now narrows: a finding gets
   code only when it names an Engineering judgement cost or a real caller reaching its failure (a
   code path, an input the system accepts, an attacker its threat model names; unsure counts as
-  real). Any other finding gets one line under Rulings. Codex findings: the `cross-review` skill.
+  real). Any other finding gets a one-line ruling in the final report. Codex findings: the
+  `cross-review` skill.
 - **Pushing.** Push in its own Bash call as one plain command: `git push [options] <remote>
   <branch>` (other repo: `git -C <path> push …`), optionally piped to `tail`/`head`. The push
   guard denies a push chained after a commit, with a comment, or in a shell or substitution, and
