@@ -1629,7 +1629,7 @@ DRAFT_POSITIONAL = ("Pre-merge gate: the word {!r} is not the value of any flag,
 # word is exempt only when every substitution of the command is such a cat. The word is one
 # only when its space was quoted or escaped, so the shell cannot split it.
 DRAFT_SUB = "$()"
-DRAFT_CAT = re.compile(r"cat (?!-)[^\s$`{}*?\[\]()'\"\\;&|<>]+")
+DRAFT_CAT = re.compile(r"cat (?![-=]|~(?!/))[^\s$`{}*?\[\]()'\"\\;&|<>]+")
 AZ_MANY = {"--description", "-d", "--labels", "--work-items", "--required-reviewers",
            "--optional-reviewers"}
 

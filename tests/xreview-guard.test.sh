@@ -1740,6 +1740,15 @@ for c in "$GLC --draft --description '/ready'" "$GLC --draft --description '  /d
 done
 is "AA14d glab with --draft: a description that may hold a GitLab quick action (a line starting with /, in the text or the file; an unreadable file; --fill, --template, --description-file) is denied, naming the draft and the reason" \
    "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+AAS=''
+for c in "=x" "~-/x" "~+/x" "~root/x" "~"; do
+  AAS="$AAS $(shellcase "$W" "$GLC --draft --description \"\$(cat $c)\"" "$SHELLW")"
+done
+is "AA14h glab: a description file named with = or a ~ form other than ~/ is denied: zsh reads another file than the guard" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+printf 'What\n' > "$ROOT/desc-home.txt"
+is "AA14i but ~/<path> is read from the home directory" \
+   "$(HOME="$ROOT" decision "$W" "$GLC --draft --description \"\$(cat ~/desc-home.txt)\"") $(HOME="$ROOT" decision "$W" "$GLC --draft --description \"\$(cat ~/no-such.txt)\"")" "allow deny"
 is "AA14e the denial names what is wrong with the file: a line starting with /, or unreadable" \
    "$(denies "$W" "$GLC --draft --description $DRDYQ" 'has a line starting with /')/$(denies "$W" "$GLC --draft --description $DNOQ" 'cannot be read')" "1/1"
 # --fill and -f push this checkout's HEAD, so they reach the outage test only from a checkout whose
