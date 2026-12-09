@@ -99,6 +99,7 @@ case "$1" in
       otherbox/t25) echo '{"address":"otherbox/t25","status":{"app":"claude-code","msg":"waiting for input","state":"blocked"}}' ;;
       otherbox/t26) echo '{"error":{"kind":"x"},"status":{"app":"claude-code","msg":"dialog open","state":"blocked"}}' ;;
       otherbox/t27) echo '{"address":"otherbox/t27","status":{"app":"some-tool","msg":"dialog open","state":"blocked"}}' ;;
+      otherbox/t29) echo '{"address":"otherbox/t29","status":{"app":"claude-code","msg":"dialog open","state":"idle"}}' ;;
       *) echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal \\\"${2#*/}\\\"\"}}"; exit 3 ;;
     esac ;;
   send) printf '%s' "$2" > "$STATE/sent-to"; printf '%s' "$3" > "$STATE/sent" ;;
@@ -297,6 +298,9 @@ no_wait "an agent whose turn ended on an error" otherbox/t16
 newworld nowaitidle
 out=$($wm_wait otherbox/t7 brief $msg 2>&1); rc=$?
 check "an agent at rest: sent without a pause" same "$rc $(sleeps) $(sends)" "0 0 1"
+newworld nowaitdialogidle
+out=$($wm_wait otherbox/t29 brief $msg 2>&1); rc=$?
+check "an agent at rest whose report says dialog open: sent without a pause" same "$rc $(sleeps) $(sends)" "0 0 1"
 
 print -- "what is never sent"
 # unsent <description> <cause> <script> <file> [not this cause]: exit 1, one wt-message line naming
