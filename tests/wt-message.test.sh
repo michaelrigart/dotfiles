@@ -4,12 +4,15 @@
 #
 # hc is a fake in each scratch HOME's .local/bin, the only hc the script calls: it logs every call's
 # arguments, keeps the bytes of `file write` and answers `get <address> --json` in the three shapes
-# the real tool has (an agent terminal, a plain shell, an unknown terminal). The real hc is never
-# run. This machine's name is what /bin/hostname -s prints; the other machine is the invented otherbox.
+# the real tool has (an agent terminal, a plain shell, an unknown terminal); t20-t23 and t28 show
+# Claude Code's startup dialog for the first $STATE/dialog-gets asks (3 when absent), t21 for good.
+# The real hc is never run. A copy of the script whose /bin/sleep is a stub that logs its call
+# takes the dialog cases without waiting. This machine's name is what /bin/hostname -s prints; the other machine is the invented otherbox.
 # The scratch folder lies under /private/tmp/claude-$UID, the one root the script sends from; copies
 # of the script with its allowed= line or its lsof path rewritten reach the cases that need another.
 emulate -L zsh
 setopt no_unset pipe_fail
+zmodload zsh/datetime
 
 here=${0:A:h}
 SRC=${0:A:h:h}
@@ -79,6 +82,23 @@ case "$1" in
       otherbox/t15) echo '{"address":"otherbox/t15","status":{"app":"some-tool","state":"idle"}}' ;;
       otherbox/t16) echo '{"address":"otherbox/t16","status":{"app":"claude-code","state":"error"}}' ;;
       otherbox/t17) echo '{"address":"otherbox/t17","status":{"app":"some-tool","state":"done"}}' ;;
+      otherbox/t20|otherbox/t21|otherbox/t22|otherbox/t23|otherbox/t28)
+        t=${2#*/}; n=$(( $(cat "$STATE/gets-$t" 2>/dev/null || echo 0) + 1 )); echo $n > "$STATE/gets-$t"
+        clear=$(cat "$STATE/dialog-gets" 2>/dev/null || echo 3)
+        if [ $t = t21 ] || [ $n -le $clear ]; then
+          echo "{\"address\":\"$2\",\"status\":{\"app\":\"claude-code\",\"msg\":\"dialog open\",\"state\":\"blocked\"}}"
+        else
+          case $t in
+            t20) echo "{\"address\":\"$2\",\"status\":{\"app\":\"claude-code\",\"state\":\"idle\"}}" ;;
+            t22) echo "{\"address\":\"$2\",\"status\":null}" ;;
+            t23) echo "{\"address\":\"$2\",\"status\":{\"app\":\"claude-code\",\"kind\":\"permission\",\"state\":\"blocked\"}}" ;;
+            t28) echo '{"error":{"kind":"not_found","message":"no terminal \"t28\""}}'; exit 3 ;;
+          esac
+        fi ;;
+      otherbox/t24) echo '{"address":"otherbox/t24","status":{"app":"claude-code","kind":"permission","msg":"dialog open","state":"blocked"}}' ;;
+      otherbox/t25) echo '{"address":"otherbox/t25","status":{"app":"claude-code","msg":"waiting for input","state":"blocked"}}' ;;
+      otherbox/t26) echo '{"error":{"kind":"x"},"status":{"app":"claude-code","msg":"dialog open","state":"blocked"}}' ;;
+      otherbox/t27) echo '{"address":"otherbox/t27","status":{"app":"some-tool","msg":"dialog open","state":"blocked"}}' ;;
       *) echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal \\\"${2#*/}\\\"\"}}"; exit 3 ;;
     esac ;;
   send) printf '%s' "$2" > "$STATE/sent-to"; printf '%s' "$3" > "$STATE/sent" ;;
@@ -203,6 +223,81 @@ check "an agent whose turn is done is sent to: exit 0" same $rc 0
 check "an agent whose turn is done is sent to: one send" same "$(sends)" 1
 check "an agent whose turn is done is sent to: the send goes to it" same "$(<$STATE/sent-to)" otherbox/t13
 
+print -- "a startup dialog"
+printf '#!/bin/sh\n{ printf sleep; for a in "$@"; do printf " [%%s]" "$a"; done; echo; } >> "$LOG"\n' > $root/sleep
+chmod 755 $root/sleep
+wm_wait=$root/wm-wait
+sed "s|/bin/sleep|$root/sleep|" $script > $wm_wait; chmod 755 $wm_wait
+gets() { count '^hc \[get\]' }
+sleeps() { count '^sleep' }
+only_get_write_send() { not grep -q -v -E '^hc \[(file\] \[write|get|send)\] |^sleep ' $LOG }
+last_is_send() { tail -1 $LOG | grep -q '^hc \[send\]' }
+
+newworld dialog
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a dialog that closes after three asks: exit 0" same $rc 0
+check "a dialog that closes after three asks: asked four times" same "$(gets)" 4
+check "a dialog that closes after three asks: one pause between two asks" same "$(sleeps)" 3
+check "a dialog that closes after three asks: each pause is one second" same "$(grep -c '^sleep \[1\]$' $LOG)" 3
+check "a dialog that closes after three asks: the asks and pauses alternate" \
+  same "$(grep -E '^(hc \[get\]|sleep)' $LOG | cut -c1-8 | tr '\n' ,)" "hc [get],sleep [1,hc [get],sleep [1,hc [get],sleep [1,hc [get],"
+check "a dialog that closes after three asks: one send, after the last ask" last_is_send
+check "a dialog that closes after three asks: exactly one send" same "$(sends)" 1
+check "a dialog that closes after three asks: the send goes to the recipient" same "$(<$STATE/sent-to)" otherbox/t20
+check "a dialog that closes after three asks: the notification is the brief's" matches "$(sent)" '^: driver brief '
+check "a dialog that closes after three asks: no key and no other hc call reaches the dialog" only_get_write_send
+
+newworld dialog30
+print 30 > $STATE/dialog-gets
+out=$($wm_wait otherbox/t20 report $msg 2>&1); rc=$?
+check "a dialog that closes after thirty pauses: exit 0" same $rc 0
+check "a dialog that closes after thirty pauses: thirty pauses" same "$(sleeps)" 30
+check "a dialog that closes after thirty pauses: one send" same "$(sends)" 1
+
+newworld dialogstays
+out=$($wm_wait otherbox/t21 brief $msg 2>&1); rc=$?
+check "a dialog that stays open: exit 1" same $rc 1
+check "a dialog that stays open: thirty pauses, then no more" same "$(sleeps)" 30
+check "a dialog that stays open: asked thirty-one times" same "$(gets)" 31
+check "a dialog that stays open: nothing sent" same "$(sends)" 0
+check "a dialog that stays open: one wt-message line" one_line_refusal
+check "a dialog that stays open: the line names the dialog" contains "$out" "dialog"
+check "a dialog that stays open: no key and no other hc call reaches the dialog" only_get_write_send
+
+# after_dialog <description> <recipient>: the dialog closes on something wt-message refuses
+after_dialog() {
+  newworld ad$total
+  out=$($wm_wait $2 brief $msg 2>&1); rc=$?
+  check "$1: exit 1" same $rc 1
+  check "$1: waited for the dialog" same "$(sleeps)" 3
+  check "$1: nothing sent" same "$(sends)" 0
+  check "$1: one wt-message line" one_line_refusal
+}
+after_dialog "a dialog that closes on a plain shell" otherbox/t22
+after_dialog "a dialog that closes on a permission prompt" otherbox/t23
+after_dialog "a dialog whose terminal goes away" otherbox/t28
+
+# no_wait <description> <recipient>: refused at the first answer, with no pause
+no_wait() {
+  newworld nw$total
+  out=$($wm_wait $2 brief $msg 2>&1); rc=$?
+  check "$1: exit 1" same $rc 1
+  check "$1: no pause" same "$(sleeps)" 0
+  check "$1: asked once" same "$(gets)" 1
+  check "$1: nothing sent" same "$(sends)" 0
+  check "$1: one wt-message line" one_line_refusal
+}
+no_wait "a permission prompt" otherbox/t10
+no_wait "a dialog message on a permission prompt" otherbox/t24
+no_wait "a block that is not a dialog" otherbox/t25
+no_wait "a dialog in an answer that carries an error" otherbox/t26
+no_wait "a dialog in another tool" otherbox/t27
+no_wait "a plain shell" otherbox/t8
+no_wait "an agent whose turn ended on an error" otherbox/t16
+newworld nowaitidle
+out=$($wm_wait otherbox/t7 brief $msg 2>&1); rc=$?
+check "an agent at rest: sent without a pause" same "$rc $(sleeps) $(sends)" "0 0 1"
+
 print -- "what is never sent"
 # unsent <description> <cause> <script> <file> [not this cause]: exit 1, one wt-message line naming
 # the cause (and not the other), no hc call
@@ -293,13 +388,24 @@ done
 print -- "the pinned PATH"
 newworld hostile
 hostile=$world/hostile; mkdir -p $hostile
-for t in hc jq hostname date tr head cat; do
+for t in hc jq hostname date tr head cat sleep; do
   printf '#!/bin/sh\necho "$0" >> "%s/ran"\nexit 1\n' $world > $hostile/$t; chmod 755 $hostile/$t
 done
 out=$(PATH=$hostile:$PATH_BASE $script otherbox/t7 brief $msg 2>&1); rc=$?
 check "a brief under a hostile PATH still goes through" same $rc 0
 check "no tool from the hostile folder runs" not test -e $world/ran
 check "the notification was sent" same "$(sends)" 1
+newworld hostile-dialog
+hostile=$world/hostile; mkdir -p $hostile
+printf '#!/bin/sh\necho "$0" >> "%s/ran"\nexit 1\n' $world > $hostile/sleep; chmod 755 $hostile/sleep
+print 1 > $STATE/dialog-gets
+started=$EPOCHREALTIME
+out=$(PATH=$hostile:$PATH_BASE $script otherbox/t20 brief $msg 2>&1); rc=$?
+check "a brief waiting out a dialog under a hostile PATH goes through" same $rc 0
+check "the wait is a real pause of about a second" \
+  eval '(( EPOCHREALTIME - started >= 0.9 ))'
+check "no sleep from the hostile folder runs" not test -e $world/ran
+check "the notification was sent after the wait" same "$(sends)" 1
 
 newworld zdotdir
 mkdir -p $world/zd; print -r -- ": > $world/zdot-ran" > $world/zd/.zshenv

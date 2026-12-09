@@ -4,7 +4,9 @@
 # recipient's machine, and only a short notification is typed into the terminal: after its leading
 # `:` (the shell builtin that does nothing) it holds letters, digits, spaces, / . and - only, so a
 # shell that has replaced the agent runs nothing. The message's own text never travels through
-# `hc send`.
+# `hc send`. A new Claude Code session can open on a dialog (an announcement that closes by
+# itself): while the recipient reports exactly that, it is asked again once a second, for up to 30
+# seconds, and nothing is typed into it; then the recipient's last answer is checked as any other.
 #
 # It runs unsandboxed and types into other sessions, so zsh starts without startup files (-f: no
 # $ZDOTDIR/.zshenv) and its PATH is pinned before anything runs. Being unsandboxed it must not read
@@ -67,7 +69,14 @@ else
 fi
 [[ $text =~ $text_form ]] || die "the notification holds a character outside letters, digits, spaces, / . and -: nothing sent"
 
+dialog='(.error | not) and .status.app == "claude-code" and .status.state == "blocked" and .status.msg == "dialog open" and .status.kind == null'
 state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
+for (( pauses = 0; ; pauses++ )); do
+  /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1 || break
+  (( pauses < 30 )) || die "$recipient still shows a dialog after 30 seconds: nothing sent"
+  /bin/sleep 1
+  state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
+done
 /usr/bin/jq -e '(.error | not) and (.status.app == "claude-code") and (.status.state | . == "idle" or . == "working" or . == "done")' <<<$state >/dev/null 2>&1 \
   || die "$recipient is not a Claude Code terminal at rest or at work: nothing sent"
 
