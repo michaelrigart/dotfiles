@@ -26,8 +26,8 @@
   Reviews never run as forks: a fork inherits the whole conversation, your reasoning included.
 - **Liveness.** Before a turn ends awaiting a child, background `sleep` for its expected time. After
   any wait or resume, tail each child's output. Stop or report one silent past its time; only its
-  parent redoes or parks its step, never what a prompt gated. A `wt` line is never awaited: it
-  talks to Michael in its own pane.
+  parent redoes or parks its step, never what a prompt gated. A `wt` line is never awaited for a
+  report: it talks to Michael in its own pane.
 - **Plan runs.** Plans give each task a `Depends on:` line and run in the line's checkout, never in
   a worktree per task. To run one, first load the `plan-run` skill: it overrides superpowers.
 - **Claude review findings.** For `sp-reviewer` and `sp-architect`, Fix now narrows: a finding gets

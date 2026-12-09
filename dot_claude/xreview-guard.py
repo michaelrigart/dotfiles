@@ -1620,7 +1620,8 @@ def current_source(ledger, top, name):
 DRAFT_SHELL = ("Pre-merge gate: the word {!r} holds a character the shell may expand or split "
                "({{ }} * ? [ $ or a backtick), so the gate cannot tell whether the draft flag "
                "survives it. Use a title without brackets, and give the body through a file (gh "
-               "--body-file <file>; glab and az --description \"$(cat <file>)\"). ")
+               "--body-file <file>; glab --description \"$(cat <file>)\"; az "
+               "--description=\"$(cat <file>)\"). ")
 DRAFT_POSITIONAL = ("Pre-merge gate: the word {!r} is not the value of any flag, so the shell may "
                     "have expanded it, from a glob or a substitution, into flags the gate cannot "
                     "see. ")

@@ -11,8 +11,9 @@ The driver runs `wt --no-focus <branch> <local-branch>` (a remote start point se
 before the line's first file; if `wt` fails before the hand-over, it stops and tells Michael. In
 the same turn it briefs the checkout's session, which does the recon, writes the spec, asks Michael
 for sign-off in its own pane and runs the line, taking spec changes to him. The driver keeps only
-briefing: it never does the line's work, collects a report or watches the line, and ends with one
-sentence in its own pane: the line, its machine, "follow it there".
+briefing: it never does the line's work, collects a line's report or watches the line (a scout's
+report is the one exception), and ends with one sentence in its own pane: the line, its machine,
+"follow it there".
 
 A session in any checkout opens a line with `wt -C <checkout> --no-focus <branch> [start]`.
 After a failed hand-over that printed an `hc exec` command running `wt-prepare`, the driver runs
@@ -130,7 +131,8 @@ handback to its controller is not one.
 **Check before listing.** Before listing anything as open for Michael (a `wt-rm`, a merge, a
 removal, a parked step), check it live and leave out what is done: `git worktree list` on that
 machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Before the final report,
-close the line's queue notes as the `queue` skill says.
+close the line's queue notes as the `queue` skill says, the item note too (to `done` with its PR
+when this is the item's last open line).
 
 **Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready
 prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec

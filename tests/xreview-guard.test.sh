@@ -1827,6 +1827,8 @@ for c in "$AZO --draft --description $DOKQ" "$AZO -d $DOKQ --draft" "$AZO --draf
 done
 is "AA15d az with --draft: the separate-word description from a file, with --description or -d, is denied, naming the draft and the reason" \
    "$AAS" " deny/1/1 deny/1/1 deny/1/1"
+is "AA15e the az refusal advises the = form, which is the one az passes" \
+   "$(denies "$AZ" "$AZO --draft --description $DOKQ" '--description="$(cat')" 1
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 (( fail == 0 ))
