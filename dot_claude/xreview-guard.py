@@ -47,12 +47,14 @@
 # obfuscated spelling; the auto-mode classifier covers those.
 #
 # Written for /usr/bin/python3 (3.9): no match statements, no X | Y type unions.
+import fnmatch
 import importlib.util
 import json
 import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
@@ -1692,10 +1694,43 @@ def quick_action(text):
     return any(line.lstrip().startswith("/") for line in text.splitlines())
 
 
+DRAFT_FILE_ROOT = "/private/tmp/claude-{}".format(os.getuid())
+DRAFT_FILE_HIDDEN = ("*.key", "*.pem", ".env.production*", "secrets.*.yml")
+DRAFT_FILE_WHERE = ("the description file {} is read only from " + DRAFT_FILE_ROOT + "/ (not "
+                    "bash-edit-diff/), as a regular file with one link whose name the sandbox does "
+                    "not hide (" + ", ".join(DRAFT_FILE_HIDDEN) + "): write it in the scratchpad")
+
+
+def draft_file(path):
+    """The bytes of a description file, read as the sandbox would show it: the guard runs outside
+    it, so only a regular, single-link file under DRAFT_FILE_ROOT, outside bash-edit-diff, whose
+    name, given or resolved, is none the sandbox hides from reads. Deny anything else."""
+    resolved = os.path.realpath(path)
+    names = {os.path.basename(path).lower(), os.path.basename(resolved).lower()}
+    if (not resolved.startswith(DRAFT_FILE_ROOT + "/")
+            or resolved.startswith(DRAFT_FILE_ROOT + "/bash-edit-diff/")
+            or any(fnmatch.fnmatchcase(n, p) for n in names for p in DRAFT_FILE_HIDDEN)):
+        raise Deny(DRAFT_QUICK.format(DRAFT_FILE_WHERE.format(path)) + NEEDS_DRAFT)
+    try:
+        fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        os.close(fd)
+        raise Deny(DRAFT_QUICK.format(DRAFT_FILE_WHERE.format(path)) + NEEDS_DRAFT)
+    with os.fdopen(fd, "rb") as fh:
+        try:
+            return fh.read(CAT_FILE_LIMIT + 1)
+        except OSError:
+            return None
+
+
 def glab_quick_actions(shape, flags):
     """Deny a glab creation whose description may hold a GitLab quick action: a flag that fills
     the description from a commit or a file, a literal description with a line starting with /,
-    or a $(cat <path>) one whose file cannot be read or has such a line."""
+    or a $(cat <path>) one whose file is not one draft_file reads, cannot be read or has such a
+    line."""
     for name in GLAB_FILLS:
         if name in flags:
             raise Deny(DRAFT_QUICK.format("glab's " + name + " fills the description from "
@@ -1708,11 +1743,7 @@ def glab_quick_actions(shape, flags):
         if not DRAFT_CAT.fullmatch(body):
             continue
         path = os.path.join(shape["cwd"], os.path.expanduser(body[len("cat "):]))
-        try:
-            with open(path, "rb") as fh:
-                data = fh.read(CAT_FILE_LIMIT + 1)
-        except OSError:
-            data = None
+        data = draft_file(path)
         if data is None or len(data) > CAT_FILE_LIMIT:
             raise Deny(DRAFT_QUICK.format("the description file {} cannot be read, or is over "
                                           "1 MiB".format(path)) + NEEDS_DRAFT)

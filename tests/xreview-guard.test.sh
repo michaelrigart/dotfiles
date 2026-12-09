@@ -27,7 +27,9 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 L() { /usr/bin/python3 "$LEDGER" "$@"; }
 
-ROOT="$(mktemp -d "${TMPDIR:-/tmp}/xrguard.XXXXXX")"
+# Under /private/tmp/claude-$UID, the one root the guard reads an outage description file from.
+mkdir -p -m 700 "/private/tmp/claude-$(id -u)"
+ROOT="$(mktemp -d "/private/tmp/claude-$(id -u)/xrguard.XXXXXX")"
 trap 'rm -rf "$ROOT"' EXIT
 export XDG_STATE_HOME="$ROOT/state" XREVIEW_LEDGER="$LEDGER" CALLS="$ROOT/calls" \
        GIT_CEILING_DIRECTORIES="$ROOT"
@@ -1751,6 +1753,17 @@ is "AA14i but ~/<path> is read from the home directory" \
    "$(HOME="$ROOT" decision "$W" "$GLC --draft --description \"\$(cat ~/desc-home.txt)\"") $(HOME="$ROOT" decision "$W" "$GLC --draft --description \"\$(cat ~/no-such.txt)\"")" "allow deny"
 is "AA14e the denial names what is wrong with the file: a line starting with /, or unreadable" \
    "$(denies "$W" "$GLC --draft --description $DRDYQ" 'has a line starting with /')/$(denies "$W" "$GLC --draft --description $DNOQ" 'cannot be read')" "1/1"
+WHERE='is read only from'
+printf 'What\n' > "$ROOT/hidden.key"; printf 'What\n' > "$ROOT/HIDDEN.PEM"; printf 'What\n' > "$ROOT/.env.production.local"
+printf 'What\n' > "$ROOT/secrets.prod.yml"; printf 'What\n' > "$ROOT/real.key"; printf 'What\n' > "$ROOT/hard-src.txt"
+ln -s /etc/hosts "$ROOT/link-out.md"; ln -s "$ROOT/real.key" "$ROOT/named.md"; ln "$ROOT/hard-src.txt" "$ROOT/hard.md"; mkdir "$ROOT/dir.md"
+AAS=''
+for f in /etc/hosts "$ROOT/link-out.md" "$ROOT/hidden.key" "$ROOT/HIDDEN.PEM" "$ROOT/.env.production.local" "$ROOT/secrets.prod.yml" \
+         "$ROOT/named.md" "$ROOT/hard.md" "$ROOT/dir.md" "/private/tmp/claude-$(id -u)/bash-edit-diff/x.md"; do
+  AAS="$AAS $(shellcase "$W" "$GLC --draft --description \"\$(cat $f)\"" "$WHERE")"
+done
+is "AA14j glab with --draft: the description file is read only as the sandbox would show it (a regular, single-link file under /private/tmp/claude-\$UID, outside bash-edit-diff, not named like a secret), else denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
 # --fill and -f push this checkout's HEAD, so they reach the outage test only from a checkout whose
 # HEAD is origin's head of the branch.
 OBW="$ROOT/work/app-ob1"; ok git -C "$W" worktree add -q "$OBW" ob1
