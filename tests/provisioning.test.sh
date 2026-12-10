@@ -86,6 +86,8 @@ forbid "security change"   "${B}security[[:space:]]+(add-|delete-|import|set-|cr
 forbid "security change"   "${B}security[[:space:]]+(add-|delete-|import|set-|create-|remove-|unlock-keychain)" 'security delete-generic-password -a x'
 forbid "brew change"       "${B}brew[[:space:]]+(install|upgrade|update|uninstall|reinstall|cleanup|tap|untap|link|unlink|services|bundle[[:space:]]+(install|cleanup|dump))" 'brew bundle install'
 
+# Rows whose ssh must read the user's config, which names the peer Macs: they still need the other two.
+SSH_CONFIG_ROWS=" peer-host-key "
 # lint <list>: one "line: problem" per finding on stdout; status 1 when there is one.
 lint(){
   local list=$1 n=0 bad=0 line tabs id mach by step verify stripped i
@@ -127,6 +129,16 @@ lint(){
     # A redirect to anything but /dev/null; 2>&1 style duplications are allowed.
     stripped=$(printf '%s' "$verify" | sed -E -e 's/[0-9&]*>[[:space:]]*\/dev\/null([^[:alnum:]_\/.-]|$)/\1/g' -e 's/[0-9]*>&[0-9-]([^[:alnum:]_\/.-]|$)/\1/g')
     case "$stripped" in *">"*) p "verify redirects to a file (> or >>)" ;; esac
+    # An ssh command reads no config, records no host key and learns none: -F /dev/null,
+    # StrictHostKeyChecking=yes and UpdateHostKeys=no (ssh-add, ssh-keygen and paths are not ssh).
+    if printf '%s' "$verify" | grep -Eq '(^|[^[:alnum:]_./-]|/usr/bin/)ssh([[:space:]]|$)'; then
+      case "$SSH_CONFIG_ROWS" in
+        *" $id "*) ;;
+        *) printf '%s' "$verify" | grep -Eq -- '-F[[:space:]]+/dev/null([[:space:]]|$)' || p "verify runs ssh without -F /dev/null" ;;
+      esac
+      printf '%s' "$verify" | grep -Eq 'StrictHostKeyChecking=yes([[:space:]]|$)' || p "verify runs ssh without StrictHostKeyChecking=yes"
+      printf '%s' "$verify" | grep -Eq 'UpdateHostKeys=no([[:space:]]|$)' || p "verify runs ssh without UpdateHostKeys=no"
+    fi
   done < "$list"
   return "$bad"
 }
@@ -229,6 +241,34 @@ done
 for v in 'true >/dev/null' 'true > /dev/null' 'true 2>/dev/null' 'true &>/dev/null' 'true >/dev/null 2>&1' 'true 2>&1' 'true >&2'; do
   { printf '%s\n' "$GOOD"; row r1 all script "Redirects" "$v"; } > "$fx"
   lint_of; rc_is 0 "'$v' is allowed"
+done
+
+echo "== read-only: ssh reads no config and learns no host key"
+SSH_OK='ssh -F /dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x'
+{ printf '%s\n' "$GOOD"; row s1 all script "Asks" "$SSH_OK"; } > "$fx"
+lint_of; rc_is 0 "an ssh with all three is allowed"
+while IFS='|' read -r what v need; do
+  { printf '%s\n' "$GOOD"; row s1 all script "Asks" "$v"; } > "$fx"
+  lint_of
+  rc_is 1 "$what: the lint fails"
+  says "2: verify runs ssh without $need" "$what: the lint names it"
+done <<'EOF'
+no -F /dev/null|ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x|-F /dev/null
+-F with another file|ssh -F /dev/nullx -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x|-F /dev/null
+no StrictHostKeyChecking=yes|ssh -F /dev/null -o UpdateHostKeys=no -T git@x|StrictHostKeyChecking=yes
+StrictHostKeyChecking=accept-new|ssh -F /dev/null -o StrictHostKeyChecking=accept-new -o UpdateHostKeys=no -T git@x|StrictHostKeyChecking=yes
+no UpdateHostKeys=no|ssh -F /dev/null -o StrictHostKeyChecking=yes -T git@x|UpdateHostKeys=no
+a bare ssh behind timeout|/usr/bin/timeout 20 ssh -T git@x|-F /dev/null
+/usr/bin/ssh after another command|true; /usr/bin/ssh -T git@x|UpdateHostKeys=no
+EOF
+{ printf '%s\n' "$GOOD"; row peer-host-key all you "Asks" 'ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no m true'; } > "$fx"
+lint_of; rc_is 0 "a row listed as reading the user's ssh config needs no -F /dev/null"
+{ printf '%s\n' "$GOOD"; row peer-host-key all you "Asks" 'ssh -o UpdateHostKeys=no m true'; } > "$fx"
+lint_of; rc_is 1 "and still needs StrictHostKeyChecking=yes"
+says "2: verify runs ssh without StrictHostKeyChecking=yes" "and the lint names it"
+for v in 'ssh-add -l' 'ssh-keygen -F x -f ~/.ssh/known_hosts' 'ls /etc/ssh ~/.ssh/config' 'SSH_AUTH_SOCK=$HOME/.local/state/ssh-agent/agent.sock ssh-add -l' 'sshd -G'; do
+  { printf '%s\n' "$GOOD"; row s2 all script "Not ssh" "$v"; } > "$fx"
+  lint_of; rc_is 0 "'$v' is not an ssh command"
 done
 
 # ---- Sections 2 to 5: provisioning coverage. Each check is a function of a source root, run against
@@ -502,6 +542,20 @@ if [ -r "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist" ]; then
 else
   run_verify "$TAG_VERIFY" "$T/home-unreadable" "$T/tag-stubs"; verdict "tagteam-daemon with a plist it cannot read" fail
 fi
+
+mkdir -p "$T/ssh-stubs"
+printf '#!/bin/sh\n: > "%s/ssh-started"\nexec /bin/sleep 300\n' "$T" > "$T/ssh-stubs/ssh"
+chmod 755 "$T/ssh-stubs/ssh"
+for id in github-ssh gitlab-ssh; do
+  v=$(row_verify "$id"); w=${v/timeout 20/timeout 2}
+  if [ -z "$v" ] || [ "$w" = "$v" ]; then _fail "$id: its verify has a timeout 20 to rewrite to timeout 2"; continue; fi
+  _pass "$id: its verify has a timeout 20 to rewrite to timeout 2"
+  mkdir -p "$T/home-$id"; rm -f "$T/ssh-started"
+  run_verify "$w" "$T/home-$id" "$T/ssh-stubs"
+  verdict "$id with an ssh that never answers" fail
+  [ "$VRC" -eq 1 ] && _pass "$id with an ssh that never answers: exits 1" || _fail "$id with an ssh that never answers: exits 1 (rc=$VRC)"
+  [ -e "$T/ssh-started" ] && _pass "$id: the ssh stub started" || _fail "$id: the ssh stub started"
+done
 
 echo
 echo "Passed: $pass / $((pass + fail))"
