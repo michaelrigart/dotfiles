@@ -25,11 +25,12 @@ One list of work items, independent of any client, plus whatever waits on Michae
   | `Size` | `S`, `M` or `L` |
   | `Next` | one line, the single next action; for Michael, where he answers or the exact command, the same as in the body |
   | `Line` | the checkout path of the `wt` line that owns the note, set on the line's own note and its question and parked-step notes; empty on an item note |
-  | `Item` | on a line's note and on a question or parked-step note, a wikilink to the item note it belongs to |
+  | `Item` | on a line's note and on a question or parked-step note, a wikilink to the item note it belongs to; `""` on an item note and wherever there is no item note |
 
   `Next`, `Line` and `Item` are double-quoted YAML strings (`\"` for a quote, `\\` for a
   backslash), as in `Item: "[[<date> <short title>]]"`: a bare `: `, ` #` or backtick breaks the
-  note's properties.
+  note's properties. Each stays on one line: a command over several lines is written whole in the
+  body only, and `Next` says to run the command there.
   The body holds `Why`, `Done when` (for client work, the acceptance criteria agreed with the
   client) and `Links` (to the client's own tool), plus, on a question or parked-step note, the
   question or command and the pane. A question or parked-step note copies `Project`, `Machine` and
@@ -47,7 +48,9 @@ One list of work items, independent of any client, plus whatever waits on Michae
   forge carries the merge, or its work moves to a restart line) or `waiting-on-michael` (a parked
   step, an owed review), and every answered question note to `done`. Only the item's last open line
   (no increment, restart line or parent line still to finish) sets the item note to `done` with its
-  PR; otherwise the item note's `Next` names what follows.
+  PR; otherwise the item note's `Next` names what follows. A line writes its own note first and
+  reads the other lines' notes after, so of two lines that finish together at least one finds
+  itself last; both closing the item note is harmless.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
   waits on it and the pane; a credential appears by reference only, never by value, and no secret
