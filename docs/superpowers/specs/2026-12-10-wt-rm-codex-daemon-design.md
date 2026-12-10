@@ -188,3 +188,13 @@ wait; a machine with a package does not; a failure warns and names `codex-daemon
 
 `chezmoi apply` on both Macs. The new command first runs for real at the next `brew upgrade codex`,
 followed by the `live-codex-daemon` canary, as today.
+
+## Decisions made without you
+
+1. **One increment at 160 lines.** The change measures 160 lines of non-test code (`change-facts`:
+   +105 −55) against the `**Size:**` estimate of about 75, past half again (113), which calls for a
+   split. Options: split it (say `codex-daemon` first and `wt-rm` after it), or keep one increment.
+   Taken: one. The overrun is in `codex-daemon`: the old way of inspecting a process is replaced
+   for `check` and `restart` alike, and a third of the count is lines removed. A split would put
+   `wt-rm`'s advice and the `restart` it relies on in two PRs, and 160 lines is under the few
+   hundred an increment aims for. Reverse: move the `wt-rm` commit to a PR of its own.
