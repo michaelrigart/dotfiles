@@ -20,21 +20,24 @@ because `wt-rm` is a safety boundary.
 Interface: `cmd_restart` takes no argument and returns only with a daemon launchd started.
 
 1. `trap '' HUP INT` first.
-2. Before the CLI's stop, collect the pids in `daemon.pid` and `daemon-updater.pid` whose command
-   line matches `*codex*app-server*` (the guard of today, moved up).
-3. The CLI's stop, then `kill` each collected pid, as today.
+2. Before the CLI's stop, collect the pids in `daemon.pid` and `daemon-updater.pid` that are daemon
+   processes: alive (`kill -0`) and with a command line matching `*codex*app-server*`.
+3. The CLI's stop, then TERM to each collected pid that still is a daemon process.
 4. In place of `sleep 1`: poll each second, up to `CODEX_DAEMON_WAIT` (default 10), until no
-   collected pid answers `kill -0` and `answering` is false. Past it, `die "the old daemon is still
-   running (<pids, or: it still answers>), so nothing was started"`.
+   collected pid is a daemon process any more and `answering` is false. Past it, `die "the old
+   daemon is still running (<pids, or: it still answers>), so nothing was started"`.
 5. `cmd_ensure` and `cmd_check`, as today.
 
-Tests, section D; the stub's `app-server daemon stop` gains three switches: `STOP_IGNORED=1` leaves
-the state `running`, `STOP_SLOW=1` flips it a second later in the background, `STOP_SIGNAL=<name>`
-signals its parent and then itself:
-- `STOP_IGNORED=1`: exit 1, `still running` in the output, no `launchctl` call.
-- `STOP_SLOW=1`: exit 0, one kickstart.
-- The server's pid ignores TERM (`sh -c 'trap "" TERM; exec sleep 60' &`) while nothing answers:
-  exit 1, the pid in the output, no `launchctl` call. The same for the updater's pid.
+Tests, section D. The stub's `app-server daemon stop` also removes both pid files, as the real one
+does, and gains three switches: `STOP_IGNORED=1` changes nothing; `STOP_SLOW=<n>` makes the next
+`<n>` `version` calls still answer `running`; `STOP_SIGNAL=<name>` signals its parent and then
+itself.
+- `STOP_IGNORED=1` with no daemon pid file: exit 1, `it still answers`, no `launchctl` call.
+- `STOP_SLOW=2`: exit 0, one kickstart.
+- The server's pid ignores TERM while nothing answers: exit 1, the pid in the output, no
+  `launchctl` call. The same for the updater's pid. The fixture is a background `sh` that sets
+  `trap '' TERM`, touches a file the suite waits for, and execs `sleep`; each case ends it with
+  KILL and reaps it, and the EXIT trap does too.
 - `STOP_SIGNAL=HUP`, then `INT`: exit 0, one kickstart.
 - The existing restart cases, the recycled pid's included, unchanged.
 
@@ -48,8 +51,9 @@ Interface: `codex-daemon update [--yes]`; exit 0 only when the package was updat
 restarted. The usage line names it, and so does the header comment.
 
 1. Any argument but a single `--yes`: the usage error, before anything else.
-2. Without `--yes`, prompt on standard error, read one line from standard input; only `y` or `yes`,
-   in any case, goes on. Otherwise `die "not updated"`.
+2. Without `--yes`, print `codex-daemon: updating restarts the daemon, which interrupts any running
+   review. Continue? [y/N] ` on standard error and read one line from standard input; only `y` or
+   `yes`, in any case, goes on. Otherwise `die "not updated"`.
 3. `cd "$HOME"`, then `"$REAL" app-server daemon update --from-cli --yes </dev/null`, its status
    kept; then `cmd_restart`; then, if the update failed, `die "the daemon was restarted, but its
    package was not updated"`.
@@ -57,8 +61,9 @@ restarted. The usage line names it, and so does the header comment.
 Tests, a new section after D; the stub's `app-server daemon update --from-cli --yes` logs
 `codex update in <pwd>` to `$CALLS` and fails when `UPDATE_FAIL=1`:
 - `update --yes` run from `$T`, with `HOME=$T/home`: exit 0, and `$CALLS` holds, in this order,
-  `codex update in <the real path of $T/home>`, `codex stop`, the kickstart.
-- `printf 'y\n'` and `printf 'YES\n'`: both update. `printf 'n\n'`, `printf '\n'` and
+  `codex update in <the real path of $T/home>`, `codex stop`, the kickstart. The question is not
+  printed.
+- `printf 'y\n'` and `printf 'YES\n'`: both print the question, whole, and update. `printf 'n\n'`, `printf '\n'` and
   `</dev/null`: exit 1, `not updated`, `$CALLS` empty.
 - `UPDATE_FAIL=1 update --yes`: exit 1, `package was not updated`, one stop and one kickstart.
 - `update --bogus` and `update --yes extra`: exit 1, the usage line, `$CALLS` empty.
@@ -115,8 +120,9 @@ Commit: `Provisioning and docs: the Codex pin is codex-daemon update`.
 
 **Depends on:** Tasks 1 to 4.
 
-- Run `codex-daemon update` and `restart` once in a scratch home with a stub `codex` and
-  `launchctl`, as a user would, and record what it showed.
+- Run `codex-daemon update` (answered `y`, then `n`) once as a user would, from a checkout folder,
+  with the suite's isolated Codex home, live fixture pid and `codex`, `launchctl` and `ps` stubs;
+  record what it showed.
 - `./tests/run.sh --changed`; `change-facts`; the `sp-architect` review of the whole range; fixes.
 - The spec's `**Status:**` to `Implemented` with its PR, this plan's to `Complete`; Codex's
   pre-merge review; the PR.
