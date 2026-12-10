@@ -110,6 +110,7 @@ case "$1" in
             /bin/sleep 60 & echo $! >> "$STATE/pids"; /usr/bin/perl -e 'print getpgrp($ARGV[0]), "\n"' $! >> "$STATE/pgids"
             echo '{"address":"otherbox/t32","status":{"app":"claude-code","state":"idle"}}' ;;
           *)
+            /usr/bin/perl -e 'print((-c STDIN && (stat STDIN)[6] == (stat "/dev/null")[6]) ? "null\n" : "other\n")' >> "$STATE/stdin"
             /bin/sleep 60 & c=$!; echo $c >> "$STATE/pids"; /usr/bin/perl -e 'print getpgrp($ARGV[0]), "\n"' $c >> "$STATE/pgids"
             wait $c ;;
         esac ;;
@@ -250,11 +251,13 @@ cat > $root/sleep <<'STUB'
 STUB
 chmod 755 $root/sleep
 wm_wait=$root/wm-wait
-sed -e "s|/bin/sleep|$root/sleep|" -e 's|^mono() .*|mono() { /bin/cat "$STATE/clock" }|' $script > $wm_wait; chmod 755 $wm_wait
+sed -e "s|/bin/sleep|$root/sleep|" -e 's|^mono() .*|mono() { /bin/cat "$STATE/clock" }|' -e 's|bounded \$left |bounded 20000 |' $script > $wm_wait; chmod 755 $wm_wait
 check "the script keeps wait=30 on one line" grep -qx 'wait=30' $script
 check "the script keeps mono() on one line" same "$(grep -c '^mono() ' $script)" 1
 check "the dialog copy reads the clock file" grep -qxF 'mono() { /bin/cat "$STATE/clock" }' $wm_wait
 check "the dialog copy pauses with the stub" grep -qF "$root/sleep" $wm_wait
+check "the script bounds each ask by the time left, on one line" same "$(grep -c 'bounded \$left \$HOME/.local/bin/hc get' $script)" 1
+check "the dialog copy bounds each ask by a fixed 20 s, not the real time left" same "$(grep -c 'bounded 20000 \$HOME/.local/bin/hc get' $wm_wait)$(grep -c 'bounded \$left' $wm_wait)" 10
 advance_at() { { repeat $(( $1 - 1 )) print; print $2 } > $STATE/advances }
 clock() { cat $STATE/clock }
 gets() { count '^hc \[get\]' }
@@ -446,6 +449,24 @@ hangs "an answer at once with a child left holding its output" otherbox/t32 0
 check "an answer with a child left behind: one send" same "$(sends)" 1
 check "an answer with a child left behind: the send goes to the recipient" same "$(<$STATE/sent-to)" otherbox/t32
 
+# the caller's process group is sent TERM while the probe hangs: the script's group is gone and so
+# is everything the fake started, with a pipe as stdin (the probe's own is /dev/null)
+newworld groupkill
+: > $STATE/pids; : > $STATE/pgids; : > $STATE/stdin
+/usr/bin/perl -e 'setpgrp(0, 0); pipe(my $r, my $w) or die; open(STDIN, "<&", $r) or die; exec @ARGV' \
+  $wm_real otherbox/t30 brief $msg > $STATE/out 2>&1 &
+gk=$!
+for i in {1..100}; do (( $(wc -l < $STATE/pgids) >= 2 )) && break; /bin/sleep 0.05; done
+check "a group kill while the probe hangs: the fake is up" test "$(wc -l < $STATE/pgids)" -ge 2
+kill -TERM -- -$gk 2>/dev/null
+wait $gk 2>/dev/null
+settled; left=$?
+group_alive() { kill -0 -- -$gk 2>/dev/null }
+/usr/bin/perl $root/cap.pl $STATE 0
+check "a group kill while the probe hangs: nothing the fake started outlives it" same $left 0
+check "a group kill while the probe hangs: the script's group is gone" not group_alive
+check "a group kill while the probe hangs: the probe's stdin is /dev/null" same "$(head -1 $STATE/stdin)" null
+
 print -- "what is never sent"
 # unsent <description> <cause> <script> <file> [not this cause]: exit 1, one wt-message line naming
 # the cause (and not the other), no hc call
@@ -547,8 +568,8 @@ hostile=$world/hostile; mkdir -p $hostile
 printf '#!/bin/sh\necho "$0" >> "%s/ran"\nexit 1\n' $world > $hostile/sleep; chmod 755 $hostile/sleep
 print 1 > $STATE/dialog-gets
 started=$EPOCHREALTIME
-out=$(PATH=$hostile:$PATH_BASE $script otherbox/t20 brief $msg 2>&1); rc=$?
-check "a brief waiting out a dialog under a hostile PATH goes through" same $rc 0
+out=$(LC_ALL=nl_BE.UTF-8 PATH=$hostile:$PATH_BASE $script otherbox/t20 brief $msg 2>&1); rc=$?
+check "a brief waiting out a dialog under a hostile PATH and a comma-decimal locale goes through" same $rc 0
 check "the wait is a real pause of about a second" \
   eval '(( EPOCHREALTIME - started >= 0.9 ))'
 check "no sleep from the hostile folder runs" not test -e $world/ran

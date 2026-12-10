@@ -26,13 +26,20 @@ die() { print -ru2 -- "wt-message: $*"; exit 1 }
 hc() { $HOME/.local/bin/hc "$@" }
 mono() { /usr/bin/perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%d\n", clock_gettime(CLOCK_MONOTONIC) * 1000' }
 # bounded <ms> <command...>: the command runs in a process group of its own, killed when the time
-# passes (exit 124) and again once the command ends, so no descendant holds its output open.
+# passes (exit 124) and again once the command ends, so no descendant holds its output open. An
+# INT, TERM or HUP sent to the caller's group kills that group too (exit 128 plus the signal); the
+# signals are blocked from before the fork until the handlers know the child.
 bounded() {
-  /usr/bin/perl -MTime::HiRes=alarm -e '
+  /usr/bin/perl -MTime::HiRes=alarm -MPOSIX=:signal_h -e '
     my $ms = shift;
+    my %num = (HUP => 1, INT => 2, TERM => 15);
+    my $none = POSIX::SigSet->new;
+    sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGHUP, SIGINT, SIGTERM));
     my $pid = fork // exit 125;
-    if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    if (!$pid) { sigprocmask(SIG_SETMASK, $none); setpgrp(0, 0); exec @ARGV; exit 127 }
     setpgrp($pid, $pid);
+    for my $s (keys %num) { $SIG{$s} = sub { kill "KILL", -$pid; kill "KILL", $pid; waitpid $pid, 0; exit 128 + $num{$s} } }
+    sigprocmask(SIG_SETMASK, $none);
     $SIG{ALRM} = sub { kill "KILL", -$pid; kill "KILL", $pid; waitpid $pid, 0; exit 124 };
     alarm($ms / 1000);
     waitpid $pid, 0;
@@ -85,7 +92,7 @@ wait=30
 probe() {
   local left=$(( deadline - $(mono) ))
   (( left > 0 )) || return 124
-  state=$(bounded $left $HOME/.local/bin/hc get $recipient --json 2>/dev/null) || return $?
+  state=$(bounded $left $HOME/.local/bin/hc get $recipient --json 2>/dev/null </dev/null) || return $?
   (( $(mono) < deadline )) || return 124
 }
 deadline=$(( $(mono) + wait * 1000 ))
@@ -95,7 +102,8 @@ if /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1; then
   while /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1; do
     left=$(( deadline - $(mono) ))
     (( left > 0 )) || die "$recipient still shows a dialog after $wait seconds: nothing sent"
-    printf -v pause %.3f $(( (left < 1000 ? left : 1000) / 1000. ))
+    (( ms = left < 1000 ? left : 1000 ))
+    printf -v pause %d.%03d $(( ms / 1000 )) $(( ms % 1000 ))
     /bin/sleep $pause
     probe && continue
     (( $? == 124 )) && die "$recipient still shows a dialog after $wait seconds: nothing sent"
