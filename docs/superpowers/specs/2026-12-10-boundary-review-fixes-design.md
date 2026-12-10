@@ -225,10 +225,10 @@ export twice in a row.
    and the queue: make `peer-host-key` a manual row (recommended: its step already says what to
    compare by hand), or keep it. Reverse: drop the exception from the lint once the row is
    settled.
-2. **One increment at 91 lines.** The change measures 91 lines of non-test code (`change-facts`:
-   +69 −22) against the `**Size:**` estimate of about 60, one line past half again (90), which
-   calls for a split. Options: split it (say the checklist rows into a second PR), or keep one
-   increment. Taken: one. The overrun is the old lines each fix replaces (22 deleted) and
-   `wt-message`'s process-group watchdog (+41 −8); 91 lines is far under the few hundred an
-   increment aims for, and a split would add a PR and a review round for no smaller review.
-   Reverse: move the `machine-checklist.tsv` rows and their cases to a PR of their own.
+2. **One increment at 99 lines.** The change measures 99 lines of non-test code (`change-facts`:
+   +77 −22) against the `**Size:**` estimate of about 60, past half again (90), which calls for a
+   split. Options: split it (say the checklist rows into a second PR), or keep one increment.
+   Taken: one. The overrun is the old lines each fix replaces (22 deleted) and `wt-message`'s
+   process-group watchdog with its signal forwarding (+49 −8); 99 lines is far under the few
+   hundred an increment aims for, and a split would add a PR and a review round for no smaller
+   review. Reverse: move the `machine-checklist.tsv` rows and their cases to a PR of their own.
