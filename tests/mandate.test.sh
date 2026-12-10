@@ -1089,6 +1089,8 @@ has "Q11 corrupt: the queue refusal" "$ERR" "the queue note mine.md for this che
 # Machine and escapes (queue skill: a Line is written with \\ and \" inside quotes)
 HS=$ROOT/hoststub; mkdir -p "$HS"
 printf '#!/bin/sh\necho thisbox\n' >"$HS/hostname"; chmod 755 "$HS/hostname"
+HSU=$ROOT/hoststub-upper; mkdir -p "$HSU"
+printf '#!/bin/sh\necho THISBOX\n' >"$HSU/hostname"; chmod 755 "$HSU/hostname"
 HSE=$ROOT/hoststub-empty; mkdir -p "$HSE"
 printf '#!/bin/sh\nexit 0\n' >"$HSE/hostname"; chmod 755 "$HSE/hostname"
 qmend() { # <label> <stub dir> <end args...>: start, end with that hostname stub first on PATH
@@ -1110,6 +1112,10 @@ done
 qclear; qnote mine "$RR" todo otherbox
 qmend q12 "$HS" pr "$URL"
 is "Q12 a todo note of another machine passes: exit 0" "$RC" 0
+
+qclear; qnote mine "$RR" doing thisbox
+qmend q12 "$HSU" pr "$URL"
+is "Q12 an upper-case hostname matches a lower-case Machine and refuses: exit 1" "$RC" 1
 
 qclear; qnote mine "$RR" doing
 qmend q12 "$HS" pr "$URL"
