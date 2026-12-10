@@ -132,7 +132,8 @@ machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Befor
 close the line's queue notes as the `queue` skill says, the item note too (to `done` with its PR
 when this is the item's last open line).
 
-**Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready
-prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec
-without a mandate: under one, his sign-off is the last thing he types until the PR. Persist
-anything not yet on disk first; never stop only to suggest it.
+**Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
+suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step), and
+last the one state line. At spec sign-off suggest `/clear` only for a spec without a mandate: under
+one, his sign-off is the last thing he types until the PR. Persist anything not yet on disk first;
+never stop only to suggest it.

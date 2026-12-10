@@ -1,7 +1,7 @@
 # Global agent instructions
 
-Source: `.chezmoitemplates/agents/` in the chezmoi repo; edit that and `chezmoi apply`, never a
-rendered copy. Project rules live only in each repository's `AGENTS.md`, never a `CLAUDE.md`.
+Source: `.chezmoitemplates/agents/` in the chezmoi repo. Edit it in a `wt` checkout, not a rendered
+copy; Michael applies it once merged. Project rules live only in `AGENTS.md`, never a `CLAUDE.md`.
 
 ## Machine and toolchain
 
@@ -124,8 +124,8 @@ specs and merges; in between, the driver proceeds on its own.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR carries its merge state (the `merge-request` skill).
-- **Reporting.** Final reports end on one state line: pushed, review receipt, open items, next step.
-  Before listing anything as open for Michael, check it live and drop what is done.
+- **Reporting.** A final report ends with Michael's numbered steps, then the `/clear` line, then one
+  state line: pushed, review receipt, open items, next step. Check open items live; drop done ones.
 - **Momentum.** Don't stop while the next step is already authorised.
 
 ## Cross-model workflow
