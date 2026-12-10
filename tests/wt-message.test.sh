@@ -16,7 +16,7 @@
 # The scratch folder lies under /private/tmp/claude-$UID, the one root the script sends from; copies
 # of the script with its allowed= line or its lsof path rewritten reach the cases that need another.
 emulate -L zsh
-setopt no_unset pipe_fail
+setopt no_unset pipe_fail no_bg_nice
 zmodload zsh/datetime
 
 here=${0:A:h}
@@ -258,6 +258,7 @@ check "the dialog copy reads the clock file" grep -qxF 'mono() { /bin/cat "$STAT
 check "the dialog copy pauses with the stub" grep -qF "$root/sleep" $wm_wait
 check "the script bounds each ask by the time left, on one line" same "$(grep -c 'bounded \$left \$HOME/.local/bin/hc get' $script)" 1
 check "the dialog copy bounds each ask by a fixed 20 s, not the real time left" same "$(grep -c 'bounded 20000 \$HOME/.local/bin/hc get' $wm_wait)$(grep -c 'bounded \$left' $wm_wait)" 10
+check "the script resets the deadline once a dialog shows, on one line" same "$(grep -c '^  deadline=\$(( \$(mono) + wait \* 1000 ))$' $script)" 1
 advance_at() { { repeat $(( $1 - 1 )) print; print $2 } > $STATE/advances }
 clock() { cat $STATE/clock }
 gets() { count '^hc \[get\]' }
@@ -346,6 +347,15 @@ check "a dialog still shown at 29900 ms: one pause of 0.100" same "$(grep -c '^s
 check "a dialog still shown at 29900 ms: thirty pauses" same "$(sleeps)" 30
 check "a dialog still shown at 29900 ms: the clock is at the deadline" same "$(clock)" 30000
 check "a dialog still shown at 29900 ms: the line names the dialog" contains "$out" "still shows a dialog after 30 seconds"
+
+newworld dialogreset
+print 11 > $STATE/dialog-gets
+advance_at 1 20000
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: the clock reads it" same "$(clock)" 31000
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: exit 0" same $rc 0
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: twelve asks" same "$(gets)" 12
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: one send" same "$(sends)" 1
 
 # after_dialog <description> <recipient>: the dialog closes on something wt-message refuses
 after_dialog() {
@@ -449,22 +459,28 @@ hangs "an answer at once with a child left holding its output" otherbox/t32 0
 check "an answer with a child left behind: one send" same "$(sends)" 1
 check "an answer with a child left behind: the send goes to the recipient" same "$(<$STATE/sent-to)" otherbox/t32
 
-# the caller's process group is sent TERM while the probe hangs: the script's group is gone and so
-# is everything the fake started, with a pipe as stdin (the probe's own is /dev/null)
+# the caller's process group is sent TERM while the probe hangs: the script dies of the TERM, its group
+# is gone and so is everything the fake started, with a pipe as stdin (the probe's own is /dev/null).
+# The copy waits 60 s, so the script's own alarm cannot end the run before the TERM does.
+wm_kill=$root/wm-kill
+sed 's/^wait=30$/wait=60/' $script > $wm_kill; chmod 755 $wm_kill
+check "the group-kill copy waits 60 seconds" grep -qx 'wait=60' $wm_kill
 newworld groupkill
 : > $STATE/pids; : > $STATE/pgids; : > $STATE/stdin
 /usr/bin/perl -e 'setpgrp(0, 0); pipe(my $r, my $w) or die; open(STDIN, "<&", $r) or die; exec @ARGV' \
-  $wm_real otherbox/t30 brief $msg > $STATE/out 2>&1 &
+  $wm_kill otherbox/t30 brief $msg > $STATE/out 2>&1 &
 gk=$!
 for i in {1..100}; do (( $(wc -l < $STATE/pgids) >= 2 )) && break; /bin/sleep 0.05; done
 check "a group kill while the probe hangs: the fake is up" test "$(wc -l < $STATE/pgids)" -ge 2
 kill -TERM -- -$gk 2>/dev/null
-wait $gk 2>/dev/null
+wait $gk 2>/dev/null; gst=$?
 settled; left=$?
 group_alive() { kill -0 -- -$gk 2>/dev/null }
 /usr/bin/perl $root/cap.pl $STATE 0
+check "a group kill while the probe hangs: the script died of the TERM" same $gst 143
 check "a group kill while the probe hangs: nothing the fake started outlives it" same $left 0
 check "a group kill while the probe hangs: the script's group is gone" not group_alive
+check "a group kill while the probe hangs: nothing sent" same "$(sends)" 0
 check "a group kill while the probe hangs: the probe's stdin is /dev/null" same "$(head -1 $STATE/stdin)" null
 
 print -- "what is never sent"
@@ -568,12 +584,29 @@ hostile=$world/hostile; mkdir -p $hostile
 printf '#!/bin/sh\necho "$0" >> "%s/ran"\nexit 1\n' $world > $hostile/sleep; chmod 755 $hostile/sleep
 print 1 > $STATE/dialog-gets
 started=$EPOCHREALTIME
-out=$(LC_ALL=nl_BE.UTF-8 PATH=$hostile:$PATH_BASE $script otherbox/t20 brief $msg 2>&1); rc=$?
-check "a brief waiting out a dialog under a hostile PATH and a comma-decimal locale goes through" same $rc 0
+out=$(PATH=$hostile:$PATH_BASE $script otherbox/t20 brief $msg 2>&1); rc=$?
+check "a brief waiting out a dialog under a hostile PATH goes through" same $rc 0
 check "the wait is a real pause of about a second" \
   eval '(( EPOCHREALTIME - started >= 0.9 ))'
 check "no sleep from the hostile folder runs" not test -e $world/ran
 check "the notification was sent after the wait" same "$(sends)" 1
+
+# the real sleep under a locale whose decimal mark is a comma: the pause must still be a number it takes
+comma_locale=nl_BE.UTF-8
+comma_probe=$(LC_ALL=$comma_locale /bin/zsh -f -c 'printf %.3f 1' 2>/dev/null)
+if [[ $comma_probe == 1,000 ]]; then
+  check "$comma_locale makes zsh's printf %.3f write a decimal comma" same "$comma_probe" 1,000
+  newworld comma-dialog
+  print 1 > $STATE/dialog-gets
+  started=$EPOCHREALTIME
+  out=$(LC_ALL=$comma_locale $script otherbox/t20 brief $msg 2>&1); rc=$?
+  check "a brief waiting out a dialog under a decimal comma goes through" same $rc 0
+  check "a brief waiting out a dialog under a decimal comma: the wait is a real pause of about a second" \
+    eval '(( EPOCHREALTIME - started >= 0.9 ))'
+  check "a brief waiting out a dialog under a decimal comma: the notification was sent" same "$(sends)" 1
+else
+  print -- "  SKIP: $comma_locale is not installed or has no decimal comma: the decimal-comma case is not run"
+fi
 
 newworld zdotdir
 mkdir -p $world/zd; print -r -- ": > $world/zdot-ran" > $world/zd/.zshenv
