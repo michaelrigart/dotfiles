@@ -211,17 +211,17 @@ export twice in a row.
 
 ## Decisions made without you
 
-1. **`peer-host-key` keeps the user's ssh config.** The lint of §5 found a third row that runs
-   `ssh`, `peer-host-key` (a `you` row, not among the 12 findings), which done-when 5 would hold
-   to `-F /dev/null` and a 20 s bound. Options: give it `-F /dev/null` too; make it a manual row
-   (verify `-`); or exempt it by id from `-F /dev/null` alone, keeping `StrictHostKeyChecking=yes`
-   and `UpdateHostKeys=no`, and bound each ssh with `/usr/bin/timeout 10` (one peer today, so the
-   verify ends inside 20 s), with a stalled-ssh case like the other two rows'. Taken: the
-   exemption with the bound. A config-free ssh does not reach the peer by the name and route the
-   config gives it (its `HostName`, an alias), so `-F /dev/null` would show ✗ on a working pair. A
-   manual row would no longer catch a reinstalled peer whose key changed, and would stay on every
-   `--todo`. What the exemption keeps is what the user's own `ssh <peer>` runs: a `Match exec`
-   helper in his config runs the same on each of those; the verify adds no write of its own (no
-   authentication, `PreferredAuthentications=none`, so no agent key and no `LocalCommand`; no
-   host key learned or updated). Reverse: drop `peer-host-key` from the lint's exemption list and
-   give its verify `-F /dev/null` with the peer's address, or a `-` verify.
+1. **`peer-host-key` stays as on main; its read-only route is parked for Michael.** The lint of §5
+   found a third row whose verify runs `ssh` through the user's config, `peer-host-key` (a `you`
+   row, not among the 12 findings), which done-when 5 would hold to `-F /dev/null`. A config-free
+   ssh does not reach the peer by the name and route the config gives it (its `HostName`, an
+   alias), so `-F /dev/null` would show ✗ on a working pair. Keeping the config lets a `Match exec`
+   helper run, which the checklist's read-only rule does not allow (the spec review held this in
+   two rounds). The read-only option left is a manual row (verify `-`), but that changes
+   `tests/project-homes-config.test.sh`, outside `May touch`, and the row as spec
+   2026-11-30-project-homes designed it. Taken: the row stays exactly as on main; the lint names it
+   as its one exception, which must still carry `StrictHostKeyChecking=yes` and
+   `UpdateHostKeys=no`; done-when 5 holds for every other ssh verify. Parked for Michael, in the PR
+   and the queue: make `peer-host-key` a manual row (recommended: its step already says what to
+   compare by hand), or keep it. Reverse: drop the exception from the lint once the row is
+   settled.
