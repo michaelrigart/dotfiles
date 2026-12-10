@@ -13,10 +13,8 @@ changes; no new step, and `chezmoi apply` deploys nothing new for them.
 
 ## Summary
 
-The 2026-12-10 reviews of the merged PRs #46, #54, #87, #92 and #93 left 12 findings on safety
-boundaries. Eight are fixed here, each test-first; four are ruled on, no change, as Michael
-answered on 2026-12-10 (the two xreview-guard findings, Vorta's keychain item, Syncthing's user),
-so nothing changes in `xreview-guard.py`.
+Of 12 boundary findings from the 2026-12-10 reviews of #46, #54, #87, #92 and #93, eight are fixed
+test-first; four are ruled on as Michael answered (the two xreview-guard ones, Vorta, Syncthing).
 1. `mandate end` skips a queue note for another machine and decodes `\"` and `\\` in `Line`.
 2. `wt-message` gives up 30 s after it first sees a dialog, however slow or hung `hc get` is.
 3. `configure.sh` installs tagteam's LaunchAgent without proxy variables; its row fails on a
