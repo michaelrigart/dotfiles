@@ -17,6 +17,13 @@ other's), and no shared test resource such as a database, server or port. Dispat
 implementers together in the line's checkout; they do not commit. Then commit the tasks one at a
 time, check or review each on exactly its commit, and run the batch's focused suites together once.
 
+## Who does a task
+
+This replaces "Fresh subagent per task". Dispatch an implementer for a task that is sizeable and
+separable. Do the others yourself, in the line's checkout: a small task, or tasks so coupled that
+each builds on what the last one showed. A task you do keeps its own commit and its own review or
+check, as below, and you are the implementer its fix rounds resume.
+
 ## Which tasks get a per-task review
 
 This replaces "Never skip the task review". A task gets the task review

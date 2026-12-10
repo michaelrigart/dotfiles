@@ -101,8 +101,8 @@ specs and merges; in between, the driver proceeds on its own.
   cannot undo waits for Michael (the `autonomous-run` skill lists them), unless the signed
   mandate names it. Park it alone, with its exact command, in the queue and the final report, and
   continue with everything that does not depend on it.
-- **Execution** is subagent-driven; a small change is written by the line's own session. Move to
-  the next task or plan in a series without asking.
+- **Execution.** Subagents do a plan's sizeable, separable tasks; the line's own session does small
+  or tightly coupled work. Move to the next task or plan in a series without asking.
 - **Sizing.** Size the process to the change, never the quality bar. A small change (a fix, config
   change or contained addition: under ~150 lines of non-test code, no open design choice, no safety
   boundary such as permissions, sandbox, guards, auth, secrets, deletion, push or merge tooling,

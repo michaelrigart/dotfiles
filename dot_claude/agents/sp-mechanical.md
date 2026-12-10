@@ -1,6 +1,6 @@
 ---
 name: sp-mechanical
-description: Implementation from a well-specified plan task — clear acceptance criteria, one or a few files, tests named. Use for the bulk of plan tasks, which are mechanical when the plan is good.
+description: Implementation from a well-specified plan task — clear acceptance criteria, one or a few files, tests named. Use for most dispatched plan tasks, which are mechanical when the plan is good.
 model: sonnet
 effort: medium
 ---
