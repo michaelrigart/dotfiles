@@ -751,7 +751,7 @@ check "focusing a line's space opens none for its main checkout" after_ok not_di
 mainspace resume
 "$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
 check "the line's resume commands do not reach its main checkout's Claude" after_ok did 'space.new.*"folder":"'$prime'".*"argv":\["claude"\]'
-check "...nor its Codex" count_is 1 'pane.split.*codex resume x'
+check "...nor its Codex: the first pane to get one is the line's" before 'space.new.*"folder":"'$line'"' 'pane.split.*codex resume x'
 # --codex-cmd spares the line the pane command file, which its main checkout's space still needs.
 mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --codex-cmd 'codex resume x' $line >/dev/null 2>$world/err; rc=$?
