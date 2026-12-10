@@ -214,7 +214,7 @@ case "$terms" in
     is "through xterm-256color" "$t2" xterm-256color ;;
 esac
 
-mkdir -p "$T/omz-comp" "$T/bin"
+mkdir -p "$T/omz-comp" "$T/omz-race" "$T/bin"
 cat > "$T/omz-comp/oh-my-zsh.sh" <<'ZSH'
 [[ -n "$ZSH_CACHE_DIR" ]] || ZSH_CACHE_DIR="$ZSH/cache"
 [[ -d "$ZSH_CACHE_DIR/completions" ]] || mkdir -p "$ZSH_CACHE_DIR/completions"
@@ -222,9 +222,19 @@ fpath=("$ZSH_CACHE_DIR/completions" $fpath)
 autoload -U compinit
 compinit -u -d "$ZSH/zcompdump"
 ZSH
+# Another shell publishing _tagteam between this shell's compinit and the block.
+{ cat "$T/omz-comp/oh-my-zsh.sh"
+  printf '%s\n' "printf '#compdef tagteam\\ncompadd -- switch status\\n' > \"\$ZSH_CACHE_DIR/completions/_tagteam\""
+} > "$T/omz-race/oh-my-zsh.sh"
+# With $HOME/.fail-completions, the generator prints part of a completion and fails, leaving
+# $HOME/.generator-ran.
 cat > "$T/bin/tagteam" <<'SH'
 #!/bin/sh
-if [ "$*" = "completions zsh" ]; then
+if [ "$*" = "completions zsh" ] && [ -e "$HOME/.fail-completions" ]; then
+  printf '#compdef tagteam\ncompadd -- part'
+  : > "$HOME/.generator-ran"
+  exit 1
+elif [ "$*" = "completions zsh" ]; then
   printf '#compdef tagteam\ncompadd -- switch status\n'
 else
   printf 'RAN<%s>END\n' "$*"
@@ -232,9 +242,11 @@ fi
 SH
 chmod +x "$T/bin/tagteam"
 
-# One line: "<written> <completed> <regenerated> <completed> <quiet>", the completed fields
-# being the words `tagteam sw`, Tab and Enter ran tagteam with; or a diagnostic starting
-# with "error".
+# One line: "<written> <completed> <regenerated> <completed> <quiet> <raced> <kept>", the
+# completed and raced fields being the words `tagteam sw`, Tab and Enter ran tagteam with
+# (raced: in a shell whose cache gained _tagteam after its compinit), kept saying whether a
+# failed generator left the cached file as it was and no temporary file; or a diagnostic
+# starting with "error".
 comp="$("$PY" -I - "$ZSHRC" "$T" <<'PY' 2>"$T/py-comp.err"
 import os, pty, re, select, sys, time
 zshrc, tmp = sys.argv[1], sys.argv[2]
@@ -309,18 +321,38 @@ out += read_until(fd, b"DONE-42")
 out += read_until(fd, None, 0.3)
 stop(pid, fd)
 fields.append("yes" if not re.search(rb"_tagteam|_comps|no such file", out) else "no")
+pid, fd, _ = start("omz-race")
+fields.append(completed(fd))
+stop(pid, fd)
+old = b"#compdef tagteam\ncompadd -- old status\n"
+with open(script, "wb") as fh:
+    fh.write(old)
+home = tmp + "/home"
+open(home + "/.fail-completions", "w").close()
+pid, fd, _ = start("omz-comp")
+end, settled = time.time() + 5.0, False
+while time.time() < end and not settled:
+    left = [n for n in os.listdir(os.path.dirname(script)) if n.startswith("._tagteam.")]
+    settled = os.path.exists(home + "/.generator-ran") and not left
+    time.sleep(0.05)
+stop(pid, fd)
+os.remove(home + "/.fail-completions")
+with open(script, "rb") as fh:
+    fields.append("yes" if settled and fh.read() == old else "no")
 print(" ".join(fields))
 PY
 )"
 case "$comp" in
   ''|error*) _fail "the completion pty runs completed" "${comp:-$(tail -3 "$T/py-comp.err")}" ;;
   *)
-    read -r cw1 cr1 cw2 cr2 cq <<<"$comp"
+    read -r cw1 cr1 cw2 cr2 cq crace ckept <<<"$comp"
     is "a first shell writes _tagteam into Oh My Zsh's completions cache" "$cw1" yes
     is "and tagteam sw, Tab completes to tagteam switch" "$cr1" switch
     is "the next shell rewrites a stale _tagteam" "$cw2" yes
     is "and completes from the new one" "$cr2" switch
-    is "without Oh My Zsh the block prints nothing" "$cq" yes ;;
+    is "without Oh My Zsh the block prints nothing" "$cq" yes
+    is "a shell whose cache gained _tagteam after its compinit still completes tagteam switch" "$crace" switch
+    is "a failed generator leaves the cached _tagteam as it was and no temporary file" "$ckept" yes ;;
 esac
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
