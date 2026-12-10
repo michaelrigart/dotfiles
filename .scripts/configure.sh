@@ -127,12 +127,16 @@ log_info "Loading LaunchAgents..."
 # ============================================================================
 # Switches Claude Code accounts at the threshold in ~/.config/tagteam/config.toml once two
 # are stored (the tagteam-accounts step), and only collects usage until then. tagteam writes
-# its own LaunchAgent; a re-run replaces it and restarts the daemon. The unit records this
-# shell's proxy variables, so this runs from a terminal, never an agent's sandboxed shell.
+# its own LaunchAgent; a re-run replaces it and restarts the daemon. The unit records the
+# calling shell's proxy variables, so the install clears them.
 log_info "Installing the tagteam daemon..."
+proxy_unset=()
+for name in ${(k)parameters[(R)*export*]}; do
+  if [[ ${name:l} == *proxy* ]]; then proxy_unset+=(-u "$name"); fi
+done
 if ! command -v tagteam &> /dev/null; then
   log_warn "tagteam is not installed — install the Brewfile, then re-run dotfiles-run configure"
-elif tagteam daemon install; then
+elif env "${proxy_unset[@]}" tagteam daemon install; then
   log_info "✓ tagteam daemon installed"
 else
   log_warn "tagteam daemon NOT installed — fix what the output above names, then run: tagteam daemon install"
