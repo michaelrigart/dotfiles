@@ -2,7 +2,7 @@
 # Columns (tab-separated): id, machines (all, a known_hostnames name or research_host), by (script: provisioning does it, you: Michael does it), step, verify.
 # Row order is the order to do things in. A verify is read-only, never prompts and ends well inside 30 s. "-" means no check (you rows only).
 # A verify runs as `env -i` with only HOME, USER, LOGNAME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, MACHINE, DOTFILES (the source
-# checkout), KNOWN_HOSTNAMES (space-separated) and PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,
+# checkout), KNOWN_HOSTNAMES (space-separated), RESEARCH_HOST and PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,
 # under /usr/bin/timeout -k 5 30 /bin/zsh -f -c, with the working directory $HOME and stdin /dev/null. tests/provisioning.test.sh lints this file.
 identity	all	script	ComputerName and HostName are the machine's name (the preflight sets them)	[ "$(scutil --get ComputerName)" = "$MACHINE" ] && [ "$(scutil --get HostName)" = "$MACHINE" ]
 brewfile	all	script	Everything in the Brewfile is installed	HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_API_AUTO_UPDATE_SECS=31536000 brew bundle check --no-upgrade --file "$HOME/.config/homebrew/Brewfile"
