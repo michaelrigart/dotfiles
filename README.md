@@ -254,8 +254,9 @@ PATH=~/.local/share/mise/shims:$PATH nvim --headless "+Lazy! install" \
 #     from a plain terminal, not a Herdr pane
 "$(codex-daemon real-bin)" app-server daemon update --from-cli --yes
 
-# 12. What is left to do
-~/.local/share/chezmoi/.scripts/machine-check.sh --todo
+# 12. What is left to do, from a new terminal (dotfiles-run is a function ~/.zshrc loads): the
+#     checklist of origin's main, from a fresh clone, as in "Re-running Scripts" above
+dotfiles-run machine-check --todo
 ```
 
 ---
@@ -287,8 +288,8 @@ tart run reinstall-test
 # the VM shares with fenrir, and macOS renames the VM `fenrir (2)`.
 # PROVISION_REF is honoured only inside a VM and picks the branch the clone checks out;
 # PROVISION_OP_VAULT, also VM-only, names the test vault the three items are read from.
-ref=<branch>
-PROVISION_REF=$ref PROVISION_OP_VAULT=<test vault> /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/michaelrigart/dotfiles/refs/heads/$ref/.scripts/provision.sh)"
+ref='<branch>' vault='<test vault>'
+PROVISION_REF=$ref PROVISION_OP_VAULT="$vault" /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/michaelrigart/dotfiles/refs/heads/$ref/.scripts/provision.sh)"
 
 # Afterwards, on fenrir
 tart delete reinstall-test
