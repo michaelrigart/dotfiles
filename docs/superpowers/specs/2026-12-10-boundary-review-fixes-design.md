@@ -213,11 +213,15 @@ export twice in a row.
 
 1. **`peer-host-key` keeps the user's ssh config.** The lint of §5 found a third row that runs
    `ssh`, `peer-host-key` (a `you` row, not among the 12 findings), which done-when 5 would hold
-   to `-F /dev/null`. Options: give it `-F /dev/null` too, or exempt it by id from that one
-   requirement while it still carries `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`. Taken:
-   the exemption. The row checks that this Mac reaches the other by the name and route the config
-   gives it (its `HostName`, an alias), which a config-free ssh does not reproduce, so it would
-   show ✗ on a working pair; it authenticates with nothing (`PreferredAuthentications=none`), so no
-   key reaches the agent and no `LocalCommand` runs; a config `Match exec` helper still runs, as on
-   every ssh to the peer. Reverse: drop `peer-host-key` from the lint's exemption list and give its
-   verify `-F /dev/null` with the peer's address.
+   to `-F /dev/null` and a 20 s bound. Options: give it `-F /dev/null` too; make it a manual row
+   (verify `-`); or exempt it by id from `-F /dev/null` alone, keeping `StrictHostKeyChecking=yes`
+   and `UpdateHostKeys=no`, and bound each ssh with `/usr/bin/timeout 10` (one peer today, so the
+   verify ends inside 20 s), with a stalled-ssh case like the other two rows'. Taken: the
+   exemption with the bound. A config-free ssh does not reach the peer by the name and route the
+   config gives it (its `HostName`, an alias), so `-F /dev/null` would show ✗ on a working pair. A
+   manual row would no longer catch a reinstalled peer whose key changed, and would stay on every
+   `--todo`. What the exemption keeps is what the user's own `ssh <peer>` runs: a `Match exec`
+   helper in his config runs the same on each of those; the verify adds no write of its own (no
+   authentication, `PreferredAuthentications=none`, so no agent key and no `LocalCommand`; no
+   host key learned or updated). Reverse: drop `peer-host-key` from the lint's exemption list and
+   give its verify `-F /dev/null` with the peer's address, or a `-` verify.
