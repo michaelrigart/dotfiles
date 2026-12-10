@@ -86,7 +86,7 @@ for (( i = 1; i <= ${#ids}; i++ )); do
     (( todo )) || print -r -- "· ${ids[i]}: ${steps[i]}"
     continue
   fi
-  if (cd "$HOME" && env -i MACHINE=$machine DOTFILES=$DOTFILES KNOWN_HOSTNAMES="${known_list[*]}" \
+  if (cd "$HOME" && env -i MACHINE=$machine DOTFILES=$DOTFILES KNOWN_HOSTNAMES="${known_list[*]}" RESEARCH_HOST=$research \
        USER=$user LOGNAME=$user HOME=$HOME XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share \
        XDG_CACHE_HOME=$HOME/.cache XDG_STATE_HOME=$HOME/.local/state \
        PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \

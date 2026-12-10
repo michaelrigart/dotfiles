@@ -29,9 +29,17 @@ setopt err_exit no_unset pipe_fail
 
 die() { print -ru2 -- "open-space: $*"; exit 1 }
 app() { command herdr-app "$@" }
+# listing — the window's listing. An answer with no spaces in it (the app's {"error": …}) is
+# refused with the app's own error.
+listing() {
+  local out err
+  out=$(app ls) && jq -e '.spaces | arrays' <<<"$out" >/dev/null 2>&1 && { print -r -- "$out"; return }
+  err=$(jq -r '.error // empty' <<<"$out" 2>/dev/null) || err=
+  die "the app did not list its spaces${err:+: $err}"
+}
 # pane_of <terminal> — the pane showing a terminal, from the window's own listing.
 pane_of() {
-  app ls | jq -er --arg t "$1" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane)'
+  listing | jq -er --arg t "$1" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane)'
 }
 
 here=${0:A:h}
@@ -70,7 +78,7 @@ repo=${repo:A}
 # Noted before anything can move it. An existing space is not selected under --no-focus, so
 # only the paths that make a space have something to give back.
 prev=
-[[ -z $nofocus ]] || prev=$(app ls | jq -r 'first(.spaces[] | select(.active) | .id) // empty')
+[[ -z $nofocus ]] || prev=$(listing | jq -r 'first(.spaces[] | select(.active) | .id) // empty')
 
 # With --pick this ran in a tab of its own, which has nothing left to say once it has opened
 # or focused the space. Focus is given back on any exit, a failure halfway included.
@@ -93,7 +101,7 @@ if [[ -n $pick ]]; then
   fi
 fi
 
-existing=$(app ls | jq -r --arg f "$repo" 'first(.spaces[] | select(.folder == $f and .machine == null) | .id) // empty')
+existing=$(listing | jq -r --arg f "$repo" 'first(.spaces[] | select(.folder == $f and .machine == null) | .id) // empty')
 if [[ -n $existing ]]; then
   [[ -n $nofocus ]] || app do space.select "$(jq -nc --arg id "$existing" '{id: $id}')" >/dev/null
   exit 0

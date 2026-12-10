@@ -149,6 +149,7 @@ if [ -f "$ENVOUT" ]; then
   seen "MACHINE=alpha"
   seen "DOTFILES=$T/src"
   seen "KNOWN_HOSTNAMES=alpha beta"
+  seen "RESEARCH_HOST=alpha"
   seen "USER=$(id -un)"
   seen "LOGNAME=$(id -un)"
   seen "HOME=$T/home"

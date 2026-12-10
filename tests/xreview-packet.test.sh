@@ -460,17 +460,24 @@ is_("K6 estimate_tokens(7) is exactly 2", xp.estimate_tokens(7), 2)
 is_("K6 estimate_tokens(8) rounds up to 3", xp.estimate_tokens(8), 3)
 is_("K6 estimate_tokens(1) is 1", xp.estimate_tokens(1), 1)
 is_("K6 estimate_tokens(3500000) is 1000000", xp.estimate_tokens(3500000), 1000000)
-window, ctx = 1_000_000, 100_000
-room = 900_000 - ctx - xp.RESERVE                      # tokens the packet may take
+window, ctx = 400_000, 100_000
+room = 360_000 - ctx - xp.RESERVE                      # tokens the packet may take
 edge = int(room * 3.5)
 is_("K6 the edge is a whole number of tokens", xp.estimate_tokens(edge), room)
 ok("K6 true at equality", xp.fits(ctx, edge, window) is True)
 ok("K6 false one byte over", xp.fits(ctx, edge + 1, window) is False)
 ok("K6 true one byte under", xp.fits(ctx, edge - 1, window) is True)
 ok("K6 context one token higher moves the edge", xp.fits(ctx + 1, edge, window) is False)
-ok("K6 a window one token short fails at the same size", xp.fits(ctx, edge, 999_999) is False)
+ok("K6 a window one token short fails at the same size", xp.fits(ctx, edge, 399_999) is False)
 ok("K6 an odd window is exact too (0.9 x 258400 = 232560)", xp.fits(0, int((232560 - 60000) * 3.5), 258400) is True and
    xp.fits(0, int((232560 - 60000) * 3.5) + 1, 258400) is False)
+# Codex refuses a turn input over 1,048,576 (input_too_large) whatever the window. At 475000 tokens the
+# token edge of a fresh thread is (427500 - 30000 - 60000) x 3.5 = 1181250 bytes, past that limit.
+is_("K6 the input limit is Codex's", xp.MAX_INPUT_BYTES, 1_048_576)
+ok("K6 a packet at Codex's input limit fits a wide window", xp.fits(xp.FRESH_CONTEXT, 1_048_576, 475_000) is True)
+ok("K6 one byte over Codex's input limit does not, though the tokens would", xp.fits(xp.FRESH_CONTEXT, 1_048_577, 475_000) is False
+   and xp.estimate_tokens(1_048_577) + xp.FRESH_CONTEXT + xp.RESERVE <= 427_500)
+is_("K6 max_packet_bytes stops at Codex's input limit", xp.max_packet_bytes(xp.FRESH_CONTEXT, 475_000), 1_048_576)
 
 # ---------------------------------------------------------------- K7 framed schema
 print("K7. the framed schema and the framing copy")
@@ -1244,6 +1251,23 @@ def _f():
     ok("F4 the missed line is in every slice", all(MISSED.format("f01.txt") in rd(p["file"]).decode() for p in d4["packets"]))
     ok("F4 max_packet_bytes is the exact edge of fits",
        xp.fits(xp.FRESH_CONTEXT, 63000, 120000) and not xp.fits(xp.FRESH_CONTEXT, 63001, 120000))
+    # A change of about 1.1 MB at a window of 475000 tokens: its tokens fit a fresh thread, Codex's
+    # input limit does not, so it goes in slices, each within that limit.
+    wide = mkhome("f4wide")
+    rollout(wide, "thW", 10000, 475000)
+    wfiles = dict(("g{:02d}.txt".format(i), (("line %02d %s\n" % (i, "x" * 90)).encode()) * 1000) for i in range(11))
+    wrepo, wbase, wtip = mkchange("widerepo", wfiles)
+    dw = built(request([target_of(wrepo, wbase, wtip)], [wrepo + ":main...HEAD"], switches_file=swf(**FIT), codex_home=wide))
+    wsizes = [len(rd(p["file"])) for p in dw["packets"]]
+    is_("F4 a packet past Codex's input limit but within a wide window's tokens goes in slices", dw["action"], "slices")
+    ok("F4 ...each within that limit", len(wsizes) >= 2 and all(s <= xp.MAX_INPUT_BYTES for s in wsizes), wsizes)
+    ok("F4 ...and the whole would have fit the window's tokens", xp.estimate_tokens(sum(wsizes)) + xp.FRESH_CONTEXT + xp.RESERVE <= 427_500, sum(wsizes))
+    ok("F4 ...and the reason names the input limit", "input limit of 1048576 bytes" in dw["reason"], dw["reason"])
+    # With fit off the cap is Michael's, but no cap sends a packet past Codex's input limit.
+    for wname, wsw in (("fit off", swf(framing=True)), ("every switch off", swf())):
+        dc = built(request([target_of(wrepo, wbase, wtip)], [wrepo + ":main...HEAD"], switches_file=wsw, cap=2_000_000))
+        is_("F4 %s: a packet past Codex's input limit is refused, whatever the cap" % wname, dc["action"], "refuse")
+        ok("F4 ...naming the limit (%s)" % wname, "input limit of 1048576 bytes" in dc["reason"], dc["reason"])
     # a slice that comes out over the limit is a refusal that names the unit, not a crash
     keep = xp.SLICE_SLACK
     xp.SLICE_SLACK = -25000

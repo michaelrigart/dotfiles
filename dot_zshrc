@@ -6,10 +6,10 @@ source "$ZSH/oh-my-zsh.sh"
 
 # tagteam's zsh completion goes where Oh My Zsh's plugins put generated ones
 # ($ZSH_CACHE_DIR/completions, on fpath). Like the docker plugin, every start rewrites it in the
-# background, so an upgrade needs no step; the start that writes it first binds it by hand,
-# because compinit ran before the file existed.
+# background, so an upgrade needs no step; a shell whose compinit did not find it binds it by
+# hand, whatever the cache holds by now (another shell may have written it since).
 if (( $+commands[tagteam] )) && [[ -n $ZSH_CACHE_DIR ]]; then
-  if [[ ! -f $ZSH_CACHE_DIR/completions/_tagteam ]]; then
+  if (( ! $+_comps[tagteam] )); then
     autoload -Uz _tagteam
     _comps[tagteam]=_tagteam
   fi

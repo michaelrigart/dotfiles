@@ -32,15 +32,21 @@ STUB
 # The codex stub models Codex's remote plugin service: with MOCK_CX_REMOTE_HANG set, a
 # `plugin list` that leaves the remote_plugin feature on waits that many seconds without
 # answering, as the real one does unsandboxed; MOCK_CX_LIST_HANG makes every `plugin list`
-# wait, for a stall the flag cannot prevent. It records each plugin list call's arguments
-# in $CX_LIST_ARGS, which section I replays against the real codex.
+# wait, for a stall the flag cannot prevent; MOCK_CX_LIST_FAIL_ONCE (a path) makes the first
+# `plugin list` fail with a line on stderr, leaving that file, and every later one wait. It
+# records each plugin list call's arguments in $CX_LIST_ARGS, which section I replays against
+# the real codex, and one line per call in $CX_LIST_ARGS.calls.
 cat > "$BIN/codex" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   "plugin marketplace list --json") printf '%s' "$MOCK_CX_MKT" ;;
   "plugin list --json"*)
-    printf '%s\n' "${*:3}" > "$CX_LIST_ARGS"
-    [ -n "${MOCK_CX_LIST_HANG:-}" ] && exec sleep "$MOCK_CX_LIST_HANG"
+    printf '%s\n' "${*:3}" > "$CX_LIST_ARGS"; echo call >> "$CX_LIST_ARGS.calls"
+    if [ -n "${MOCK_CX_LIST_FAIL_ONCE:-}" ]; then
+      [ -e "$MOCK_CX_LIST_FAIL_ONCE" ] && exec sleep 30
+      : > "$MOCK_CX_LIST_FAIL_ONCE"; echo "plugin service answered 503" >&2; exit 1
+    fi
+    [ -n "${MOCK_CX_LIST_HANG:-}" ] && { echo "plugin catalog: still connecting" >&2; exec sleep "$MOCK_CX_LIST_HANG"; }
     case " $* " in
       *" --disable remote_plugin "*|*" -c features.remote_plugin=false "*) ;;
       *) [ -n "${MOCK_CX_REMOTE_HANG:-}" ] && exec sleep "$MOCK_CX_REMOTE_HANG" ;;
@@ -57,7 +63,7 @@ reset_mocks() {  # sane valid-empty defaults; scenarios override specific ones
   export MOCK_CL_MKT='[]' MOCK_CL_PLUGINS='[]' MOCK_CL_INSTALL_RC=0
   export MOCK_CL_MKT_RC=0 MOCK_CL_PLUGINS_RC=0
   export MOCK_CX_MKT='{"marketplaces":[]}' MOCK_CX_PLUGINS='{"installed":[]}'
-  export MOCK_CL_MCP_RC=0 MOCK_CX_REMOTE_HANG='' MOCK_CX_LIST_HANG=''
+  export MOCK_CL_MCP_RC=0 MOCK_CX_REMOTE_HANG='' MOCK_CX_LIST_HANG='' MOCK_CX_LIST_FAIL_ONCE=''
   rm -rf "$CFG/.claude.json" "$CFG/.local"   # HOME is $CFG: no MCP state leaks between scenarios
 }
 run() {  # run <manifest> (\n allowed) ; sets $OUT and $RC; resets the call log
@@ -511,7 +517,7 @@ fi
 # open for over 90 s) with the schema the reconciler reads; an unknown feature name fails here.
 if command -v codex >/dev/null 2>&1 && [ -s "$CX_LIST_ARGS" ]; then
   read -r -a cx_args < "$CX_LIST_ARGS"
-  if live=$(/usr/bin/timeout 20 codex plugin list "${cx_args[@]}" 2>/dev/null </dev/null) \
+  if live=$(/usr/bin/timeout -k 5 20 codex plugin list "${cx_args[@]}" 2>/dev/null </dev/null) \
      && printf '%s' "$live" | jq -e 'type == "object" and (.installed | type == "array") and all(.installed[]; has("pluginId") and has("enabled") and has("marketplaceName"))' >/dev/null 2>&1; then
     _pass "codex plugin list ${cx_args[*]} answers within 20 s with the reconciler's schema"
   else _fail_live "codex plugin list ${cx_args[*]} failed, changed shape or ran past 20 s"; fi
@@ -580,8 +586,18 @@ rc_is 0                                       "reconcile with everything present
 reset_mocks; export MOCK_CX_LIST_HANG=30
 RECONCILE_CODEX_TIMEOUT=2 RUN_TIMEOUT=10 run "codex_plugin bar@cx"
 has "codex plugin list: no answer within 2 s" "a codex plugin list that never answers is cut off and named"
+has "no answer within 2 s (exit 124): plugin catalog: still connecting" "...with its exit and its own stderr"
 not_called "codex plugin add"                 "a codex plugin list that never answers is not read as none installed"
 rc_is 1                                       "a codex plugin list that never answers: exit 1"
+
+# A failed query says why from its own run: a second run would take a second time window, and
+# its timeout would be lost.
+reset_mocks; export MOCK_CX_LIST_FAIL_ONCE="$BIN/cx-list-failed"; rm -f "$MOCK_CX_LIST_FAIL_ONCE" "$CX_LIST_ARGS.calls"
+RECONCILE_CODEX_TIMEOUT=2 RUN_TIMEOUT=10 run "codex_plugin bar@cx"
+has "codex plugin list failed (exit 1): plugin service answered 503" "a failed codex plugin list is named with its exit and its own stderr"
+if [ "$(wc -l < "$CX_LIST_ARGS.calls")" -eq 1 ]; then _pass "...from its one run"; else _fail "...from its one run"; fi
+not_called "codex plugin add"                 "a failed codex plugin list is not read as none installed"
+rc_is 1                                       "a failed codex plugin list: exit 1"
 
 reset_mocks; export MOCK_CL_PLUGINS='[]' MOCK_CL_PLUGINS_RC=1
 RECON_ARGS=--check run "claude_plugin foo@m\ncodex_plugin bar@cx"
