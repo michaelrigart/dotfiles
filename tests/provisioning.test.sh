@@ -514,12 +514,33 @@ verdict(){
     fail) [ "$VRC" -ne 0 ] && _pass "$1: fails" || _fail "$1: fails (rc=$VRC)" ;;
   esac
 }
+# bare <verify> <command>...: succeeds when the verify never spells one of the commands as a path
+bare(){ local v=$1 c; shift; for c in "$@"; do printf '%s' "$v" | grep -Eq "/$c([^[:alnum:]_.-]|\$)" && return 1; done; return 0; }
+# guard <description> <verify> <command>...: the case's proof that those commands, which its stubs stand
+# in for, resolve only to the stubs (no path spelling bypasses PATH); on failure it records a FAIL and
+# returns 1, and the case does not run the verify
+guard(){
+  local d=$1; shift
+  if bare "$@"; then _pass "$d: every call of the stubbed commands is bare"; return 0; fi
+  _fail "$d: every call of the stubbed commands is bare (a path spelling would bypass the stub)"; return 1
+}
 
 mkdir -p "$T/home-cap"
 run_verify 'sleep 30 & sleep 30' "$T/home-cap" "$T/home-cap" 1
 [ "$VCAP" -eq 1 ] && [ "$VRC" -eq 137 ] && _pass "a verify that outlasts the cap is reported as capped, not as a verdict" || _fail "a verify that outlasts the cap is reported as capped, not as a verdict (cap=$VCAP rc=$VRC)"
 run_verify 'exit 3' "$T/home-cap" "$T/home-cap" 1
 [ "$VCAP" -eq 0 ] && [ "$VRC" -eq 3 ] && _pass "a verify that ends on its own keeps its exit status" || _fail "a verify that ends on its own keeps its exit status (cap=$VCAP rc=$VRC)"
+for v in 'ssh -T x' 'SSH_AUTH_SOCK=$HOME/.local/state/ssh-agent/agent.sock /usr/bin/timeout 20 ssh -T x' 'ls $HOME/.ssh/authorized_keys; ssh-add -l'; do
+  bare "$v" ssh && _pass "a bare call of ssh is accepted: $v" || _fail "a bare call of ssh is accepted: $v"
+done
+for v in '/usr/bin/ssh -T x' '/usr/bin/timeout 20 /usr/bin/ssh -T x' 'x=$(/opt/homebrew/bin/ssh -T x)' '"/usr/bin/ssh" -T x' 'ssh -T x; $HOME/.local/bin/ssh y'; do
+  bare "$v" ssh && _fail "a path spelling of ssh is refused: $v" || _pass "a path spelling of ssh is refused: $v"
+done
+bare '$HOME/.local/bin/tagteam daemon status' tagteam && _fail "a path spelling of tagteam is refused" || _pass "a path spelling of tagteam is refused"
+bare '/bin/launchctl print-disabled system' launchctl && _fail "a path spelling of launchctl is refused" || _pass "a path spelling of launchctl is refused"
+OUT=$(guard "a mutated verify" "$(row_verify github-ssh | sed 's# ssh -F# /usr/bin/ssh -F#')" ssh); RC=$?
+rc_is 1 "a verify with /usr/bin/ssh in place of ssh is refused before it runs"
+says "FAIL: a mutated verify: every call of the stubbed commands is bare" "and the refusal is recorded as a failure"
 
 TAG_ID=io.github.michaelrigart.tagteam
 TAG_VERIFY=$(row_verify tagteam-daemon)
@@ -528,6 +549,8 @@ mkdir -p "$T/tag-stubs"
 printf '#!/bin/sh\n[ "$*" = "daemon status --json" ] || exit 2\nprintf "%%s\\n" '"'"'{"service":{"installed":true,"loaded":true}}'"'"'\n' > "$T/tag-stubs/tagteam"
 chmod 755 "$T/tag-stubs/tagteam"
 # tag_home <name> [plist body]: a scratch home, with the tagteam plist when a body is given
+# tag_case <home name> <description> <pass|fail>: the verify in that home, unless it spells tagteam as a path
+tag_case(){ guard "$2" "$TAG_VERIFY" tagteam || return 0; run_verify "$TAG_VERIFY" "$T/home-$1" "$T/tag-stubs"; verdict "$2" "$3"; }
 tag_home(){
   rm -rf "$T/home-$1"; mkdir -p "$T/home-$1/Library/LaunchAgents"
   [ $# -lt 2 ] || printf '%s\n' "$2" > "$T/home-$1/Library/LaunchAgents/$TAG_ID.plist"
@@ -535,18 +558,20 @@ tag_home(){
 PLIST_CLEAN='<plist><dict><key>Label</key><string>io.github.michaelrigart.tagteam</string></dict></plist>'
 PLIST_PROXY='<plist><dict><key>Label</key><string>x</string><key>EnvironmentVariables</key><dict><key>HTTPS_PROXY</key><string>http://127.0.0.1:1</string></dict></dict></plist>'
 tag_home clean "$PLIST_CLEAN"
-run_verify "$TAG_VERIFY" "$T/home-clean" "$T/tag-stubs"; verdict "tagteam-daemon with a plist that names no proxy" pass
+tag_case clean "tagteam-daemon with a plist that names no proxy" pass
 tag_home proxy "$PLIST_PROXY"
-run_verify "$TAG_VERIFY" "$T/home-proxy" "$T/tag-stubs"; verdict "tagteam-daemon with a plist that names a proxy" fail
+tag_case proxy "tagteam-daemon with a plist that names a proxy" fail
 tag_home none
-run_verify "$TAG_VERIFY" "$T/home-none" "$T/tag-stubs"; verdict "tagteam-daemon with no plist" fail
+tag_case none "tagteam-daemon with no plist" fail
 tag_home unreadable "$PLIST_CLEAN"
 chmod 000 "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist"
 if [ -r "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist" ]; then
   echo "  SKIP: chmod 000 leaves the plist readable here; the unreadable-plist case was not run"
 else
-  run_verify "$TAG_VERIFY" "$T/home-unreadable" "$T/tag-stubs"; verdict "tagteam-daemon with a plist it cannot read" fail
+  tag_case unreadable "tagteam-daemon with a plist it cannot read" fail
 fi
+tag_home fifo; mkfifo "$T/home-fifo/Library/LaunchAgents/$TAG_ID.plist"
+tag_case fifo "tagteam-daemon with a named pipe for a plist" fail
 
 mkdir -p "$T/ssh-stubs"
 printf '#!/bin/sh\n: > "%s/ssh-started"\nexec /bin/sleep 300\n' "$T" > "$T/ssh-stubs/ssh"
@@ -555,6 +580,7 @@ for id in github-ssh gitlab-ssh; do
   v=$(row_verify "$id"); w=${v/timeout 20/timeout 2}
   if [ -z "$v" ] || [ "$w" = "$v" ]; then _fail "$id: its verify has a timeout 20 to rewrite to timeout 2"; continue; fi
   _pass "$id: its verify has a timeout 20 to rewrite to timeout 2"
+  guard "$id" "$w" ssh || continue
   mkdir -p "$T/home-$id"; rm -f "$T/ssh-started"
   run_verify "$w" "$T/home-$id" "$T/ssh-stubs"
   verdict "$id with an ssh that never answers" fail
@@ -577,42 +603,49 @@ sshd_etc(){
   printf 'Include /etc/ssh/crypto.conf\n' > "$d/sshd_config.d/100-macos.conf"
   printf 'Ciphers aes256-ctr\n' > "$d/crypto.conf"
 }
-# sshd_run <name> [fixed]: the verify with Remote Login on and a key stored, sshd stubbed, and with
-# `fixed` also pointed at the scratch /etc/ssh of that name; each rewrite must change the text
+# sshd_run <name> <description> <pass|fail>: the verify with Remote Login on and a key stored, sshd
+# rewritten to the stub and e=/etc/ssh to the scratch /etc/ssh of that name, launchctl left bare for its
+# stub; a rewrite that changes nothing, or a launchctl spelled as a path, records a FAIL and the verify
+# does not run
 sshd_run(){
   local h=$T/home-sshd-$1 w=${SSHD_VERIFY//"$SSHD_PATH_ORIG"/"$T/sshd-stubs/sshd"} before=$SSHD_VERIFY
-  [ "$w" != "$before" ] && _pass "$1: the sshd path in the verify is rewritten to the stub" || _fail "$1: the sshd path in the verify is rewritten to the stub"
-  if [ -n "${2:-}" ]; then
-    before=$w; w=${w/ e=\/etc\/ssh / e=$T/etc-$1 }
-    [ "$w" != "$before" ] && _pass "$1: e=/etc/ssh is rewritten to the scratch folder" || _fail "$1: e=/etc/ssh is rewritten to the scratch folder"
-  fi
+  if [ "$w" = "$before" ]; then _fail "$2: the sshd path in the verify is rewritten to the stub"; return 0; fi
+  _pass "$2: the sshd path in the verify is rewritten to the stub"
+  before=$w; w=${w/ e=\/etc\/ssh / e=$T/etc-$1 }
+  if [ "$w" = "$before" ]; then _fail "$2: e=/etc/ssh is rewritten to the scratch folder"; return 0; fi
+  _pass "$2: e=/etc/ssh is rewritten to the scratch folder"
+  guard "$2" "$w" launchctl || return 0
   rm -rf "$h"; mkdir -p "$h/.ssh"; printf 'ssh-ed25519 AAAA key\n' > "$h/.ssh/authorized_keys"
-  run_verify "$w" "$h" "$T/sshd-stubs"
+  run_verify "$w" "$h" "$T/sshd-stubs"; verdict "$2" "$3"
 }
-sshd_etc stock; sshd_run stock fixed; verdict "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass
+sshd_etc stock; sshd_run stock "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass
+sshd_etc symlink; mv "$T/etc-symlink/crypto.conf" "$T/etc-symlink/crypto.real"; ln -s crypto.real "$T/etc-symlink/crypto.conf"
+sshd_run symlink "sshd-key-only with crypto.conf a symlink to a regular file" pass
 sshd_etc dropin; printf 'Match User x\n  PasswordAuthentication yes\n' >> "$T/etc-dropin/sshd_config.d/000-hardening.conf"
-sshd_run dropin fixed; verdict "sshd-key-only with Match User x in the drop-in" fail
+sshd_run dropin "sshd-key-only with Match User x in the drop-in" fail
 sshd_etc main; printf '  match all\n' >> "$T/etc-main/sshd_config"
-sshd_run main fixed; verdict "sshd-key-only with '  match all' in the main file" fail
+sshd_run main "sshd-key-only with '  match all' in the main file" fail
 sshd_etc equals; printf 'MATCH=User x\n' >> "$T/etc-equals/sshd_config.d/000-hardening.conf"
-sshd_run equals fixed; verdict "sshd-key-only with MATCH=User x" fail
+sshd_run equals "sshd-key-only with MATCH=User x" fail
 sshd_etc include; printf 'Include /tmp/x\n' >> "$T/etc-include/sshd_config"
-sshd_run include fixed; verdict "sshd-key-only with Include /tmp/x" fail
+sshd_run include "sshd-key-only with Include /tmp/x" fail
 sshd_etc crypto; printf 'Include /etc/ssh/sshd_config.d/*\nmatch user y\n' >> "$T/etc-crypto/crypto.conf"
-sshd_run crypto fixed; verdict "sshd-key-only with a Match in crypto.conf" fail
+sshd_run crypto "sshd-key-only with a Match in crypto.conf" fail
 sshd_etc case; printf 'Include /etc/ssh/Crypto.conf\n' >> "$T/etc-case/sshd_config"
-sshd_run case fixed; verdict "sshd-key-only with Include /etc/ssh/Crypto.conf" fail
+sshd_run case "sshd-key-only with Include /etc/ssh/Crypto.conf" fail
 sshd_etc quotedmatch; printf '"Match" User x\n' >> "$T/etc-quotedmatch/sshd_config.d/000-hardening.conf"
-sshd_run quotedmatch fixed; verdict "sshd-key-only with \"Match\" User x" fail
+sshd_run quotedmatch "sshd-key-only with \"Match\" User x" fail
 sshd_etc quotedinclude; printf '"Include" /tmp/x\n' >> "$T/etc-quotedinclude/sshd_config"
-sshd_run quotedinclude fixed; verdict "sshd-key-only with \"Include\" /tmp/x" fail
+sshd_run quotedinclude "sshd-key-only with \"Include\" /tmp/x" fail
 sshd_etc twoargs; printf 'Include /etc/ssh/sshd_config.d/* /tmp/x\n' >> "$T/etc-twoargs/sshd_config"
-sshd_run twoargs fixed; verdict "sshd-key-only with an allowed Include path and a second argument" fail
+sshd_run twoargs "sshd-key-only with an allowed Include path and a second argument" fail
+sshd_etc fifo; mkfifo "$T/etc-fifo/sshd_config.d/050-fifo.conf"
+sshd_run fifo "sshd-key-only with a named pipe in sshd_config.d" fail
 sshd_etc unreadable; chmod 000 "$T/etc-unreadable/sshd_config.d/000-hardening.conf"
 if [ -r "$T/etc-unreadable/sshd_config.d/000-hardening.conf" ]; then
   echo "  SKIP: chmod 000 leaves the drop-in readable here; the unreadable-drop-in case was not run"
 else
-  sshd_run unreadable fixed; verdict "sshd-key-only with a drop-in it cannot read" fail
+  sshd_run unreadable "sshd-key-only with a drop-in it cannot read" fail
 fi
 
 echo
