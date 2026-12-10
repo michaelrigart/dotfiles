@@ -1402,7 +1402,7 @@ rc_is 0 "no Vorta.app: the run finishes"
 nowrite "no Vorta.app"
 has "Vorta.app is not installed" "and the warning says so"
 # An export Vorta could not import is never written; no export text reaches the output.
-for bad in '[]' "not json $MK_VORTA {" \
+for bad in '[]' "not json $MK_VORTA {" "$VORTA_EXPORT"$'\n'"$VORTA_EXPORT" \
   '{"id":"1","name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"},"password":"x"}' \
   '{"id":1,"name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"},"password":""}' \
   '{"id":1,"name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"}}'; do
