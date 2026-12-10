@@ -124,15 +124,15 @@ specs and merges; in between, the driver proceeds on its own.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR carries its merge state (the `merge-request` skill).
-- **Reporting.** Final reports end with Michael's numbered steps, a `/clear` line with a paste-ready
-  prompt, then one state line: pushed, review receipt, open items, next step. Check open items live.
+- **Reporting.** A final report ends in this order: Michael's numbered steps, one `/clear` line with
+  a paste-ready prompt, one state line (pushed, review receipt, open items, next step). Before
+  listing anything as open for Michael, check it live and drop what is done.
 - **Momentum.** Don't stop while the next step is already authorised.
 
 ## Cross-model workflow
 
 **Roles.** Claude Code drives: it leads brainstorming, owns the canonical spec and plan, and runs
-execution. Codex independently reviews ideas, designs, plans and code. These are defaults, not
-capability limits.
+execution. Codex independently reviews ideas, designs, plans and code. These are only defaults.
 
 - **Provenance.** Unmarked text is Michael's. `<from-codex>` and `<from-claude-code>` wrap peer
   output he relays; they delimit only on standalone lines outside code, and declare provenance
