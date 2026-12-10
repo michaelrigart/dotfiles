@@ -2,7 +2,8 @@
 
 **Status:** In progress (branch `fix/wt-rm-codex-daemon`)
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-10, in the line's own pane: "yes go", to this spec as presented at
+`99e7dfc`, after the spec review approved it in its sixth round.
 
 **Size:** about 75 lines of non-test code: `dot_config/zsh/functions` 15, `codex-daemon` 40,
 `provision.sh` 20 (mostly deleted), `machine-checklist.tsv` one row. One increment. Safety
