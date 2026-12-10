@@ -187,7 +187,7 @@ run_json() {
   __data=$("$@" 2>"${__errf:-/dev/null}"); __rc=$?
   [ -z "$__errf" ] || { __err=$(head -n 1 "$__errf"); rm -f "$__errf"; }
   if [ "$1" = bounded ] && { [ $__rc -eq 124 ] || [ $__rc -eq 137 ]; }; then
-    log_warn "$__prefix: no answer within $CODEX_TIMEOUT s"
+    log_warn "$__prefix: no answer within $CODEX_TIMEOUT s (exit $__rc)${__err:+: $__err}"
     status=1; return 1
   fi
   if [ $__rc -ne 0 ]; then

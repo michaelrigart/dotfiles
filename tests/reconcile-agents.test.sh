@@ -46,7 +46,7 @@ case "$*" in
       [ -e "$MOCK_CX_LIST_FAIL_ONCE" ] && exec sleep 30
       : > "$MOCK_CX_LIST_FAIL_ONCE"; echo "plugin service answered 503" >&2; exit 1
     fi
-    [ -n "${MOCK_CX_LIST_HANG:-}" ] && exec sleep "$MOCK_CX_LIST_HANG"
+    [ -n "${MOCK_CX_LIST_HANG:-}" ] && { echo "plugin catalog: still connecting" >&2; exec sleep "$MOCK_CX_LIST_HANG"; }
     case " $* " in
       *" --disable remote_plugin "*|*" -c features.remote_plugin=false "*) ;;
       *) [ -n "${MOCK_CX_REMOTE_HANG:-}" ] && exec sleep "$MOCK_CX_REMOTE_HANG" ;;
@@ -586,6 +586,7 @@ rc_is 0                                       "reconcile with everything present
 reset_mocks; export MOCK_CX_LIST_HANG=30
 RECONCILE_CODEX_TIMEOUT=2 RUN_TIMEOUT=10 run "codex_plugin bar@cx"
 has "codex plugin list: no answer within 2 s" "a codex plugin list that never answers is cut off and named"
+has "no answer within 2 s (exit 124): plugin catalog: still connecting" "...with its exit and its own stderr"
 not_called "codex plugin add"                 "a codex plugin list that never answers is not read as none installed"
 rc_is 1                                       "a codex plugin list that never answers: exit 1"
 
