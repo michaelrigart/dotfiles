@@ -20,8 +20,8 @@ checkout because the update command had been run there.
    restart` for when no review is running.
 2. A new command, `codex-daemon update`, asks, updates the daemon's package, and leaves the daemon
    started by launchd: from `~`, without the terminal's environment. It replaces the long command.
-3. `codex-daemon restart` fails when the daemon it leaves does not run from `~`; today it reports
-   success for any daemon that answers. Both other parts rely on it.
+3. `codex-daemon restart` fails when the old daemon does not stop; today it reports success. Both
+   other parts rely on it.
 
 Yours to know: the update restarts the daemon twice, a few seconds apart.
 
@@ -40,8 +40,8 @@ gone. With this rule there is nothing to tell: any Codex process is left out, da
      command: the existing `wt-functions` cases pass unchanged, and a mixed case passes.
   3. `codex-daemon update`, run from any folder, updates the package and leaves the daemon started
      by launchd; it asks first, and `--yes` skips the question: `codex-daemon` cases.
-  4. `codex-daemon restart` exits 1 when the daemon it leaves does not run from `~`:
-     `codex-daemon` cases.
+  4. `codex-daemon restart` exits 1 when the old daemon still answers after it was told to stop, so
+     it succeeds only with a daemon launchd started: `codex-daemon` cases.
   5. `README.md`, `AGENTS.md`, `.scripts/provision.sh` and the `codex-daemon-pin` row name
      `codex-daemon update`, and `rg 'update --from-cli' README.md AGENTS.md .scripts` prints
      nothing.
@@ -116,9 +116,11 @@ The daemon keeps running while the package is copied, so a failed or interrupted
 running, and another line cannot start the old one halfway. The cost is the second restart: open
 Codex sessions reconnect twice. Any argument other than `--yes` is a usage error.
 
-**`codex-daemon restart`** ignores a failed stop today, and then takes a daemon it did not start
-for the new one. After its check it now reads the server's working directory (`lsof -a -p <pid> -d
-cwd`) and exits 1, naming the pid and the folder, unless that is `~`.
+**`codex-daemon restart`** ignores a failed stop today: one second later it finds the old daemon
+answering, so it never asks launchd for a new one, and reports success. It now waits until nothing
+answers, for as long as `ensure` waits (10 s), and otherwise exits 1 saying that the old daemon is
+still running. Past that point only launchd starts a daemon. From the stop on it ignores Ctrl-C and
+a closed terminal, which would leave every session without a daemon.
 
 **Where it is named.**
 - `provision.sh` step 17 runs `codex-daemon update --yes` in place of its `env -i` block, whose
@@ -129,15 +131,16 @@ cwd`) and exits 1, naming the pid and the folder, unless that is `~`.
 
 ## Test cases
 
-`codex-daemon` (the Codex binary, `launchctl`, `ps` and `lsof` are stubs):
+`codex-daemon` (the Codex binary, `launchctl` and `ps` are stubs, as today):
 1. `update --yes` from a folder that is not `~`: the CLI's update with `~` as its working
    directory, then the stop and the LaunchAgent's kickstart, in that order.
 2. `update` answered `y` updates; answered `n`, or with no input, it calls neither the CLI nor
    `launchctl`, and exits 1.
 3. A failing CLI update exits 1 and says so, and the daemon was still restarted through launchd.
 4. `update --bogus` is a usage error and changes nothing.
-5. `restart` that leaves a daemon running from another folder exits 1 and names its pid and folder,
-   whether the pid is the old one or a new one; so does one whose folder cannot be read.
+5. `restart` with a daemon that keeps answering exits 1, says so, and never calls `launchctl`; one
+   that stops answering only after a moment is restarted.
+6. `restart` interrupted during the stop still kickstarts the LaunchAgent.
 
 `wt-functions`:
 1. `codex` and `codex-code-mode-host` only: no `kill` line; both pids in the Codex sentence;
