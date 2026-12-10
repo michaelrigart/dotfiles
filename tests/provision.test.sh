@@ -844,6 +844,7 @@ has    "✓ tagteam daemon installed" "and reported"
   || _fail "the install runs with no proxy variable in its environment"
 : > "$T/fail-tagteam"; cfg fenrir fenrir fenrir fenrir
 has    "tagteam daemon NOT installed" "a failing install warns"
+has    "with no proxy variable set" "and the retry it names is proxy-free"
 has    "macOS configuration complete" "and configure.sh still completes"
 rm -f "$T/fail-tagteam"; mv "$T/bin/tagteam" "$T/tagteam.away"; : > "$CALLS"
 cfg fenrir fenrir fenrir fenrir

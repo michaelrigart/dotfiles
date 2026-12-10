@@ -139,7 +139,7 @@ if ! command -v tagteam &> /dev/null; then
 elif env "${proxy_unset[@]}" tagteam daemon install; then
   log_info "✓ tagteam daemon installed"
 else
-  log_warn "tagteam daemon NOT installed — fix what the output above names, then run: tagteam daemon install"
+  log_warn "tagteam daemon NOT installed — fix what the output above names, then re-run dotfiles-run configure, or run tagteam daemon install in a terminal with no proxy variable set"
 fi
 
 # ============================================================================
