@@ -157,7 +157,8 @@ a value that is not a non-negative integer exits 2. A nested runner sees `RUN_SH
 not lock again. Never wrap it in `lockf` yourself.
 
 **Execute suites, never prefix an interpreter.** Every suite carries a correct shebang (most bash;
-`chezmoi-wrapper`, `dev`, `herdr-app`, `op-edit`, `wt-functions` and `xreview-app-pane` are zsh).
+`chezmoi-wrapper`, `dev`, `herdr-app`, `op-edit`, `wt-functions`, `wt-message` and
+`xreview-app-pane` are zsh).
 `./tests/x.test.sh` is always right; `bash tests/x.test.sh` on a zsh suite reports bogus syntax errors that read exactly like a regression.
 
 Suites needing conditions `run.sh` cannot create carry a `# test-requires:` line and are skipped by

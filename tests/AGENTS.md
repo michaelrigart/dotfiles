@@ -44,18 +44,3 @@ because that file is TOML.
 
 `xreview-guard-cli` (its exit 2: the root `AGENTS.md`, Testing): the pin in the suite is updated
 in the change that weighs the new command or flag (gate it, deny it or leave it).
-
-## History
-
-Comparing a sandboxed run against an unsandboxed one once produced a believable "18-test
-regression" that was entirely an artefact.
-
-`bash tests/live-{a,b}.test.sh` expands to `bash a b` — only the first runs, the second becomes
-an ignored `$1`, and the skipped suite prints nothing, so the run looks like a clean pass.
-
-`run.sh` judges each suite on its exit status and cross-checks that against the counted
-assertions: a suite that dies partway prints only the assertions it reached and would otherwise
-look clean, so it is reported `INCONSISTENT` instead of folded into a total.
-
-A handoff once claimed "324 assertions green" when it was 321 green / 3 red — 324 was the
-*total*.
