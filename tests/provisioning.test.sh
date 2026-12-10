@@ -557,6 +557,51 @@ for id in github-ssh gitlab-ssh; do
   [ -e "$T/ssh-started" ] && _pass "$id: the ssh stub started" || _fail "$id: the ssh stub started"
 done
 
+mkdir -p "$T/sshd-stubs"
+printf '#!/bin/sh\nprintf "passwordauthentication no\\nkbdinteractiveauthentication no\\npermitrootlogin no\\n"\n' > "$T/sshd-stubs/sshd"
+printf '#!/bin/sh\n[ "$*" = "print-disabled system" ] || exit 2\nprintf "disabled services = {\\n\\t\\"com.openssh.sshd\\" => enabled\\n}\\n"\n' > "$T/sshd-stubs/launchctl"
+chmod 755 "$T/sshd-stubs/sshd" "$T/sshd-stubs/launchctl"
+SSHD_VERIFY=$(row_verify sshd-key-only)
+SSHD_PATH_ORIG=/usr/sbin/sshd
+# sshd_etc <name>: a scratch /etc/ssh with a stock main file, a hardened drop-in, 100-macos.conf and crypto.conf
+sshd_etc(){
+  local d=$T/etc-$1
+  rm -rf "$d"; mkdir -p "$d/sshd_config.d"
+  printf '# stock\nInclude /etc/ssh/sshd_config.d/*\nUsePAM yes\n' > "$d/sshd_config"
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > "$d/sshd_config.d/000-hardening.conf"
+  printf 'Include /etc/ssh/crypto.conf\n' > "$d/sshd_config.d/100-macos.conf"
+  printf 'Ciphers aes256-ctr\n' > "$d/crypto.conf"
+}
+# sshd_run <name> [fixed]: the verify with Remote Login on and a key stored, sshd stubbed, and with
+# `fixed` also pointed at the scratch /etc/ssh of that name; each rewrite must change the text
+sshd_run(){
+  local h=$T/home-sshd-$1 w=${SSHD_VERIFY//"$SSHD_PATH_ORIG"/"$T/sshd-stubs/sshd"} before=$SSHD_VERIFY
+  [ "$w" != "$before" ] && _pass "$1: the sshd path in the verify is rewritten to the stub" || _fail "$1: the sshd path in the verify is rewritten to the stub"
+  if [ -n "${2:-}" ]; then
+    before=$w; w=${w/ e=\/etc\/ssh / e=$T/etc-$1 }
+    [ "$w" != "$before" ] && _pass "$1: e=/etc/ssh is rewritten to the scratch folder" || _fail "$1: e=/etc/ssh is rewritten to the scratch folder"
+  fi
+  rm -rf "$h"; mkdir -p "$h/.ssh"; printf 'ssh-ed25519 AAAA key\n' > "$h/.ssh/authorized_keys"
+  run_verify "$w" "$h" "$T/sshd-stubs"
+}
+sshd_etc stock; sshd_run stock fixed; verdict "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass
+sshd_etc dropin; printf 'Match User x\n  PasswordAuthentication yes\n' >> "$T/etc-dropin/sshd_config.d/000-hardening.conf"
+sshd_run dropin fixed; verdict "sshd-key-only with Match User x in the drop-in" fail
+sshd_etc main; printf '  match all\n' >> "$T/etc-main/sshd_config"
+sshd_run main fixed; verdict "sshd-key-only with '  match all' in the main file" fail
+sshd_etc equals; printf 'MATCH=User x\n' >> "$T/etc-equals/sshd_config.d/000-hardening.conf"
+sshd_run equals fixed; verdict "sshd-key-only with MATCH=User x" fail
+sshd_etc include; printf 'Include /tmp/x\n' >> "$T/etc-include/sshd_config"
+sshd_run include fixed; verdict "sshd-key-only with Include /tmp/x" fail
+sshd_etc crypto; printf 'Include /etc/ssh/sshd_config.d/*\nmatch user y\n' >> "$T/etc-crypto/crypto.conf"
+sshd_run crypto fixed; verdict "sshd-key-only with a Match in crypto.conf" fail
+sshd_etc unreadable; chmod 000 "$T/etc-unreadable/sshd_config.d/000-hardening.conf"
+if [ -r "$T/etc-unreadable/sshd_config.d/000-hardening.conf" ]; then
+  echo "  SKIP: chmod 000 leaves the drop-in readable here; the unreadable-drop-in case was not run"
+else
+  sshd_run unreadable fixed; verdict "sshd-key-only with a drop-in it cannot read" fail
+fi
+
 echo
 echo "Passed: $pass / $((pass + fail))"
 [ "$fail" -eq 0 ]
