@@ -39,8 +39,9 @@ test-first; four are ruled on as Michael answered (the two xreview-guard ones, V
   4. `provision.sh` writes no `~/.vorta-init.json` from an export holding two JSON values:
      `provision` case.
   5. Every checklist verify that runs `ssh` reads no ssh config, passes
-     `StrictHostKeyChecking=yes` and ends inside 20 s on a stalled server, and the `sshd-key-only` verify fails while sshd's config holds a
-     `Match` line or an unknown `Include`, in any case or indentation: `provisioning` cases.
+     `StrictHostKeyChecking=yes` and ends inside 20 s on a stalled server, and the `sshd-key-only`
+     verify fails while sshd's config holds a `Match` line or an unknown `Include`, in any case or
+     indentation: `provisioning` cases.
   6. The four rulings are in the PR, each with its evidence.
   7. `./tests/run.sh --changed` is green, Codex's pre-merge review approves, and the PR is open,
      ready for review, assigned to Michael, with its merge state.
@@ -154,9 +155,9 @@ export twice in a row.
   `UpdateHostKeys=no` they have, which a config-free ssh would otherwise default to `yes`. The
   agent they name holds the keys git uses, and `github.com`, `gitlab.com`, user `git`, port 22 are
   the defaults. The cost: a network that reaches them only through a route the config sets shows ✗
-  on these rows while git works. And
-  `ConnectTimeout=10` ends at the key exchange, so a server that stalls during authentication
-  holds the verify until the runner's 30 s kill: both run under `/usr/bin/timeout 20`.
+  on these rows while git works. And `ConnectTimeout=10` ends at the key exchange, so a server
+  that stalls during authentication holds the verify until the runner's 30 s kill: both run under
+  `/usr/bin/timeout 20`.
 - `sshd-key-only`: `sshd -G` ignores `Match` blocks, and `-C` is refused without `-T`
   ("connection parameter (-C) provided without test mode"), which needs root to read the host
   keys. With Remote Login on, the row also fails while `/etc/ssh/sshd_config`,
@@ -168,9 +169,9 @@ export twice in a row.
   shows ✗ until he looks.
 - Tests in `provisioning.test.sh`: a lint, in the read-only section, that every verify running
   `ssh` passes `-F /dev/null`, `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`, so a later
-  ssh row is held to them too. Each ssh row's verify,
-  with its `timeout` rewritten to 2 and an `ssh` stub that hangs, exits 1 on its own under a 10 s
-  cap whose expiry is reported as a separate failure (on main the cap expires). The
+  ssh row is held to them too. Each ssh row's verify, with its `timeout` rewritten to 2 and an
+  `ssh` stub that hangs, exits 1 on its own under a 10 s cap whose expiry is reported as a
+  separate failure (on main the cap expires). The
   `sshd-key-only` verify runs with its folder and `/usr/sbin/sshd` rewritten to a scratch folder
   and a stub, and a `launchctl` stub reporting Remote Login on: with a stock config and a hardened
   drop-in it passes; it fails with `Match` in the drop-in, `  match` in the main file,
