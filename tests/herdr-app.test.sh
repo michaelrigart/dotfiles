@@ -705,7 +705,7 @@ check "--pick with no file makes the space here" test $rc -eq 0 -a "$(grep -c 's
 check "...and sends nothing to hc" not_did 'hc exec'
 homeworld home-none-detached - detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a detached checkout with no file still makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "--pick of a detached checkout with no file still makes its space here" after_ok did 'space.new.*"folder":"'$HOME'/Code/Org/repo-feat"'
 check "...and closes its own tab" tabclosed
 homeworld home-here '{"default_machine":"'$HERE'","projects":{}}'
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -714,7 +714,7 @@ check "...sends nothing to hc" not_did 'hc exec'
 check "...and closes its own tab" tabclosed
 homeworld home-here-detached '{"default_machine":"'$HERE'","projects":{}}' detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a detached checkout whose home is this machine makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "--pick of a detached checkout whose home is this machine makes its space here" after_ok did 'space.new.*"folder":"'$HOME'/Code/Org/repo-feat"'
 homeworld home-broken '{"default_machine":"otherbox"'
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick with a broken file exits non-zero" test $rc -ne 0
@@ -724,6 +724,47 @@ check "...and leaves its tab open, with the refusal on screen" not_did 'tab.clos
 homeworld home-notpick $cfg_other
 "$bin/open-space" --no-focus $HOME/Code/Org/repo >/dev/null 2>&1; rc=$?
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+
+# A line's row nests in the sidebar only under a space of its main checkout, so making the line's
+# space makes that one first when this machine has none. A homeworld has a space for neither.
+mainspace() { homeworld mainspace-$1 -; prime=$HOME/Code/Org/repo; line=$prime-feat }
+last_space_call() { grep '^herdr-app do space\.' $LOG | tail -1 | grep -q -- "$1" }
+mainspace both; remote_space otherbox/spR $prime  # one on another machine does not count
+"$bin/open-space" $line >/dev/null 2>$world/err; rc=$?
+check "a line's new space comes with one for its main checkout" after_ok count_is 2 'space.new'
+check "...made first" before 'space.new.*"folder":"'$prime'"' 'space.new.*"folder":"'$line'"'
+check "...with a Codex pane" count_is 2 'pane.split.*"direction":"right"'
+check "...and a runtime tab" did 'tab.new.*"folder":"'$prime'"'
+check "...which gives focus back before the line's is made" before 'space.select {"id":"sp-main"}' 'space.new.*"folder":"'$line'"'
+check "...leaving focus on the line" last_space_call 'space.new.*"folder":"'$line'"'
+check "...and nothing on stderr" test ! -s $world/err
+mainspace nofocus
+GIT_DIR=$world/none "$bin/open-space" --no-focus $line >/dev/null 2>&1; rc=$?
+check "--no-focus makes both spaces, whatever GIT_DIR the caller exports" after_ok count_is 2 'space.new'
+check "...and focus ends where it was" last_space_call 'space.select {"id":"sp-main"}'
+mainspace there; add_space sp-prime $prime tP idle
+"$bin/open-space" $line >/dev/null 2>&1; rc=$?
+check "a main checkout that has a space gets no second one" after_ok count_is 1 'space.new'
+mainspace closed; add_space sp-line $line tL idle
+"$bin/open-space" $line >/dev/null 2>&1; rc=$?
+check "focusing a line's space opens none for its main checkout" after_ok not_did 'space.new'
+mainspace resume
+"$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
+check "the line's resume commands do not reach its main checkout's Claude" after_ok did 'space.new.*"folder":"'$prime'".*"argv":\["claude"\]'
+check "...nor its Codex" count_is 1 'pane.split.*codex resume x'
+# --codex-cmd spares the line the pane command file, which its main checkout's space still needs.
+mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
+"$bin/open-space" --codex-cmd 'codex resume x' $line >/dev/null 2>$world/err; rc=$?
+check "a main space that cannot be opened leaves the line's" after_ok did 'space.new.*"folder":"'$line'"'
+check "...with a warning naming the main checkout" grep -q "open-space: .*$prime\b.*worktree" $world/err
+mainspace fails-pick; rm $HOME/.config/herdr-app/codex-pane-command; lastrow
+pick_in $prime --codex-cmd 'codex resume x'; rc=$?
+check "...and --pick keeps its tab open on it" after_ok not_did 'tab.close'
+mainspace bare
+git clone -q --bare --template= $prime $world/bare.git && git -C $world/bare.git worktree add -q $world/bare-feat feat
+"$bin/open-space" $world/bare-feat >/dev/null 2>$world/err; rc=$?
+check "a line of a bare repository opens alone" after_ok count_is 1 'space.new'
+check "...and silently" test ! -s $world/err
 
 # --codex-cmd names the command itself, so the file is not needed then.
 newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command

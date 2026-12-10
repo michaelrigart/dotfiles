@@ -13,6 +13,7 @@
 # A new space gets two tabs: "agents" (Claude left, Codex right) and "runtime" (two shells
 # stacked). A folder that already has a space is focused instead. The runtime tab is best effort:
 # if it fails, a line on stderr says so and the agents tab is still open and the exit status 0.
+# A linked checkout's new space brings one for its main checkout along, when that has none.
 #
 # Claude starts as plain `claude`. Codex runs the Codex pane command
 # (~/.config/herdr-app/codex-pane-command) on the shared launchd daemon: this pane is the
@@ -115,6 +116,17 @@ if [[ -z $codex_cmd ]]; then
   pane_cmd_file=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app/codex-pane-command
   codex_cmd=$(grep -v '^[[:space:]]*#' "$pane_cmd_file" 2>/dev/null | grep . | head -1 || true)
   [[ -n $codex_cmd ]] || { pick=; die "missing $pane_cmd_file - the Codex pane command is defined there" }
+fi
+
+# The sidebar nests a line's row only under a space of its main checkout on this machine, so that one
+# comes first when there is none (a bare repository has no main checkout to open). It is a run of its
+# own: a failure there is a warning here, and it gets none of this line's agent commands.
+if [[ -f $repo/.git ]]; then
+  main=$(source "$HOME/.config/zsh/functions" && builtin cd -q -- "$repo" && _wt_primary 2>/dev/null) || main=
+  if [[ -d $main/.git ]] && ! "${0:A}" --no-focus -- "$main"; then
+    pick=  # a --pick tab stays open, with this on screen, as it does for a refusal
+    print -ru2 -- "open-space: no complete space for the main checkout $main; opening its worktree's all the same."
+  fi
 fi
 
 made=$(app do space.new "$(jq -nc --arg n "${repo:t}" --arg f "$repo" --arg c "$claude_cmd" \
