@@ -971,8 +971,8 @@ barerepo
 good_spec | commit_spec docs/s.md
 RR=$R
 QD=$ROOT/queue; mkdir -p "$QD"
-qnote() { # <name> <line> <state>: a queue note with that front matter
-  printf -- '---\nLine: %s\nState: %s\nOther: x\n---\nbody\n' "$2" "$3" >"$QD/$1.md"
+qnote() { # <name> <line> <state> [machine]: a queue note with that front matter
+  printf -- '---\nLine: %s\nState: %s\n%sOther: x\n---\nbody\n' "$2" "$3" "${4:+Machine: $4$'\n'}" >"$QD/$1.md"
 }
 qclear() { rm -f "$QD"/*.md; }
 qend() { # <label> <end args...>: start, end; sets the result for the checks
@@ -1085,6 +1085,59 @@ set_marker 'not json {'
 M "$R" end pr "$URL"
 is "Q11 a corrupt marker still gets the queue check: exit 1" "$RC" 1
 has "Q11 corrupt: the queue refusal" "$ERR" "the queue note mine.md for this checkout still says doing"
+
+# Machine and escapes (queue skill: a Line is written with \\ and \" inside quotes)
+HS=$ROOT/hoststub; mkdir -p "$HS"
+printf '#!/bin/sh\necho thisbox\n' >"$HS/hostname"; chmod 755 "$HS/hostname"
+HSE=$ROOT/hoststub-empty; mkdir -p "$HSE"
+printf '#!/bin/sh\nexit 0\n' >"$HSE/hostname"; chmod 755 "$HSE/hostname"
+qmend() { # <label> <stub dir> <end args...>: start, end with that hostname stub first on PATH
+  M "$RR" start docs/s.md; R=$RR
+  MENV=(PATH="$2:$PATH"); M "$RR" end "${@:3}"
+}
+
+qclear; qnote mine "$RR" doing otherbox
+qmend q12 "$HS" pr "$URL"
+is "Q12 a doing note of another machine passes: exit 0" "$RC" 0
+is "Q12 ended" "$(field .state)" ended
+
+for m in thisbox THISBOX none NONE; do
+  qclear; qnote mine "$RR" doing "$m"
+  qmend q12 "$HS" pr "$URL"
+  is "Q12 Machine $m refuses: exit 1" "$RC" 1
+  has "Q12 Machine $m names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
+done
+qclear; qnote mine "$RR" todo otherbox
+qmend q12 "$HS" pr "$URL"
+is "Q12 a todo note of another machine passes: exit 0" "$RC" 0
+
+qclear; qnote mine "$RR" doing
+qmend q12 "$HS" pr "$URL"
+is "Q12 no Machine refuses: exit 1" "$RC" 1
+
+qclear; qnote mine "$RR" doing otherbox
+qmend q12 "$HSE" pr "$URL"
+is "Q12 a hostname printing nothing ignores Machine and refuses: exit 1" "$RC" 1
+
+esc() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+WR=$ROOT/we\"ird\\dir; mkdir -p "$WR"; WR=$(cd -P "$WR" && pwd -P)
+R=$WR; git -C "$WR" init -q && gitc commit -q --allow-empty -m init
+good_spec | commit_spec docs/s.md
+qclear; qnote mine "\"$(esc "$WR")\"" doing
+M "$WR" start docs/s.md
+M "$WR" end pr "$URL"
+is "Q13 a path with a quote and a backslash, Line escaped, refuses: exit 1" "$RC" 1
+has "Q13 names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
+is "Q13 marker still active" "$(field .state)" active
+
+NR=$ROOT/a\\nb; mkdir -p "$NR"; NR=$(cd -P "$NR" && pwd -P)
+R=$NR; git -C "$NR" init -q && gitc commit -q --allow-empty -m init
+good_spec | commit_spec docs/s.md
+qclear; qnote mine "\"$NR\"" doing
+M "$NR" start docs/s.md
+M "$NR" end pr "$URL"
+is "Q13 a backslash-n in Line is not decoded: exit 1" "$RC" 1
+R=$RR
 
 QD=$ROOT/queue-empty
 

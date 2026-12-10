@@ -11,8 +11,8 @@
 # `end` and `status` need the walk and jq. `start` refuses a spec that is not committed, has no
 # ## Mandate section or is not signed, and binds the session by CLAUDE_CODE_SESSION_ID. `end`
 # works whenever the git directory can be written, and it repairs a corrupt marker. `end pr`,
-# `no-pr` and `blocked` also refuse while a queue note (QUEUE_DIR) for this checkout says doing or
-# todo; a folder or note that cannot be read never refuses.
+# `no-pr` and `blocked` also refuse while a queue note (QUEUE_DIR) for this checkout, on this
+# machine, says doing or todo; a folder or note that cannot be read never refuses.
 set -uo pipefail
 
 usage() {
@@ -173,14 +173,21 @@ case $cmd in
         for note in "$qdir"/*.md; do
           [ -e "$note" ] || continue
           name=${note##*/}
-          # The first front matter block: Line and State, a quoted or a bare value.
+          # The first front matter block: Line, State and Machine; a quoted value is decoded, a bare one is not.
           if ! fm=$(LC_ALL=C awk '
             NR == 1 && $0 != "---" { exit }
             NR > 1 && $0 == "---" { exit }
-            NR > 1 && /^(Line|State):/ {
+            NR > 1 && /^(Line|State|Machine):/ {
               k = substr($0, 1, index($0, ":") - 1); v = substr($0, index($0, ":") + 1)
               sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
-              if (v ~ /^".*"$/) v = substr(v, 2, length(v) - 2)
+              if (v ~ /^".*"$/) {
+                v = substr(v, 2, length(v) - 2); o = ""; n = length(v)
+                for (i = 1; i <= n; i++) {
+                  c = substr(v, i, 1); d = substr(v, i + 1, 1)
+                  if (c == "\\" && (d == "\\" || d == "\"")) { o = o d; i++ } else o = o c
+                }
+                v = o
+              }
               print k "\t" v
             }' 2>/dev/null <"$note") 2>/dev/null; then
             printf 'mandate: cannot read the queue note %s; skipped\n' "$name" >&2
@@ -189,6 +196,9 @@ case $cmd in
           qline=$(printf '%s\n' "$fm" | LC_ALL=C awk -F'\t' '$1 == "Line" { print $2; exit }')
           qstate=$(printf '%s\n' "$fm" | LC_ALL=C awk -F'\t' '$1 == "State" { print $2; exit }')
           case $qstate in doing|todo) ;; *) continue ;; esac
+          qmach=$(printf '%s\n' "$fm" | LC_ALL=C awk -F'\t' '$1 == "Machine" { print $2; exit }' | tr '[:upper:]' '[:lower:]')
+          qhost=$(hostname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')
+          [ -z "$qmach" ] || [ "$qmach" = none ] || [ -z "$qhost" ] || [ "$qmach" = "$qhost" ] || continue
           case $qline in "~"|"~/"*) qline=$HOME${qline#"~"} ;; esac
           case $qline in /*) ;; *) continue ;; esac
           qphys=$(cd -P -- "$qline" 2>/dev/null && pwd -P) && [ "$qphys" = "$root" ] || continue
