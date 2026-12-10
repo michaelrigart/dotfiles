@@ -760,6 +760,12 @@ check "...with a warning naming the main checkout" grep -qF "open-space: no comp
 mainspace fails-pick; rm $HOME/.config/herdr-app/codex-pane-command; lastrow
 pick_in $prime --codex-cmd 'codex resume x'; rc=$?
 check "...and --pick keeps its tab open on it" after_ok not_did 'tab.close'
+# Only the main checkout's runtime tab fails: both spaces are made, and what was said is kept in view.
+mainspace runtime-pick; lastrow; : > $STUB_DIR/splitfail-once-pN2
+pick_in $prime; rc=$?
+check "--pick keeps its tab open on the main space's incomplete runtime tab" after_ok not_did 'tab.close'
+check "...with the warning on screen" grep -qF "the runtime tab of $prime is incomplete" $world/out
+check "...and both spaces made" count_is 2 'space.new'
 mainspace bare
 git clone -q --bare --template= $prime $world/bare.git && git -C $world/bare.git worktree add -q $world/bare-feat feat
 "$bin/open-space" $world/bare-feat >/dev/null 2>$world/err; rc=$?
