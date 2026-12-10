@@ -90,27 +90,30 @@ Before it sends, `wt-message` waits while the recipient shows Claude Code's star
 counts 30 one-second pauses, but each `hc get` to the other machine is unbounded, so slow probes
 stretch the wait past 30 s and a hung one never ends (`wt-message:65–71`).
 
-- One limit, `wait=30`, caps both the pauses (as today) and the seconds. `mono` reads the
-  monotonic clock in milliseconds (`/usr/bin/perl` with `Time::HiRes`, `CLOCK_MONOTONIC`), so a
-  wall-clock step cannot stretch the wait.
-- `bounded <secs> <command…>`, a few lines of `/usr/bin/perl`, forks the command into a process
-  group of its own and kills that group when the seconds pass, and again once the command ends:
-  no descendant can hold the probe's output open. It exits 124 on the timeout.
-- `probe` runs `bounded` on `hc get` with the deadline's seconds left, rounded up. It returns 124
-  without probing when the deadline has passed, and 124 when the answer arrives after it: a
-  result past the deadline is never accepted.
+- One limit, a deadline `wait=30` seconds on, read on the monotonic clock: `mono` prints it in
+  milliseconds (`/usr/bin/perl`, `Time::HiRes`, `CLOCK_MONOTONIC`), so a wall-clock step cannot
+  stretch it. The pause count goes: with real one-second pauses it never binds before the deadline.
+- `bounded <ms> <command…>`, a few lines of `/usr/bin/perl`, forks the command into a process group
+  of its own and kills that group when the milliseconds pass (`Time::HiRes` alarm, fractional),
+  and again once the command ends: no descendant can hold the probe's output open. It exits 124 on
+  the timeout.
+- `probe` runs `bounded` on `hc get` with exactly the milliseconds left. It returns 124 without
+  probing when none are left, and 124 when the answer arrives at or after the deadline: a result
+  past it is never accepted, and a hung probe ends at it.
 - The first probe's deadline is `wait` seconds on; when it shows the dialog, the deadline is reset
-  to `wait` seconds on from then. In the loop, a 124 or the pause cap refuses with "still shows a
-  dialog after 30 seconds: nothing sent"; any other failure, and a 124 on the first probe, with
-  "cannot establish what runs in …: nothing sent".
-- Tests: the count cases (three asks, thirty pauses, a dialog that stays) stay as they are. On a
-  copy whose `mono` reads a clock file that the `sleep` stub and the fake `hc` advance: a pause
-  that crosses the deadline is followed by no probe; an answer with the dialog gone that arrives
-  after the deadline sends nothing; one that arrives before it sends. On a copy whose `wait` is 3,
-  in real time under a 20 s cap: a fake `hc get` that hangs on its first call, one that hangs on
-  its second with a child holding its output, and one that answers at once but leaves a child
-  holding its output, each end in a refusal or a send, never a hang (on main the hangs hit the
-  cap).
+  to `wait` seconds on from then. In the loop a 124 refuses with "still shows a dialog after 30
+  seconds: nothing sent"; any other failure, and a 124 on the first probe, refuses with "cannot
+  establish what runs in …: nothing sent".
+- Tests, on a copy whose `mono` reads a clock file that the `sleep` stub advances by its argument
+  and the fake `hc` by a set amount: the count cases become clock cases. A dialog that closes after
+  three asks sends after three pauses; one whose clearing answer comes at 29.9 s sends; one at
+  30.0 s refuses; a dialog that stays refuses after 30 pauses and 30 asks; a slow probe whose
+  answer arrives after the deadline sends nothing; a pause that crosses the deadline is followed
+  by no probe. On a copy whose `wait` is 3 and whose clock is real, each run under a 20 s cap whose
+  expiry is its own failure, distinct from the script's exit: a fake `hc get` that hangs on its
+  first call, one that hangs on its second with a child holding its output, and one that answers
+  at once but leaves a child holding its output each end with the script's own refusal or send (on
+  main the hangs reach the cap).
 
 ### 3. tagteam's daemon without a proxy (#87)
 
@@ -145,7 +148,9 @@ export twice in a row.
 - `github-ssh` and `gitlab-ssh`: `BatchMode=yes` and `UpdateHostKeys=no` do not stop a first
   host key being recorded when the user's ssh config says `StrictHostKeyChecking accept-new`.
   Both pass `-o StrictHostKeyChecking=yes`, which a command line sets over the config file.
-  `provision.sh:436–446` enrols both host keys with `accept-new` before these rows matter. And
+  `provision.sh:436–446` enrols both host keys with `accept-new` before these rows matter. The
+  config can also make ssh change other state: both also pass `AddKeysToAgent=no` and
+  `PermitLocalCommand=no`, beside the `UpdateHostKeys=no` and `ControlPath=none` they have. And
   `ConnectTimeout=10` ends at the key exchange, so a server that stalls during authentication
   holds the verify until the runner's 30 s kill: both run under `/usr/bin/timeout 20`.
 - `sshd-key-only`: `sshd -G` ignores `Match` blocks, and `-C` is refused without `-T`
@@ -158,12 +163,13 @@ export twice in a row.
   check such a block by hand. Today none of these files holds either. A `Match` added later
   shows ✗ until he looks.
 - Tests in `provisioning.test.sh`: a lint, in the read-only section, that every verify running
-  `ssh` passes `StrictHostKeyChecking=yes`, so a later ssh row is held to it too. Each ssh row's
-  verify, with its `timeout` rewritten to 2 and an `ssh` stub that hangs, ends in failure under a
-  10 s cap. The `sshd-key-only` verify runs with its folder and `/usr/sbin/sshd` rewritten to a
-  scratch folder and a stub, and a `launchctl` stub reporting Remote Login on: with a stock config
-  and a hardened drop-in it passes; it fails with `Match` in the drop-in, `  match` in the main
-  file, `MATCH=User x`, an `Include /tmp/x`, and an unreadable drop-in.
+  `ssh` passes those five options, so a later ssh row is held to them too. Each ssh row's verify,
+  with its `timeout` rewritten to 2 and an `ssh` stub that hangs, exits 1 on its own under a 10 s
+  cap whose expiry is reported as a separate failure (on main the cap expires). The
+  `sshd-key-only` verify runs with its folder and `/usr/sbin/sshd` rewritten to a scratch folder
+  and a stub, and a `launchctl` stub reporting Remote Login on: with a stock config and a hardened
+  drop-in it passes; it fails with `Match` in the drop-in, `  match` in the main file,
+  `MATCH=User x`, an `Include /tmp/x`, and an unreadable drop-in.
 
 ## Rulings (no change)
 
@@ -195,5 +201,3 @@ export twice in a row.
   outside this fix and the row still catches it.
 - The row tests rewrite paths and limits in the verify text: a rewrite that stops matching would
   make a test vacuous, so each test first asserts its rewrite changed the text.
-- `bounded` moves `hc get` into a process group of its own; it reads no terminal, so a background
-  group changes nothing for it.
