@@ -6,7 +6,9 @@
 # shell that has replaced the agent runs nothing. The message's own text never travels through
 # `hc send`. A new Claude Code session can open on a dialog (an announcement that closes by
 # itself): while the recipient reports exactly that, it is asked again once a second, for up to 30
-# seconds, and nothing is typed into it; then the recipient's last answer is checked as any other.
+# seconds on the monotonic clock, and nothing is typed into it; every ask is bounded by the time
+# left, so a slow or hung one cannot stretch the wait; then the recipient's last answer is checked
+# as any other.
 # A report's return address is written in the brief file by the opener (a scout's), not typed here.
 #
 # It runs unsandboxed and types into other sessions, so zsh starts without startup files (-f: no
@@ -22,6 +24,30 @@ zmodload zsh/datetime zsh/stat
 
 die() { print -ru2 -- "wt-message: $*"; exit 1 }
 hc() { $HOME/.local/bin/hc "$@" }
+mono() { /usr/bin/perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%d\n", clock_gettime(CLOCK_MONOTONIC) * 1000' }
+# bounded <ms> <command...>: the command runs in a process group of its own, killed when the time
+# passes (exit 124) and again once the command ends, so no descendant holds its output open. An
+# INT, TERM or HUP sent to the caller's group kills that group too (exit 128 plus the signal); the
+# signals are blocked from before the fork until the handlers know the child.
+bounded() {
+  /usr/bin/perl -MTime::HiRes=alarm -MPOSIX=:signal_h -e '
+    my $ms = shift;
+    my %num = (HUP => 1, INT => 2, TERM => 15);
+    my $none = POSIX::SigSet->new;
+    sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGHUP, SIGINT, SIGTERM));
+    my $pid = fork // exit 125;
+    if (!$pid) { sigprocmask(SIG_SETMASK, $none); setpgrp(0, 0); exec @ARGV; exit 127 }
+    setpgrp($pid, $pid);
+    for my $s (keys %num) { $SIG{$s} = sub { kill "KILL", -$pid; kill "KILL", $pid; waitpid $pid, 0; exit 128 + $num{$s} } }
+    sigprocmask(SIG_SETMASK, $none);
+    $SIG{ALRM} = sub { kill "KILL", -$pid; kill "KILL", $pid; waitpid $pid, 0; exit 124 };
+    alarm($ms / 1000);
+    waitpid $pid, 0;
+    my $st = $?;
+    kill "KILL", -$pid;
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+  ' "$@"
+}
 
 allowed=/private/tmp/claude-$UID
 name_form='^[a-z0-9][a-z0-9-]*$'
@@ -62,13 +88,28 @@ fi
 [[ $text =~ $text_form ]] || die "the notification holds a character outside letters, digits, spaces, / . and -: nothing sent"
 
 dialog='(.error | not) and .status.app == "claude-code" and .status.state == "blocked" and .status.msg == "dialog open" and .status.kind == null'
-state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
-for (( pauses = 0; ; pauses++ )); do
-  /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1 || break
-  (( pauses < 30 )) || die "$recipient still shows a dialog after 30 seconds: nothing sent"
-  /bin/sleep 1
-  state=$(hc get $recipient --json 2>/dev/null) || die "cannot establish what runs in $recipient: nothing sent"
-done
+wait=30
+probe() {
+  local left=$(( deadline - $(mono) ))
+  (( left > 0 )) || return 124
+  state=$(bounded $left $HOME/.local/bin/hc get $recipient --json 2>/dev/null </dev/null) || return $?
+  (( $(mono) < deadline )) || return 124
+}
+deadline=$(( $(mono) + wait * 1000 ))
+probe || die "cannot establish what runs in $recipient: nothing sent"
+if /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1; then
+  deadline=$(( $(mono) + wait * 1000 ))
+  while /usr/bin/jq -e $dialog <<<$state >/dev/null 2>&1; do
+    left=$(( deadline - $(mono) ))
+    (( left > 0 )) || die "$recipient still shows a dialog after $wait seconds: nothing sent"
+    (( ms = left < 1000 ? left : 1000 ))
+    printf -v pause %d.%03d $(( ms / 1000 )) $(( ms % 1000 ))
+    /bin/sleep $pause
+    probe && continue
+    (( $? == 124 )) && die "$recipient still shows a dialog after $wait seconds: nothing sent"
+    die "cannot establish what runs in $recipient: nothing sent"
+  done
+fi
 /usr/bin/jq -e '(.error | not) and (.status.app == "claude-code") and (.status.state | . == "idle" or . == "working" or . == "done")' <<<$state >/dev/null 2>&1 \
   || die "$recipient is not a Claude Code terminal at rest or at work: nothing sent"
 

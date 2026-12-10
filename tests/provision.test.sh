@@ -176,10 +176,12 @@ case "$verb" in
 esac
 L
 # tagteam logs its calls and never reaches the host's launchd; with $T/fail-tagteam it fails, as
-# `daemon install` does when launchd refuses its unit.
+# `daemon install` does when launchd refuses its unit. It also appends the names of the proxy
+# variables in its environment to $T/tagteam-proxy-names (the unit records them).
 cat > "$T/bin/tagteam" <<'TT'
 #!/usr/bin/env bash
 echo "tagteam $*" >> "$CALLS"
+{ /usr/bin/env | /usr/bin/cut -d= -f1 | /usr/bin/grep -i proxy; :; } >> "$SBX_ROOT/tagteam-proxy-names"
 [ -e "$SBX_ROOT/fail-tagteam" ] && exit 1
 exit 0
 TT
@@ -703,11 +705,12 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # CLAUDE_MANAGED_SETTINGS_TEST_ROOT in the env -i list below. The sudo stub never sees the
 # installer, which calls /usr/bin/sudo by absolute path; section K asserts the redirect.
 # cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_DATA, when set, is
-# XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds).
+# XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds). $CFG_ENV,
+# when set, is extra NAME=value words for the run's environment.
 cfg_run(){ local ans=$1; shift
   OUT=$(cd "$T" && printf '%b' "$ans" | env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T/home" USER=tester \
         FV="${FV:-Off}" FV_MODE="${FV_MODE:-}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
-        LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" \
+        LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" ${CFG_ENV:-} \
         CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" \
         zsh "$SRC/.scripts/configure.sh" "$@" 2>&1); RC=$?; }
 cfg(){ printf 'ComputerName=%s\nHostName=%s\nLocalHostName=%s\n' "$1" "$2" "$3" > "$IDDB"
@@ -832,8 +835,16 @@ echo "L2. configure.sh installs tagteam's daemon"
 : > "$CALLS"; cfg fenrir fenrir fenrir fenrir
 called "tagteam daemon install" "the daemon's service is installed"
 has    "✓ tagteam daemon installed" "and reported"
+rm -f "$SBX_ROOT/tagteam-proxy-names"; : > "$CALLS"
+CFG_ENV="HTTP_PROXY=http://p:1 https_proxy=http://p:1 DOCKER_HTTP_PROXY=http://p:1" cfg fenrir fenrir fenrir fenrir
+called "tagteam daemon install" "with proxy variables exported the install is still called"
+has    "✓ tagteam daemon installed" "and reported"
+{ [ -e "$SBX_ROOT/tagteam-proxy-names" ] && [ ! -s "$SBX_ROOT/tagteam-proxy-names" ]; } \
+  && _pass "the install runs with no proxy variable in its environment" \
+  || _fail "the install runs with no proxy variable in its environment"
 : > "$T/fail-tagteam"; cfg fenrir fenrir fenrir fenrir
 has    "tagteam daemon NOT installed" "a failing install warns"
+has    "with no proxy variable set" "and the retry it names is proxy-free"
 has    "macOS configuration complete" "and configure.sh still completes"
 rm -f "$T/fail-tagteam"; mv "$T/bin/tagteam" "$T/tagteam.away"; : > "$CALLS"
 cfg fenrir fenrir fenrir fenrir
@@ -1392,7 +1403,7 @@ rc_is 0 "no Vorta.app: the run finishes"
 nowrite "no Vorta.app"
 has "Vorta.app is not installed" "and the warning says so"
 # An export Vorta could not import is never written; no export text reaches the output.
-for bad in '[]' "not json $MK_VORTA {" \
+for bad in '[]' "not json $MK_VORTA {" "$VORTA_EXPORT"$'\n'"$VORTA_EXPORT" \
   '{"id":"1","name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"},"password":"x"}' \
   '{"id":1,"name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"},"password":""}' \
   '{"id":1,"name":"'"$MK_VORTA"'","SchemaVersion":{"version":23},"repo":{"url":"u"}}'; do

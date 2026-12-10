@@ -4,9 +4,11 @@
 # read-only. The lint runs against the real list and against throwaway lists, one negative fixture
 # per rule, so each check is shown able to fail. The structural rules are the ones machine-check.sh
 # enforces: the fixtures that break them must also make machine-check.sh exit 2, and the real list
-# (every verify swapped for `true`) must pass it. No verify command of the real list ever runs here.
+# (every verify swapped for `true`) must pass it. Only section 6 runs a verify of the real list, its
+# text read from the list, against stubs and scratch files, never the machine.
 # Sections 2 to 4 check the repository's coverage: new specs name their provisioning, every setup
 # script and LaunchAgent is reached by it; each against the real tree and a throwaway one.
+# Section 6 runs rows' verifies against stubs.
 # Run: ./tests/provisioning.test.sh
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -84,9 +86,11 @@ forbid "security change"   "${B}security[[:space:]]+(add-|delete-|import|set-|cr
 forbid "security change"   "${B}security[[:space:]]+(add-|delete-|import|set-|create-|remove-|unlock-keychain)" 'security delete-generic-password -a x'
 forbid "brew change"       "${B}brew[[:space:]]+(install|upgrade|update|uninstall|reinstall|cleanup|tap|untap|link|unlink|services|bundle[[:space:]]+(install|cleanup|dump))" 'brew bundle install'
 
+# Rows whose ssh must read the user's config, which names the peer Macs: they still need the other two.
+SSH_CONFIG_ROWS=" peer-host-key "
 # lint <list>: one "line: problem" per finding on stdout; status 1 when there is one.
 lint(){
-  local list=$1 n=0 bad=0 line tabs id mach by step verify stripped i
+  local list=$1 n=0 bad=0 line tabs id mach by step verify stripped i segs seg
   local seen=" " seen_you=0
   p(){ echo "$n: $1"; bad=1; }
   while IFS= read -r line || [ -n "$line" ]; do
@@ -125,6 +129,19 @@ lint(){
     # A redirect to anything but /dev/null; 2>&1 style duplications are allowed.
     stripped=$(printf '%s' "$verify" | sed -E -e 's/[0-9&]*>[[:space:]]*\/dev\/null([^[:alnum:]_\/.-]|$)/\1/g' -e 's/[0-9]*>&[0-9-]([^[:alnum:]_\/.-]|$)/\1/g')
     case "$stripped" in *">"*) p "verify redirects to a file (> or >>)" ;; esac
+    # Each ssh command (the text from it to the next | ; & or )) reads no config, records no host key and
+    # learns none: -F /dev/null, StrictHostKeyChecking=yes and UpdateHostKeys=no (ssh-add, ssh-keygen and
+    # paths are not ssh).
+    segs=$(printf '%s' "$verify" | grep -Eo '(^|[^[:alnum:]_./-]|/usr/bin/)ssh([[:space:]][^|;&)]*|$)')
+    while IFS= read -r seg; do
+      [ -n "$seg" ] || continue
+      case "$SSH_CONFIG_ROWS" in
+        *" $id "*) ;;
+        *) printf '%s' "$seg" | grep -Eq -- '-F[[:space:]]+/dev/null([[:space:]]|$)' || p "verify runs ssh without -F /dev/null" ;;
+      esac
+      printf '%s' "$seg" | grep -Eq 'StrictHostKeyChecking=yes([[:space:]]|$)' || p "verify runs ssh without StrictHostKeyChecking=yes"
+      printf '%s' "$seg" | grep -Eq 'UpdateHostKeys=no([[:space:]]|$)' || p "verify runs ssh without UpdateHostKeys=no"
+    done <<< "$segs"
   done < "$list"
   return "$bad"
 }
@@ -227,6 +244,36 @@ done
 for v in 'true >/dev/null' 'true > /dev/null' 'true 2>/dev/null' 'true &>/dev/null' 'true >/dev/null 2>&1' 'true 2>&1' 'true >&2'; do
   { printf '%s\n' "$GOOD"; row r1 all script "Redirects" "$v"; } > "$fx"
   lint_of; rc_is 0 "'$v' is allowed"
+done
+
+echo "== read-only: ssh reads no config and learns no host key"
+SSH_OK='ssh -F /dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x'
+{ printf '%s\n' "$GOOD"; row s1 all script "Asks" "$SSH_OK"; } > "$fx"
+lint_of; rc_is 0 "an ssh with all three is allowed"
+while IFS='|' read -r what v need; do
+  { printf '%s\n' "$GOOD"; row s1 all script "Asks" "$v"; } > "$fx"
+  lint_of
+  rc_is 1 "$what: the lint fails"
+  says "2: verify runs ssh without $need" "$what: the lint names it"
+done <<'EOF'
+no -F /dev/null|ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x|-F /dev/null
+-F with another file|ssh -F /dev/nullx -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x|-F /dev/null
+no StrictHostKeyChecking=yes|ssh -F /dev/null -o UpdateHostKeys=no -T git@x|StrictHostKeyChecking=yes
+StrictHostKeyChecking=accept-new|ssh -F /dev/null -o StrictHostKeyChecking=accept-new -o UpdateHostKeys=no -T git@x|StrictHostKeyChecking=yes
+no UpdateHostKeys=no|ssh -F /dev/null -o StrictHostKeyChecking=yes -T git@x|UpdateHostKeys=no
+a bare ssh behind timeout|/usr/bin/timeout 20 ssh -T git@x|-F /dev/null
+/usr/bin/ssh after another command|true; /usr/bin/ssh -T git@x|UpdateHostKeys=no
+a second ssh after a compliant one|ssh -F /dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T a && ssh b|-F /dev/null
+-F /dev/null in another command|grep -F /dev/null f; ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no h|-F /dev/null
+EOF
+{ printf '%s\n' "$GOOD"; row peer-host-key all you "Asks" 'ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no m true'; } > "$fx"
+lint_of; rc_is 0 "a row listed as reading the user's ssh config needs no -F /dev/null"
+{ printf '%s\n' "$GOOD"; row peer-host-key all you "Asks" 'ssh -o UpdateHostKeys=no m true'; } > "$fx"
+lint_of; rc_is 1 "and still needs StrictHostKeyChecking=yes"
+says "2: verify runs ssh without StrictHostKeyChecking=yes" "and the lint names it"
+for v in 'ssh-add -l' 'ssh-keygen -F x -f ~/.ssh/known_hosts' 'ls /etc/ssh ~/.ssh/config' 'SSH_AUTH_SOCK=$HOME/.local/state/ssh-agent/agent.sock ssh-add -l' 'sshd -G'; do
+  { printf '%s\n' "$GOOD"; row s2 all script "Not ssh" "$v"; } > "$fx"
+  lint_of; rc_is 0 "'$v' is not an ssh command"
 done
 
 # ---- Sections 2 to 5: provisioning coverage. Each check is a function of a source root, run against
@@ -422,6 +469,188 @@ rc_is 0 "an official plugin with its marketplace passes"
 printf 'claude_marketplace  basecamp/claude-plugins\nclaude_plugin  basecamp@37signals\n' > "$T/plugins.conf"
 OUT=$(check_official "$T/plugins.conf"); RC=$?
 rc_is 0 "no official plugin needs no official marketplace"
+
+echo "== 6: row verifies against stubs"
+# The only place a verify of the real list runs: its text read from the list by id, in a scratch HOME,
+# with the stubs first on PATH, so it never reaches the machine. A verify that reads machine state
+# through a command must have that command stubbed (or pointed at scratch files) by the case.
+RESEARCH=$(sed -n 's/^research_host *= *"\(.*\)"/\1/p' "$TOML")
+VCAPSEC=10; VOUT="$T/verify.out"; VFLAG="$T/verify.capped"; VWATCH="$T/verify-watch.pl"
+cat > "$VWATCH" <<'PERL'
+my ($flag, $cap, @cmd) = @ARGV;
+my $pid = fork();
+if (!$pid) { setpgrp(0, 0); exec @cmd; exit 127; }
+setpgrp($pid, $pid);
+$SIG{ALRM} = sub { kill 'KILL', -$pid; open my $f, '>', $flag; close $f; waitpid($pid, 0); exit 137; };
+alarm $cap;
+waitpid($pid, 0);
+my $st = $?;
+kill 'KILL', -$pid;
+exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+PERL
+# row_verify <id>: the verify of that row of the real list
+row_verify(){ awk -F'\t' -v id="$1" '$1 == id { print $5 }' "$LISTFILE"; }
+# run_verify <verify text> <home> <stubs folder> [cap seconds]: the verify as machine-check.sh runs it
+# (env -i with its variables, PATH with the stubs first, /bin/zsh -f -c, stdin /dev/null, working
+# directory the scratch home), under a cap of its own, default $VCAPSEC. Sets VRC (the verify's exit
+# status; 137 when the cap killed it), VCAP (1 when the cap expired, else 0) and the output in $VOUT.
+run_verify(){
+  local h=$2 stubs=$3 cap=${4:-$VCAPSEC} u; u=$(id -un)
+  rm -f "$VFLAG"
+  ( cd "$h" && exec env -i MACHINE="$FIRST_KNOWN" DOTFILES="$SRC" KNOWN_HOSTNAMES="$KNOWN" RESEARCH_HOST="$RESEARCH" \
+      USER="$u" LOGNAME="$u" HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" \
+      XDG_CACHE_HOME="$h/.cache" XDG_STATE_HOME="$h/.local/state" \
+      PATH="$stubs:$h/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+      /usr/bin/perl "$VWATCH" "$VFLAG" "$cap" /bin/zsh -f -c "$1" ) </dev/null >"$VOUT" 2>&1
+  VRC=$?
+  if [ -e "$VFLAG" ]; then VCAP=1; else VCAP=0; fi
+}
+# verdict <description> <pass|fail>: the last run_verify ended on its own, and with that verdict
+verdict(){
+  [ "$VCAP" -eq 0 ] && _pass "$1: ends on its own" || _fail "$1: ends on its own (the ${VCAPSEC}s cap expired)"
+  if [ "$VCAP" -ne 0 ]; then _fail "$1: $2s (capped)"; return; fi
+  case "$2" in
+    pass) [ "$VRC" -eq 0 ] && _pass "$1: passes" || _fail "$1: passes (rc=$VRC)" ;;
+    fail) [ "$VRC" -ne 0 ] && _pass "$1: fails" || _fail "$1: fails (rc=$VRC)" ;;
+  esac
+}
+# bare <verify> <command>...: succeeds when the verify never spells one of the commands as a path
+bare(){ local v=$1 c; shift; for c in "$@"; do printf '%s' "$v" | grep -Eq "/$c([^[:alnum:]_.-]|\$)" && return 1; done; return 0; }
+# guard <description> <verify> <command>...: the case's proof that those commands, which its stubs stand
+# in for, resolve only to the stubs (no path spelling bypasses PATH); on failure it records a FAIL and
+# returns 1, and the case does not run the verify
+guard(){
+  local d=$1; shift
+  if bare "$@"; then _pass "$d: every call of the stubbed commands is bare"; return 0; fi
+  _fail "$d: every call of the stubbed commands is bare (a path spelling would bypass the stub)"; return 1
+}
+
+mkdir -p "$T/home-cap"
+run_verify 'sleep 30 & sleep 30' "$T/home-cap" "$T/home-cap" 1
+[ "$VCAP" -eq 1 ] && [ "$VRC" -eq 137 ] && _pass "a verify that outlasts the cap is reported as capped, not as a verdict" || _fail "a verify that outlasts the cap is reported as capped, not as a verdict (cap=$VCAP rc=$VRC)"
+run_verify 'exit 3' "$T/home-cap" "$T/home-cap" 1
+[ "$VCAP" -eq 0 ] && [ "$VRC" -eq 3 ] && _pass "a verify that ends on its own keeps its exit status" || _fail "a verify that ends on its own keeps its exit status (cap=$VCAP rc=$VRC)"
+for v in 'ssh -T x' 'SSH_AUTH_SOCK=$HOME/.local/state/ssh-agent/agent.sock /usr/bin/timeout 20 ssh -T x' 'ls $HOME/.ssh/authorized_keys; ssh-add -l'; do
+  bare "$v" ssh && _pass "a bare call of ssh is accepted: $v" || _fail "a bare call of ssh is accepted: $v"
+done
+for v in '/usr/bin/ssh -T x' '/usr/bin/timeout 20 /usr/bin/ssh -T x' 'x=$(/opt/homebrew/bin/ssh -T x)' '"/usr/bin/ssh" -T x' 'ssh -T x; $HOME/.local/bin/ssh y'; do
+  bare "$v" ssh && _fail "a path spelling of ssh is refused: $v" || _pass "a path spelling of ssh is refused: $v"
+done
+bare '$HOME/.local/bin/tagteam daemon status' tagteam && _fail "a path spelling of tagteam is refused" || _pass "a path spelling of tagteam is refused"
+bare '/bin/launchctl print-disabled system' launchctl && _fail "a path spelling of launchctl is refused" || _pass "a path spelling of launchctl is refused"
+OUT=$(guard "a mutated verify" "$(row_verify github-ssh | sed 's# ssh -F# /usr/bin/ssh -F#')" ssh); RC=$?
+rc_is 1 "a verify with /usr/bin/ssh in place of ssh is refused before it runs"
+says "FAIL: a mutated verify: every call of the stubbed commands is bare" "and the refusal is recorded as a failure"
+
+TAG_ID=io.github.michaelrigart.tagteam
+TAG_VERIFY=$(row_verify tagteam-daemon)
+[ -n "$TAG_VERIFY" ] && _pass "the tagteam-daemon verify is in the real list" || _fail "the tagteam-daemon verify is in the real list"
+mkdir -p "$T/tag-stubs"
+printf '#!/bin/sh\n[ "$*" = "daemon status --json" ] || exit 2\nprintf "%%s\\n" '"'"'{"service":{"installed":true,"loaded":true}}'"'"'\n' > "$T/tag-stubs/tagteam"
+chmod 755 "$T/tag-stubs/tagteam"
+# tag_home <name> [plist body]: a scratch home, with the tagteam plist when a body is given
+# tag_case <home name> <description> <pass|fail>: the verify in that home, unless it spells tagteam as a path
+tag_case(){ guard "$2" "$TAG_VERIFY" tagteam || return 0; run_verify "$TAG_VERIFY" "$T/home-$1" "$T/tag-stubs"; verdict "$2" "$3"; }
+tag_home(){
+  rm -rf "$T/home-$1"; mkdir -p "$T/home-$1/Library/LaunchAgents"
+  [ $# -lt 2 ] || printf '%s\n' "$2" > "$T/home-$1/Library/LaunchAgents/$TAG_ID.plist"
+}
+PLIST_CLEAN='<plist><dict><key>Label</key><string>io.github.michaelrigart.tagteam</string></dict></plist>'
+PLIST_PROXY='<plist><dict><key>Label</key><string>x</string><key>EnvironmentVariables</key><dict><key>HTTPS_PROXY</key><string>http://127.0.0.1:1</string></dict></dict></plist>'
+tag_home clean "$PLIST_CLEAN"
+tag_case clean "tagteam-daemon with a plist that names no proxy" pass
+tag_home proxy "$PLIST_PROXY"
+tag_case proxy "tagteam-daemon with a plist that names a proxy" fail
+tag_home none
+tag_case none "tagteam-daemon with no plist" fail
+tag_home unreadable "$PLIST_CLEAN"
+chmod 000 "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist"
+if [ -r "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist" ]; then
+  echo "  SKIP: chmod 000 leaves the plist readable here; the unreadable-plist case was not run"
+else
+  tag_case unreadable "tagteam-daemon with a plist it cannot read" fail
+fi
+tag_home fifo; mkfifo "$T/home-fifo/Library/LaunchAgents/$TAG_ID.plist"
+tag_case fifo "tagteam-daemon with a named pipe for a plist" fail
+
+mkdir -p "$T/ssh-stubs"
+printf '#!/bin/sh\n: > "%s/ssh-started"\nexec /bin/sleep 300\n' "$T" > "$T/ssh-stubs/ssh"
+chmod 755 "$T/ssh-stubs/ssh"
+for id in github-ssh gitlab-ssh; do
+  v=$(row_verify "$id"); w=${v/timeout 20/timeout 2}
+  if [ -z "$v" ] || [ "$w" = "$v" ]; then _fail "$id: its verify has a timeout 20 to rewrite to timeout 2"; continue; fi
+  _pass "$id: its verify has a timeout 20 to rewrite to timeout 2"
+  guard "$id" "$w" ssh || continue
+  mkdir -p "$T/home-$id"; rm -f "$T/ssh-started"
+  run_verify "$w" "$T/home-$id" "$T/ssh-stubs"
+  verdict "$id with an ssh that never answers" fail
+  [ "$VRC" -eq 1 ] && _pass "$id with an ssh that never answers: exits 1" || _fail "$id with an ssh that never answers: exits 1 (rc=$VRC)"
+  [ -e "$T/ssh-started" ] && _pass "$id: the ssh stub started" || _fail "$id: the ssh stub started"
+done
+
+mkdir -p "$T/sshd-stubs"
+printf '#!/bin/sh\n: > "%s/sshd-called"\nprintf "passwordauthentication no\\nkbdinteractiveauthentication no\\npermitrootlogin no\\n"\n' "$T" > "$T/sshd-stubs/sshd"
+printf '#!/bin/sh\n[ "$*" = "print-disabled system" ] || exit 2\nprintf "disabled services = {\\n\\t\\"com.openssh.sshd\\" => enabled\\n}\\n"\n' > "$T/sshd-stubs/launchctl"
+chmod 755 "$T/sshd-stubs/sshd" "$T/sshd-stubs/launchctl"
+SSHD_VERIFY=$(row_verify sshd-key-only)
+SSHD_PATH_ORIG=/usr/sbin/sshd
+# sshd_etc <name>: a scratch /etc/ssh with a stock main file, a hardened drop-in, 100-macos.conf and crypto.conf
+sshd_etc(){
+  local d=$T/etc-$1
+  rm -rf "$d"; mkdir -p "$d/sshd_config.d"
+  printf '# stock\nInclude /etc/ssh/sshd_config.d/*\nUsePAM yes\n' > "$d/sshd_config"
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > "$d/sshd_config.d/000-hardening.conf"
+  printf 'Include /etc/ssh/crypto.conf\n' > "$d/sshd_config.d/100-macos.conf"
+  printf 'Ciphers aes256-ctr\n' > "$d/crypto.conf"
+}
+# sshd_run <name> <description> <pass|fail> <sshd called|sshd not called>: the verify with Remote Login on and a key stored, sshd
+# rewritten to the stub and e=/etc/ssh to the scratch /etc/ssh of that name, launchctl left bare for its
+# stub; a rewrite that changes nothing, or a launchctl spelled as a path, records a FAIL and the verify
+# does not run
+sshd_run(){
+  local h=$T/home-sshd-$1 w=${SSHD_VERIFY//"$SSHD_PATH_ORIG"/"$T/sshd-stubs/sshd"} before=$SSHD_VERIFY
+  if [ "$w" = "$before" ]; then _fail "$2: the sshd path in the verify is rewritten to the stub"; return 0; fi
+  _pass "$2: the sshd path in the verify is rewritten to the stub"
+  before=$w; w=${w/ e=\/etc\/ssh / e=$T/etc-$1 }
+  if [ "$w" = "$before" ]; then _fail "$2: e=/etc/ssh is rewritten to the scratch folder"; return 0; fi
+  _pass "$2: e=/etc/ssh is rewritten to the scratch folder"
+  guard "$2" "$w" launchctl || return 0
+  rm -rf "$h" "$T/sshd-called"; mkdir -p "$h/.ssh"; printf 'ssh-ed25519 AAAA key\n' > "$h/.ssh/authorized_keys"
+  run_verify "$w" "$h" "$T/sshd-stubs"; verdict "$2" "$3"
+  case "$4" in
+    "sshd called") [ -e "$T/sshd-called" ] && _pass "$2: sshd was asked" || _fail "$2: sshd was asked" ;;
+    "sshd not called") [ -e "$T/sshd-called" ] && _fail "$2: sshd was not asked (the file checks come first)" || _pass "$2: sshd was not asked (the file checks come first)" ;;
+  esac
+}
+sshd_etc stock; sshd_run stock "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass "sshd called"
+sshd_etc symlink; mv "$T/etc-symlink/crypto.conf" "$T/etc-symlink/crypto.real"; ln -s crypto.real "$T/etc-symlink/crypto.conf"
+sshd_run symlink "sshd-key-only with crypto.conf a symlink to a regular file" pass "sshd called"
+sshd_etc dropin; printf 'Match User x\n  PasswordAuthentication yes\n' >> "$T/etc-dropin/sshd_config.d/000-hardening.conf"
+sshd_run dropin "sshd-key-only with Match User x in the drop-in" fail "sshd not called"
+sshd_etc main; printf '  match all\n' >> "$T/etc-main/sshd_config"
+sshd_run main "sshd-key-only with '  match all' in the main file" fail "sshd not called"
+sshd_etc equals; printf 'MATCH=User x\n' >> "$T/etc-equals/sshd_config.d/000-hardening.conf"
+sshd_run equals "sshd-key-only with MATCH=User x" fail "sshd not called"
+sshd_etc include; printf 'Include /tmp/x\n' >> "$T/etc-include/sshd_config"
+sshd_run include "sshd-key-only with Include /tmp/x" fail "sshd not called"
+sshd_etc crypto; printf 'Include /etc/ssh/sshd_config.d/*\nmatch user y\n' >> "$T/etc-crypto/crypto.conf"
+sshd_run crypto "sshd-key-only with a Match in crypto.conf" fail "sshd not called"
+sshd_etc case; printf 'Include /etc/ssh/Crypto.conf\n' >> "$T/etc-case/sshd_config"
+sshd_run case "sshd-key-only with Include /etc/ssh/Crypto.conf" fail "sshd not called"
+sshd_etc quotedmatch; printf '"Match" User x\n' >> "$T/etc-quotedmatch/sshd_config.d/000-hardening.conf"
+sshd_run quotedmatch "sshd-key-only with \"Match\" User x" fail "sshd not called"
+sshd_etc quotedinclude; printf '"Include" /tmp/x\n' >> "$T/etc-quotedinclude/sshd_config"
+sshd_run quotedinclude "sshd-key-only with \"Include\" /tmp/x" fail "sshd not called"
+sshd_etc twoargs; printf 'Include /etc/ssh/sshd_config.d/* /tmp/x\n' >> "$T/etc-twoargs/sshd_config"
+sshd_run twoargs "sshd-key-only with an allowed Include path and a second argument" fail "sshd not called"
+sshd_etc fifo; mkfifo "$T/etc-fifo/sshd_config.d/050-fifo.conf"
+sshd_run fifo "sshd-key-only with a named pipe in sshd_config.d" fail "sshd not called"
+sshd_etc unreadable; chmod 000 "$T/etc-unreadable/sshd_config.d/000-hardening.conf"
+if [ -r "$T/etc-unreadable/sshd_config.d/000-hardening.conf" ]; then
+  echo "  SKIP: chmod 000 leaves the drop-in readable here; the unreadable-drop-in case was not run"
+else
+  sshd_run unreadable "sshd-key-only with a drop-in it cannot read" fail "sshd not called"
+fi
 
 echo
 echo "Passed: $pass / $((pass + fail))"

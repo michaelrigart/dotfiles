@@ -695,7 +695,7 @@ if (( NEED_VORTA )) && [ -n "$PV_VORTA_EXPORT" ]; then
         warn "Vorta is running and has no profile — quit Vorta, then run provision.sh again; see the vorta row"
       elif [ -e "$VORTA_INIT" ] || [ -L "$VORTA_INIT" ]; then
         warn "$VORTA_WAITING"
-      elif ! print -r -- "$PV_VORTA_EXPORT" | jq -e 'type == "object" and (.id|type) == "number" and (.name|type) == "string" and (.SchemaVersion.version|type) == "number" and (.repo.url|type) == "string" and (.password|type) == "string" and (.password|length) > 0' >/dev/null 2>&1; then
+      elif ! print -r -- "$PV_VORTA_EXPORT" | jq -es 'length == 1 and (.[0] | type == "object" and (.id|type) == "number" and (.name|type) == "string" and (.SchemaVersion.version|type) == "number" and (.repo.url|type) == "string" and (.password|type) == "string" and (.password|length) > 0)' >/dev/null 2>&1; then
         warn "1Password's 'BorgBase ${MACHINE_NAME}' is not a profile Vorta can import — nothing written; see the vorta row"
       elif ! ( umask 077; set -o noclobber; print -r -- "$PV_VORTA_EXPORT" > "$VORTA_INIT" ); then
         warn "${VORTA_INIT} could not be written — Vorta's profile was not handed over; see the vorta row"

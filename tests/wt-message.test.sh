@@ -6,12 +6,17 @@
 # arguments, keeps the bytes of `file write` and answers `get <address> --json` in the three shapes
 # the real tool has (an agent terminal, a plain shell, an unknown terminal); t20-t23 and t28 show
 # Claude Code's startup dialog for the first $STATE/dialog-gets asks (3 when absent), t21 for good.
-# The real hc is never run. A copy of the script whose /bin/sleep is a stub that logs its call
-# takes the dialog cases without waiting. The other machine is the invented otherbox.
+# The real hc is never run. A copy of the script whose mono reads $STATE/clock (ms) and whose
+# /bin/sleep is a stub that logs its call and advances that clock takes the dialog cases without
+# waiting; the fake hc advances it by the n-th line of $STATE/advances (ms) on its n-th get, so each
+# deadline transition is exact. t30-t32 hang or leave a child holding stdout, and run in real time
+# on a copy with wait=3 under a watchdog (a perl wrapper whose expiry is its own exit, 99) that
+# kills the script's group and every pid and group the fake recorded. The other machine is the
+# invented otherbox.
 # The scratch folder lies under /private/tmp/claude-$UID, the one root the script sends from; copies
 # of the script with its allowed= line or its lsof path rewritten reach the cases that need another.
 emulate -L zsh
-setopt no_unset pipe_fail
+setopt no_unset pipe_fail no_bg_nice
 zmodload zsh/datetime
 
 here=${0:A:h}
@@ -50,6 +55,7 @@ newworld() {
   world=$root/$1; mkdir -p $world/${2:-home}/.local/bin $world/state $world/cwd
   export HOME=$world/${2:-home} STATE=$world/state LOG=$world/state/log
   : > $LOG
+  print 0 > $STATE/clock
   PATH=$PATH_BASE
   export HC_TERMINAL_ID=t3
   cat > $HOME/.local/bin/hc <<'FAKE'
@@ -82,6 +88,8 @@ case "$1" in
       otherbox/t17) echo '{"address":"otherbox/t17","status":{"app":"some-tool","state":"done"}}' ;;
       otherbox/t20|otherbox/t21|otherbox/t22|otherbox/t23|otherbox/t28)
         t=${2#*/}; n=$(( $(cat "$STATE/gets-$t" 2>/dev/null || echo 0) + 1 )); echo $n > "$STATE/gets-$t"
+        adv=$(sed -n "${n}p" "$STATE/advances" 2>/dev/null)
+        [ -z "$adv" ] || echo $(( $(cat "$STATE/clock") + adv )) > "$STATE/clock"
         clear=$(cat "$STATE/dialog-gets" 2>/dev/null || echo 3)
         if [ $t = t21 ] || [ $n -le $clear ]; then
           echo "{\"address\":\"$2\",\"status\":{\"app\":\"claude-code\",\"msg\":\"dialog open\",\"state\":\"blocked\"}}"
@@ -93,6 +101,19 @@ case "$1" in
             t28) echo '{"error":{"kind":"not_found","message":"no terminal \"t28\""}}'; exit 3 ;;
           esac
         fi ;;
+      otherbox/t30|otherbox/t31|otherbox/t32)
+        t=${2#*/}; n=$(( $(cat "$STATE/gets-$t" 2>/dev/null || echo 0) + 1 )); echo $n > "$STATE/gets-$t"
+        echo $$ >> "$STATE/pids"; /usr/bin/perl -e 'print getpgrp(0), "\n"' >> "$STATE/pgids"
+        case "$t $n" in
+          "t31 1") echo '{"address":"otherbox/t31","status":{"app":"claude-code","msg":"dialog open","state":"blocked"}}' ;;
+          "t32 "*)
+            /bin/sleep 60 & echo $! >> "$STATE/pids"; /usr/bin/perl -e 'print getpgrp($ARGV[0]), "\n"' $! >> "$STATE/pgids"
+            echo '{"address":"otherbox/t32","status":{"app":"claude-code","state":"idle"}}' ;;
+          *)
+            /usr/bin/perl -e 'print((-c STDIN && (stat STDIN)[6] == (stat "/dev/null")[6]) ? "null\n" : "other\n")' >> "$STATE/stdin"
+            /bin/sleep 60 & c=$!; echo $c >> "$STATE/pids"; /usr/bin/perl -e 'print getpgrp($ARGV[0]), "\n"' $c >> "$STATE/pgids"
+            wait $c ;;
+        esac ;;
       otherbox/t24) echo '{"address":"otherbox/t24","status":{"app":"claude-code","kind":"permission","msg":"dialog open","state":"blocked"}}' ;;
       otherbox/t25) echo '{"address":"otherbox/t25","status":{"app":"claude-code","msg":"waiting for input","state":"blocked"}}' ;;
       otherbox/t26) echo '{"error":{"kind":"x"},"status":{"app":"claude-code","msg":"dialog open","state":"blocked"}}' ;;
@@ -223,10 +244,22 @@ check "an agent whose turn is done is sent to: one send" same "$(sends)" 1
 check "an agent whose turn is done is sent to: the send goes to it" same "$(<$STATE/sent-to)" otherbox/t13
 
 print -- "a startup dialog"
-printf '#!/bin/sh\n{ printf sleep; for a in "$@"; do printf " [%%s]" "$a"; done; echo; } >> "$LOG"\n' > $root/sleep
+cat > $root/sleep <<'STUB'
+#!/bin/sh
+{ printf sleep; for a in "$@"; do printf " [%s]" "$a"; done; echo; } >> "$LOG"
+/usr/bin/awk -v c="$(/bin/cat "$STATE/clock")" -v a="$1" 'BEGIN { printf "%d\n", c + a * 1000 + 0.5 }' > "$STATE/clock"
+STUB
 chmod 755 $root/sleep
 wm_wait=$root/wm-wait
-sed "s|/bin/sleep|$root/sleep|" $script > $wm_wait; chmod 755 $wm_wait
+sed -e "s|/bin/sleep|$root/sleep|" -e 's|^mono() .*|mono() { /bin/cat "$STATE/clock" }|' -e 's|bounded \$left |bounded 20000 |' $script > $wm_wait; chmod 755 $wm_wait
+check "the script keeps wait=30 on one line" grep -qx 'wait=30' $script
+check "the script keeps mono() on one line" same "$(grep -c '^mono() ' $script)" 1
+check "the dialog copy reads the clock file" grep -qxF 'mono() { /bin/cat "$STATE/clock" }' $wm_wait
+check "the dialog copy pauses with the stub" grep -qF "$root/sleep" $wm_wait
+check "the script bounds each ask by the time left, on one line" same "$(grep -c 'bounded \$left \$HOME/.local/bin/hc get' $script)" 1
+check "the dialog copy bounds each ask by a fixed 20 s, not the real time left" same "$(grep -c 'bounded 20000 \$HOME/.local/bin/hc get' $wm_wait)$(grep -c 'bounded \$left' $wm_wait)" 10
+advance_at() { { repeat $(( $1 - 1 )) print; print $2 } > $STATE/advances }
+clock() { cat $STATE/clock }
 gets() { count '^hc \[get\]' }
 sleeps() { count '^sleep' }
 only_get_write_send() { not grep -q -v -E '^hc \[(file\] \[write|get|send)\] |^sleep ' $LOG }
@@ -237,7 +270,8 @@ out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
 check "a dialog that closes after three asks: exit 0" same $rc 0
 check "a dialog that closes after three asks: asked four times" same "$(gets)" 4
 check "a dialog that closes after three asks: one pause between two asks" same "$(sleeps)" 3
-check "a dialog that closes after three asks: each pause is one second" same "$(grep -c '^sleep \[1\]$' $LOG)" 3
+check "a dialog that closes after three asks: each pause is one second" same "$(grep -c '^sleep \[1.000\]$' $LOG)" 3
+check "a dialog that closes after three asks: the clock is three seconds on" same "$(clock)" 3000
 check "a dialog that closes after three asks: the asks and pauses alternate" \
   same "$(grep -E '^(hc \[get\]|sleep)' $LOG | cut -c1-8 | tr '\n' ,)" "hc [get],sleep [1,hc [get],sleep [1,hc [get],sleep [1,hc [get],"
 check "a dialog that closes after three asks: one send, after the last ask" last_is_send
@@ -247,21 +281,80 @@ check "a dialog that closes after three asks: the notification is the brief's" m
 check "a dialog that closes after three asks: no key and no other hc call reaches the dialog" only_get_write_send
 
 newworld dialog30
-print 30 > $STATE/dialog-gets
+print 29 > $STATE/dialog-gets
 out=$($wm_wait otherbox/t20 report $msg 2>&1); rc=$?
-check "a dialog that closes after thirty pauses: exit 0" same $rc 0
-check "a dialog that closes after thirty pauses: thirty pauses" same "$(sleeps)" 30
-check "a dialog that closes after thirty pauses: one send" same "$(sends)" 1
+check "a dialog that closes at the thirtieth ask: exit 0" same $rc 0
+check "a dialog that closes at the thirtieth ask: twenty-nine pauses" same "$(sleeps)" 29
+check "a dialog that closes at the thirtieth ask: thirty asks" same "$(gets)" 30
+check "a dialog that closes at the thirtieth ask: one send" same "$(sends)" 1
+
+newworld clearing299
+print 29 > $STATE/dialog-gets
+advance_at 30 900
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a clearing answer arriving at 29900 ms: the clock reads it" same "$(clock)" 29900
+check "a clearing answer arriving at 29900 ms: exit 0" same $rc 0
+check "a clearing answer arriving at 29900 ms: one send" same "$(sends)" 1
+
+newworld clearing300
+print 29 > $STATE/dialog-gets
+advance_at 30 1000
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a clearing answer arriving at 30000 ms: the clock reads it" same "$(clock)" 30000
+check "a clearing answer arriving at 30000 ms: exit 1" same $rc 1
+check "a clearing answer arriving at 30000 ms: nothing sent" same "$(sends)" 0
+check "a clearing answer arriving at 30000 ms: one wt-message line" one_line_refusal
+check "a clearing answer arriving at 30000 ms: the line names the dialog" contains "$out" "still shows a dialog after 30 seconds"
 
 newworld dialogstays
 out=$($wm_wait otherbox/t21 brief $msg 2>&1); rc=$?
 check "a dialog that stays open: exit 1" same $rc 1
 check "a dialog that stays open: thirty pauses, then no more" same "$(sleeps)" 30
-check "a dialog that stays open: asked thirty-one times" same "$(gets)" 31
+check "a dialog that stays open: each pause is one second" same "$(grep -c '^sleep \[1.000\]$' $LOG)" 30
+check "a dialog that stays open: asked thirty times" same "$(gets)" 30
 check "a dialog that stays open: nothing sent" same "$(sends)" 0
 check "a dialog that stays open: one wt-message line" one_line_refusal
-check "a dialog that stays open: the line names the dialog" contains "$out" "dialog"
+check "a dialog that stays open: the line names the dialog" contains "$out" "still shows a dialog after 30 seconds"
 check "a dialog that stays open: no key and no other hc call reaches the dialog" only_get_write_send
+
+newworld slowanswer
+advance_at 4 40000
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a slow answer past the deadline: exit 1" same $rc 1
+check "a slow answer past the deadline: nothing sent" same "$(sends)" 0
+check "a slow answer past the deadline: asked four times" same "$(gets)" 4
+check "a slow answer past the deadline: one wt-message line" one_line_refusal
+check "a slow answer past the deadline: the line names the dialog" contains "$out" "still shows a dialog after 30 seconds"
+
+newworld slowfirst
+print 0 > $STATE/dialog-gets
+advance_at 1 31000
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a slow first answer: exit 1" same $rc 1
+check "a slow first answer: nothing sent" same "$(sends)" 0
+check "a slow first answer: no pause" same "$(sleeps)" 0
+check "a slow first answer: one wt-message line" one_line_refusal
+check "a slow first answer: the line says it cannot establish" contains "$out" "cannot establish what runs in otherbox/t20"
+
+newworld dialog299
+advance_at 30 900
+out=$($wm_wait otherbox/t21 brief $msg 2>&1); rc=$?
+check "a dialog still shown at 29900 ms: exit 1" same $rc 1
+check "a dialog still shown at 29900 ms: nothing sent" same "$(sends)" 0
+check "a dialog still shown at 29900 ms: thirty asks, none after" same "$(gets)" 30
+check "a dialog still shown at 29900 ms: one pause of 0.100" same "$(grep -c '^sleep \[0.100\]$' $LOG)" 1
+check "a dialog still shown at 29900 ms: thirty pauses" same "$(sleeps)" 30
+check "a dialog still shown at 29900 ms: the clock is at the deadline" same "$(clock)" 30000
+check "a dialog still shown at 29900 ms: the line names the dialog" contains "$out" "still shows a dialog after 30 seconds"
+
+newworld dialogreset
+print 11 > $STATE/dialog-gets
+advance_at 1 20000
+out=$($wm_wait otherbox/t20 brief $msg 2>&1); rc=$?
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: the clock reads it" same "$(clock)" 31000
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: exit 0" same $rc 0
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: twelve asks" same "$(gets)" 12
+check "a first answer taking 20 s that shows a dialog, a clearing answer at 31000 ms: one send" same "$(sends)" 1
 
 # after_dialog <description> <recipient>: the dialog closes on something wt-message refuses
 after_dialog() {
@@ -299,6 +392,95 @@ check "an agent at rest: sent without a pause" same "$rc $(sleeps) $(sends)" "0 
 newworld nowaitdialogidle
 out=$($wm_wait otherbox/t29 brief $msg 2>&1); rc=$?
 check "an agent at rest whose report says dialog open: sent without a pause" same "$rc $(sleeps) $(sends)" "0 0 1"
+
+print -- "a probe that hangs"
+cat > $root/cap.pl <<'CAP'
+my ($state, $secs) = splice @ARGV, 0, 2;
+my $own = getpgrp(0);
+sub reap {
+  for my $f ('pgids', 'pids') {
+    open my $h, '<', "$state/$f" or next;
+    for my $n (map { /^\s*(\d+)\s*$/ ? $1 : () } <$h>) {
+      next if $n <= 1 || $n == $own;
+      kill 'KILL', ($f eq 'pgids' ? -$n : $n);
+    }
+  }
+}
+if (!@ARGV) { reap(); exit 0 }
+my $pid = fork;
+die "fork: $!" unless defined $pid;
+if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
+setpgrp($pid, $pid);
+$SIG{ALRM} = sub { kill 'KILL', -$pid; kill 'KILL', $pid; reap(); waitpid $pid, 0; exit 99 };
+alarm $secs;
+waitpid $pid, 0;
+exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+CAP
+wm_real=$root/wm-real
+sed 's/^wait=30$/wait=3/' $script > $wm_real; chmod 755 $wm_real
+check "the real-time copy waits 3 seconds" grep -qx 'wait=3' $wm_real
+check "the real-time copy keeps the real clock" not grep -q 'STATE/clock' $wm_real
+
+alive_any() { # success when a process or group the fake recorded is alive
+  local n
+  for n in ${(f)"$(<$STATE/pids)"}; do [[ -n $n ]] && kill -0 $n 2>/dev/null && return 0; done
+  for n in ${(f)"$(<$STATE/pgids)"}; do [[ -n $n ]] && kill -0 -- -$n 2>/dev/null && return 0; done
+  return 1
+}
+settled() { local i; for i in {1..20}; do alive_any || return 0; /bin/sleep 0.1; done; return 1 }
+
+# hangs <description> <recipient> <exit>: under a 20 s cap whose expiry is exit 99, the script ends
+# by itself with <exit>, and nothing the fake started is alive, before or after the cleanup
+hangs() {
+  local what=$1 rcp=$2 want=$3 left after
+  newworld hang$total
+  : > $STATE/pids; : > $STATE/pgids
+  /usr/bin/perl $root/cap.pl $STATE 20 $wm_real $rcp brief $msg > $STATE/out 2>&1 < /dev/null; rc=$?
+  settled; left=$?
+  /usr/bin/perl $root/cap.pl $STATE 0
+  settled; after=$?
+  check "$what: not stopped by the 20 s cap" not same $rc 99
+  check "$what: exit $want" same $rc $want
+  check "$what: the fake was reached" test -s $STATE/pids
+  check "$what: nothing it started outlives the script" same $left 0
+  check "$what: nothing recorded is alive after the cleanup" same $after 0
+  out=$(<$STATE/out)
+}
+hangs "a probe that hangs on its first call" otherbox/t30 1
+check "a probe that hangs on its first call: nothing sent" same "$(sends)" 0
+check "a probe that hangs on its first call: one wt-message line" one_line_refusal
+check "a probe that hangs on its first call: the line says it cannot establish" contains "$out" "cannot establish what runs in otherbox/t30"
+hangs "a probe that hangs on its second call, a child holding its output" otherbox/t31 1
+check "a probe that hangs on its second call: nothing sent" same "$(sends)" 0
+check "a probe that hangs on its second call: one wt-message line" one_line_refusal
+check "a probe that hangs on its second call: the line names the dialog" contains "$out" "still shows a dialog after 3 seconds"
+hangs "an answer at once with a child left holding its output" otherbox/t32 0
+check "an answer with a child left behind: one send" same "$(sends)" 1
+check "an answer with a child left behind: the send goes to the recipient" same "$(<$STATE/sent-to)" otherbox/t32
+
+# the caller's process group is sent TERM while the probe hangs: the script dies of the TERM, its group
+# is gone and so is everything the fake started, with a pipe as stdin (the probe's own is /dev/null).
+# The copy waits 60 s, so the script's own alarm cannot end the run before the TERM does.
+wm_kill=$root/wm-kill
+sed 's/^wait=30$/wait=60/' $script > $wm_kill; chmod 755 $wm_kill
+check "the group-kill copy waits 60 seconds" grep -qx 'wait=60' $wm_kill
+newworld groupkill
+: > $STATE/pids; : > $STATE/pgids; : > $STATE/stdin
+/usr/bin/perl -e 'setpgrp(0, 0); pipe(my $r, my $w) or die; open(STDIN, "<&", $r) or die; exec @ARGV' \
+  $wm_kill otherbox/t30 brief $msg > $STATE/out 2>&1 &
+gk=$!
+for i in {1..100}; do (( $(wc -l < $STATE/pgids) >= 2 )) && break; /bin/sleep 0.05; done
+check "a group kill while the probe hangs: the fake is up" test "$(wc -l < $STATE/pgids)" -ge 2
+kill -TERM -- -$gk 2>/dev/null
+wait $gk 2>/dev/null; gst=$?
+settled; left=$?
+group_alive() { kill -0 -- -$gk 2>/dev/null }
+/usr/bin/perl $root/cap.pl $STATE 0
+check "a group kill while the probe hangs: the script died of the TERM" same $gst 143
+check "a group kill while the probe hangs: nothing the fake started outlives it" same $left 0
+check "a group kill while the probe hangs: the script's group is gone" not group_alive
+check "a group kill while the probe hangs: nothing sent" same "$(sends)" 0
+check "a group kill while the probe hangs: the probe's stdin is /dev/null" same "$(head -1 $STATE/stdin)" null
 
 print -- "what is never sent"
 # unsent <description> <cause> <script> <file> [not this cause]: exit 1, one wt-message line naming
@@ -407,6 +589,23 @@ check "the wait is a real pause of about a second" \
   eval '(( EPOCHREALTIME - started >= 0.9 ))'
 check "no sleep from the hostile folder runs" not test -e $world/ran
 check "the notification was sent after the wait" same "$(sends)" 1
+
+# the real sleep under a locale whose decimal mark is a comma: the pause must still be a number it takes
+comma_locale=nl_BE.UTF-8
+comma_probe=$(LC_ALL=$comma_locale /bin/zsh -f -c 'printf %.3f 1' 2>/dev/null)
+if [[ $comma_probe == 1,000 ]]; then
+  check "$comma_locale makes zsh's printf %.3f write a decimal comma" same "$comma_probe" 1,000
+  newworld comma-dialog
+  print 1 > $STATE/dialog-gets
+  started=$EPOCHREALTIME
+  out=$(LC_ALL=$comma_locale $script otherbox/t20 brief $msg 2>&1); rc=$?
+  check "a brief waiting out a dialog under a decimal comma goes through" same $rc 0
+  check "a brief waiting out a dialog under a decimal comma: the wait is a real pause of about a second" \
+    eval '(( EPOCHREALTIME - started >= 0.9 ))'
+  check "a brief waiting out a dialog under a decimal comma: the notification was sent" same "$(sends)" 1
+else
+  print -- "  SKIP: $comma_locale is not installed or has no decimal comma: the decimal-comma case is not run"
+fi
 
 newworld zdotdir
 mkdir -p $world/zd; print -r -- ": > $world/zdot-ran" > $world/zd/.zshenv
