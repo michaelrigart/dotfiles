@@ -98,8 +98,8 @@ every agent: Claude Code and Codex both load it natively.
   pins the order. Interactive starts attach to the launchd-started daemon or refuse (`--no-daemon`
   is the escape). Anything needing the real binary uses `codex-daemon real-bin`, never `command -v
   codex`. The daemon would update itself outside Homebrew, so it is pinned to the CLI's package with
-  `codex app-server daemon update --from-cli`; Michael re-runs that after every `brew upgrade
-  codex`, when no review is active, then runs the `live-codex-daemon` canary.
+  `codex-daemon update`, which leaves launchd's daemon running; Michael re-runs that after every
+  `brew upgrade codex`, when no review is active, then runs the `live-codex-daemon` canary.
 - `weekly-research` (spec 2026-11-21-weekly-research): its LaunchAgent loads at Michael's apply on
   `research_host`; running the job for real is his, never an agent's.
 - `~/.config/code/config.json` (`{"default_machine": "<m>", "projects": {"<Org>/<repo>": "<m>"}}`)

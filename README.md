@@ -250,9 +250,8 @@ mise install
 sudo netbird service install && sudo netbird service start
 PATH=~/.local/share/mise/shims:$PATH nvim --headless "+Lazy! install" \
   "+luafile $HOME/.local/share/chezmoi/.scripts/nvim-finish-install.lua" "+cq 2"
-#     the pin only if ~/.codex/packages/app-server-daemon/current did not exist before step 9,
-#     from a plain terminal, not a Herdr pane
-"$(codex-daemon real-bin)" app-server daemon update --from-cli --yes
+#     the pin only if ~/.codex/packages/app-server-daemon/current did not exist before step 9
+codex-daemon update --yes
 
 # 12. What is left to do, from a new terminal (dotfiles-run is a function ~/.zshrc loads): the
 #     checklist of origin's main, from a fresh clone, as in "Re-running Scripts" above
