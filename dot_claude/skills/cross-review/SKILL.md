@@ -68,15 +68,15 @@ increment is reviewed against its lower branch, an approval is bound to its dest
 
 **Land through the gate.** MR/PR creation names its destination explicitly
 (`glab mr create --target-branch <dest>`, `gh pr create --head <branch> --base <dest>`), from a
-branch already published to origin. A forge merge by an agent pins the head and is
-never deferred: wait for the pipeline, then merge immediately with
-`glab mr merge <n> --sha <head> --auto-merge=false`. On GitHub an agent's step ends at the PR,
-since its token cannot merge: once the pre-merge review approves the head, Michael merges with
-`gh pr merge <n> --merge --admin --match-head-commit <head>`. Pin the head with a full commit id
-(all 40 characters), never an abbreviation: both forges compare it with the head as a string,
-and the gate refuses a short one. A report that hands Michael the command quotes the id in full.
-Run each of your commands as a plain command of its own: a chain, a pipe or any other environment
-assignment on the verb is denied.
+branch already published to origin. An agent merges a forge MR only where Michael asks for it in
+that conversation. Such a merge pins the head and is never deferred: wait for the pipeline, then
+merge immediately with `glab mr merge <n> --sha <head> --auto-merge=false`. On GitHub an agent's
+step ends at the PR, since its token cannot merge: once the pre-merge review approves the head,
+Michael merges with `gh pr merge <n> --merge --admin --match-head-commit <head>`. Pin
+the head with a full commit id (all 40 characters), never an abbreviation: both forges compare it
+with the head as a string, and the gate refuses a short one. A report that hands Michael the
+command quotes the id in full. Run each of your commands as a plain command of its own: a chain, a
+pipe or any other environment assignment on the verb is denied.
 
 **Never gate a dispatch on which model or effort the pane is running.** Whatever the Codex pane
 is set to is Michael's choice, and it is not yours to verify, question, or report as a problem.
@@ -135,11 +135,11 @@ Verify every claim against the code or the artifact before touching anything. Ne
 reviewer's assertion alone.
 
 - **Verified, and no trade-off involved** — fix it, and say that you did.
-- **A trade-off inside the approved spec** — rule on it yourself, and record the ruling in the
-  final report.
+- **A trade-off inside the approved spec, or you disagree** — rule on it yourself, and record the
+  ruling in the final report; a finding raised again goes to Michael (Iterating).
 - **Anything that would change the approved spec** — Michael decides. At spec sign-off that is
   most findings.
-- **You disagree, or cannot verify it** — Michael decides.
+- **You cannot verify it** — Michael decides.
 
 **Make each fix round leave less for the next one.** Before re-dispatching:
 
@@ -189,12 +189,12 @@ Escalate to Michael when, and only when:
 - a finding needs design judgement or a trade-off that would change the approved spec
 - you cannot verify a claim
 - the loop stops converging: two rounds in a row that mostly find problems in the last
-  round's fixes, or a goal that can never be finished. Bring Michael the round count, what
-  recurs and a structural option. A loop that converges runs as long as it needs. The structural
-  option may be a restart: a fresh line from the same spec, with what the failed branch taught
-  written into its brief. Signs: edits outside the plan's declared paths, a plan that keeps being
-  rewritten, a fix with no failing test, a diff far over its estimate. The line proposes; Michael
-  decides, because a restart discards work.
+  round's fixes, or a goal that can never be finished. The structural option may be a restart: a
+  fresh line from the same spec, with what the failed branch taught written into its brief. Signs:
+  edits outside the plan's declared paths, a plan that keeps being rewritten, a fix with no failing
+  test, a diff far over its estimate. Under a mandate, or for a small change, the line restarts
+  itself, once. Otherwise, as for a spec without a mandate (`design-records`), bring Michael the
+  round count, what recurs and a structural option; he decides, as a restart discards work.
 - `xreview` refuses with `Michael's call: report this and stop.`, or a `codex-daemon ensure` that
   a refusal told you to run does not start the daemon
 
