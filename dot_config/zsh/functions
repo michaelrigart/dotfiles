@@ -1192,12 +1192,12 @@ wt() {
   done
   [[ -n "${1:-}" ]] || { print -ru2 -- "$usage"; return 1; }
   if (( ${#at} )); then
-    local back="$PWD" rc to="${at[1]:+${at[1]:a}}"
+    local back="$PWD" prev="${OLDPWD-}" rc to="${at[1]:+${at[1]:a}}"
     [[ -d "$to" ]] || { print -ru2 -- "wt: -C ${at[1]} is not a folder; nothing was created."; return 1 }
     _wt_git -C "$to" rev-parse --git-dir >/dev/null 2>&1 \
       || { print -ru2 -- "wt: -C ${at[1]} is not inside a git repository; nothing was created."; return 1 }
     builtin cd -q -- "$to" || return 1
-    { wt "${focus[@]}" "$@"; rc=$? } always { builtin cd -q -- "$back" }
+    { wt "${focus[@]}" "$@"; rc=$? } always { builtin cd -q -- "$back"; OLDPWD=$prev }
     return $rc
   fi
   _WT_NOTICE=

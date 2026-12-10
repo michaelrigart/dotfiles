@@ -2199,6 +2199,14 @@ rc_is 0 "T -C: wt opens a line in a checkout from a folder outside any repositor
 eq "$(<$OLOG)" "$HOME/Code/Org/repo-feature-c" "T -C: open-space opens it"
 hasline "here=$ROOTTMP" "T -C: the caller's folder is unchanged"
 
+# ...and its previous folder: cd - still goes where it went before wt -C.
+_wt_prev() { builtin cd -q "$ROOTTMP/prev"; builtin cd -q "$ROOTTMP"; wt "$@"; local rc=$?; print -r -- "prev=$OLDPWD"; return $rc }
+setup
+mkdir -p "$ROOTTMP/prev"
+run "$ROOTTMP" _wt_prev -C "$REPO" feature/c main
+rc_is 0 "T -C: wt opens a line from a folder with a previous folder"
+hasline "prev=$ROOTTMP/prev" "T -C: the caller's previous folder is unchanged"
+
 setup
 run "$ROOTTMP" _wt_here -C "$ROOTTMP/no-such-folder" feature/c
 rc_is 1 "T -C: a missing folder is refused"
