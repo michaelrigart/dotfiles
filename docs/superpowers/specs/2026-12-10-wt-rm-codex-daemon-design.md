@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 80 lines of non-test code: `dot_config/zsh/functions` 25, `codex-daemon` 30,
+**Size:** about 60 lines of non-test code: `dot_config/zsh/functions` 15, `codex-daemon` 25,
 `provision.sh` 20 (mostly deleted), `machine-checklist.tsv` one row. One increment. Safety
 boundary: `wt-rm` is deletion tooling; when it refuses does not change, only what it then advises.
 
@@ -16,38 +16,40 @@ On 2026-12-10 `wt-rm` refused because processes were still in a checkout, and th
 printed stopped the shared Codex daemon while another line's review ran. The daemon was in that
 checkout because the update command had been run there.
 
-1. When the daemon is in the checkout, `wt-rm` leaves it out of the kill command and says to run
-   `codex-daemon restart` once no review is running. If it cannot tell, it prints no kill command.
+1. `wt-rm` never puts a Codex process in its kill command. It says why, and gives `codex-daemon
+   restart` for when no review is running.
 2. A new command, `codex-daemon update`, asks, updates the daemon's package, and leaves the daemon
    started by launchd: from `~`, without the terminal's environment. It replaces the long command.
+3. `codex-daemon restart` fails when the old daemon is still the one running; today it reports
+   success. Both other parts rely on it.
 
-Yours to know: the update restarts the daemon twice in a few seconds (Design, part 2 says why).
+One change from the goal you accepted: item 2 there ("if `wt-rm` can't tell, no kill command") is
+gone. With this rule there is nothing to tell: any Codex process is left out, daemon or not.
 
 ## Mandate
 
 - **Goal.** `wt-rm` never leads Michael to kill the shared Codex daemon, and updating Codex never
   leaves the daemon running inside a checkout.
 - **Done when.**
-  1. With the daemon or its helper among the processes check 4 found, `wt-rm`'s kill command names
-     neither, and the refusal names them as the shared Codex daemon and gives `codex-daemon
-     restart`, for when no review is running, then the same `wt-rm`: `wt-functions` cases.
-  2. When `wt-rm` cannot tell whether the daemon is among them, it prints no kill command:
-     `wt-functions` case.
-  3. `wt-rm` still refuses whenever it does today, and the other processes still get their kill
+  1. No process whose name starts with `codex` is ever in `wt-rm`'s kill command. The refusal
+     names them, says that one may be the shared daemon, and gives `codex-daemon restart`, for when
+     no review is running, then the same `wt-rm`: `wt-functions` cases.
+  2. `wt-rm` still refuses whenever it does today, and the other processes still get their kill
      command: the existing `wt-functions` cases pass unchanged, and a mixed case passes.
-  4. `codex-daemon update`, run from any folder, updates the package and leaves the daemon started
+  3. `codex-daemon update`, run from any folder, updates the package and leaves the daemon started
      by launchd; it asks first, and `--yes` skips the question: `codex-daemon` cases.
+  4. `codex-daemon restart` exits 1 when the daemon that was running still is: `codex-daemon` case.
   5. `README.md`, `AGENTS.md`, `.scripts/provision.sh` and the `codex-daemon-pin` row name
-     `codex-daemon update`, and none of them names `daemon update --from-cli`: a `provisioning`
-     or `provision` case for the two under `.scripts/`, and one look for the two documents.
+     `codex-daemon update`, and `rg 'update --from-cli' README.md AGENTS.md .scripts` prints
+     nothing.
   6. `./tests/run.sh --changed` is green, Codex's pre-merge review approves, and the PR is open,
      ready for review, assigned to Michael, with its merge state.
 - **May touch.** This repository only: `dot_config/zsh/functions`,
   `dot_local/bin/executable_codex-daemon`, `.scripts/provision.sh`,
   `.scripts/machine-checklist.tsv`, `README.md`, `AGENTS.md`; `tests/wt-functions.test.sh`,
-  `tests/codex-daemon.test.sh`, `tests/provision.test.sh`, `tests/provisioning.test.sh` and their
-  maps under `tests/subjects/`; `docs/superpowers/`. Outside it: this line's notes in the vault's
-  `Queue/`. Not the real Codex daemon: never killed, stopped, restarted or updated.
+  `tests/codex-daemon.test.sh`, `tests/provision.test.sh` and their maps under `tests/subjects/`;
+  `docs/superpowers/`. Outside it: this line's notes in the vault's `Queue/`. Not the real Codex
+  daemon: never killed, stopped, restarted or updated.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
@@ -64,43 +66,30 @@ With a throwaway daemon in its own `CODEX_HOME`; the real one was only read.
 
 - `daemon start` and `daemon update` leave the daemon with the working directory and the
   environment of the process that called them.
-- `daemon update` on a running daemon restarts it; on a stopped one it swaps the package and starts
-  nothing. It takes about 3 s.
+- `daemon update` on a running daemon restarts it itself; on a stopped one it swaps the package and
+  starts nothing. It takes about 3 s.
 - Answering `n` to its own question exits 0, so its status cannot tell a refusal from an update.
-- The real daemon and its `codex-code-mode-host` child both run from
-  `~/.codex/packages/app-server-daemon/releases/…/bin/`, and the child had the daemon's working
-  directory. A TUI and any other `codex` run from Homebrew's directory. In `wt-rm`'s list a TUI and
-  the daemon are both called `codex`.
+- `wt-teardown scan` reads a process's name from `lsof`: the real daemon is `codex`, its helper
+  `codex-code-mode-host`, and every open Codex session `codex` too. The helper had the daemon's
+  working directory.
 
 ## Design
 
 ### Part 1: what `wt-rm` advises
 
-**`codex-daemon pids`** prints, one per line, the pid of every process whose executable lies under
-`$CODEX_HOME/packages/app-server-daemon/` (`ps -axww -o pid=,comm=`), and nothing when none does.
-It exits 1 with a message when `ps` fails or lists nothing. It does not need the real Codex binary.
+The scan, the polling and the refusal stay as they are. Once check 4 has decided to refuse, the
+pids it lists are split by name: those starting with `codex`, and the others. The list of processes
+and the sentence after it are unchanged. What follows depends on the split:
 
-**`wt-rm`, at check 4.** The scan, the polling and the refusal stay as they are. Once it has decided
-to refuse, it calls `codex-daemon pids` and splits the pids it lists into the daemon's and the
-others. The list of processes and its first two sentences are unchanged. What follows depends on
-the split:
-
-- **No daemon pid among them:** today's text, unchanged.
-- **Some are the daemon's:** the kill command, with today's hint about `.worktreehook`, holds only
-  the others, and is left out when there are none. Then, in place of the bare retry:
+- **No Codex process:** today's text, unchanged.
+- **Some are Codex's:** the kill command, with today's hint about `.worktreehook`, holds only the
+  others, and is left out when there are none. Then:
 
   ```
-      46311 69785: the shared Codex daemon. Do not kill it: every Codex session and every running
-      review uses it. Once no review is running, restart it outside the checkout, then retry:
+      46311 69785: Codex. Do not kill these: one may be the shared daemon, which every Codex
+      session and every running review uses. Quit any Codex session still open in this checkout.
+      If that is not enough, restart the daemon once no review is running, then retry:
           codex-daemon restart
-          wt-rm fix/some-branch
-  ```
-
-- **`codex-daemon pids` failed** (a missing command included): no kill command, and in its place:
-
-  ```
-      No kill command: wt-rm cannot tell whether one of these is the shared Codex daemon, and
-      killing that ends every running review. Stop the others yourself, then retry:
           wt-rm fix/some-branch
   ```
 
@@ -115,16 +104,18 @@ codex-daemon update [--yes]
 1. Without `--yes` it asks on standard input: `codex-daemon: updating restarts the daemon, which
    interrupts any running review. Continue? [y/N]`. Anything but `y` or `yes`, end of input
    included, changes nothing and exits 1.
-2. From `~` it runs `<real codex> app-server daemon update --from-cli --yes`.
-3. It then does what `codex-daemon restart` does: stop, start through launchd, check.
+2. From `~` it stops the daemon and runs `<real codex> app-server daemon update --from-cli --yes`,
+   which starts nothing, since the daemon is stopped.
+3. It then does what `codex-daemon restart` does, whether the update worked or not, and exits 1
+   saying so if it did not.
 
-Step 3 is what makes the folder and the environment right whatever step 2 does: the LaunchAgent
-starts the daemon from `~` with its own environment. Step 2 runs from `~` too, so the daemon is
-never in a checkout even between the two. The cost is two restarts a few seconds apart; open Codex
-sessions reconnect twice.
+Step 3 is what makes the folder and the environment right, whatever step 2 did: the LaunchAgent
+starts the daemon from `~` with its own environment. Another line can start the old package through
+launchd while the update copies the new one, about 3 s; the CLI then restarts that daemon with this
+terminal's environment, and step 3 replaces it. Any argument other than `--yes` is a usage error.
 
-If step 2 fails, it makes sure a daemon is running (`ensure`), says that the package was not
-updated, and exits 1. Any argument other than `--yes` is a usage error.
+**`codex-daemon restart`** ignores a failed stop today, and then takes the daemon it did not stop
+for the new one. It now compares the server's pid before and after, and exits 1 when they match.
 
 **Where it is named.**
 - `provision.sh` step 17 runs `codex-daemon update --yes` in place of its `env -i` block, whose
@@ -135,24 +126,21 @@ updated, and exits 1. Any argument other than `--yes` is a usage error.
 
 ## Test cases
 
-`codex-daemon` (real Codex, `launchctl` and `ps` stubbed, as today):
-1. `pids` prints the server's and the helper's pid, and not those of a Homebrew `codex`, of another
-   program, or of a path that only starts with the same letters (`…/app-server-daemon-old/`).
-2. `pids` prints nothing and exits 0 when none runs; it exits 1 when `ps` fails or prints nothing.
-3. `update --yes` from a folder that is not `~` calls the CLI's update with `~` as its working
-   directory, then stops the daemon and kickstarts the LaunchAgent, in that order.
-4. `update` answered `y` updates; answered `n`, or with no input, calls neither the CLI's update nor
+`codex-daemon` (the Codex binary, `launchctl` and `ps` are stubs, as today):
+1. `update --yes` from a folder that is not `~`: the CLI's stop, its update with `~` as its working
+   directory, then the LaunchAgent's kickstart, in that order.
+2. `update` answered `y` updates; answered `n`, or with no input, it calls neither the CLI nor
    `launchctl`, and exits 1.
-5. A failing CLI update exits 1, says so, does not stop the daemon, and leaves one running.
-6. `update --bogus` is a usage error and changes nothing.
+3. A failing CLI update exits 1 and says so, and the daemon was still restarted through launchd.
+4. `update --bogus` is a usage error and changes nothing.
+5. `restart` with a daemon that keeps answering under its old pid exits 1 and names that pid.
 
-`wt-functions` (`codex-daemon` stubbed):
-1. Daemon and helper only: no `kill` line; both pids in the daemon sentence; `codex-daemon restart`
-   directly followed by the `wt-rm` line; the checkout, its registration and the branch survive.
-2. Daemon plus another process: the kill line names only the other.
-3. `codex-daemon pids` exits 1, and is missing: no `kill` line, and the refusal says why.
-4. The existing cases, unchanged, with the stub printing nothing.
-5. `codex-daemon pids` is not called when check 4 finds nothing.
+`wt-functions`:
+1. `codex` and `codex-code-mode-host` only: no `kill` line; both pids in the Codex sentence;
+   `codex-daemon restart` directly followed by the `wt-rm` line; the checkout, its registration and
+   the branch survive.
+2. The same with another process: the kill line names only that one.
+3. The existing cases, unchanged.
 
 `provision`: the fresh machine calls `codex-daemon update --yes` after `configure.sh` and after the
 wait; a machine with a package does not; a failure warns and names `codex-daemon update`.
@@ -164,22 +152,19 @@ wait; a machine with a package does not; a failure warns and names `codex-daemon
 - **Letting check 4 pass when the daemon is the only process left:** it would weaken the last check
   before a deletion.
 - **`wt-rm` restarting the daemon itself:** it would interrupt another line's review.
-- **Finding the daemon through `daemon.pid`:** it misses the helper, and it can be stale.
-- **Restarting only once,** by stopping the daemon before the update: a failed update has then
-  interrupted everyone for nothing, and another line can start the daemon halfway through. By copying
-  the LaunchAgent's environment instead: a third list to keep in step.
-- **Making the `codex` launcher catch `app-server daemon update`:** the command Michael ran calls the
-  real binary, not the launcher.
+- **Telling the daemon from a Codex session,** by `daemon.pid`, its executable's path or its
+  parents: each can be stale, moved by a Codex release or pointed elsewhere by `CODEX_HOME`, and a
+  miss prints the kill command again.
+- **Copying the LaunchAgent's environment into the update:** a third list to keep in step.
+- **Making the `codex` launcher catch `app-server daemon update`:** the command Michael ran calls
+  the real binary, not the launcher.
 
 ## Risks
 
 - **The old long command, from shell history,** still starts the daemon in the current folder. Part
   1 is what catches it.
-- **Codex moves its package folder.** `pids` then finds nothing and the kill command would name the
-  daemon again. The `codex-daemon-pin` row's verify reads the same folder and fails, as does
-  provisioning's wait.
-- **A helper that outlives its daemon** would be called the daemon, and the restart would not clear
-  it. `wt-rm` keeps refusing, so nothing is lost.
+- **A Codex process that a restart does not clear,** a session in a plain terminal or a helper that
+  outlived its daemon, gets the same advice. `wt-rm` keeps refusing, so nothing is lost.
 - **The check for running reviews is Michael's,** as it is today for `codex-daemon restart`.
 
 ## After the merge
