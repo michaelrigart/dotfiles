@@ -512,6 +512,17 @@ newworld existing-focus
 "$bin/open-space" $wt >/dev/null 2>&1
 check "without the flag an existing space is selected" did 'space.select {"id":"sp-wt"}'
 
+# An app that answers ls with its error instead of a listing (no window, as on a machine nobody is
+# logged in to) is refused with that error, never jq's, and nothing is made.
+for how in focus nofocus; do
+  newworld lserror-$how; print '{"error":"no window"}' > $STUB_DIR/ls-raw
+  "$bin/open-space" ${${how:#focus}:+--no-focus} $world/repos/fresh >/dev/null 2>$world/err; rc=$?
+  check "an ls answer with no spaces in it is refused ($how)" test $rc -eq 1
+  check "...naming the app's error ($how)" grep -qF 'open-space: the app did not list its spaces: no window' $world/err
+  check "...not as jq's ($how)" test -z "$(grep -F 'Cannot iterate' $world/err)"
+  check "...and makes no space ($how)" not_did 'space.new'
+done
+
 # --- the Codex pane outlives Ctrl+C ----------------------------------------------------------
 # A second Ctrl+C to quit Codex can land after Codex has left raw mode, so the signal kills it;
 # an interactive shell then drops the rest of its command line, `exec` included, and the pane
