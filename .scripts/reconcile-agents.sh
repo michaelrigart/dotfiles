@@ -177,20 +177,21 @@ in_dir() { local __d=$1; shift; ( cd "$__d" && "$@" ); }
 bounded() { /usr/bin/timeout -k 5 "$CODEX_TIMEOUT" "$@"; }
 
 # run_json <outvar> <errmsg-prefix> <cmd...>  -> capture stdout JSON (stderr kept out of
-# it). On failure, re-run to surface a concise stderr line (these are read-only list
-# commands, safe to call twice) and set status=1. Returns non-zero on failure. A `bounded`
-# command that runs out of time is reported as such and not re-run.
+# it, in a temp file). On failure, warn with the exit status and the first stderr line of
+# that one run, and set status=1. Returns non-zero on failure. A `bounded` command that runs
+# out of time is reported as such.
 run_json() {
   local __out=$1 __prefix=$2; shift 2
-  local __data __rc __err
-  __data=$("$@" 2>/dev/null); __rc=$?
+  local __data __rc __err= __errf
+  __errf=$(mktemp "${TMPDIR:-/tmp}/reconcile-agents.XXXXXX" 2>/dev/null) || __errf=
+  __data=$("$@" 2>"${__errf:-/dev/null}"); __rc=$?
+  [ -z "$__errf" ] || { __err=$(head -n 1 "$__errf"); rm -f "$__errf"; }
   if [ "$1" = bounded ] && { [ $__rc -eq 124 ] || [ $__rc -eq 137 ]; }; then
     log_warn "$__prefix: no answer within $CODEX_TIMEOUT s"
     status=1; return 1
   fi
   if [ $__rc -ne 0 ]; then
-    __err=$("$@" 2>&1 1>/dev/null | head -n 1)
-    log_warn "$__prefix failed: $__err"
+    log_warn "$__prefix failed (exit $__rc)${__err:+: $__err}"
     status=1; return 1
   fi
   printf -v "$__out" '%s' "$__data"
