@@ -86,10 +86,10 @@ are busy at once. Further points queue and dispatch as agents finish. Never pass
 Pick the tier from the task, judging from Michael's words:
 
 - `sp-mechanical`: the point names both the exact change and the place.
-- `sp-standard`: the code must be located or a pattern matched, or a bug's cause is
-  unknown. This is the default when you are unsure.
-- `sp-architect`: the point cuts across many parts of the app, or is a bug a lower tier
-  already failed to crack.
+- `sp-standard`: the code must be located or a pattern matched, a bug's cause is unknown,
+  or the point cuts across many parts of the app. This is the default when you are unsure.
+- `sp-architect`: never first. A point reaches it only by Escalation (below), after an
+  `sp-standard` agent reported it beyond its tier.
 
 Never dispatch `sp-reviewer`, which does not edit. The tier is about difficulty only.
 No tier makes a design decision for Michael; that is what parking is for.

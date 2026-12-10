@@ -23,9 +23,9 @@ Momentum binds a line working from one, which asks Michael as before.
   opening with its summary and mandate, and list the decisions you expect to meet mid-run and how
   you will take each, so he overrules before signing.
 - **Sign-off.** Codex's spec review runs before Michael is asked to sign, and his sign-off in the
-  line's own pane is then the last thing he types until the PR. The line no longer suggests `/clear`
-  at sign-off; it still does in the final report. In a repository under `~/Code/ViuMore/` the line
-  then starts its Basecamp card (the `queue` skill; not a stop).
+  line's own pane is then the last thing he types until the PR. Suggest `/clear` only in the final
+  report, not at sign-off. In a repository under `~/Code/ViuMore/` the line then starts its Basecamp
+  card (the `queue` skill; not a stop).
 
 ## Deciding without Michael
 
@@ -165,10 +165,11 @@ parent's goal.
   most an hour. Starting a pipeline that deploys is a stop like any other (Stops): run it only as
   a pre-authorised action, otherwise park it. Fix a failure in the run, with a fresh pre-merge
   review. Never hand Michael a "watch the pipeline" step.
-- **A loop that does not converge.** `global.md` holds the trigger. Restart once yourself in a fresh
-  line from the spec (from the brief for a small change), with what the failed branch taught in the
-  restart's brief. If the restart does not converge either, the run ends without a PR: push the
-  branch, and the final report gives the round count, what recurs and what he could decide.
+- **A loop that does not converge.** The global instructions' Convergence rule holds the trigger.
+  Restart once yourself in a fresh line from the spec (from the brief for a small change), with what
+  the failed branch taught in the restart's brief. If the restart does not converge either, the run
+  ends without a PR: push the branch, and the final report gives the round count, what recurs and
+  what he could decide.
 - **Codex cannot review.** When its tooling refuses (`Michael's call: report this and stop.`),
   `codex-daemon ensure` does not start its daemon, a `collect` exits 4 or says `ambiguous: no turn
   on record` (report it, never re-dispatch), or exits 1 with `the reviewer turn failed`, park the

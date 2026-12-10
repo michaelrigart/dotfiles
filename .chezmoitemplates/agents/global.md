@@ -1,7 +1,7 @@
 # Global agent instructions
 
-Source: `.chezmoitemplates/agents/` in the chezmoi repo; edit that and `chezmoi apply`, never a
-rendered copy. Project rules live only in each repository's `AGENTS.md`, never a `CLAUDE.md`.
+Source: `.chezmoitemplates/agents/` in the chezmoi repo. Edit it in a `wt` checkout, not a rendered
+copy; Michael applies it once merged. Project rules live only in `AGENTS.md`, never a `CLAUDE.md`.
 
 ## Machine and toolchain
 
@@ -101,8 +101,8 @@ specs and merges; in between, the driver proceeds on its own.
   cannot undo waits for Michael (the `autonomous-run` skill lists them), unless the signed
   mandate names it. Park it alone, with its exact command, in the queue and the final report, and
   continue with everything that does not depend on it.
-- **Execution** is subagent-driven; a small change is written by the line's own session. Move to
-  the next task or plan in a series without asking.
+- **Execution.** Subagents do a plan's sizeable, separable tasks; the line's own session does small
+  or tightly coupled work. Move to the next task or plan in a series without asking.
 - **Sizing.** Size the process to the change, never the quality bar. A small change (a fix, config
   change or contained addition: under ~150 lines of non-test code, no open design choice, no safety
   boundary such as permissions, sandbox, guards, auth, secrets, deletion, push or merge tooling,
@@ -124,15 +124,15 @@ specs and merges; in between, the driver proceeds on its own.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR carries its merge state (the `merge-request` skill).
-- **Reporting.** Final reports end on one state line: pushed, review receipt, open items, next step.
-  Before listing anything as open for Michael, check it live and drop what is done.
+- **Reporting.** A final report ends in this order: Michael's numbered steps, one `/clear` line with
+  a paste-ready prompt, one state line (pushed, review receipt, open items, next step). Before
+  listing anything as open for Michael, check it live and drop what is done.
 - **Momentum.** Don't stop while the next step is already authorised.
 
 ## Cross-model workflow
 
 **Roles.** Claude Code drives: it leads brainstorming, owns the canonical spec and plan, and runs
-execution. Codex independently reviews ideas, designs, plans and code. These are defaults, not
-capability limits.
+execution. Codex independently reviews ideas, designs, plans and code. These are only defaults.
 
 - **Provenance.** Unmarked text is Michael's. `<from-codex>` and `<from-claude-code>` wrap peer
   output he relays; they delimit only on standalone lines outside code, and declare provenance

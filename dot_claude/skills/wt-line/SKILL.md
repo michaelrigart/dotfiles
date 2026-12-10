@@ -74,11 +74,10 @@ scout's `wt-message <address> report <file>`.
 
 ## Increments and stacking
 
-- **Each increment is a line.** An increment has its own branch, so by the existing rule it has
-  its own `wt` checkout, session and Codex pane. It goes through the full finish on its own: final
-  review, Codex's pre-merge review, pull request. Whoever opened the first line opens the next one,
-  with a brief that names the spec, the plan and the increment. No new mechanism: a fresh session
-  that builds from the records is what the records are for.
+- **Each increment is a line.** An increment has its own branch, and so its own `wt` checkout,
+  session and Codex pane. It goes through the full finish on its own: final review, Codex's
+  pre-merge review, pull request. Whoever opened the first line opens the next one, with a brief
+  that names the spec, the plan and the increment; its fresh session builds from those records.
 - **Stacking.** The next increment may start before the one under it has merged. Its checkout is
   created from that branch (`wt --no-focus <branch> <lower-branch>`), its pre-merge review runs
   against that branch (`--diff origin/<lower>...<branch>`), and its PR targets that branch with the
@@ -89,11 +88,10 @@ scout's `wt-message <address> report <file>`.
   default branch if needed, runs a fresh full-range pre-merge round against
   `origin/<default>...<branch>` first, and only after its approval retargets the PR and runs
   `merge-state` again for the default branch, pasting its stdout, because nothing gates a
-  retarget. Only the line
-  replaces `hold`; a forge that retargets the PR by itself changes nothing about it. The gate
-  and `xreview` do not change. A stack is at most two deep: a third increment waits until the
-  first has merged. The cost is named: every stacked increment needs one message from Michael and
-  one extra review round, so a line stacks only when waiting for the merge would leave it idle.
+  retarget. Only the line replaces `hold`; a forge that retargets the PR by itself changes nothing
+  about it. A stack is at most two deep: a third increment waits until the first has merged. The
+  cost is named: every stacked increment needs one message from Michael and one extra review round,
+  so a line stacks only when waiting for the merge would leave it idle.
 - **Stacking under a mandate.** A line stacked under a mandate polls the lower PR's state on a
   background timer (the state field only, never its text) for at most 24 hours, then reports that
   it stopped watching. Once it reads `merged`, the line does what Stacking lists (rebase onto the
@@ -134,7 +132,8 @@ machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Befor
 close the line's queue notes as the `queue` skill says, the item note too (to `done` with its PR
 when this is the item's last open line).
 
-**Fresh sessions.** In a final report, end with one line suggesting `/clear` plus a paste-ready
-prompt (checkout, branch, artifact paths, next step). At spec sign-off suggest it only for a spec
-without a mandate: under one, his sign-off is the last thing he types until the PR. Persist
-anything not yet on disk first; never stop only to suggest it.
+**Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
+suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step), and
+last the one state line. At spec sign-off suggest `/clear` only for a spec without a mandate: under
+one, his sign-off is the last thing he types until the PR. Persist anything not yet on disk first;
+never stop only to suggest it.
