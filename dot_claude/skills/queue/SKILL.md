@@ -49,8 +49,10 @@ One list of work items, independent of any client, plus whatever waits on Michae
   step, an owed review), and every answered question note to `done`. Only the item's last open line
   (no increment, restart line or parent line still to finish) sets the item note to `done` with its
   PR; otherwise the item note's `Next` names what follows. A line writes its own note first and
-  reads the other lines' notes after, so of two lines that finish together at least one finds
-  itself last; both closing the item note is harmless.
+  reads the other lines' notes after. It changes only the item note's properties it sets, never
+  writing the note back from an earlier read, and after each write to it reads the other lines'
+  notes again: once none is open, it sets the item note to `done`. Two lines that finish together
+  then leave it `done` in either order.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
   waits on it and the pane; a credential appears by reference only, never by value, and no secret
