@@ -74,11 +74,7 @@ cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
 [ "$pid" = "$(cat "$RECYCLED" 2>/dev/null)" ] && cmd="/usr/bin/some-other-program"
 if [ "$1" = eww ]; then
-  case " ${DIRTY_PIDS:-} " in
-    *" $pid "*) cmd="$cmd HOME=/h HERDR_LEFTOVER=1" ;;
-    *) cmd="$cmd HOME=/h" ;;
-  esac
-  cmd="$cmd HINT=codex app-server"
+  cmd="$cmd HOME=/h HINT=codex app-server"
 fi
 echo "$cmd"
 P
@@ -149,20 +145,17 @@ echo running > "$STATE"
 printf '{"pid":%s,"processStartTime":"x"}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 printf '{"pid":%s,"processStartTime":"x"}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
 run check; is "a clean running daemon passes" "$?" 0
-out="$(DIRTY_PIDS="$A_PID $B_PID" run check 2>&1)"; rc=$?
-is "a daemon whose environment still holds a HERDR_ variable passes" "$rc" 0
 # A recycled pid is not held against the daemon unless it is still a Codex process (same
 # guard as restart): a pid file outliving its process can be recycled by something else
 # entirely, and that something else says nothing about the daemon.
-out="$(DIRTY_PIDS=$B_PID FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
+out="$(FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
 is "a recycled updater pid now held by a non-Codex process does not fail" "$rc" 0
-out="$(DIRTY_PIDS=$A_PID FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
+out="$(FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
 is "but a recycled SERVER pid held by a non-Codex process is a hard failure" "$rc" 1
 is "and says it is not a Codex process" "$(printf '%s' "$out" | grep -c 'not a Codex process')" 1
-# An environment that cannot be read is not known to be clean, and `ps` is exactly what a
-# sandbox denies. Inspection failure must fail the check, never pass it.
+# `ps` is exactly what a sandbox denies. Inspection failure must fail the check, never pass it.
 out="$(PS_FAIL=1 run check 2>&1)"; rc=$?
-is "an environment that cannot be read fails" "$rc" 1
+is "a process that cannot be inspected fails" "$rc" 1
 is "and says it could not inspect" "$(printf '%s' "$out" | grep -c 'cannot inspect')" 1
 mv "$CODEX_HOME/app-server-daemon/daemon.pid" "$T/daemon.pid.bak"
 out="$(run check 2>&1)"; rc=$?
@@ -171,6 +164,9 @@ is "and names the file" "$(printf '%s' "$out" | grep -c 'daemon.pid')" 1
 mv "$T/daemon.pid.bak" "$CODEX_HOME/app-server-daemon/daemon.pid"
 kill "$B_PID" 2>/dev/null; sleep 0.5
 run check; is "a supervisor pid whose process is gone is skipped, not a failure" "$?" 0
+printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
+run check 2>/dev/null; is "but a server pid whose process is gone is one" "$?" 1
+printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 echo notRunning > "$STATE"
 out="$(run check 2>&1)"; rc=$?
 is "a daemon that does not answer fails" "$rc" 1
@@ -247,6 +243,8 @@ is "a live pid that cannot be read after the stop fails the restart" "$rc/$(kick
 restarting "$A_PID"
 is "so does one that could not be read before it" "$rc/$(kicks)" 1/0
 rm -f "$UNREADABLE"
+FOREIGN_PID="$N_PID" restarting ""
+is "a restart that cannot verify the new daemon fails" "$rc/$(kicks)" 1/1
 for sig in HUP INT; do
   STOP_SIGNAL=$sig restarting ""
   is "a SIG$sig during the stop does not leave the daemon stopped" "$rc/$(kicks)" 0/1
@@ -283,7 +281,8 @@ is "a failed update still restarts the daemon, and fails" \
 UPDATE_FAIL=1 KICK_STARTS=0 updating --yes
 is "a failed update and a failed restart are both reported" \
    "$rc/$(says 'package was not updated')/$(says 'did not start within')" 1/1/1
-for sig in HUP INT; do
+# PIPE: a Ctrl-C also ends the `tee` the output may go to.
+for sig in HUP INT PIPE; do
   UPDATE_SIGNAL=$sig updating --yes
   is "a SIG$sig during the update still restarts the daemon through launchd, and fails" \
      "$rc/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1
