@@ -121,7 +121,7 @@ reset();
 gl["Org/repo"] = { open: [{ iid: 7, branch: "b-review", status: "success" }, { iid: 8, branch: "b-draft", draft: true },
   { iid: 9, branch: "b-head", pipelines: P("1032 FAILED", "1052 SUCCESS", "1036 FAILED"), head: "1052" },
   { iid: 10, branch: "b-head-failed", pipelines: P("1040 SUCCESS", "1060 FAILED", "1065 SUCCESS"), head: "1060" },
-  { iid: 11, branch: "b-no-head", pipelines: P("999 SUCCESS", "1000 FAILED", "998 SUCCESS") }],
+  { iid: 11, branch: "b-no-head", pipelines: P(...Array.from({ length: 499 }, (_, i) => `${i + 1} SUCCESS`), "2000 FAILED") }],
   merged: [{ iid: 6, branch: "b-merged" }, { iid: 5, branch: "b-work" }] };
 setSpaces([1, 2, 3, 4, 5, 6, 7, 8].map((n) => far(n)));
 reads.otherbox = says(wt(1, "b-review"), wt(2, "b-draft"), wt(3, "b-merged"), wt(4, "b-work", { work: true }), wt(5, "b-none"),
