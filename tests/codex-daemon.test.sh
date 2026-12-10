@@ -19,10 +19,12 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")"
-trap 'kill $A_PID $B_PID $C_PID 2>/dev/null; rm -rf "$T"' EXIT
-A_PID=""; B_PID=""; C_PID=""
+trap 'kill -9 $A_PID $B_PID $C_PID $N_PID $S_PID 2>/dev/null; rm -rf "$T"' EXIT
+A_PID=""; B_PID=""; C_PID=""; N_PID=""; S_PID=""
 mkdir -p "$T/localbin" "$T/brew" "$T/cask/bin" "$T/stub" "$T/codexhome/app-server-daemon"
 export CALLS="$T/calls" STATE="$T/state" CODEX_HOME="$T/codexhome" CODEX_DAEMON_WAIT=2
+# pids the ps stub reports as someone else's process, or refuses to read.
+export RECYCLED="$T/recycled" UNREADABLE="$T/unreadable"
 
 # The launcher's directory: real-bin must never answer with anything in here.
 printf '#!/bin/sh\necho LAUNCHER\n' > "$T/localbin/codex"
@@ -32,9 +34,20 @@ cat > "$T/cask/bin/codex" <<'C'
 case "$*" in
   "app-server daemon version")
     st="$(cat "$STATE" 2>/dev/null || echo notRunning)"
+    case "$st" in
+      "stopping 1") echo notRunning > "$STATE"; st=running ;;
+      stopping*) echo "stopping $((${st#stopping } - 1))" > "$STATE"; st=running ;;
+    esac
     if [ -n "${PRETTY:-}" ]; then printf '{\n  "status": "%s"\n}\n' "$st"
     else printf '{"status":"%s"}\n' "$st"; fi ;;
-  "app-server daemon stop") echo "codex stop" >> "$CALLS"; echo notRunning > "$STATE" ;;
+  "app-server daemon stop")
+    echo "codex stop" >> "$CALLS"
+    [ -z "${STOP_IGNORED:-}" ] || exit 0
+    rm -f "$CODEX_HOME/app-server-daemon/daemon.pid" "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
+    echo "${STOP_SLOW:+stopping }${STOP_SLOW:-notRunning}" > "$STATE"
+    [ -z "${STOP_RECYCLES:-}" ] || echo "$STOP_RECYCLES" > "$RECYCLED"
+    [ -z "${STOP_HIDES:-}" ] || echo "$STOP_HIDES" > "$UNREADABLE"
+    if [ -n "${STOP_SIGNAL:-}" ]; then kill -s "$STOP_SIGNAL" "$PPID"; kill -s "$STOP_SIGNAL" $$; fi ;;
   *) echo "REAL $*" ;;
 esac
 C
@@ -52,13 +65,16 @@ cat > "$T/stub/ps" <<'P'
 # `ps eww -o command= -p PID` shows the environment; `ps -o command= -p PID` does not.
 [ -n "${PS_FAIL:-}" ] && exit 1
 pid=""; for a in "$@"; do pid="$a"; done
+[ "$pid" = "$(cat "$UNREADABLE" 2>/dev/null)" ] && exit 1
 cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
+[ "$pid" = "$(cat "$RECYCLED" 2>/dev/null)" ] && cmd="/usr/bin/some-other-program"
 if [ "$1" = eww ]; then
   case " ${DIRTY_PIDS:-} " in
     *" $pid "*) cmd="$cmd HOME=/h HERDR_LEFTOVER=1" ;;
     *) cmd="$cmd HOME=/h" ;;
   esac
+  cmd="$cmd HINT=codex app-server"
 fi
 echo "$cmd"
 P
@@ -184,6 +200,54 @@ out="$(KICK_STARTS=0 FOREIGN_PID="$B_PID" run restart 2>&1)"; rc=$?
 is "restart fails when ensure cannot bring the daemon back" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'did not start within')" 1
 kill "$A_PID" "$B_PID" 2>/dev/null; sleep 0.5
+
+# restarting <server pid> [<updater pid>]: restart a daemon that runs under these.
+PIDDIR="$CODEX_HOME/app-server-daemon"
+sleep 300 & N_PID=$!
+restarting() {
+  rm -f "$PIDDIR/daemon.pid" "$PIDDIR/daemon-updater.pid" "$RECYCLED"
+  [ -z "$1" ] || printf '{"pid":%s}' "$1" > "$PIDDIR/daemon.pid"
+  [ -z "${2:-}" ] || printf '{"pid":%s}' "$2" > "$PIDDIR/daemon-updater.pid"
+  echo running > "$STATE"; : > "$CALLS"
+  out="$(NEW_SERVER_PID="$N_PID" run restart 2>&1)"; rc=$?
+}
+kicks() { grep -c 'launchctl kickstart' "$CALLS"; }
+says() { printf '%s' "$out" | grep -c -- "$1"; }
+# A live process that ignores TERM, as $S_PID.
+stubborn() {
+  rm -f "$T/stubborn"
+  sh -c 'trap "" TERM; : > "$1"; exec sleep 60' sh "$T/stubborn" & S_PID=$!
+  until [ -e "$T/stubborn" ]; do sleep 0.1; done
+}
+end_stubborn() { kill -9 "$S_PID"; wait "$S_PID"; S_PID=""; } 2>/dev/null
+
+STOP_IGNORED=1 restarting ""
+is "a daemon that still answers after the stop fails the restart" "$rc/$(says 'it still answers')" 1/1
+is "and launchd is not asked for another" "$(kicks)" 0
+STOP_SLOW=2 restarting ""
+is "a daemon that stops answering after a moment is restarted" "$rc/$(kicks)" 0/1
+stubborn; restarting "$S_PID"
+is "a server that outlives the stop fails the restart, by pid" "$rc/$(says "still running ($S_PID)")" 1/1
+is "and launchd is not asked for another" "$(kicks)" 0
+end_stubborn
+sleep 60 & A_PID=$!
+stubborn; restarting "$A_PID" "$S_PID"
+is "so does an updater that outlives it" "$rc/$(says "still running ($S_PID)")/$(kicks)" 1/1/0
+end_stubborn
+sleep 60 & A_PID=$!
+STOP_RECYCLES="$A_PID" restarting "$A_PID"
+is "a pid recycled at the stop is neither signalled nor waited for" \
+   "$rc/$(kicks)/$(kill -0 "$A_PID" 2>/dev/null && echo alive || echo gone)" 0/1/alive
+STOP_HIDES="$A_PID" restarting "$A_PID"
+is "a live pid that cannot be read after the stop fails the restart" "$rc/$(kicks)" 1/0
+restarting "$A_PID"
+is "so does one that could not be read before it" "$rc/$(kicks)" 1/0
+rm -f "$UNREADABLE"
+for sig in HUP INT; do
+  STOP_SIGNAL=$sig restarting ""
+  is "a SIG$sig during the stop does not leave the daemon stopped" "$rc/$(kicks)" 0/1
+done
+kill "$A_PID" 2>/dev/null
 
 echo "E. the LaunchAgent"
 rendered="$T/agent.plist"
