@@ -6,8 +6,8 @@ signed at `03cd67d`.
 `fix/merged-range-review-followups`.
 **Status:** Ready to run.
 
-Every task: test first (the case fails on the code before the change, passes after; show both),
-run only the suites for what it changed (`./tests/run.sh <exact suite name>`), never the full
+Every implementation task (1–7): test first (the case fails on the code before the change, passes
+after; show both), run only the suites for what it changed (`./tests/run.sh <exact suite name>`), never the full
 suite. Execute suites, never prefix an interpreter. Read `tests/AGENTS.md` before touching a suite;
 a new file a suite loads gets its `tests/subjects/<suite>.tsv` row in the same commit. Implementers
 do not commit; the controller commits each task with the `Bug-introduced-by:` trailer it names.
@@ -66,8 +66,11 @@ Then Tasks 4, 5, 6 and 7 one at a time, in that order: 3 and 4 share `tests/prov
   wrapper that kills the script's process group): new fake terminals whose `get` hangs on the
   first call; hangs on the second (dialog first) with a background child holding stdout; answers
   idle at once but leaves a background child holding stdout. Each ends by itself with exit 1, 1
-  and 0 respectively, and the test leaves no process behind. Show the hang cases reach the cap
-  on the old script.
+  and 0 respectively. The fake `hc` records its own pid and process group, and its child's, in
+  `$STATE`; after each case, cap expiry or not, the test kills every recorded group and pid and
+  then asserts none of them is alive, so a regression's leftover probe cannot hold the test's
+  output. Show the hang cases reach the cap on the old script, and that cleanup then leaves no
+  process.
 
 ## Task 3: `configure.sh` installs tagteam's daemon without proxy variables
 
@@ -124,9 +127,11 @@ Then Tasks 4, 5, 6 and 7 one at a time, in that order: 3 and 4 share `tests/prov
   that runs `ssh` as a command (not `ssh-add`, `ssh-keygen`, a path containing `ssh`) must carry
   `-F /dev/null`, `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`; fixtures missing each one
   fail, a verify using only `ssh-add` passes.
-- Section 6: each row's verify with `timeout 20` rewritten to `timeout 2` (assert the rewrite
-  changed the text) and an `ssh` stub that `exec`s a long sleep exits 1 on its own under a 10 s
-  cap; on the old verify the cap expires.
+- Section 6: an `ssh` stub that records that it started (a file in the scratch root), then
+  `exec`s a long sleep. Each fixed row's verify, with `timeout 20` rewritten to `timeout 2` (assert
+  the rewrite changed the text), exits 1 on its own under a 10 s cap, and the stub started. To show
+  the failure on main, run the old row's verify unchanged (it has no `timeout`): the stub starts and
+  the cap expires.
 
 ## Task 7: `sshd-key-only` fails on `Match` and on an unknown `Include`
 
@@ -140,8 +145,9 @@ Then Tasks 4, 5, 6 and 7 one at a time, in that order: 3 and 4 share `tests/prov
   whose arguments are not exactly `/etc/ssh/sshd_config.d/*` or `/etc/ssh/crypto.conf`; every grep
   read uses the `[ $? -eq 1 ]` (or `-le 1` where output is consumed) form so an unreadable file
   fails the row. Step text: a `Match` block or another `Include` is checked by hand.
-- Section 6: the verify with `e=/etc/ssh` and `/usr/sbin/sshd` rewritten to a scratch folder and a
-  stub printing the hardened settings (assert both rewrites changed the text), a `launchctl` stub
+- Section 6: the verify with `/usr/sbin/sshd` rewritten to a stub printing the hardened settings
+  (assert that rewrite changed the text, on the old verify too) and, on the fixed verify only,
+  `e=/etc/ssh` rewritten to a scratch folder (assert it changed the text), a `launchctl` stub
   reporting `com.openssh.sshd` enabled, a non-empty scratch `authorized_keys`. Passes with a stock
   `sshd_config` (its `Include /etc/ssh/sshd_config.d/*`), a hardened drop-in and a `100-macos.conf`
   with `Include /etc/ssh/crypto.conf`; fails with `Match User x` in the drop-in, `  match all` in
@@ -154,3 +160,20 @@ Then Tasks 4, 5, 6 and 7 one at a time, in that order: 3 and 4 share `tests/prov
 
 Spec `**Status:** Implemented (branch `fix/merged-range-review-followups`, its PR against
 `main`)`; this plan's status: complete, do not run again. Controller's own commit.
+
+## Finish (controller)
+
+Not tasks; gates, in order, on the final head:
+
+1. The change run as its user will, sandboxed: `command chezmoi --source <checkout> apply
+   --dry-run --verbose` shows the two scripts; `machine-check.sh`'s own suite and the row cases
+   already ran each verify. Recorded in the ledger, with `change-facts origin/main...HEAD`.
+2. `./tests/run.sh --changed`, every suite green (fix a red run first), totals as passed/total.
+3. `sp-architect`'s whole-branch review; fix wave; re-run 2 if anything changed.
+4. Codex's pre-merge review of `origin/main...fix/merged-range-review-followups`, every round
+   fixed, until it approves the head.
+5. Push; `gh pr create --base main --head fix/merged-range-review-followups --assignee @me`,
+   ready, its body the What/Why/How-to-verify with the four rulings and their evidence (spec
+   "Rulings"), then `merge-state` with `--boundary` for the stop-guard and the checklist's
+   read-only rule.
+6. CI wait, queue notes closed, `mandate end pr <url>`, final report.
