@@ -14,6 +14,8 @@
 #   codex-daemon ensure     start the daemon through launchd unless it already answers
 #   codex-daemon check      exit 0 only if it answers and its pid is a Codex app-server process
 #   codex-daemon restart    restart it; disconnects every open Codex TUI
+#   codex-daemon update     pin its package to the installed CLI's, then restart it; asks first,
+#                           unless given --yes
 set -eu
 # Runs outside the sandbox (called by xreview and by Michael), so it resolves no mise shim,
 # which would load a repository's mise.toml (spec 2026-10-16, sandbox write boundary).
@@ -26,6 +28,7 @@ LABEL="${CODEX_DAEMON_LABEL:-be.netronix.codex-app-server}"
 PIDS="$CODEX_HOME_DIR/app-server-daemon"
 
 die() { printf 'codex-daemon: %s\n' "$1" >&2; exit 1; }
+usage() { die "usage: codex-daemon real-bin | ensure | check | restart | update [--yes]"; }
 
 # A subshell body, so the IFS and noglob changes cannot leak into the caller.
 real_bin() (
@@ -142,11 +145,32 @@ cmd_restart() {
   cmd_check
 }
 
+cmd_update() {
+  if [ "$*" != --yes ]; then
+    [ "$#" -eq 0 ] || usage
+    printf 'codex-daemon: updating restarts the daemon, which interrupts any running review. Continue? [y/N] ' >&2
+    read -r answer || answer=""
+    case "$answer" in [yY]|[yY][eE][sS]) ;; *) die "not updated" ;; esac
+  fi
+  # The CLI restarts a running daemon itself, in the caller's directory and with its environment:
+  # hence ~ here, and the restart through launchd after it.
+  cd "$HOME"
+  updated=1
+  "$REAL" app-server daemon update --from-cli --yes </dev/null || {
+    updated=0
+    echo "codex-daemon: the daemon's package was not updated" >&2
+  }
+  cmd_restart
+  [ "$updated" = 1 ]
+}
+
 case "${1:-}" in
   real-bin)
     real_bin || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}" ;;
-  ensure|check|restart)
+  ensure|check|restart|update)
     REAL="$(real_bin)" || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}"
-    "cmd_$1" ;;
-  *) die "usage: codex-daemon real-bin | ensure | check | restart" ;;
+    cmd="cmd_$1"
+    shift
+    "$cmd" "$@" ;;
+  *) usage ;;
 esac

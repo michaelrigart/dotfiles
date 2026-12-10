@@ -48,6 +48,9 @@ case "$*" in
     [ -z "${STOP_RECYCLES:-}" ] || echo "$STOP_RECYCLES" > "$RECYCLED"
     [ -z "${STOP_HIDES:-}" ] || echo "$STOP_HIDES" > "$UNREADABLE"
     if [ -n "${STOP_SIGNAL:-}" ]; then kill -s "$STOP_SIGNAL" "$PPID"; kill -s "$STOP_SIGNAL" $$; fi ;;
+  "app-server daemon update --from-cli --yes")
+    echo "codex update in $(pwd -P)" >> "$CALLS"
+    [ -z "${UPDATE_FAIL:-}" ] ;;
   *) echo "REAL $*" ;;
 esac
 C
@@ -248,6 +251,45 @@ for sig in HUP INT; do
   is "a SIG$sig during the stop does not leave the daemon stopped" "$rc/$(kicks)" 0/1
 done
 kill "$A_PID" 2>/dev/null
+
+echo "D2. update"
+mkdir -p "$T/home"
+question="codex-daemon: updating restarts the daemon, which interrupts any running review. Continue? [y/N] "
+# updating [<arg>...]: update a running daemon from a folder that is not ~; answers come on stdin.
+updating() {
+  rm -f "$PIDDIR/daemon.pid" "$PIDDIR/daemon-updater.pid"
+  echo running > "$STATE"; : > "$CALLS"
+  out="$(cd "$T/stub" && HOME="$T/home" NEW_SERVER_PID="$N_PID" run update "$@" 2>&1)"; rc=$?
+}
+asked() { case "$out" in "$question"*) echo asked ;; *) echo "not asked" ;; esac; }
+updating --yes </dev/null
+is "it updates from ~, then restarts through launchd" "$rc:$(tr '\n' '|' < "$CALLS")" \
+   "0:codex update in $(cd "$T/home" && pwd -P)|codex stop|launchctl kickstart gui/$(id -u)/be.netronix.codex-app-server|"
+is "--yes asks nothing" "$(asked)" "not asked"
+for answer in y YES; do
+  echo "$answer" > "$T/answer"; updating < "$T/answer"
+  is "'$answer' to the question updates" "$rc/$(asked)/$(grep -c 'codex update' "$CALLS")/$(kicks)" 0/asked/1/1
+done
+for answer in n "" yesterday; do
+  echo "$answer" > "$T/answer"; updating < "$T/answer"
+  is "'$answer' changes nothing" "$rc/$(asked)/$(says 'not updated')/$(wc -c < "$CALLS" | tr -d ' ')" 1/asked/1/0
+done
+updating </dev/null
+is "nor does no answer" "$rc/$(asked)/$(says 'not updated')/$(wc -c < "$CALLS" | tr -d ' ')" 1/asked/1/0
+UPDATE_FAIL=1 updating --yes
+is "a failed update still restarts the daemon, and fails" \
+   "$rc/$(says 'package was not updated')/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1/1
+UPDATE_FAIL=1 KICK_STARTS=0 updating --yes
+is "a failed update and a failed restart are both reported" \
+   "$rc/$(says 'package was not updated')/$(says 'did not start within')" 1/1/1
+for args in --bogus "--yes extra"; do
+  echo y > "$T/answer"; updating $args < "$T/answer"
+  is "'update $args' is a usage error" "$rc/$(says 'usage:')/$(wc -c < "$CALLS" | tr -d ' ')" 1/1/0
+done
+echo notRunning > "$STATE"; : > "$CALLS"
+rm -f "$PIDDIR/daemon.pid"
+NEW_SERVER_PID="$N_PID" HOME="$T/home" run update --yes >/dev/null 2>&1; rc=$?
+is "with no daemon running it updates and starts one" "$rc/$(grep -c 'codex update' "$CALLS")/$(kicks)" 0/1/1
 
 echo "E. the LaunchAgent"
 rendered="$T/agent.plist"
