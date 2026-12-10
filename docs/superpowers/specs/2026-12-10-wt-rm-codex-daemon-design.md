@@ -118,11 +118,13 @@ Codex sessions reconnect twice. Any argument other than `--yes` is a usage error
 
 **`codex-daemon restart`** ignores a failed stop today: one second later it finds the old daemon
 answering, so it never asks launchd for a new one, and reports success. It also looks for the old
-processes only after the CLI's stop, which removes their pid file. It now notes the server's and
-the updater's pids first, then stops and signals them as today, and waits until both have exited
-and nothing answers, for as long as `ensure` waits (10 s). Otherwise it exits 1 saying that the old
-daemon is still running. Past that point only launchd starts a daemon. From the stop on it ignores
-Ctrl-C and a closed terminal, which would leave every session without a daemon.
+processes only after the CLI's stop, which removes their pid file. It now notes first which of the
+server's and the updater's recorded pids are Codex app-server processes (the guard it has today, so
+a recycled pid is neither signalled nor waited for). Then it stops and signals them as today, and
+waits until they have exited and nothing answers, for as long as `ensure` waits (10 s). Otherwise
+it exits 1 saying that the old daemon is still running. Past that point only launchd starts a
+daemon. From the stop on it ignores Ctrl-C and a closed terminal, which would leave every session
+without a daemon.
 
 **Where it is named.**
 - `provision.sh` step 17 runs `codex-daemon update --yes` in place of its `env -i` block, whose
