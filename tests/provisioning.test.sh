@@ -4,9 +4,11 @@
 # read-only. The lint runs against the real list and against throwaway lists, one negative fixture
 # per rule, so each check is shown able to fail. The structural rules are the ones machine-check.sh
 # enforces: the fixtures that break them must also make machine-check.sh exit 2, and the real list
-# (every verify swapped for `true`) must pass it. No verify command of the real list ever runs here.
+# (every verify swapped for `true`) must pass it. Only section 6 runs a verify of the real list, its
+# text read from the list, against stubs and scratch files, never the machine.
 # Sections 2 to 4 check the repository's coverage: new specs name their provisioning, every setup
 # script and LaunchAgent is reached by it; each against the real tree and a throwaway one.
+# Section 6 runs rows' verifies against stubs.
 # Run: ./tests/provisioning.test.sh
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -422,6 +424,84 @@ rc_is 0 "an official plugin with its marketplace passes"
 printf 'claude_marketplace  basecamp/claude-plugins\nclaude_plugin  basecamp@37signals\n' > "$T/plugins.conf"
 OUT=$(check_official "$T/plugins.conf"); RC=$?
 rc_is 0 "no official plugin needs no official marketplace"
+
+echo "== 6: row verifies against stubs"
+# The only place a verify of the real list runs: its text read from the list by id, in a scratch HOME,
+# with the stubs first on PATH, so it never reaches the machine. A verify that reads machine state
+# through a command must have that command stubbed (or pointed at scratch files) by the case.
+RESEARCH=$(sed -n 's/^research_host *= *"\(.*\)"/\1/p' "$TOML")
+VCAPSEC=10; VOUT="$T/verify.out"; VFLAG="$T/verify.capped"; VWATCH="$T/verify-watch.pl"
+cat > "$VWATCH" <<'PERL'
+my ($flag, $cap, @cmd) = @ARGV;
+my $pid = fork();
+if (!$pid) { setpgrp(0, 0); exec @cmd; exit 127; }
+setpgrp($pid, $pid);
+$SIG{ALRM} = sub { kill 'KILL', -$pid; open my $f, '>', $flag; close $f; waitpid($pid, 0); exit 137; };
+alarm $cap;
+waitpid($pid, 0);
+my $st = $?;
+kill 'KILL', -$pid;
+exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+PERL
+# row_verify <id>: the verify of that row of the real list
+row_verify(){ awk -F'\t' -v id="$1" '$1 == id { print $5 }' "$LISTFILE"; }
+# run_verify <verify text> <home> <stubs folder> [cap seconds]: the verify as machine-check.sh runs it
+# (env -i with its variables, PATH with the stubs first, /bin/zsh -f -c, stdin /dev/null, working
+# directory the scratch home), under a cap of its own, default $VCAPSEC. Sets VRC (the verify's exit
+# status; 137 when the cap killed it), VCAP (1 when the cap expired, else 0) and the output in $VOUT.
+run_verify(){
+  local h=$2 stubs=$3 cap=${4:-$VCAPSEC} u; u=$(id -un)
+  rm -f "$VFLAG"
+  ( cd "$h" && exec env -i MACHINE="$FIRST_KNOWN" DOTFILES="$SRC" KNOWN_HOSTNAMES="$KNOWN" RESEARCH_HOST="$RESEARCH" \
+      USER="$u" LOGNAME="$u" HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" \
+      XDG_CACHE_HOME="$h/.cache" XDG_STATE_HOME="$h/.local/state" \
+      PATH="$stubs:$h/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+      /usr/bin/perl "$VWATCH" "$VFLAG" "$cap" /bin/zsh -f -c "$1" ) </dev/null >"$VOUT" 2>&1
+  VRC=$?
+  if [ -e "$VFLAG" ]; then VCAP=1; else VCAP=0; fi
+}
+# verdict <description> <pass|fail>: the last run_verify ended on its own, and with that verdict
+verdict(){
+  [ "$VCAP" -eq 0 ] && _pass "$1: ends on its own" || _fail "$1: ends on its own (the ${VCAPSEC}s cap expired)"
+  if [ "$VCAP" -ne 0 ]; then _fail "$1: $2s (capped)"; return; fi
+  case "$2" in
+    pass) [ "$VRC" -eq 0 ] && _pass "$1: passes" || _fail "$1: passes (rc=$VRC)" ;;
+    fail) [ "$VRC" -ne 0 ] && _pass "$1: fails" || _fail "$1: fails (rc=$VRC)" ;;
+  esac
+}
+
+mkdir -p "$T/home-cap"
+run_verify 'sleep 30 & sleep 30' "$T/home-cap" "$T/home-cap" 1
+[ "$VCAP" -eq 1 ] && [ "$VRC" -eq 137 ] && _pass "a verify that outlasts the cap is reported as capped, not as a verdict" || _fail "a verify that outlasts the cap is reported as capped, not as a verdict (cap=$VCAP rc=$VRC)"
+run_verify 'exit 3' "$T/home-cap" "$T/home-cap" 1
+[ "$VCAP" -eq 0 ] && [ "$VRC" -eq 3 ] && _pass "a verify that ends on its own keeps its exit status" || _fail "a verify that ends on its own keeps its exit status (cap=$VCAP rc=$VRC)"
+
+TAG_ID=io.github.michaelrigart.tagteam
+TAG_VERIFY=$(row_verify tagteam-daemon)
+[ -n "$TAG_VERIFY" ] && _pass "the tagteam-daemon verify is in the real list" || _fail "the tagteam-daemon verify is in the real list"
+mkdir -p "$T/tag-stubs"
+printf '#!/bin/sh\n[ "$*" = "daemon status --json" ] || exit 2\nprintf "%%s\\n" '"'"'{"service":{"installed":true,"loaded":true}}'"'"'\n' > "$T/tag-stubs/tagteam"
+chmod 755 "$T/tag-stubs/tagteam"
+# tag_home <name> [plist body]: a scratch home, with the tagteam plist when a body is given
+tag_home(){
+  rm -rf "$T/home-$1"; mkdir -p "$T/home-$1/Library/LaunchAgents"
+  [ $# -lt 2 ] || printf '%s\n' "$2" > "$T/home-$1/Library/LaunchAgents/$TAG_ID.plist"
+}
+PLIST_CLEAN='<plist><dict><key>Label</key><string>io.github.michaelrigart.tagteam</string></dict></plist>'
+PLIST_PROXY='<plist><dict><key>Label</key><string>x</string><key>EnvironmentVariables</key><dict><key>HTTPS_PROXY</key><string>http://127.0.0.1:1</string></dict></dict></plist>'
+tag_home clean "$PLIST_CLEAN"
+run_verify "$TAG_VERIFY" "$T/home-clean" "$T/tag-stubs"; verdict "tagteam-daemon with a plist that names no proxy" pass
+tag_home proxy "$PLIST_PROXY"
+run_verify "$TAG_VERIFY" "$T/home-proxy" "$T/tag-stubs"; verdict "tagteam-daemon with a plist that names a proxy" fail
+tag_home none
+run_verify "$TAG_VERIFY" "$T/home-none" "$T/tag-stubs"; verdict "tagteam-daemon with no plist" fail
+tag_home unreadable "$PLIST_CLEAN"
+chmod 000 "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist"
+if [ -r "$T/home-unreadable/Library/LaunchAgents/$TAG_ID.plist" ]; then
+  echo "  SKIP: chmod 000 leaves the plist readable here; the unreadable-plist case was not run"
+else
+  run_verify "$TAG_VERIFY" "$T/home-unreadable" "$T/tag-stubs"; verdict "tagteam-daemon with a plist it cannot read" fail
+fi
 
 echo
 echo "Passed: $pass / $((pass + fail))"
