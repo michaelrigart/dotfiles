@@ -43,10 +43,10 @@ One list of work items, independent of any client, plus whatever waits on Michae
   where the answer is read from. A line that starts or finishes an item updates that item's note.
 - **A line's own note.** Each line keeps a note of its own, `Item` linking the work item's note, so
   two lines never share one. It creates it when it starts (`doing`, its `Line`, `Item`) and keeps it
-  current; the item note's `Line` stays empty, and a line that finds an item note with a `Line`,
-  written under the old rule, empties it. On finishing, the line's note goes to `done` (PR open; the
-  forge carries the merge, or its work moves to a restart line) or `waiting-on-michael` (a parked
-  step, an owed review), and every answered question note to `done`. Only the item's last open line
+  current; the item note's `Line` stays empty, and a line that finds an item note with a `Line`
+  empties it. On finishing, the line's note goes to `done` (PR open; the forge carries the merge, or
+  its work moves to a restart line) or `waiting-on-michael` (a parked step, an owed review), and
+  every answered question note to `done`. Only the item's last open line
   (no increment, restart line or parent line still to finish) sets the item note to `done` with its
   PR; otherwise the item note's `Next` names what follows. A line writes its own note first and
   reads the other lines' notes after. It changes only the item note's properties it sets, never
