@@ -90,7 +90,7 @@ forbid "brew change"       "${B}brew[[:space:]]+(install|upgrade|update|uninstal
 SSH_CONFIG_ROWS=" peer-host-key "
 # lint <list>: one "line: problem" per finding on stdout; status 1 when there is one.
 lint(){
-  local list=$1 n=0 bad=0 line tabs id mach by step verify stripped i
+  local list=$1 n=0 bad=0 line tabs id mach by step verify stripped i segs seg
   local seen=" " seen_you=0
   p(){ echo "$n: $1"; bad=1; }
   while IFS= read -r line || [ -n "$line" ]; do
@@ -129,16 +129,19 @@ lint(){
     # A redirect to anything but /dev/null; 2>&1 style duplications are allowed.
     stripped=$(printf '%s' "$verify" | sed -E -e 's/[0-9&]*>[[:space:]]*\/dev\/null([^[:alnum:]_\/.-]|$)/\1/g' -e 's/[0-9]*>&[0-9-]([^[:alnum:]_\/.-]|$)/\1/g')
     case "$stripped" in *">"*) p "verify redirects to a file (> or >>)" ;; esac
-    # An ssh command reads no config, records no host key and learns none: -F /dev/null,
-    # StrictHostKeyChecking=yes and UpdateHostKeys=no (ssh-add, ssh-keygen and paths are not ssh).
-    if printf '%s' "$verify" | grep -Eq '(^|[^[:alnum:]_./-]|/usr/bin/)ssh([[:space:]]|$)'; then
+    # Each ssh command (the text from it to the next | ; & or )) reads no config, records no host key and
+    # learns none: -F /dev/null, StrictHostKeyChecking=yes and UpdateHostKeys=no (ssh-add, ssh-keygen and
+    # paths are not ssh).
+    segs=$(printf '%s' "$verify" | grep -Eo '(^|[^[:alnum:]_./-]|/usr/bin/)ssh([[:space:]][^|;&)]*|$)')
+    while IFS= read -r seg; do
+      [ -n "$seg" ] || continue
       case "$SSH_CONFIG_ROWS" in
         *" $id "*) ;;
-        *) printf '%s' "$verify" | grep -Eq -- '-F[[:space:]]+/dev/null([[:space:]]|$)' || p "verify runs ssh without -F /dev/null" ;;
+        *) printf '%s' "$seg" | grep -Eq -- '-F[[:space:]]+/dev/null([[:space:]]|$)' || p "verify runs ssh without -F /dev/null" ;;
       esac
-      printf '%s' "$verify" | grep -Eq 'StrictHostKeyChecking=yes([[:space:]]|$)' || p "verify runs ssh without StrictHostKeyChecking=yes"
-      printf '%s' "$verify" | grep -Eq 'UpdateHostKeys=no([[:space:]]|$)' || p "verify runs ssh without UpdateHostKeys=no"
-    fi
+      printf '%s' "$seg" | grep -Eq 'StrictHostKeyChecking=yes([[:space:]]|$)' || p "verify runs ssh without StrictHostKeyChecking=yes"
+      printf '%s' "$seg" | grep -Eq 'UpdateHostKeys=no([[:space:]]|$)' || p "verify runs ssh without UpdateHostKeys=no"
+    done <<< "$segs"
   done < "$list"
   return "$bad"
 }
@@ -260,6 +263,8 @@ StrictHostKeyChecking=accept-new|ssh -F /dev/null -o StrictHostKeyChecking=accep
 no UpdateHostKeys=no|ssh -F /dev/null -o StrictHostKeyChecking=yes -T git@x|UpdateHostKeys=no
 a bare ssh behind timeout|/usr/bin/timeout 20 ssh -T git@x|-F /dev/null
 /usr/bin/ssh after another command|true; /usr/bin/ssh -T git@x|UpdateHostKeys=no
+a second ssh after a compliant one|ssh -F /dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T a && ssh b|-F /dev/null
+-F /dev/null in another command|grep -F /dev/null f; ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no h|-F /dev/null
 EOF
 { printf '%s\n' "$GOOD"; row peer-host-key all you "Asks" 'ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no m true'; } > "$fx"
 lint_of; rc_is 0 "a row listed as reading the user's ssh config needs no -F /dev/null"
@@ -595,6 +600,14 @@ sshd_etc include; printf 'Include /tmp/x\n' >> "$T/etc-include/sshd_config"
 sshd_run include fixed; verdict "sshd-key-only with Include /tmp/x" fail
 sshd_etc crypto; printf 'Include /etc/ssh/sshd_config.d/*\nmatch user y\n' >> "$T/etc-crypto/crypto.conf"
 sshd_run crypto fixed; verdict "sshd-key-only with a Match in crypto.conf" fail
+sshd_etc case; printf 'Include /etc/ssh/Crypto.conf\n' >> "$T/etc-case/sshd_config"
+sshd_run case fixed; verdict "sshd-key-only with Include /etc/ssh/Crypto.conf" fail
+sshd_etc quotedmatch; printf '"Match" User x\n' >> "$T/etc-quotedmatch/sshd_config.d/000-hardening.conf"
+sshd_run quotedmatch fixed; verdict "sshd-key-only with \"Match\" User x" fail
+sshd_etc quotedinclude; printf '"Include" /tmp/x\n' >> "$T/etc-quotedinclude/sshd_config"
+sshd_run quotedinclude fixed; verdict "sshd-key-only with \"Include\" /tmp/x" fail
+sshd_etc twoargs; printf 'Include /etc/ssh/sshd_config.d/* /tmp/x\n' >> "$T/etc-twoargs/sshd_config"
+sshd_run twoargs fixed; verdict "sshd-key-only with an allowed Include path and a second argument" fail
 sshd_etc unreadable; chmod 000 "$T/etc-unreadable/sshd_config.d/000-hardening.conf"
 if [ -r "$T/etc-unreadable/sshd_config.d/000-hardening.conf" ]; then
   echo "  SKIP: chmod 000 leaves the drop-in readable here; the unreadable-drop-in case was not run"
