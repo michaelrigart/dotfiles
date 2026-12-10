@@ -50,6 +50,7 @@ case "$*" in
     if [ -n "${STOP_SIGNAL:-}" ]; then kill -s "$STOP_SIGNAL" "$PPID"; kill -s "$STOP_SIGNAL" $$; fi ;;
   "app-server daemon update --from-cli --yes")
     echo "codex update in $(pwd -P)" >> "$CALLS"
+    if [ -n "${UPDATE_SIGNAL:-}" ]; then kill -s "$UPDATE_SIGNAL" "$PPID"; kill -s "$UPDATE_SIGNAL" $$; fi
     [ -z "${UPDATE_FAIL:-}" ] ;;
   *) echo "REAL $*" ;;
 esac
@@ -282,6 +283,15 @@ is "a failed update still restarts the daemon, and fails" \
 UPDATE_FAIL=1 KICK_STARTS=0 updating --yes
 is "a failed update and a failed restart are both reported" \
    "$rc/$(says 'package was not updated')/$(says 'did not start within')" 1/1/1
+for sig in HUP INT; do
+  UPDATE_SIGNAL=$sig updating --yes
+  is "a SIG$sig during the update still restarts the daemon through launchd, and fails" \
+     "$rc/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1
+done
+# A closed terminal also takes the messages' way out.
+rm -f "$PIDDIR/daemon.pid"; echo running > "$STATE"; : > "$CALLS"
+UPDATE_FAIL=1 HOME="$T/home" NEW_SERVER_PID="$N_PID" run update --yes >/dev/null 2>&-; rc=$?
+is "so does a failed update that cannot say so" "$rc/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1
 for args in --bogus "--yes extra"; do
   echo y > "$T/answer"; updating $args < "$T/answer"
   is "'update $args' is a usage error" "$rc/$(says 'usage:')/$(wc -c < "$CALLS" | tr -d ' ')" 1/1/0
