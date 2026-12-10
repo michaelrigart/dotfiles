@@ -6,3 +6,4 @@ Library/LaunchAgents/be.netronix.login-apps.plist	data	-
 Library/LaunchAgents/be.netronix.ssh-agent.plist.tmpl	data	-
 Library/LaunchAgents/be.netronix.weekly-research.plist.tmpl	data	-
 run_onchange_after_load-launchagents.sh.tmpl	sh	own,guard
+.scripts/machine-checklist.tsv	data	guard

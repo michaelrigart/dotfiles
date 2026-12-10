@@ -6,7 +6,8 @@ set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 SUT="$SRC/.scripts/load-launchagents.sh"
 HOOK="$SRC/run_onchange_after_load-launchagents.sh.tmpl"
-for f in "$SUT" "$HOOK"; do [ -f "$f" ] || { echo "MISSING SUBJECT: $f"; exit 2; }; done
+LIST="$SRC/.scripts/machine-checklist.tsv"
+for f in "$SUT" "$HOOK" "$LIST"; do [ -f "$f" ] || { echo "MISSING SUBJECT: $f"; exit 2; }; done
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi not on PATH" >&2; exit 2; }
 pass=0; fail=0; OUT=""; RC=0
 _pass(){ echo "  PASS: $1"; pass=$((pass+1)); }
@@ -258,6 +259,37 @@ rc_is 1 "CHEZMOI_SOURCE_DIR without a loader: exit 1"
 printf '#!/bin/sh\nexit 7\n' > "$CP/.scripts/load-launchagents.sh"
 run_hook CHEZMOI_SOURCE_DIR="$CP"
 rc_is 7 "a failing loader fails the script"
+
+echo "L. the machine checklist's launchagents row, against the stub launchctl"
+# Its verify, as machine-check runs it: zsh -f with MACHINE, RESEARCH_HOST and DOTFILES. The source
+# tree holds be.netronix.a (a template), be.netronix.c (a plain plist) and weekly-research, which
+# deploys only on the research host (beta here).
+VERIFY=$(awk -F'\t' '$1 == "launchagents" { print $5 }' "$LIST")
+D="$T/dotfiles"; mkdir -p "$D/Library/LaunchAgents"
+: > "$D/Library/LaunchAgents/be.netronix.a.plist.tmpl"; : > "$D/Library/LaunchAgents/be.netronix.c.plist"
+: > "$D/Library/LaunchAgents/be.netronix.weekly-research.plist.tmpl"
+row(){ env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T/home" CALLS="$CALLS" LOADED="$LOADED" MACHINE="$1" RESEARCH_HOST=beta \
+    DOTFILES="$D" /bin/zsh -f -c "$VERIFY" >/dev/null 2>&1; }
+deployed(){ for l in "$@"; do : > "$LA/be.netronix.$l.plist"; done; }
+loaded(){ for l in "$@"; do echo "be.netronix.$l" >> "$LOADED"; done; }
+verdict(){ if row "$1"; then echo pass; else echo fail; fi; }
+is(){ [ "$2" = "$3" ] && _pass "$1" || _fail "$1 (got $2)"; }
+[ -n "$VERIFY" ] && _pass "the launchagents row has a verify" || _fail "the launchagents row has a verify"
+reset; deployed a c; loaded a c
+is "every source LaunchAgent deployed and loaded passes" "$(verdict alpha)" pass
+reset; deployed a; loaded a
+is "one the source has that is not deployed fails" "$(verdict alpha)" fail
+reset; deployed a c; loaded a
+is "a deployed one that is not loaded fails" "$(verdict alpha)" fail
+reset; deployed a c; loaded a; echo be.netronix.c > "$LOADED.disabled"
+is "a deployed one disabled with launchctl disable passes" "$(verdict alpha)" pass
+reset; deployed a c; loaded a c
+is "weekly-research is not expected off the research host" "$(verdict alpha)" pass
+is "...and is on it" "$(verdict beta)" fail
+reset; deployed a c weekly-research; loaded a c weekly-research
+is "...where deployed and loaded it passes" "$(verdict beta)" pass
+reset; deployed a c old; loaded a c
+is "a leftover the source no longer has, deployed and not loaded, still fails" "$(verdict alpha)" fail
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
