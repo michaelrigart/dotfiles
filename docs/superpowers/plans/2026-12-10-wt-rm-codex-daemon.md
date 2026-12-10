@@ -42,10 +42,11 @@ itself.
   `trap '' TERM`, touches a file the suite waits for, and execs `sleep`; each case ends it with
   KILL and reaps it, and the EXIT trap does too.
 - The server's pid stops being a Codex process at the stop (the stub's stop names it in a file the
-  `ps` stub reads): exit 0, one kickstart, and that process is still alive. The same pid unreadable
-  after the stop, its process alive: exit 1, no `launchctl` call.
+  `ps` stub reads): exit 0, one kickstart, and that process is still alive. A live pid that cannot
+  be read, from the stop on or from before it: exit 1, no `launchctl` call.
 - `STOP_SIGNAL=HUP`, then `INT`: exit 0, one kickstart.
-- The existing restart cases, the recycled pid's included, unchanged.
+- The existing restart cases unchanged. In the recycled pid's, the `ps` stub's `eww` form now adds
+  `HINT=codex app-server` to the environment it prints, so reading that again would signal it.
 
 Commit: `codex-daemon restart: fail when the old daemon does not stop`.
 
