@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 30 lines of non-test code: `mandate` 10, `wt-message` 10, `configure.sh` 4,
+**Size:** about 60 lines of non-test code: `mandate` 10, `wt-message` 40, `configure.sh` 4,
 `provision.sh` 1, `machine-checklist.tsv` 4 rows edited in place. One increment. Safety boundaries:
 the stop-guard's `mandate end`, and the provisioning checks' read-only rule.
 
@@ -15,14 +15,15 @@ changes; no new step, and `chezmoi apply` deploys nothing new for them.
 
 The 2026-12-10 reviews of the merged PRs #46, #54, #87, #92 and #93 left 12 findings on safety
 boundaries. Eight are fixed here, each test-first; four are ruled on, no change, as Michael
-answered on 2026-12-10 (the two xreview-guard findings, Vorta's keychain item, Syncthing's user).
+answered on 2026-12-10 (the two xreview-guard findings, Vorta's keychain item, Syncthing's user),
+so nothing changes in `xreview-guard.py`.
 1. `mandate end` skips a queue note for another machine and decodes `\"` and `\\` in `Line`.
-2. `wt-message` gives up 30 s after it first sees a dialog, however slow `hc get` is.
+2. `wt-message` gives up 30 s after it first sees a dialog, however slow or hung `hc get` is.
 3. `configure.sh` installs tagteam's LaunchAgent without proxy variables; its row fails on a
    plist it cannot read.
 4. `provision.sh` refuses a Vorta export that holds more than one JSON value.
-5. The ssh rows never write `known_hosts`; `sshd-key-only` fails while sshd's config has a `Match`.
-6. Nothing changes in `xreview-guard.py`, instruction files or skills.
+5. The ssh rows never write `known_hosts` and end inside 20 s; `sshd-key-only` fails while sshd's
+   config has a `Match` block or an `Include` it does not read.
 
 ## Mandate
 
@@ -31,15 +32,17 @@ answered on 2026-12-10 (the two xreview-guard findings, Vorta's keychain item, S
 - **Done when.**
   1. `mandate end` ignores a `doing` note whose `Machine` names another machine, and matches a
      `Line` that holds `\"` or `\\`: `mandate` cases.
-  2. `wt-message` refuses 30 s after it first sees the dialog, however slow `hc get` is, and a
-     hung `hc get` cannot hold it: `wt-message` cases.
+  2. `wt-message` refuses 30 s after it first sees the dialog on a monotonic clock, however slow
+     `hc get` is, and neither a hung `hc get` nor a child of it holding its output can hold it:
+     `wt-message` cases.
   3. `configure.sh` runs `tagteam daemon install` with no proxy variable in its environment
      (`provision` case), and the `tagteam-daemon` verify fails on a missing or unreadable plist
      (`provisioning` case).
   4. `provision.sh` writes no `~/.vorta-init.json` from an export holding two JSON values:
      `provision` case.
-  5. Every checklist verify that runs `ssh` passes `StrictHostKeyChecking=yes`, and the
-     `sshd-key-only` verify fails while a `Match` line is in sshd's config: `provisioning` cases.
+  5. Every checklist verify that runs `ssh` passes `StrictHostKeyChecking=yes` and ends inside
+     20 s on a stalled server, and the `sshd-key-only` verify fails while sshd's config holds a
+     `Match` line or an unknown `Include`, in any case or indentation: `provisioning` cases.
   6. The four rulings are in the PR, each with its evidence.
   7. `./tests/run.sh --changed` is green, Codex's pre-merge review approves, and the PR is open,
      ready for review, assigned to Michael, with its merge state.
@@ -58,7 +61,8 @@ answered on 2026-12-10 (the two xreview-guard findings, Vorta's keychain item, S
   2. A pre-merge finding outside these 12 that lies inside `May touch`: fixed here, test-first;
      anything else is recorded in the PR for Michael.
   3. A test that needs a timing bound: the bound is generous (a hang is caught by the suite's own
-     timeout), never a tight elapsed-time assertion that a loaded machine breaks.
+     cap), and deadline transitions run on a controlled clock, never a tight elapsed-time
+     assertion that a loaded machine breaks.
 
 ## Design
 
@@ -88,18 +92,27 @@ Before it sends, `wt-message` waits while the recipient shows Claude Code's star
 counts 30 one-second pauses, but each `hc get` to the other machine is unbounded, so slow probes
 stretch the wait past 30 s and a hung one never ends (`wt-message:65–71`).
 
-- Every `hc get` of this step runs under `/usr/bin/perl -e 'alarm shift; exec @ARGV' <secs>`, the
-  bound `checkout-spaces:41` already uses. The first probe gets 30 s. When it shows the dialog, a
-  deadline is set 30 s on (`EPOCHSECONDS`, `zsh/datetime` is loaded). Each later probe gets the
-  seconds left, at least 1; past the deadline with the dialog still shown the script refuses as
-  today. A probe the alarm ends exits non-zero, so the script refuses with "cannot establish what
-  runs in …: nothing sent".
-- Tests: the cases that count 30 sleeps and 31 probes are rewritten for the deadline, on a copy of
-  the script whose 30 becomes 3. A fake `hc get` that shows the dialog and hangs on its second
-  call: the script refuses within a 20 s cap (on main it hangs and the cap fails it). One that
-  hangs on its first call: the same. One that shows the dialog and takes 1 s a call: the script
-  refuses after at most 3 probes (on main 4; load only lowers the count). A dialog that closes
-  before the deadline still sends.
+- One limit, `wait=30`, caps both the pauses (as today) and the seconds. `mono` reads the
+  monotonic clock in milliseconds (`/usr/bin/perl` with `Time::HiRes`, `CLOCK_MONOTONIC`), so a
+  wall-clock step cannot stretch the wait.
+- `bounded <secs> <command…>`, a few lines of `/usr/bin/perl`, forks the command into a process
+  group of its own and kills that group when the seconds pass, and again once the command ends:
+  no descendant can hold the probe's output open. It exits 124 on the timeout.
+- `probe` runs `bounded` on `hc get` with the deadline's seconds left, rounded up. It returns 124
+  without probing when the deadline has passed, and 124 when the answer arrives after it: a
+  result past the deadline is never accepted.
+- The first probe's deadline is `wait` seconds on; when it shows the dialog, the deadline is reset
+  to `wait` seconds on from then. In the loop, a 124 or the pause cap refuses with "still shows a
+  dialog after 30 seconds: nothing sent"; any other failure, and a 124 on the first probe, with
+  "cannot establish what runs in …: nothing sent".
+- Tests: the count cases (three asks, thirty pauses, a dialog that stays) stay as they are. On a
+  copy whose `mono` reads a clock file that the `sleep` stub and the fake `hc` advance: a pause
+  that crosses the deadline is followed by no probe; an answer with the dialog gone that arrives
+  after the deadline sends nothing; one that arrives before it sends. On a copy whose `wait` is 3,
+  in real time under a 20 s cap: a fake `hc get` that hangs on its first call, one that hangs on
+  its second with a child holding its output, and one that answers at once but leaves a child
+  holding its output, each end in a refusal or a send, never a hang (on main the hangs hit the
+  cap).
 
 ### 3. tagteam's daemon without a proxy (#87)
 
@@ -134,19 +147,25 @@ export twice in a row.
 - `github-ssh` and `gitlab-ssh`: `BatchMode=yes` and `UpdateHostKeys=no` do not stop a first
   host key being recorded when the user's ssh config says `StrictHostKeyChecking accept-new`.
   Both pass `-o StrictHostKeyChecking=yes`, which a command line sets over the config file.
-  `provision.sh:436–446` enrols both host keys with `accept-new` before these rows matter.
-- `sshd-key-only`: `sshd -G` ignores `Match` blocks, and evaluating them needs `sshd -T`, which
-  needs root to read the host keys. With Remote Login on, the row also fails while a line starting
-  with `Match` is in `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d/*` or `/etc/ssh/crypto.conf`
-  (the files the stock config includes; none holds one today), read with the same `[ $? -eq 1 ]`
-  form. Its step text says to check such a block by hand. A `Match` added later shows ✗ until he
-  looks; an `Include` of some other file is outside the check.
-- Tests in `provisioning.test.sh`: a lint that every verify running `ssh` passes
-  `StrictHostKeyChecking=yes`, which would also hold a later ssh row to the read-only rule. The
-  `sshd-key-only` verify runs with `/etc/ssh` and `/usr/sbin/sshd` rewritten to a scratch folder
-  and a stub, and a `launchctl` stub reporting Remote Login on: with a stock config and a hardened
-  drop-in it passes; with a `Match` block added to the drop-in, and in a second case to the main
-  file, it fails.
+  `provision.sh:436–446` enrols both host keys with `accept-new` before these rows matter. And
+  `ConnectTimeout=10` ends at the key exchange, so a server that stalls during authentication
+  holds the verify until the runner's 30 s kill: both run under `/usr/bin/timeout 20`.
+- `sshd-key-only`: `sshd -G` ignores `Match` blocks, and `-C` is refused without `-T`
+  ("connection parameter (-C) provided without test mode"), which needs root to read the host
+  keys. With Remote Login on, the row also fails while `/etc/ssh/sshd_config`,
+  `/etc/ssh/sshd_config.d/*` or `/etc/ssh/crypto.conf` holds a `Match` keyword, or an `Include`
+  other than the stock `/etc/ssh/sshd_config.d/*` and `/etc/ssh/crypto.conf`. Keywords are
+  matched as sshd reads them: any case, after any blanks, followed by a blank or `=`. Each read
+  uses the `[ $? -eq 1 ]` form, so a file it cannot read fails the row. Its step text says to
+  check such a block by hand. Today none of these files holds either. A `Match` added later
+  shows ✗ until he looks.
+- Tests in `provisioning.test.sh`: a lint, in the read-only section, that every verify running
+  `ssh` passes `StrictHostKeyChecking=yes`, so a later ssh row is held to it too. Each ssh row's
+  verify, with its `timeout` rewritten to 2 and an `ssh` stub that hangs, ends in failure under a
+  10 s cap. The `sshd-key-only` verify runs with its folder and `/usr/sbin/sshd` rewritten to a
+  scratch folder and a stub, and a `launchctl` stub reporting Remote Login on: with a stock config
+  and a hardened drop-in it passes; it fails with `Match` in the drop-in, `  match` in the main
+  file, `MATCH=User x`, an `Include /tmp/x`, and an unreadable drop-in.
 
 ## Rulings (no change)
 
@@ -155,6 +174,9 @@ export twice in a row.
    so `glab mr update <n> --ready`, a `--description-file` holding `/ready` and a `/ready` note
    all undo a draft ungated, and the guard's own advice (`:187`) names `glab mr update`. A writer
    able to swap the scratch file can run those. The merge gate never reads the draft state.
+   Accepted exception: such a writer can make the MR open ready rather than become ready a moment
+   later; only a concurrent writer of the agent's own scratch file can, and it gains nothing the
+   ungated verbs do not give it.
 2. **xreview-guard `:1762`, Azure accepts `--description a b`.** The `=`-form rule exists for
    `$(cat …)`, whose output az could read as an option. For literal words `az_options` (`:1876`)
    reads `-`-words as az does, and `AZ_CREATE_ALLOWED` (`:1834`) denies every option not named;
@@ -173,5 +195,7 @@ export twice in a row.
   the `identity` row keeps `HostName` equal to the machine's name.
 - `env -u` names only variables set at the call; tagteam reading a proxy from a config file is
   outside this fix and the row still catches it.
-- The `Match` test rewrites the row's paths: a row that stops naming `/etc/ssh` makes the rewrite
-  a no-op, so the test first asserts the rewrite changed the text.
+- The row tests rewrite paths and limits in the verify text: a rewrite that stops matching would
+  make a test vacuous, so each test first asserts its rewrite changed the text.
+- `bounded` moves `hc get` into a process group of its own; it reads no terminal, so a background
+  group changes nothing for it.
