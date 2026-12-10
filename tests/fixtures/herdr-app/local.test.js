@@ -82,6 +82,25 @@ reset();
   is("...and every one is drawn", Object.keys(s.p.by).length, 40);
   check("...each from its own look", all.every((f, i) => show(s.p, `s${i + 1}`) === "active"), s.p.by);
 }
+// A row whose first git call rejects while its second is still out keeps its slot until both are done:
+// /w/1's two rev-parse calls start together, /w/2 to /w/6 hold the other five slots, and /w/7 waits.
+reset();
+{
+  const all = folders(7);
+  for (const f of all) world[f] = { branch: "b", url: "", ahead: 1 };
+  let release;
+  const held = new Promise((r) => { release = r; });
+  world["/w/1"].fail = (k) => (k.endsWith("--show-toplevel") ? "reject" : k.endsWith("--git-common-dir") ? held : null);
+  for (const f of all.slice(1, 6)) world[f].fail = (k) => (k.endsWith("--show-toplevel") ? held : null);
+  live(all);
+  const s = await boot();
+  for (let i = 0; i < 20; i++) await flush();
+  check("a failed row whose other git call is still out keeps its slot: no seventh row starts",
+    !calls.some((c) => c.command.endsWith("/folder-gone") && c.args[0] === "/w/7"), calls.map((c) => c.args[0]));
+  release(exits(128));
+  while (s.p.busy) await flush();
+  is("...and once it is done the seventh row is drawn", show(s.p, "s7"), "active");
+}
 
 // --- a look that fails keeps the badge -------------------------------------------------------------
 const REVIEW = { open: [{ branch: "b", number: 9 }], merged: [] };
@@ -112,6 +131,7 @@ for (const [what, key] of [["its first git call", "rev-parse --path-format=absol
 {
   const s = await reviewing();
   world["/w/1"].fail = (k) => (k.includes("rev-parse") ? exits(128) : null);
+  calls = [];
   await look(s);
   is("both rev-parse calls exiting 128, the folder not gone: the earlier badge stays", show(s.p, "s1"), "review #9");
   check("...and the folder was asked about", calls.some((c) => c.command.endsWith("/folder-gone") && c.args[0] === "/w/1"), calls);

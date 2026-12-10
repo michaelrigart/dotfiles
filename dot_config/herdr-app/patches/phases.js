@@ -389,10 +389,12 @@ export class Phases {
 
   async row(p, cx) {
     const git = (...args) => exec("git", args, { cwd: p.cwd, timeout: CALL });
-    const [top, common] = await Promise.all([
+    // Both settle before the row goes on or fails, so a row frees its slot only once its git runs are done.
+    const both = await Promise.allSettled([
       git("rev-parse", "--path-format=absolute", "--show-toplevel"),
       git("rev-parse", "--path-format=absolute", "--git-common-dir"),
     ]);
+    const [top, common] = both.map((r) => { if (r.status === "rejected") throw r.reason; return r.value; });
     if (top.code !== 0 || common.code !== 0) return FAILED;
     const dir = out(common);
     await this.defaultOf(dir, git);
