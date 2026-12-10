@@ -208,3 +208,16 @@ export twice in a row.
   outside this fix and the row still catches it.
 - The row tests rewrite paths and limits in the verify text: a rewrite that stops matching would
   make a test vacuous, so each test first asserts its rewrite changed the text.
+
+## Decisions made without you
+
+1. **`peer-host-key` keeps the user's ssh config.** The lint of §5 found a third row that runs
+   `ssh`, `peer-host-key` (a `you` row, not among the 12 findings), which done-when 5 would hold
+   to `-F /dev/null`. Options: give it `-F /dev/null` too, or exempt it by id from that one
+   requirement while it still carries `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`. Taken:
+   the exemption. The row checks that this Mac reaches the other by the name and route the config
+   gives it (its `HostName`, an alias), which a config-free ssh does not reproduce, so it would
+   show ✗ on a working pair; it authenticates with nothing (`PreferredAuthentications=none`), so no
+   key reaches the agent and no `LocalCommand` runs; a config `Match exec` helper still runs, as on
+   every ssh to the peer. Reverse: drop `peer-host-key` from the lint's exemption list and give its
+   verify `-F /dev/null` with the peer's address.
