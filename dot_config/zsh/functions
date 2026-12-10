@@ -1786,14 +1786,31 @@ wt-rm() {
       print -ru2 -- "wt-rm: $dest is still in use by a running process after waiting 5 s — removal aborted. Resources may already be reclaimed."
       # A scan line is "<pid> <command>"; lsof renders a newline in a command name, so
       # no line starts with anything but a pid.
-      local -a busy_pids
+      # Any Codex process may be the shared daemon, so none goes in the kill command. The name
+      # alone decides: a finer test that missed would offer to kill it.
+      local -a busy_pids codex_pids
       for line in ${(f)busy}; do
         print -ru2 -- "    $line"
-        [[ "${line%% *}" == <1-> ]] && busy_pids+=( "${line%% *}" )
+        [[ "${line%% *}" == <1-> ]] || continue
+        if [[ "${line#* }" == codex* ]]; then
+          codex_pids+=( "${line%% *}" )
+        else
+          busy_pids+=( "${line%% *}" )
+        fi
       done
       print -ru2 -- "    Herdr's app spaces for this checkout are closed already; these are still in it."
-      print -ru2 -- "    wt-rm does not stop them. Stop them yourself — from .worktreehook teardown if the project starts them — then retry:"
+      if (( ! ${#codex_pids} )); then
+        print -ru2 -- "    wt-rm does not stop them. Stop them yourself — from .worktreehook teardown if the project starts them — then retry:"
+      elif (( ${#busy_pids} )); then
+        print -ru2 -- "    wt-rm does not stop them. Stop the others yourself — from .worktreehook teardown if the project starts them:"
+      fi
       (( ${#busy_pids} )) && print -ru2 -- "        kill ${(j: :)busy_pids}"
+      if (( ${#codex_pids} )); then
+        print -ru2 -- "    ${(j: :)codex_pids}: Codex. Do not kill these: one may be the shared daemon, which every Codex"
+        print -ru2 -- "    session and every running review uses. Quit any Codex session still open in this checkout."
+        print -ru2 -- "    If that is not enough, restart the daemon once no review is running, then retry:"
+        print -ru2 -- "        codex-daemon restart"
+      fi
       print -ru2 -- "        wt-rm $qb"
       return 1
     fi
