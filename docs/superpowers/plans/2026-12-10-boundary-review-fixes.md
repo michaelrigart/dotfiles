@@ -4,7 +4,7 @@
 signed at `03cd67d`.
 **Checkout:** `~/.local/share/chezmoi-fix-merged-range-review-followups`, branch
 `fix/merged-range-review-followups`.
-**Status:** Ready to run.
+**Status:** Complete (tasks 1–8 committed on `fix/merged-range-review-followups`); do not run again.
 
 Every implementation task (1–7): test first (the case fails on the code before the change, passes
 after; show both), run only the suites for what it changed (`./tests/run.sh <exact suite name>`), never the full

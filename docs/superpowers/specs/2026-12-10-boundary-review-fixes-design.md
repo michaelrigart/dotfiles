@@ -1,6 +1,6 @@
 # Boundary review fixes: the mandate's queue check, wt-message's wait, provisioning checks
 
-**Status:** In progress (branch `fix/merged-range-review-followups`)
+**Status:** Implemented (branch `fix/merged-range-review-followups`, its PR against `main`)
 
 **Sign-off:** Michael, 2026-12-10, in the line's own pane: "continue", to this spec as presented
 at `4fdc8af`, after the spec review approved it in its fourth round.
