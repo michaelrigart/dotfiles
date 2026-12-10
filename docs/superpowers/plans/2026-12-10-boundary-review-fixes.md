@@ -67,10 +67,11 @@ Then Tasks 4, 5, 6 and 7 one at a time, in that order: 3 and 4 share `tests/prov
   first call; hangs on the second (dialog first) with a background child holding stdout; answers
   idle at once but leaves a background child holding stdout. Each ends by itself with exit 1, 1
   and 0 respectively. The fake `hc` records its own pid and process group, and its child's, in
-  `$STATE`; after each case, cap expiry or not, the test kills every recorded group and pid and
-  then asserts none of them is alive, so a regression's leftover probe cannot hold the test's
-  output. Show the hang cases reach the cap on the old script, and that cleanup then leaves no
-  process.
+  `$STATE`. Each case writes the script's output to scratch files, never a command substitution
+  or pipe; the watchdog, when it fires, kills the script's group and every recorded group and pid
+  before it returns; after each case, fired or not, the test kills what was recorded, asserts none
+  of it is alive, and only then reads the output files. Show the hang cases reach the cap on the
+  old script, and that cleanup then leaves no process.
 
 ## Task 3: `configure.sh` installs tagteam's daemon without proxy variables
 
@@ -165,13 +166,17 @@ Spec `**Status:** Implemented (branch `fix/merged-range-review-followups`, its P
 
 Not tasks; gates, in order, on the final head:
 
-1. The change run as its user will, sandboxed: `command chezmoi --source <checkout> apply
-   --dry-run --verbose` shows the two scripts; `machine-check.sh`'s own suite and the row cases
-   already ran each verify. Recorded in the ledger, with `change-facts origin/main...HEAD`.
+1. The change run as its user will, sandboxed, and scoped to the two deployed scripts only:
+   `command chezmoi --source <checkout> cat ~/.local/bin/mandate` and `… ~/.local/bin/wt-message`,
+   each compared with its source file (never an unscoped `apply --dry-run`, which can render
+   secrets); `wt-message` with no arguments prints its usage. The row cases already ran each
+   changed verify. Recorded in the ledger, with `change-facts origin/main...HEAD`.
 2. `./tests/run.sh --changed`, every suite green (fix a red run first), totals as passed/total.
-3. `sp-architect`'s whole-branch review; fix wave; re-run 2 if anything changed.
+3. `sp-architect`'s whole-branch review; fix wave.
 4. Codex's pre-merge review of `origin/main...fix/merged-range-review-followups`, every round
-   fixed, until it approves the head.
+   fixed, until it approves the head. Any commit made in 3 or 4 sends the run back to 2 on the new
+   head before the next review round; the totals and the approval that reach the PR are both of
+   the head that is pushed.
 5. Push; `gh pr create --base main --head fix/merged-range-review-followups --assignee @me`,
    ready, its body the What/Why/How-to-verify with the four rulings and their evidence (spec
    "Rulings"), then `merge-state` with `--boundary` for the stop-guard and the checklist's
