@@ -2,7 +2,8 @@
 
 **Status:** In progress (branch `fix/merged-range-review-followups`)
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-10, in the line's own pane: "continue", to this spec as presented
+at `4fdc8af`, after the spec review approved it in its fourth round.
 
 **Size:** about 60 lines of non-test code: `mandate` 10, `wt-message` 40, `configure.sh` 4,
 `provision.sh` 1, `machine-checklist.tsv` 4 rows edited in place. One increment. Safety boundaries:
