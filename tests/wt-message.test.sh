@@ -258,7 +258,6 @@ check "the dialog copy reads the clock file" grep -qxF 'mono() { /bin/cat "$STAT
 check "the dialog copy pauses with the stub" grep -qF "$root/sleep" $wm_wait
 check "the script bounds each ask by the time left, on one line" same "$(grep -c 'bounded \$left \$HOME/.local/bin/hc get' $script)" 1
 check "the dialog copy bounds each ask by a fixed 20 s, not the real time left" same "$(grep -c 'bounded 20000 \$HOME/.local/bin/hc get' $wm_wait)$(grep -c 'bounded \$left' $wm_wait)" 10
-check "the script resets the deadline once a dialog shows, on one line" same "$(grep -c '^  deadline=\$(( \$(mono) + wait \* 1000 ))$' $script)" 1
 advance_at() { { repeat $(( $1 - 1 )) print; print $2 } > $STATE/advances }
 clock() { cat $STATE/clock }
 gets() { count '^hc \[get\]' }

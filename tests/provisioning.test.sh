@@ -589,7 +589,7 @@ for id in github-ssh gitlab-ssh; do
 done
 
 mkdir -p "$T/sshd-stubs"
-printf '#!/bin/sh\nprintf "passwordauthentication no\\nkbdinteractiveauthentication no\\npermitrootlogin no\\n"\n' > "$T/sshd-stubs/sshd"
+printf '#!/bin/sh\n: > "%s/sshd-called"\nprintf "passwordauthentication no\\nkbdinteractiveauthentication no\\npermitrootlogin no\\n"\n' "$T" > "$T/sshd-stubs/sshd"
 printf '#!/bin/sh\n[ "$*" = "print-disabled system" ] || exit 2\nprintf "disabled services = {\\n\\t\\"com.openssh.sshd\\" => enabled\\n}\\n"\n' > "$T/sshd-stubs/launchctl"
 chmod 755 "$T/sshd-stubs/sshd" "$T/sshd-stubs/launchctl"
 SSHD_VERIFY=$(row_verify sshd-key-only)
@@ -603,7 +603,7 @@ sshd_etc(){
   printf 'Include /etc/ssh/crypto.conf\n' > "$d/sshd_config.d/100-macos.conf"
   printf 'Ciphers aes256-ctr\n' > "$d/crypto.conf"
 }
-# sshd_run <name> <description> <pass|fail>: the verify with Remote Login on and a key stored, sshd
+# sshd_run <name> <description> <pass|fail> <sshd called|sshd not called>: the verify with Remote Login on and a key stored, sshd
 # rewritten to the stub and e=/etc/ssh to the scratch /etc/ssh of that name, launchctl left bare for its
 # stub; a rewrite that changes nothing, or a launchctl spelled as a path, records a FAIL and the verify
 # does not run
@@ -615,37 +615,41 @@ sshd_run(){
   if [ "$w" = "$before" ]; then _fail "$2: e=/etc/ssh is rewritten to the scratch folder"; return 0; fi
   _pass "$2: e=/etc/ssh is rewritten to the scratch folder"
   guard "$2" "$w" launchctl || return 0
-  rm -rf "$h"; mkdir -p "$h/.ssh"; printf 'ssh-ed25519 AAAA key\n' > "$h/.ssh/authorized_keys"
+  rm -rf "$h" "$T/sshd-called"; mkdir -p "$h/.ssh"; printf 'ssh-ed25519 AAAA key\n' > "$h/.ssh/authorized_keys"
   run_verify "$w" "$h" "$T/sshd-stubs"; verdict "$2" "$3"
+  case "$4" in
+    "sshd called") [ -e "$T/sshd-called" ] && _pass "$2: sshd was asked" || _fail "$2: sshd was asked" ;;
+    "sshd not called") [ -e "$T/sshd-called" ] && _fail "$2: sshd was not asked (the file checks come first)" || _pass "$2: sshd was not asked (the file checks come first)" ;;
+  esac
 }
-sshd_etc stock; sshd_run stock "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass
+sshd_etc stock; sshd_run stock "sshd-key-only with a stock sshd_config, a hardened drop-in and 100-macos.conf" pass "sshd called"
 sshd_etc symlink; mv "$T/etc-symlink/crypto.conf" "$T/etc-symlink/crypto.real"; ln -s crypto.real "$T/etc-symlink/crypto.conf"
-sshd_run symlink "sshd-key-only with crypto.conf a symlink to a regular file" pass
+sshd_run symlink "sshd-key-only with crypto.conf a symlink to a regular file" pass "sshd called"
 sshd_etc dropin; printf 'Match User x\n  PasswordAuthentication yes\n' >> "$T/etc-dropin/sshd_config.d/000-hardening.conf"
-sshd_run dropin "sshd-key-only with Match User x in the drop-in" fail
+sshd_run dropin "sshd-key-only with Match User x in the drop-in" fail "sshd not called"
 sshd_etc main; printf '  match all\n' >> "$T/etc-main/sshd_config"
-sshd_run main "sshd-key-only with '  match all' in the main file" fail
+sshd_run main "sshd-key-only with '  match all' in the main file" fail "sshd not called"
 sshd_etc equals; printf 'MATCH=User x\n' >> "$T/etc-equals/sshd_config.d/000-hardening.conf"
-sshd_run equals "sshd-key-only with MATCH=User x" fail
+sshd_run equals "sshd-key-only with MATCH=User x" fail "sshd not called"
 sshd_etc include; printf 'Include /tmp/x\n' >> "$T/etc-include/sshd_config"
-sshd_run include "sshd-key-only with Include /tmp/x" fail
+sshd_run include "sshd-key-only with Include /tmp/x" fail "sshd not called"
 sshd_etc crypto; printf 'Include /etc/ssh/sshd_config.d/*\nmatch user y\n' >> "$T/etc-crypto/crypto.conf"
-sshd_run crypto "sshd-key-only with a Match in crypto.conf" fail
+sshd_run crypto "sshd-key-only with a Match in crypto.conf" fail "sshd not called"
 sshd_etc case; printf 'Include /etc/ssh/Crypto.conf\n' >> "$T/etc-case/sshd_config"
-sshd_run case "sshd-key-only with Include /etc/ssh/Crypto.conf" fail
+sshd_run case "sshd-key-only with Include /etc/ssh/Crypto.conf" fail "sshd not called"
 sshd_etc quotedmatch; printf '"Match" User x\n' >> "$T/etc-quotedmatch/sshd_config.d/000-hardening.conf"
-sshd_run quotedmatch "sshd-key-only with \"Match\" User x" fail
+sshd_run quotedmatch "sshd-key-only with \"Match\" User x" fail "sshd not called"
 sshd_etc quotedinclude; printf '"Include" /tmp/x\n' >> "$T/etc-quotedinclude/sshd_config"
-sshd_run quotedinclude "sshd-key-only with \"Include\" /tmp/x" fail
+sshd_run quotedinclude "sshd-key-only with \"Include\" /tmp/x" fail "sshd not called"
 sshd_etc twoargs; printf 'Include /etc/ssh/sshd_config.d/* /tmp/x\n' >> "$T/etc-twoargs/sshd_config"
-sshd_run twoargs "sshd-key-only with an allowed Include path and a second argument" fail
+sshd_run twoargs "sshd-key-only with an allowed Include path and a second argument" fail "sshd not called"
 sshd_etc fifo; mkfifo "$T/etc-fifo/sshd_config.d/050-fifo.conf"
-sshd_run fifo "sshd-key-only with a named pipe in sshd_config.d" fail
+sshd_run fifo "sshd-key-only with a named pipe in sshd_config.d" fail "sshd not called"
 sshd_etc unreadable; chmod 000 "$T/etc-unreadable/sshd_config.d/000-hardening.conf"
 if [ -r "$T/etc-unreadable/sshd_config.d/000-hardening.conf" ]; then
   echo "  SKIP: chmod 000 leaves the drop-in readable here; the unreadable-drop-in case was not run"
 else
-  sshd_run unreadable "sshd-key-only with a drop-in it cannot read" fail
+  sshd_run unreadable "sshd-key-only with a drop-in it cannot read" fail "sshd not called"
 fi
 
 echo
