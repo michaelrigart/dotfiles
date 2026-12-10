@@ -124,7 +124,7 @@ specs and merges; in between, the driver proceeds on its own.
 - **Finishing.** Push the feature branch and open a Draft MR where the repository uses MRs. For the
   dotfiles, open the PR ready for review; Michael merges. Show no finishing menus, and never merge.
   Every MR and PR carries its merge state (the `merge-request` skill).
-- **Reporting.** A final report ends with Michael's numbered steps, then the `/clear` line, then one
+- **Reporting.** Final reports end with Michael's numbered steps, `/clear` and its prompt, then one
   state line: pushed, review receipt, open items, next step. Check open items live; drop done ones.
 - **Momentum.** Don't stop while the next step is already authorised.
 

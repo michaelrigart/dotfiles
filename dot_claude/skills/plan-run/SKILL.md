@@ -12,10 +12,11 @@ Where this skill and superpowers' subagent-driven-development disagree, this ski
 
 A plan covers one increment, and a run ends with that increment's finish.
 
-A batch is tasks with no pending dependency, disjoint files (neither one's tests load the
-other's), and no shared test resource such as a database, server or port. Dispatch a batch's
-implementers together in the line's checkout; they do not commit. Then commit the tasks one at a
-time, check or review each on exactly its commit, and run the batch's focused suites together once.
+A batch is dispatched tasks (Who does a task) with no pending dependency, disjoint files (neither
+one's tests load the other's), and no shared test resource such as a database, server or port.
+Dispatch a batch's implementers together in the line's checkout; they do not commit. Then commit
+the tasks one at a time, check or review each on exactly its commit, and run the batch's focused
+suites together once.
 
 ## Who does a task
 

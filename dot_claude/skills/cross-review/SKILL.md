@@ -135,8 +135,8 @@ Verify every claim against the code or the artifact before touching anything. Ne
 reviewer's assertion alone.
 
 - **Verified, and no trade-off involved** — fix it, and say that you did.
-- **A trade-off inside the approved spec, or you disagree** — rule on it yourself, and record the
-  ruling in the final report; a finding raised again goes to Michael (Iterating).
+- **Inside the approved spec, a trade-off or a finding you disagree with** — rule on it yourself,
+  and record the ruling in the final report; before sign-off, name it when asking Michael to sign.
 - **Anything that would change the approved spec** — Michael decides. At spec sign-off that is
   most findings.
 - **You cannot verify it** — Michael decides.
@@ -189,12 +189,12 @@ Escalate to Michael when, and only when:
 - a finding needs design judgement or a trade-off that would change the approved spec
 - you cannot verify a claim
 - the loop stops converging: two rounds in a row that mostly find problems in the last
-  round's fixes, or a goal that can never be finished. The structural option may be a restart: a
-  fresh line from the same spec, with what the failed branch taught written into its brief. Signs:
-  edits outside the plan's declared paths, a plan that keeps being rewritten, a fix with no failing
-  test, a diff far over its estimate. Under a mandate, or for a small change, the line restarts
-  itself, once. Otherwise, as for a spec without a mandate (`design-records`), bring Michael the
-  round count, what recurs and a structural option; he decides, as a restart discards work.
+  round's fixes, or an unfinishable goal. The structural option may be a restart: a fresh line from
+  the same spec (small change: the brief), with what the failed branch taught written into its
+  brief. Signs: edits outside the plan's declared paths, a plan that keeps being rewritten, a fix
+  with no failing test, a diff far over its estimate. Under a mandate, or for a small change, the
+  line restarts itself as global Convergence says. Otherwise (a spec without a mandate:
+  `design-records`) bring Michael the round count, what recurs and a structural option; he decides.
 - `xreview` refuses with `Michael's call: report this and stop.`, or a `codex-daemon ensure` that
   a refusal told you to run does not start the daemon
 
