@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 60 lines of non-test code: `dot_config/zsh/functions` 15, `codex-daemon` 25,
+**Size:** about 75 lines of non-test code: `dot_config/zsh/functions` 15, `codex-daemon` 40,
 `provision.sh` 20 (mostly deleted), `machine-checklist.tsv` one row. One increment. Safety
 boundary: `wt-rm` is deletion tooling; when it refuses does not change, only what it then advises.
 
@@ -40,8 +40,8 @@ gone. With this rule there is nothing to tell: any Codex process is left out, da
      command: the existing `wt-functions` cases pass unchanged, and a mixed case passes.
   3. `codex-daemon update`, run from any folder, updates the package and leaves the daemon started
      by launchd; it asks first, and `--yes` skips the question: `codex-daemon` cases.
-  4. `codex-daemon restart` exits 1 when the old daemon still answers after it was told to stop, so
-     it succeeds only with a daemon launchd started: `codex-daemon` cases.
+  4. `codex-daemon restart` exits 1 when the old daemon is still running or answering after it was
+     told to stop, so it succeeds only with a daemon launchd started: `codex-daemon` cases.
   5. `README.md`, `AGENTS.md`, `.scripts/provision.sh` and the `codex-daemon-pin` row name
      `codex-daemon update`, and `rg 'update --from-cli' README.md AGENTS.md .scripts` prints
      nothing.
@@ -117,10 +117,12 @@ running, and another line cannot start the old one halfway. The cost is the seco
 Codex sessions reconnect twice. Any argument other than `--yes` is a usage error.
 
 **`codex-daemon restart`** ignores a failed stop today: one second later it finds the old daemon
-answering, so it never asks launchd for a new one, and reports success. It now waits until nothing
-answers, for as long as `ensure` waits (10 s), and otherwise exits 1 saying that the old daemon is
-still running. Past that point only launchd starts a daemon. From the stop on it ignores Ctrl-C and
-a closed terminal, which would leave every session without a daemon.
+answering, so it never asks launchd for a new one, and reports success. It also looks for the old
+processes only after the CLI's stop, which removes their pid file. It now notes the server's and
+the updater's pids first, then stops and signals them as today, and waits until both have exited
+and nothing answers, for as long as `ensure` waits (10 s). Otherwise it exits 1 saying that the old
+daemon is still running. Past that point only launchd starts a daemon. From the stop on it ignores
+Ctrl-C and a closed terminal, which would leave every session without a daemon.
 
 **Where it is named.**
 - `provision.sh` step 17 runs `codex-daemon update --yes` in place of its `env -i` block, whose
@@ -138,8 +140,9 @@ a closed terminal, which would leave every session without a daemon.
    `launchctl`, and exits 1.
 3. A failing CLI update exits 1 and says so, and the daemon was still restarted through launchd.
 4. `update --bogus` is a usage error and changes nothing.
-5. `restart` with a daemon that keeps answering exits 1, says so, and never calls `launchctl`; one
-   that stops answering only after a moment is restarted.
+5. `restart` exits 1, says so and never calls `launchctl` when the old daemon keeps answering, and
+   when its server or updater process stays alive though nothing answers. One that goes only after
+   a moment is restarted.
 6. `restart` interrupted during the stop still kickstarts the LaunchAgent.
 
 `wt-functions`:
