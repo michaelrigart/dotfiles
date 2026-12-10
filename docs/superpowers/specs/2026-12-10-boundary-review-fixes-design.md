@@ -38,8 +38,8 @@ test-first; four are ruled on as Michael answered (the two xreview-guard ones, V
      (`provisioning` case).
   4. `provision.sh` writes no `~/.vorta-init.json` from an export holding two JSON values:
      `provision` case.
-  5. Every checklist verify that runs `ssh` passes `StrictHostKeyChecking=yes` and ends inside
-     20 s on a stalled server, and the `sshd-key-only` verify fails while sshd's config holds a
+  5. Every checklist verify that runs `ssh` reads no ssh config, passes
+     `StrictHostKeyChecking=yes` and ends inside 20 s on a stalled server, and the `sshd-key-only` verify fails while sshd's config holds a
      `Match` line or an unknown `Include`, in any case or indentation: `provisioning` cases.
   6. The four rulings are in the PR, each with its evidence.
   7. `./tests/run.sh --changed` is green, Codex's pre-merge review approves, and the PR is open,
@@ -101,19 +101,19 @@ stretch the wait past 30 s and a hung one never ends (`wt-message:65–71`).
   probing when none are left, and 124 when the answer arrives at or after the deadline: a result
   past it is never accepted, and a hung probe ends at it.
 - The first probe's deadline is `wait` seconds on; when it shows the dialog, the deadline is reset
-  to `wait` seconds on from then. In the loop a 124 refuses with "still shows a dialog after 30
+  to `wait` seconds on from then. Each pause is the time left, at most one second; with none left
+  the script refuses without pausing. In the loop a 124 refuses with "still shows a dialog after 30
   seconds: nothing sent"; any other failure, and a 124 on the first probe, refuses with "cannot
   establish what runs in …: nothing sent".
 - Tests, on a copy whose `mono` reads a clock file that the `sleep` stub advances by its argument
-  and the fake `hc` by a set amount: the count cases become clock cases. A dialog that closes after
-  three asks sends after three pauses; one whose clearing answer comes at 29.9 s sends; one at
-  30.0 s refuses; a dialog that stays refuses after 30 pauses and 30 asks; a slow probe whose
-  answer arrives after the deadline sends nothing; a pause that crosses the deadline is followed
-  by no probe. On a copy whose `wait` is 3 and whose clock is real, each run under a 20 s cap whose
-  expiry is its own failure, distinct from the script's exit: a fake `hc get` that hangs on its
-  first call, one that hangs on its second with a child holding its output, and one that answers
-  at once but leaves a child holding its output each end with the script's own refusal or send (on
-  main the hangs reach the cap).
+  and the fake `hc` by a set amount (the count cases become clock cases): a dialog that closes after
+  three asks sends after three pauses; a clearing answer at 29.9 s sends, at 30.0 s refuses; a
+  dialog that stays refuses after 30 pauses and 30 asks; a slow answer past the deadline sends
+  nothing; a dialog still shown at 29.9 s is followed by one 0.1 s pause and a refusal, no probe.
+  On a copy whose `wait` is 3, in real time, each under a 20 s cap whose expiry is its own
+  failure: a fake `hc get` that hangs on its first call, one that hangs on its second with a child
+  holding its output, and one that answers at once but leaves such a child, each end with the
+  script's own refusal or send (on main the hangs reach the cap).
 
 ### 3. tagteam's daemon without a proxy (#87)
 
@@ -149,8 +149,12 @@ export twice in a row.
   host key being recorded when the user's ssh config says `StrictHostKeyChecking accept-new`.
   Both pass `-o StrictHostKeyChecking=yes`, which a command line sets over the config file.
   `provision.sh:436–446` enrols both host keys with `accept-new` before these rows matter. The
-  config can also make ssh change other state: both also pass `AddKeysToAgent=no` and
-  `PermitLocalCommand=no`, beside the `UpdateHostKeys=no` and `ControlPath=none` they have. And
+  config can change other state too (`AddKeysToAgent`, `LocalCommand`, a `Match exec` helper that
+  runs before any `-o` applies), so both read no config: `-F /dev/null`, beside the
+  `UpdateHostKeys=no` they have, which a config-free ssh would otherwise default to `yes`. The
+  agent they name holds the keys git uses, and `github.com`, `gitlab.com`, user `git`, port 22 are
+  the defaults. The cost: a network that reaches them only through a route the config sets shows ✗
+  on these rows while git works. And
   `ConnectTimeout=10` ends at the key exchange, so a server that stalls during authentication
   holds the verify until the runner's 30 s kill: both run under `/usr/bin/timeout 20`.
 - `sshd-key-only`: `sshd -G` ignores `Match` blocks, and `-C` is refused without `-T`
@@ -163,7 +167,8 @@ export twice in a row.
   check such a block by hand. Today none of these files holds either. A `Match` added later
   shows ✗ until he looks.
 - Tests in `provisioning.test.sh`: a lint, in the read-only section, that every verify running
-  `ssh` passes those five options, so a later ssh row is held to them too. Each ssh row's verify,
+  `ssh` passes `-F /dev/null`, `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`, so a later
+  ssh row is held to them too. Each ssh row's verify,
   with its `timeout` rewritten to 2 and an `ssh` stub that hangs, exits 1 on its own under a 10 s
   cap whose expiry is reported as a separate failure (on main the cap expires). The
   `sshd-key-only` verify runs with its folder and `/usr/sbin/sshd` rewritten to a scratch folder
