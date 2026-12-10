@@ -1262,6 +1262,12 @@ def _f():
     is_("F4 a packet past Codex's input limit but within a wide window's tokens goes in slices", dw["action"], "slices")
     ok("F4 ...each within that limit", len(wsizes) >= 2 and all(s <= xp.MAX_INPUT_BYTES for s in wsizes), wsizes)
     ok("F4 ...and the whole would have fit the window's tokens", xp.estimate_tokens(sum(wsizes)) + xp.FRESH_CONTEXT + xp.RESERVE <= 427_500, sum(wsizes))
+    ok("F4 ...and the reason names the input limit", "input limit of 1048576 bytes" in dw["reason"], dw["reason"])
+    # With fit off the cap is Michael's, but no cap sends a packet past Codex's input limit.
+    for wname, wsw in (("fit off", swf(framing=True)), ("every switch off", swf())):
+        dc = built(request([target_of(wrepo, wbase, wtip)], [wrepo + ":main...HEAD"], switches_file=wsw, cap=2_000_000))
+        is_("F4 %s: a packet past Codex's input limit is refused, whatever the cap" % wname, dc["action"], "refuse")
+        ok("F4 ...naming the limit (%s)" % wname, "input limit of 1048576 bytes" in dc["reason"], dc["reason"])
     # a slice that comes out over the limit is a refusal that names the unit, not a crash
     keep = xp.SLICE_SLACK
     xp.SLICE_SLACK = -25000

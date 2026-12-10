@@ -52,6 +52,10 @@ FRESH_CONTEXT = 30000
 # Codex's turn/start refuses a larger input (input_too_large), whatever the window. Bytes count
 # at least as many as the characters it measures.
 MAX_INPUT_BYTES = 1048576
+# The refusal for a packet past it while fit is off, when no slices are made: no cap raises it.
+INPUT_REFUSAL = ("the packet is {} bytes, past Codex's input limit of {} bytes, which no cap raises; "
+                 "with the fit check off it cannot go in slices, and no review was started. "
+                 "Michael's call: report this and stop.")
 
 # A receipt records at most this many uncovered files or part labels (spec 3.6); collect uses it.
 MISSING_CAP = 50
@@ -1210,8 +1214,10 @@ def build(request, outdir=None):
         total = sum(_chars(d) for _s, d in diffs)
         if total > cap:
             return plain("refuse", CAP_REFUSAL.format(total, cap), [])
-        return plain("send", "every switch is off: today's packet",
-                     [write("packet.txt", today_packet(c["reviewer"], c["body"], diffs), [])])
+        data = today_packet(c["reviewer"], c["body"], diffs)
+        if len(data) > MAX_INPUT_BYTES:
+            return plain("refuse", INPUT_REFUSAL.format(len(data), MAX_INPUT_BYTES), [])
+        return plain("send", "every switch is off: today's packet", [write("packet.txt", data, [])])
 
     delta_ok = bool(sw["delta"] and c["checkpoint"] == "pre-merge" and thread and c["turns"] is not None)
     ts = _prepare(c, delta_ok)
@@ -1221,6 +1227,8 @@ def build(request, outdir=None):
         if total > cap:
             return decide("refuse", CAP_REFUSAL_FRAMED.format(total, cap), kind, [], ts)
         data, shown = _unsliced(c, ts)
+        if len(data) > MAX_INPUT_BYTES:
+            return decide("refuse", INPUT_REFUSAL.format(len(data), MAX_INPUT_BYTES), kind, [], ts)
         return send("send", "the fit check is off, so the cap holds", kind, ts, data, shown)
 
     data, shown = _unsliced(c, ts)
@@ -1253,8 +1261,9 @@ def build(request, outdir=None):
     except _Refuse as e:
         return decide("refuse", str(e), kind, [], ts)
     packets = [write("slice-{:03d}.txt".format(i), d, s) for i, (d, s) in enumerate(parts, 1)]
-    return decide("slices", "a packet of {} bytes does not fit a fresh thread (need {} tokens, limit {}): {} slices".format(
-        len(data), need, limit, len(parts)), "slices", packets, ts, packet="slices")
+    over = ", and Codex's input limit of {} bytes".format(MAX_INPUT_BYTES) if len(data) > MAX_INPUT_BYTES else ""
+    return decide("slices", "a packet of {} bytes does not fit a fresh thread (need {} tokens, limit {}{}): {} slices".format(
+        len(data), need, limit, over, len(parts)), "slices", packets, ts, packet="slices")
 
 
 # ------------------------------------------------------------------ the command line
