@@ -933,6 +933,7 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/main worktree add -q -b fresh $fr/w-fresh
   g -C $fr/main worktree add -q -b landed $fr/w-landed
   g -C $fr/main worktree add -q -b local $fr/w-local
+  g -C $fr/main worktree add -q -b broken $fr/w-broken
   g -C $fr/main worktree add -q --detach $fr/w-det
   g -C $fr/main worktree add -q -b nw $fh/.herdr/worktrees/nw
   print x > $fr/w-dirty/new.txt
@@ -940,6 +941,8 @@ case $1 in *gone*) exit 0 ;; *unknown*) exit 2 ;; *) exit 1 ;; esac' > $fh/.conf
   g -C $fr/w-landed commit -q --allow-empty -m three
   g -C $fr/w-landed push -q origin landed
   g -C $fr/w-local commit -q --allow-empty -m four
+  g -C $fr/w-broken commit -q --allow-empty -m five
+  print -n garbage > "$(g -C $fr/w-broken rev-parse --path-format=absolute --git-path index)"
   facts() { HOME=$fh PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c "$(<$d/facts.sh)" sh "$@" }
   sha=$(g -C $fr/w-clean rev-parse origin/clean)
   check "jsc exported the FACTS script from the stubbed phases.js (exit $facts_rc, a non-empty script)" test $facts_rc -eq 0 -a -s $d/facts.sh
@@ -951,12 +954,13 @@ end"
     check "a worktree whose path holds a ${p%%:*} prints an empty top-level folder field: eight fields on one line, then end" top_field_empty "$(facts ${p#*:} ${p#*:})"
   done
   check "a dirty worktree has work 1 and no tip" test "$(facts $fr/w-dirty $fr/w-dirty | sed -n 1p | cut -f1-3,8)" = "1${T}wt${T}1${T}-"
-  check "a worktree with an unpushed commit has work 1" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3)" = "1${T}wt${T}1"
+  check "a worktree with an unpushed commit has work 1 and, its branch on origin, no tip" test "$(facts $fr/w-ahead $fr/w-ahead | sed -n 1p | cut -f1-3,8)" = "1${T}wt${T}1${T}-"
   check "a never pushed worktree with no commit has work 0, no pushed commit and no tip" test "$(facts $fr/w-fresh $fr/w-fresh | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}0${T}-${T}-"
   check "a pushed branch with a commit beyond the default branch and nothing unpushed has work 0 and no tip" test "$(facts $fr/w-landed $fr/w-landed | sed -n 1p | cut -f1-3,8)" = "1${T}wt${T}0${T}-"
   check "a branch origin does not have (never pushed, or deleted and pruned) with a local commit has work 1, no pushed commit, and HEAD as its tip" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}1${T}-${T}$(g -C $fr/w-local rev-parse HEAD)"
   print x > $fr/w-local/new.txt
   check "...and with an uncommitted change it has work 1 and no tip" test "$(facts $fr/w-local $fr/w-local | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}1${T}-${T}-"
+  check "...and with an index git status cannot read it has work 1 and no tip" test "$(facts $fr/w-broken $fr/w-broken | sed -n 1p | cut -f1-4,8)" = "1${T}wt${T}1${T}-${T}-"
   check "the main checkout prints no line" test "$(facts $fr/main $fr/main)" = end
   check "a folder that is no repository prints no line" test "$(facts $fr/plain $fr/plain)" = end
   check "a detached HEAD prints no line" test "$(facts $fr/w-det $fr/w-det)" = end

@@ -26,9 +26,10 @@ let calls, reads, gl, gh, locals, gate;
 // a GitLab MR's `status` is its one pipeline's, the head one, or it lists `pipelines` (P("<id> <status>", ...),
 // in the order GitLab returns them) and names the head pipeline's id in `head`, absent when it has none.
 // A merged one's `head` is its last commit, given only when the query or --json names that field.
-// locals[cwd]: { branch, url, pushed?, ahead?, unpushed?, dirty?, head? } for a local linked worktree: origin has
+// locals[cwd]: { branch, url, pushed?, ahead?, unpushed?, dirty?, statusFails?, head? } for a local linked worktree: origin has
 // the branch unless `pushed` is false; `ahead` and `unpushed` count the commits beyond the default branch and beyond
-// origin's branch (0 when absent); `dirty` is an uncommitted change; `head` is HEAD's commit. `gate.git` holds all its git calls and
+// origin's branch (0 when absent); `dirty` is an uncommitted change; `statusFails` makes `git status` exit 128 with no
+// output (an unreadable index); `head` is HEAD's commit. `gate.git` holds all its git calls and
 // `gate.url[cwd]` holds one worktree's `remote get-url`, which is just before its forge lookup;
 // `gate.gh` holds every gh call and `gate.gl` every glab call.
 setExec(async (command, args, options) => {
@@ -78,7 +79,7 @@ setExec(async (command, args, options) => {
   if (!l) return { code: 1, stdout: "", stderr: "" };
   if (gate.git) await gate.git;
   if (key === "remote get-url origin" && gate.url?.[options.cwd]) await gate.url[options.cwd];
-  if (key.includes("status")) return ok(l.dirty ? " M file\n" : "");
+  if (key.includes("status")) return l.statusFails ? { code: 128, stdout: "", stderr: "" } : ok(l.dirty ? " M file\n" : "");
   if (key.endsWith("--show-toplevel")) return ok(`${options.cwd}\n`);
   if (key.endsWith("--git-common-dir")) return ok("/main/.git\n");
   if (key.endsWith("-q refs/remotes/origin/HEAD")) return ok("origin/main\n");
@@ -885,7 +886,7 @@ const pruned = (branch, o = {}) => ({ branch, url: GL, pushed: false, ahead: 23,
 reset();
 gl["Org/repo"] = { open: [{ iid: 4, branch: "l-open" }],
   merged: [{ iid: 9, branch: "l-squashed", head: "c9" }, { iid: 8, branch: "l-new", head: "c9" }, { iid: 7, branch: "l-dirty", head: "c9" },
-    { iid: 6, branch: "l-kept", head: "c9" }] };
+    { iid: 6, branch: "l-kept", head: "c9" }, { iid: 5, branch: "l-ahead", head: "c9" }, { iid: 3, branch: "l-broken", head: "c9" }] };
 gh["github.com/Org/other"] = { open: [], merged: [{ number: 12, branch: "h-merge", head: "d12" }, { number: 13, branch: "h-squash", head: "d13" }, { number: 14, branch: "h-unknown" }] };
 locals["/w/1"] = pruned("l-squashed");
 locals["/w/2"] = pruned("l-new", { ahead: 24, head: "c10" });
@@ -896,11 +897,14 @@ locals["/w/6"] = pruned("h-merge", { url: GH, ahead: 0, head: "d12" });
 locals["/w/7"] = pruned("h-squash", { url: GH, head: "d13" });
 locals["/w/8"] = { branch: "l-kept", url: GL, ahead: 23, head: "c9" };
 locals["/w/9"] = pruned("h-unknown", { url: GH, head: "" });
+locals["/w/10"] = { branch: "l-ahead", url: GL, ahead: 23, unpushed: 1, head: "c9" };
+locals["/w/11"] = pruned("l-broken", { statusFails: true });
 reads.otherbox = says(wt(1, "l-squashed", { work: true, pushed: "-", tip: "c9" }), wt(2, "l-new", { work: true, pushed: "-", tip: "c10" }),
   wt(3, "l-dirty", { work: true, pushed: "-" }), wt(4, "l-open", { work: true, pushed: "-", tip: "c4" }), wt(5, "h-merge", { url: GH }),
   wt(6, "h-merge", { url: GH, pushed: "-" }), wt(7, "h-squash", { url: GH, work: true, pushed: "-", tip: "d13" }),
-  wt(8, "l-kept", { pushed: "c9" }), wt(9, "h-unknown", { url: GH, work: true, pushed: "-" }));
-setSpaces([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [here(n, `/w/${n}`), far(n)]));
+  wt(8, "l-kept", { pushed: "c9" }), wt(9, "h-unknown", { url: GH, work: true, pushed: "-" }),
+  wt(10, "l-ahead", { work: true, pushed: "c9" }), wt(11, "l-broken", { work: true, pushed: "-" }));
+setSpaces([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((n) => [here(n, `/w/${n}`), far(n)]));
 s = await boot();
 for (const [where, id] of [["here", (n) => `s${n}`], ["on another machine", R]]) {
   is(`42: (${where}) a squash-merged MR, its branch pruned, a clean checkout at its last commit gives merged with its ref`, show(s.p, id(1)), "merged !9");
@@ -911,4 +915,6 @@ for (const [where, id] of [["here", (n) => `s${n}`], ["on another machine", R]])
   is(`42: (${where}) a squash-merged GitHub PR, its branch pruned, gives merged`, show(s.p, id(7)), "merged #13");
   is(`42: (${where}) a merged MR whose branch origin still has gives merged as before`, show(s.p, id(8)), "merged !6");
   is(`42: (${where}) a pruned branch whose HEAD and whose PR's last commit are both unknown (empty) gives no badge`, show(s.p, id(9)), "active");
+  is(`42: (${where}) a clean checkout at the merged MR's last commit but ahead of origin's kept branch gives no badge`, [show(s.p, id(10)), badges(s.p, id(10))], ["active", 0]);
+  is(`42: (${where}) ...a pruned branch at that commit whose git status fails gives no badge`, [show(s.p, id(11)), badges(s.p, id(11))], ["active", 0]);
 }

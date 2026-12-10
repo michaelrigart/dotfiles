@@ -61,7 +61,8 @@ const GL_QUERY = `query($p: ID!) { project(fullPath: $p) {
 // What one call reads on another machine: arguments are pairs, <space folder> <git folder>,
 // and each prints at most one line, then "end". No field can hold a tab or a newline: a URL or a
 // worktree folder (the checkout's identity) that does is printed empty. The tip is HEAD's commit when
-// origin has no such branch and the only work is commits beyond the default branch (see settle), else "-".
+// origin has no such branch, git status ran and found nothing, and the only work is commits beyond the
+// default branch (see settle), else "-".
 // A scheme URL is printed without its userinfo (https://user:token@host/... never leaves the machine).
 export const FACTS = `n=0
 while [ $# -ge 2 ]; do
@@ -80,14 +81,15 @@ while [ $# -ge 2 ]; do
   tp=$top; [ "$(printf '%s\\n' "$top" | wc -l)" -eq 1 ] || tp=
   case $tp in *"$(printf '\\t')"*) tp= ;; esac
   pushed=$(git rev-parse --verify --quiet "origin/$branch")
-  work=0 tip=-
-  if [ -n "$(git --no-optional-locks status --porcelain 2>/dev/null)" ]; then work=1
+  work=0 tip=- known=
+  st=$(git --no-optional-locks status --porcelain 2>/dev/null) && known=1
+  if [ -n "$st" ]; then work=1
   else
     from=$(git symbolic-ref --short -q refs/remotes/origin/HEAD) || from=origin/main
     [ -n "$pushed" ] && from=origin/$branch
     if [ "$(git rev-list --count "$from..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
       work=1
-      [ -n "$pushed" ] || tip=$(git rev-parse --verify --quiet HEAD) || tip=-
+      [ -n "$pushed" ] || [ -z "$known" ] || tip=$(git rev-parse --verify --quiet HEAD) || tip=-
     fi
   fi
   [ -n "$pushed" ] || pushed=-
@@ -410,12 +412,14 @@ export class Phases {
     let tip = "";
     if (mr?.state !== "open") {
       // --no-optional-locks: a status that refreshed the index would wake the watch above.
-      work = Boolean(out(await git("--no-optional-locks", "status", "--porcelain")));
+      const status = await git("--no-optional-locks", "status", "--porcelain");
+      work = Boolean(out(status));
       if (!work) {
         const base = out(await git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")) || "origin/main";
         const pushed = (await git("rev-parse", "--verify", "--quiet", `origin/${branch}`)).code === 0;
         work = Number(out(await git("rev-list", "--count", `${pushed ? `origin/${branch}` : base}..HEAD`)) ?? 0) > 0;
-        if (work && !pushed && mr?.state === "merged") tip = out(await git("rev-parse", "--verify", "--quiet", "HEAD")) ?? "";
+        // A status that failed (an unreadable index) says nothing about edits: no tip from it.
+        if (work && !pushed && status.code === 0 && mr?.state === "merged") tip = out(await git("rev-parse", "--verify", "--quiet", "HEAD")) ?? "";
       }
     }
     return this.settle(p.id, mr, work, tip);
