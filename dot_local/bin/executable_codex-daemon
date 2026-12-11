@@ -57,16 +57,14 @@ pid_of() { # pid_of <pid-file>: the JSON "pid" field
   sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$1" | head -1
 }
 
-# state_of <pid>: daemon (a Codex app-server process), other (a pid file outlives its process, and
-# a recycled pid belongs to someone else), gone, or unreadable: alive, but `ps` would not say, as
-# in a sandbox. A read failure must never pass as any of the rest.
-state_of() {
-  kill -0 "$1" 2>/dev/null || { echo gone; return 0; }
-  case "$(ps -o command= -p "$1" 2>/dev/null || true)" in
-    *codex*app-server*) echo daemon ;;
-    "") echo unreadable ;;
-    *) echo other ;;
-  esac
+# inspect <pid>: print the process's command line (`ps eww` appends its environment). Exit 2
+# if the process is gone, 1 if it is alive but cannot be read. A read failure must never
+# pass as clean: `ps` is exactly what a sandbox denies.
+inspect() {
+  kill -0 "$1" 2>/dev/null || return 2
+  words="$(ps eww -o command= -p "$1" 2>/dev/null)" || return 1
+  [ -n "$words" ] || return 1
+  printf '%s\n' "$words"
 }
 
 cmd_ensure() {
@@ -92,26 +90,48 @@ cmd_check() {
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
     pid="$(pid_of "$f" || true)"
     [ -n "$pid" ] || continue
-    # The server itself must be there. A supervisor that has exited, or whose recycled pid is
-    # someone else's, says nothing about the daemon.
-    case "$(state_of "$pid")" in
-      daemon) ;;
-      unreadable) die "cannot inspect the daemon process $pid (is ps denied here?); it cannot be verified" ;;
-      gone) [ "$pid" != "$server" ] \
-        || die "the daemon answers but its pid $pid (from $f) is gone; it cannot be verified" ;;
-      other) [ "$pid" != "$server" ] \
-        || die "the daemon answers but its pid $pid (from $f) is not a Codex process; it cannot be verified" ;;
+    rc=0
+    words="$(inspect "$pid")" || rc=$?
+    if [ "$rc" = 2 ]; then
+      # A supervisor that has exited carries nothing; the server itself must be there.
+      [ "$pid" != "$server" ] || die "the daemon answers but its pid $pid (from $f) is gone; it cannot be verified"
+      continue
+    fi
+    [ "$rc" = 0 ] || die "cannot inspect the daemon process $pid (is ps denied here?); it cannot be verified"
+    case "$words" in
+      *codex*app-server*) ;;
+      # A pid file outlives its process; a recycled pid belongs to something else
+      # entirely, and that something else says nothing about the daemon.
+      # Gone for the supervisor, same as rc=2 above; a hard failure for the
+      # server, since then what answers truly cannot be verified.
+      *) [ "$pid" != "$server" ] \
+           || die "the daemon answers but its pid $pid (from $f) is not a Codex process; it cannot be verified"
+         continue ;;
     esac
   done
   return 0
 }
 
-# still_running <pid>...: print what is left of the daemon that ran under these pids; exit 1 if
+# state_of <pid>:<start>: old, when the process started in that second since 1970; unknown, when
+# that cannot be told; else gone. Its command line proves nothing: an editor's, or that of a Codex
+# session whose prompt names the daemon, can read the same.
+state_of() {
+  pid="${1%%:*}"
+  kill -0 "$pid" 2>/dev/null || { echo gone; return 0; }
+  # UTC and C, or the caller's time zone and language would change what is read.
+  started="$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null || true)"
+  started="$(TZ=UTC0 LC_ALL=C date -j -f '%a %b %d %T %Y' "$started" +%s 2>/dev/null || true)"
+  if [ -z "$started" ] || [ "$1" = "$pid:" ]; then echo unknown
+  elif [ "$1" = "$pid:$started" ]; then echo old
+  else echo gone; fi
+}
+
+# still_running <pid>:<start>...: print what is left of the daemon that ran as these; exit 1 if
 # nothing is.
 still_running() {
   left=""
-  for pid in "$@"; do
-    case "$(state_of "$pid")" in daemon|unreadable) left="$left $pid" ;; esac
+  for process in "$@"; do
+    case "$(state_of "$process")" in old|unknown) left="$left ${process%%:*}" ;; esac
   done
   if [ -n "$left" ]; then printf '%s\n' "${left# }"
   elif answering; then echo "it still answers"
@@ -126,13 +146,13 @@ cmd_restart() {
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
     pid="$(pid_of "$f")" || continue
     [ -n "$pid" ] || continue
-    case "$(state_of "$pid")" in daemon|unreadable) old="$old $pid" ;; esac
+    old="$old $pid:$(sed -n 's/.*"startSeconds":\([0-9][0-9]*\).*/\1/p' "$f" 2>/dev/null || true)"
   done
   "$REAL" app-server daemon stop >/dev/null 2>&1 || true
   # A supervisor that survives `stop` would restart the server with its old environment, and a
   # server that survives it would be taken for the one launchd is asked for below.
-  for pid in $old; do
-    [ "$(state_of "$pid")" != daemon ] || kill "$pid" 2>/dev/null || true
+  for process in $old; do
+    [ "$(state_of "$process")" != old ] || kill "${process%%:*}" 2>/dev/null || true
   done
   wait="${CODEX_DAEMON_WAIT:-10}"
   i=0

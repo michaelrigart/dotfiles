@@ -23,8 +23,9 @@ trap 'kill -9 $A_PID $B_PID $C_PID $N_PID $S_PID 2>/dev/null; rm -rf "$T"' EXIT
 A_PID=""; B_PID=""; C_PID=""; N_PID=""; S_PID=""
 mkdir -p "$T/localbin" "$T/brew" "$T/cask/bin" "$T/stub" "$T/codexhome/app-server-daemon"
 export CALLS="$T/calls" STATE="$T/state" CODEX_HOME="$T/codexhome" CODEX_DAEMON_WAIT=2
-# pids the ps stub reports as someone else's process, or refuses to read.
-export RECYCLED="$T/recycled" UNREADABLE="$T/unreadable"
+# pids the ps stub reports as started later, or refuses to read; and when it says the rest started
+# (3 December 2026, 02:08:04 UTC).
+export RECYCLED="$T/recycled" UNREADABLE="$T/unreadable" STARTED=1796263684
 
 # The launcher's directory: real-bin must never answer with anything in here.
 printf '#!/bin/sh\necho LAUNCHER\n' > "$T/localbin/codex"
@@ -66,21 +67,26 @@ exit 0
 L
 cat > "$T/stub/ps" <<'P'
 #!/bin/sh
-# `ps eww -o command= -p PID` shows the environment; `ps -o command= -p PID` does not.
+# `ps eww -o command= -p PID` shows the environment; `ps -o lstart= -p PID` is when it started.
 [ -n "${PS_FAIL:-}" ] && exit 1
 pid=""; for a in "$@"; do pid="$a"; done
 [ "$pid" = "$(cat "$UNREADABLE" 2>/dev/null)" ] && exit 1
+case "$*" in
+  "-o lstart= -p $pid")
+    [ "$pid" = "$(cat "$RECYCLED" 2>/dev/null)" ] && STARTED=$((STARTED + 1))
+    if [ -n "${PS_SAYS:-}" ]; then echo "$PS_SAYS"; else date -r "$STARTED" '+%c    '; fi
+    exit ;;
+  eww*) ;;
+  *) exit 1 ;;
+esac
 cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
-[ "$pid" = "$(cat "$RECYCLED" 2>/dev/null)" ] && cmd="/usr/bin/some-other-program"
-if [ "$1" = eww ]; then
-  cmd="$cmd HOME=/h HINT=codex app-server"
-fi
-echo "$cmd"
+echo "$cmd HOME=/h"
 P
 chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps"
 
-run() { PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
+# Neither the time zone nor the language of the caller may change what it makes of a start time.
+run() { TZ=Europe/Brussels LC_ALL=nl_BE.UTF-8 PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
 real_path="$(cd "$T/cask/bin" && pwd -P)/codex"
 
 echo "A. real-bin"
@@ -173,19 +179,28 @@ is "a daemon that does not answer fails" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'not answering')" 1
 
 echo "D. restart"
+PIDDIR="$CODEX_HOME/app-server-daemon"
+# recorded <pid>: what Codex writes in a pid file; UNRECORDED=1: without the start in seconds.
+recorded() {
+  printf '{"pid":%s,"processStartTime":"x"' "$1"
+  [ -n "${UNRECORDED:-}" ] \
+    || printf ',"processIdentity":{"bootId":"B","uniqueId":7,"startSeconds":%s,"startMicroseconds":712045}' "$STARTED"
+  printf '}'
+}
+alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
 kill "$A_PID" 2>/dev/null
 sleep 60 & A_PID=$!
 sleep 60 & B_PID=$!
 sleep 60 & C_PID=$!   # the server the restarted daemon reports
-printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
-printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
-echo running > "$STATE"; : > "$CALLS"
-FOREIGN_PID="$B_PID" NEW_SERVER_PID="$C_PID" run restart; rc=$?
+recorded "$A_PID" > "$PIDDIR/daemon.pid"
+recorded "$B_PID" > "$PIDDIR/daemon-updater.pid"
+echo running > "$STATE"; : > "$CALLS"; echo "$B_PID" > "$RECYCLED"
+FOREIGN_PID="$A_PID" NEW_SERVER_PID="$C_PID" run restart; rc=$?
 is "restart ends with a clean running daemon" "$rc" 0
 is "it stops the daemon first" "$(grep -c 'codex stop' "$CALLS")" 1
 sleep 0.5   # let bash reap the signalled child, or kill -0 still sees a zombie
-is "a surviving Codex daemon process is signalled" "$(kill -0 "$A_PID" 2>/dev/null && echo alive || echo gone)" gone
-is "a recycled pid belonging to something else is not" "$(kill -0 "$B_PID" 2>/dev/null && echo alive || echo gone)" alive
+is "the old daemon's process is signalled, whatever its command line" "$(alive "$A_PID")" gone
+is "a recycled pid is not, even if its command line is a daemon's" "$(alive "$B_PID")" alive
 is "and the daemon is started again through launchd" "$(grep -c 'launchctl kickstart' "$CALLS")" 1
 is "stop happens before the kickstart, not after" \
    "$([ "$(grep -n 'codex stop' "$CALLS" | head -1 | cut -d: -f1)" \
@@ -193,21 +208,20 @@ is "stop happens before the kickstart, not after" \
 
 sleep 60 & A_PID=$!
 sleep 60 & B_PID=$!
-printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
-printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
+recorded "$A_PID" > "$PIDDIR/daemon.pid"
+recorded "$B_PID" > "$PIDDIR/daemon-updater.pid"
 echo notRunning > "$STATE"; : > "$CALLS"
-out="$(KICK_STARTS=0 FOREIGN_PID="$B_PID" run restart 2>&1)"; rc=$?
+out="$(KICK_STARTS=0 run restart 2>&1)"; rc=$?
 is "restart fails when ensure cannot bring the daemon back" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'did not start within')" 1
 kill "$A_PID" "$B_PID" 2>/dev/null; sleep 0.5
 
 # restarting <server pid> [<updater pid>]: restart a daemon that runs under these.
-PIDDIR="$CODEX_HOME/app-server-daemon"
 sleep 300 & N_PID=$!
 restarting() {
   rm -f "$PIDDIR/daemon.pid" "$PIDDIR/daemon-updater.pid" "$RECYCLED"
-  [ -z "$1" ] || printf '{"pid":%s}' "$1" > "$PIDDIR/daemon.pid"
-  [ -z "${2:-}" ] || printf '{"pid":%s}' "$2" > "$PIDDIR/daemon-updater.pid"
+  [ -z "$1" ] || recorded "$1" > "$PIDDIR/daemon.pid"
+  [ -z "${2:-}" ] || recorded "$2" > "$PIDDIR/daemon-updater.pid"
   echo running > "$STATE"; : > "$CALLS"
   out="$(NEW_SERVER_PID="$N_PID" run restart 2>&1)"; rc=$?
 }
@@ -237,11 +251,19 @@ end_stubborn
 sleep 60 & A_PID=$!
 STOP_RECYCLES="$A_PID" restarting "$A_PID"
 is "a pid recycled at the stop is neither signalled nor waited for" \
-   "$rc/$(kicks)/$(kill -0 "$A_PID" 2>/dev/null && echo alive || echo gone)" 0/1/alive
+   "$rc/$(kicks)/$(alive "$A_PID")" 0/1/alive
+unverified() { # unverified <what>: $A_PID may be the old daemon or not
+  is "$1 is not signalled, and fails the restart" \
+     "$rc/$(says "still running ($A_PID)")/$(kicks)/$(alive "$A_PID")" 1/1/0/alive
+}
+UNRECORDED=1 restarting "$A_PID"
+unverified "a process recorded without its start"
+PS_SAYS="some time ago" restarting "$A_PID"
+unverified "one whose start makes no sense"
 STOP_HIDES="$A_PID" restarting "$A_PID"
-is "a live pid that cannot be read after the stop fails the restart" "$rc/$(kicks)" 1/0
+unverified "one that cannot be read after the stop"
 restarting "$A_PID"
-is "so does one that could not be read before it" "$rc/$(kicks)" 1/0
+unverified "one that could not be read before it"
 rm -f "$UNREADABLE"
 FOREIGN_PID="$N_PID" restarting ""
 is "a restart that cannot verify the new daemon fails" "$rc/$(kicks)" 1/1
