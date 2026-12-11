@@ -92,18 +92,18 @@ a suite that redirects the inbox can never reach the real Queue. They use the fu
 the vault note: never over an existing file. A missing `Queue` folder fails the run before the
 model starts, like an unwritable inbox.
 
-- **Something to review:** `<date> Weekly research.md`, written after the copy step of a run whenever
-  that day's note is in the vault inbox (it holds a proposal or a source-upkeep entry), whether this
-  run put it there or an earlier one that day did. So a run that copied the note and then failed on
-  the item is put right by the next try. It is `State: todo`, `Owner: michael`, `Kind: review`,
+- **Something to review:** `<date> Weekly research.md`, for a run whose note goes to the vault inbox (it
+  holds a proposal or a source-upkeep entry), written just before that copy. So no note reaches the
+  inbox without an item; a run that fails between the two leaves an item whose note is missing,
+  which shows, and the next try writes both. It is `State: todo`, `Owner: michael`, `Kind: review`,
   `Project: dotfiles`, `Machine: none`, `Priority: 2`, `Size: S`, so it shows in the Now tab. `Next`
   reads: In a dotfiles session, say: review the weekly research. The body links the vault note
   and holds the date; no proposal's title or count, so nothing from the model.
 - **Failing:** `<date> Weekly research is failing.md`, on the second failure in a row, in place of
   the inbox note: `Kind: fix`, otherwise the same properties. The body holds the machine, the
   wrapper's reason and the log's path. The reason there holds only the wrapper's own words and
-  numbers: the line of Claude's or the proxy's error output that two reasons quote today stays in
-  the failure record on the machine.
+  numbers, and the Claude program's result code (letters and underscores): the line of Claude's or
+  the proxy's error output that two reasons quote today stays in the failure record on the machine.
 - A failure to write the first one fails the run; a failure to write the second posts the macOS
   notification, as today.
 - **The reason says when the network failed.** When the run's proxy logged connections that failed
@@ -142,8 +142,8 @@ Suites, all sandboxed but the last:
   asked on Sunday; a failure after a success this week; a run that fails on moving its state; a
   failure only; no flag.
 - `weekly-research`, Queue: a proposal, an upkeep entry, neither; an item already there; the exact
-  item, with no text from the model; a folder that is missing; one that stops taking writes, then a
-  second try that day; the failing item on the second failure only, without Claude's error line; the
+  item, with no text from the model; a folder that is missing; one that stops taking writes, with no
+  note in the inbox then; the failing item on the second failure only, without Claude's error line; the
   connection counts, and none when all connections worked.
 - `machine-check`, `provisioning`, `load-launchagents` and `agent-instructions` as they are.
 - `live-weekly-research`: its Queue folder is scratch, and the real one is untouched.
@@ -155,6 +155,9 @@ Suites, all sandboxed but the last:
   second morning.
 - **A run that keeps failing costs up to seven tries a week** on hercules' Claude account, each
   within the $5 and 30-minute limits.
+- **Cut short mid-write** (power loss, a full disk): a half-written item is left as it is, since the
+  script never edits a vault note, and the next morning's try writes a new one. Between a run's last
+  two writes, the run counts as done without its new watermarks: the next Monday repeats its news.
 - **tagteam:** no effect. The job reads the login tagteam keeps current, as any session does.
 
 ## After merge
@@ -165,9 +168,10 @@ is urgent: until step 2 fenrir keeps its Monday run.
 1. Merge, pull and apply as usual.
 2. Remove the old job:
    `launchctl bootout gui/$(id -u)/be.netronix.weekly-research; rm ~/Library/LaunchAgents/be.netronix.weekly-research.plist`
-3. Copy the history, without the old run record, so step 4 really runs:
-   `rsync -a --exclude lock --exclude last-run --exclude 'run.*' ~/.local/state/weekly-research hercules:.local/state/`
-4. Pull, apply, and start the first run; answer Little Snitch as above, and allow access to the
-   vault if macOS asks: `launchctl kickstart gui/$(id -u)/be.netronix.weekly-research`
+3. Copy the history:
+   `rsync -a --exclude lock --exclude 'run.*' ~/.local/state/weekly-research hercules:.local/state/`
+4. Pull, apply, and start the first run, without the copied run record so that it really runs.
+   Answer Little Snitch as above, and allow access to the vault if macOS asks:
+   `rm -f ~/.local/state/weekly-research/last-run; launchctl kickstart gui/$(id -u)/be.netronix.weekly-research`
 5. About five minutes later, `weekly-research --status` should say today's date, `result: ok` and
    `vault inbox: writable`. Then refresh hercules' Little Snitch backup (README), which can wait.
