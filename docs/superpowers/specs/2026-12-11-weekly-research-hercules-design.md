@@ -2,7 +2,8 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-11, in the line's own pane: "go", to this spec as presented at
+`78fb00a`. Codex approved it in round 5 (xr-1796947693-a161e878).
 
 **Size:** about 85 lines of non-test code, in one increment: the wrapper 60, the LaunchAgent 15,
 the rest one or two lines each (`machines.toml`, the checklist, `AGENTS.md`, `README.md`).
