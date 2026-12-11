@@ -45,17 +45,17 @@ is("a machine without bin/retire gives neither",
   labels(await open(away, (...args) => (args[0] === "/bin/test" ? { code: 1, stdout: "", stderr: "" } : git(...args)))), NONE);
 
 // The live folder decides New and Open, the space's own folder Retire.
-const wandered = await open({ ...away, tabs: [{ id: "t" }] }, git, { panes: [{ tab: "t", cwd: "/r" }] });
+const apart = [{ ...away, tabs: [{ id: "t" }] }, git, { panes: [{ tab: "t", cwd: "/r" }] }];
+const wandered = await open(...apart);
 check("New runs where the terminal is, Retire where the space is", wandered.plan?.top === "/r" && wandered.retirePlan?.top === "/r-feat",
   [wandered.plan, wandered.retirePlan]);
 
 // Whichever answer comes last, nothing moves before it.
-await open(away);
 const count = execs().length;
 const early = [];
 for (let held = 0; held < count; held += 1) {
   let n = 0, release;
-  const menu = await open(away, (...args) => (n++ === held ? new Promise((r) => { release = () => r(git(...args)); }) : git(...args)));
+  const menu = await open(apart[0], (...args) => (n++ === held ? new Promise((r) => { release = () => r(git(...args)); }) : git(...args)), apart[2]);
   if (labels(menu) !== NONE) early.push(`${held} held: ${labels(menu)}`);
   release();
   await settle();

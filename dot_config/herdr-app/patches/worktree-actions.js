@@ -18,9 +18,9 @@ import { run, spaces, exec, appHome, openOverlay } from "herdr";
 const bin = (name) => `${appHome()}/bin/${name}`;
 
 // The checkout a space was made at: its top level and the main checkout, the first entry of
-// `git worktree list`, as wt's own _wt_primary reads it. `folder`: the space's own `.folder`
-// (the menu passes that, not a pane's live folder, which may have wandered into another
-// checkout). `on`: the machine it is on, when that is another one; null when it lacks the scripts.
+// `git worktree list`, as wt's own _wt_primary reads it. `folder`: for Retire the space's own
+// `.folder`, not a pane's live folder, which may have wandered into another checkout. `on`: the
+// machine it is on, when that is another one; null when that machine lacks the scripts.
 export async function checkoutPlan(folder, on) {
   const [top, listed, scripts] = await Promise.all([
     exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }),

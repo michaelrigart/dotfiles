@@ -5263,12 +5263,15 @@ on_selects "AA25 ... and its space is selected"
 # AA26 the project's home is a third machine: New and Open refuse, and nothing is handed on
 on_setup
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"thirdbox\"}}" > "$MOCK_REMOTE_HOME/.config/code/config.json"
+mkdir -p "$MOCK_REMOTE_HOME/.local/bin"; ln -s "$HOME/.local/bin/hc" "$MOCK_REMOTE_HOME/.local/bin/hc"   # a hand-over from there would get through
+export MOCK_HC_MACHINES='{"machines":[{"name":"otherbox","state":"connected"},{"name":"thirdbox","state":"connected"}]}'
 on_app "$RR-feature-a"
 on_popup "$RR-feat" feature/a
 hasline "STATUS=1" "AA26 New where the project lives elsewhere: refused"
 has "wt: Org/repo lives on thirdbox, not on $HERE; nothing was created." "AA26 ... naming the home"
 absent "$RR-feature-a" "AA26 ... no checkout"
 eq "$(git -C "$RR" branch --list feature/a)" "" "AA26 ... no branch"
+eq "$(execs)" "1" "AA26 ... nothing is handed on to the third machine"
 on_held "AA26 ... and the popup waits"
 : > "$CLOG"
 on_app "$RR-feat"
@@ -5290,7 +5293,7 @@ absent "$RR-feat/x" "AA27 ... and nothing in it was run"
 # AA28 Open, with a space in the folder, and a shell there that prints a line of its own
 on_setup
 git init -q -b main "$MOCK_REMOTE_HOME/Code/Org/my repo" && git -C "$MOCK_REMOTE_HOME/Code/Org/my repo" commit -q --allow-empty -m init
-print -r -- 'print "noise: x"' > "$MOCK_REMOTE_HOME/.zshrc"
+print -r -- 'print -n "noise: x"' > "$MOCK_REMOTE_HOME/.zshrc"
 on_app "$MOCK_REMOTE_HOME/Code/Org/my repo"
 run "$HOME" _code_on otherbox "$MOCK_REMOTE_HOME/Code/Org/my repo" dev "$MOCK_REMOTE_HOME/Code/Org/my repo"
 rc_is 0 "AA28 Open on another machine succeeds"
@@ -5328,12 +5331,14 @@ hasline "STATUS=1" "AA31 a folder in the checkout's place: New fails"
 has "wt: failed on otherbox (hc exec exit 1)." "AA31 ... naming the machine and the status"
 hasnt "wt-prepare" "AA31 ... without the time-out's advice"
 on_held "AA31 ... and the popup waits"
-on_setup; export MOCK_HC_EXEC_AFTER_RC=124
-on_popup "$RR-feat" feature/a
-hasline "STATUS=1" "AA31 a time-out: New fails"
-has "wt-prepare feature/a" "AA31 ... saying how to finish the checkout"
-alog_hasnt "space.select" "AA31 ... selecting nothing"
-on_held "AA31 ... and the popup waits"
+for n in 124 1; do   # 1: what hc says when it has no status of its own for it, as the far script's failure does
+  on_setup; export MOCK_HC_EXEC_AFTER_RC=$n
+  on_popup "$RR-feat" feature/a
+  hasline "STATUS=1" "AA31 cut off, hc exec exit $n: New fails"
+  has "wt-prepare feature/a" "AA31 ... saying how to finish the checkout"
+  alog_hasnt "space.select" "AA31 ... selecting nothing"
+  on_held "AA31 ... and the popup waits"
+done
 
 export HOME="$REAL_HOME"
 print -r -- ""

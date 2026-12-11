@@ -60,7 +60,8 @@ EDITS = {
         ('        this.git = await checkout(folder, space.machine).catch(() => null);\n',
          '        const look = (where) => !where ? [null, null]\n'
          '          : Promise.all([checkout(where, space.machine), checkoutPlan(where, space.machine)]).catch(() => [null, null]);\n'
-         '        const [[git, plan], [own, ownPlan]] = await Promise.all([look(folder), look(space.folder)]);\n'
+         '        const live = look(folder);\n'
+         '        const [[git, plan], [own, ownPlan]] = await Promise.all([live, space.folder === folder ? live : look(space.folder)]);\n'
          '        this.git = plan ? git : null;\n'
          '        this.plan = git ? plan : null;\n'
          '        this.retirePlan = own === "linked" ? ownPlan : null;\n'),

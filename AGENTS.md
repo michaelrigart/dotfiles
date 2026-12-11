@@ -106,8 +106,9 @@ every agent: Claude Code and Codex both load it natively.
   says which machine each project under `~/Code` lives on. chezmoi renders it from the 1Password
   note `Project homes`; edit it with `op-edit ~/.config/code/config.json`, never by hand. On another
   machine `wt`, `dev` and the app's picker hand over to the home with `hc exec`, and refuse naming
-  it, never falling back, when it is unreachable. The dotfiles have no home. Fixtures use `Org/repo`
-  and `otherbox`, never a real project.
+  it, never falling back, when it is unreachable. New and Open worktree in another machine's space
+  act on that machine, and refuse when it is not the home. The dotfiles have no home. Fixtures use
+  `Org/repo` and `otherbox`, never a real project.
 
 ## Layout
 
