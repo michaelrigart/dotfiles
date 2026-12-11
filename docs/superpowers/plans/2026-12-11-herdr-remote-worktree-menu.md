@@ -88,6 +88,9 @@ with the remote home's folder):
 - A repository outside `~/Code` in the remote home: rc 0, checkout made, space selected.
 - The remote config gives `Org/repo` to `thirdbox`: rc 1, `lives on thirdbox, not on`, no checkout, no
   branch, and it waits for Enter.
+- The same for Open: `_code_on otherbox <remote repo-feat> dev <remote repo-feat>` with that config: rc
+  1, the same refusal, exactly one `hc exec` (the remote `dev` hands nothing over to thirdbox), no
+  `open-space` call on either side, nothing selected. The picker holds on that status (below).
 - The branch `$META` of AA6 arrives as one argument and no file `x` is made.
 - The remote `.zshrc` prints `noise` on standard output: the space is still selected.
 - `_WT_NOTICE` from the remote `wt` (a reopen whose mise config is untrusted, as Y does): held.
