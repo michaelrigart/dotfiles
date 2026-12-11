@@ -35,7 +35,7 @@ is "the label" "$(x Label)" "be.netronix.weekly-research"
 is "it starts weekly-research from ~/.local/bin" "$(x ProgramArguments.0)" "$HOME/.local/bin/weekly-research"
 is "with one argument" "$(x ProgramArguments)" 2
 is "the one that stops it once the week has a good run" "$(x ProgramArguments.1)" --if-due
-if plutil -extract StartCalendarInterval.Weekday raw -o - "$rendered" >/dev/null 2>&1; then _fail "on every day of the week" "$(x StartCalendarInterval.Weekday)"; else _pass "on every day of the week"; fi
+is "every day: the schedule sets a time and no date" "$(x StartCalendarInterval | sort | tr '\n' ' ')" "Hour Minute "
 is "at 07" "$(x StartCalendarInterval.Hour)" 7
 is "at :30" "$(x StartCalendarInterval.Minute)" 30
 if plutil -extract RunAtLoad raw -o - "$rendered" >/dev/null 2>&1; then _fail "it does not run at load" "RunAtLoad is set"; else _pass "it does not run at load"; fi
