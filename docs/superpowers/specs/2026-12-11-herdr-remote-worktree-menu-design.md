@@ -2,7 +2,8 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-11, in the line's own pane: "go", to this spec as presented at `94ff4aa`,
+after Codex's spec review `xr-1796947621-d62cab3a` approved it.
 
 **Size:** about 150 lines of non-test code: `dot_config/zsh/functions` 50, `patches/worktree-actions.js`
 25, `mods/popup/main.js` 30, `bin/open-space` 15, `bin/patch-mod` 12, `bin/wt-app` 10, `keys.json.tmpl`
