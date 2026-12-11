@@ -97,6 +97,8 @@ case "$(cat "$D/mode")" in
     for h in 127.0.0.1 nosuch.invalid nosuch.invalid; do
       exec 3<>/dev/tcp/127.0.0.1/"$port"; printf 'CONNECT %s:443 HTTP/1.1\r\n\r\n' "$h" >&3; cat <&3 >/dev/null; exec 3>&-
     done
+    # A connection that times out needs a real network, so its line is written as the proxy writes it.
+    printf 't\terror\texample.com:443\tconnect failed: timed out\n' >> "$(echo "$TMPDIR"/../../logs/*.proxy.log)"
     cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
   stubinit) trap '' TERM; cat "$D/init.json"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
   badinit) cat "$D/init.json"; while [ "$SECONDS" -lt 30 ]; do sleep 0.2; done; : > "$D/survived"; cat "$D/result.json" ;;
@@ -1139,7 +1141,7 @@ ok "which the failure record holds" has "$ST/failures/2026-11-23.txt" 'the id "B
 stub_reset; jq -c '.is_error = true' "$SD/result.json" > "$T/res-offline.json"; cp "$T/res-offline.json" "$SD/result.json"
 printf '%s\n' offline > "$SD/mode"
 fresh; go
-OFFLINE="claude reported an error (subtype success); 2 of 3 connections failed"
+OFFLINE="claude reported an error (subtype success); 3 of 4 connections failed"
 ok "a run whose connections failed counts them" is "$(lr reason)" "$OFFLINE"
 go
 ok "the failing item has the same reason" grep -qxF "Reason: $OFFLINE" "$FAILNOTE"
