@@ -4,7 +4,7 @@
 signed at `db9bbfa`.
 **Checkout:** `~/.local/share/chezmoi-feat-herdr-remote-worktree-menu`, branch
 `feat/herdr-remote-worktree-menu`.
-**Status:** In progress
+**Status:** Complete: both tasks are on the branch; do not run it again.
 
 **Goal:** a space on another machine offers New, Open and Retire worktree, from the right-click menu,
 the "+" menu and the two keys.

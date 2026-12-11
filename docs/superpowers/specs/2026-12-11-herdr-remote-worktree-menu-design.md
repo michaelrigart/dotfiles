@@ -1,6 +1,7 @@
 # Remote spaces get the worktree menu
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/herdr-remote-worktree-menu`; done when 8
+is Michael's, after the merge.
 
 **Sign-off:** Michael, 2026-12-11, in the line's own pane: "go", to this spec as presented at `94ff4aa`,
 after Codex's spec review `xr-1796947621-d62cab3a` approved it.
