@@ -141,12 +141,13 @@ lost_connections() {
 
 # fail_run <reason> [detail]: records the failure (never a note) and exits 1. The second failure in a
 # row also leaves one Queue item; a vault that cannot take it is a notification instead, on every
-# failure. The detail quotes another program or a file: it is recorded, but kept out of the item.
+# failure. The detail quotes another program or a file: it is recorded, cut short so that the
+# connection count after it fits, but kept out of the item.
 fail_run() {
   trap '' INT TERM HUP
   local reason lost count=$((prev_fails + 1)) recorded=1
   lost=$(lost_connections)
-  reason=$(sanitize "$1${2:+: $2}$lost")
+  reason=$(sanitize "$1${2:+: ${2:0:200}}$lost")
   { printf 'date=%s\nreason=%s\nlog=%s\n' "$today" "$reason" "$jsonl"; } > "$state/failures/$today.txt" || recorded=0
   if [ "$vault_state" != "not writable" ] && [ "$count" = 2 ]; then
     failing_item "$(sanitize "$1$lost")" | put_in_vault "$queue/$today Weekly research is failing.md"

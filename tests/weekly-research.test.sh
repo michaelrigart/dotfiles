@@ -81,7 +81,7 @@ printf '%s\n' "$$" > "$D/claude.pid"
 cat > "$D/claude.stdin"
 cat "$(cat "$D/inbox-path")/.weekly-research-last-run" > "$D/claude.probe" 2>/dev/null
 port=${HTTPS_PROXY##*:}
-if [ "$(cat "$D/mode")" != offline ] && (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
+if [[ $(cat "$D/mode") != offline* ]] && (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
 asst='{"type":"assistant","message":{"content":[{"type":"text","text":"Fetching"}]}}'
 case "$(cat "$D/mode")" in
   ok) cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
@@ -92,13 +92,14 @@ case "$(cat "$D/mode")" in
   stubborn) trap '' TERM; cat "$D/init.json"; echo "$asst"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
   roinbox) chmod 555 "$(cat "$D/inbox-path")"; cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
   lockfail) i=$(cat "$D/inbox-path"); chmod 555 "$i" "${i%/*}/Queue"; echo "stub: cannot start" >&2; exit 3 ;;
-  offline)
+  offline|offline-long)
     # One request the proxy denies, then two whose host has no address; the proxy logs each before it answers.
     for h in 127.0.0.1 nosuch.invalid nosuch.invalid; do
       exec 3<>/dev/tcp/127.0.0.1/"$port"; printf 'CONNECT %s:443 HTTP/1.1\r\n\r\n' "$h" >&3; cat <&3 >/dev/null; exec 3>&-
     done
     # A connection that times out needs a real network, so its line is written as the proxy writes it.
     printf 't\terror\texample.com:443\tconnect failed: timed out\n' >> "$(echo "$TMPDIR"/../../logs/*.proxy.log)"
+    [ "$(cat "$D/mode")" = offline ] || { printf 'x%.0s' {1..400} >&2; exit 3; }
     cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
   stubinit) trap '' TERM; cat "$D/init.json"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
   badinit) cat "$D/init.json"; while [ "$SECONDS" -lt 30 ]; do sleep 0.2; done; : > "$D/survived"; cat "$D/result.json" ;;
@@ -1146,6 +1147,8 @@ ok "a run whose connections failed counts them" is "$(lr reason)" "$OFFLINE"
 go
 ok "the failing item has the same reason" grep -qxF "Reason: $OFFLINE" "$FAILNOTE"
 ok "and names no host" bash -c '! grep -qE "nosuch|127\.0" "$0"' "$FAILNOTE"
+printf '%s\n' offline-long > "$SD/mode"; go
+ok "a long error line does not cut the count off" grep -q '^reason=claude exited .*: xxx.*; 3 of 4 connections failed$' "$ST/last-run"
 stub_reset; go
 ok "a good run after it has no reason" is "$(lr result)/$(lr reason)" ok/
 stub_reset; printf '%s\n' lockfail > "$SD/mode"
