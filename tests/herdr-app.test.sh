@@ -618,14 +618,14 @@ check "...and closes its own tab" did 'tab.close {"id":"tb-r","confirmed":true}'
 newworld runtime-split-fails; : > $STUB_DIR/splitfail-pN2
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>$world/err; rc=$?
 check "a runtime split that fails still exits 0" test $rc -eq 0
-check "...with one line saying the runtime tab is incomplete" test "$(grep -c 'open-space: the runtime tab is incomplete (.*); the agents tab is open\.$' $world/err)" -eq 1
+check "...with one line saying the runtime tab is incomplete" test "$(grep -c "open-space: the runtime tab of $world/repos/fresh is incomplete (.*); the agents tab is open\.\$" $world/err)" -eq 1
 check "...and the line is the only thing on stderr" test "$(wc -l < $world/err)" -eq 1
 check "...the Codex split came before it" before 'pane.split.*"pane":"pN1"' 'pane.split.*"pane":"pN2"'
 check "...and the agents tab is selected after it" before 'pane.split.*"pane":"pN2"' 'tab.select {"id":"tbNEW"}'
 newworld runtime-terminal-missing; : > $STUB_DIR/lsmiss-tNEW2
 "$bin/open-space" --no-focus $world/repos/fresh >/dev/null 2>$world/err; rc=$?
 check "a runtime terminal missing from ls still exits 0" test $rc -eq 0
-check "...with the incomplete line" grep -q 'open-space: the runtime tab is incomplete' $world/err
+check "...with the incomplete line" grep -q 'open-space: the runtime tab of .* is incomplete' $world/err
 check "...splits no runtime pane" not_did 'pane.split.*"direction":"down"'
 check "...and selects the agents tab" did 'tab.select {"id":"tbNEW"}'
 newworld codex-split-fails; : > $STUB_DIR/splitfail-pN1
@@ -636,7 +636,7 @@ newworld runtime-fails-pick; git init -q $world/repos/fresh; : > $STUB_DIR/split
 ( cd $world/repos/fresh && "$bin/open-space" --pick ) >$world/out 2>&1; rc=$?
 check "--pick with the runtime split failing exits 0" test $rc -eq 0
 check "...keeps its own tab open" not_did 'tab.close'
-check "...with the warning on screen" grep -q 'the runtime tab is incomplete' $world/out
+check "...with the warning on screen" grep -q 'the runtime tab of .* is incomplete' $world/out
 
 # --pick follows the project's home (~/.config/code/config.json): dev hands the selection to the
 # machine the project lives on. The checkouts are under the scratch ~/Code/Org/repo, inside the
@@ -705,7 +705,7 @@ check "--pick with no file makes the space here" test $rc -eq 0 -a "$(grep -c 's
 check "...and sends nothing to hc" not_did 'hc exec'
 homeworld home-none-detached - detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a detached checkout with no file still makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "--pick of a detached checkout with no file still makes its space here" after_ok did 'space.new.*"folder":"'$HOME'/Code/Org/repo-feat"'
 check "...and closes its own tab" tabclosed
 homeworld home-here '{"default_machine":"'$HERE'","projects":{}}'
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -714,7 +714,7 @@ check "...sends nothing to hc" not_did 'hc exec'
 check "...and closes its own tab" tabclosed
 homeworld home-here-detached '{"default_machine":"'$HERE'","projects":{}}' detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
-check "--pick of a detached checkout whose home is this machine makes its space here" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+check "--pick of a detached checkout whose home is this machine makes its space here" after_ok did 'space.new.*"folder":"'$HOME'/Code/Org/repo-feat"'
 homeworld home-broken '{"default_machine":"otherbox"'
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick with a broken file exits non-zero" test $rc -ne 0
@@ -724,6 +724,61 @@ check "...and leaves its tab open, with the refusal on screen" not_did 'tab.clos
 homeworld home-notpick $cfg_other
 "$bin/open-space" --no-focus $HOME/Code/Org/repo >/dev/null 2>&1; rc=$?
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
+
+# A line's row nests in the sidebar only under a space of its main checkout, so making the line's
+# space makes that one first when this machine has none. A homeworld has a space for neither.
+mainspace() { homeworld mainspace-$1 -; prime=$HOME/Code/Org/repo; line=$prime-feat }
+last_space_call() { grep '^herdr-app do space\.' $LOG | tail -1 | grep -q -- "$1" }
+mainspace both; remote_space otherbox/spR $prime  # one on another machine does not count
+"$bin/open-space" $line >/dev/null 2>$world/err; rc=$?
+check "a line's new space comes with one for its main checkout" after_ok count_is 2 'space.new'
+check "...made first" before 'space.new.*"folder":"'$prime'"' 'space.new.*"folder":"'$line'"'
+check "...with a Codex pane" count_is 2 'pane.split.*"direction":"right"'
+check "...and a runtime tab" did 'tab.new.*"folder":"'$prime'"'
+check "...which gives focus back before the line's is made" before 'space.select {"id":"sp-main"}' 'space.new.*"folder":"'$line'"'
+check "...leaving focus on the line" last_space_call 'space.new.*"folder":"'$line'"'
+check "...and nothing on stderr" test ! -s $world/err
+mainspace nofocus
+GIT_DIR=$world/none "$bin/open-space" --no-focus $line >/dev/null 2>&1; rc=$?
+check "--no-focus makes both spaces, whatever GIT_DIR the caller exports" after_ok count_is 2 'space.new'
+check "...and focus ends where it was" last_space_call 'space.select {"id":"sp-main"}'
+mainspace there; add_space sp-prime $prime tP idle
+"$bin/open-space" $line >/dev/null 2>&1; rc=$?
+check "a main checkout that has a space gets no second one" after_ok count_is 1 'space.new'
+mainspace closed; add_space sp-line $line tL idle
+"$bin/open-space" $line >/dev/null 2>&1; rc=$?
+check "focusing a line's space opens none for its main checkout" after_ok not_did 'space.new'
+mainspace resume
+"$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
+check "the line's resume commands do not reach its main checkout's Claude" after_ok did 'space.new.*"folder":"'$prime'".*"argv":\["claude"\]'
+check "...nor its Codex: the first pane to get one is the line's" before 'space.new.*"folder":"'$line'"' 'pane.split.*codex resume x'
+# --codex-cmd spares the line the pane command file, which its main checkout's space still needs.
+mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
+"$bin/open-space" --codex-cmd 'codex resume x' $line >/dev/null 2>$world/err; rc=$?
+check "a main space that cannot be opened leaves the line's" after_ok did 'space.new.*"folder":"'$line'"'
+check "...with a warning naming the main checkout" grep -qF "open-space: no complete space for the main checkout ($prime);" $world/err
+mainspace fails-pick; rm $HOME/.config/herdr-app/codex-pane-command; lastrow
+pick_in $prime --codex-cmd 'codex resume x'; rc=$?
+check "...and --pick keeps its tab open on it" after_ok not_did 'tab.close'
+# Only the main checkout's runtime tab fails: both spaces are made, and what was said is kept in view.
+mainspace runtime-pick; lastrow; : > $STUB_DIR/splitfail-once-pN2
+pick_in $prime; rc=$?
+check "--pick keeps its tab open on the main space's incomplete runtime tab" after_ok not_did 'tab.close'
+check "...with the warning on screen" grep -qF "the runtime tab of $prime is incomplete" $world/out
+check "...and both spaces made" count_is 2 'space.new'
+mainspace bare
+git clone -q --bare --template= $prime $world/bare.git && git -C $world/bare.git worktree add -q $world/bare-feat feat
+"$bin/open-space" $world/bare-feat >/dev/null 2>$world/err; rc=$?
+check "a line of a bare repository opens alone" after_ok count_is 1 'space.new'
+check "...with the warning" grep -q 'open-space: no complete space for the main checkout' $world/err
+# git names the git directory as the main checkout here, and a space must not open on that.
+mainspace sepgit
+git init -q --template= -b main --separate-git-dir=$world/sep.git $world/sep
+git -C $world/sep -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C $world/sep worktree add -q -b feat $world/sep-feat
+"$bin/open-space" $world/sep-feat >/dev/null 2>$world/err; rc=$?
+check "a line whose main checkout git does not name opens alone" after_ok count_is 1 'space.new'
+check "...with the warning" grep -q 'open-space: no complete space for the main checkout' $world/err
 
 # --codex-cmd names the command itself, so the file is not needed then.
 newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
