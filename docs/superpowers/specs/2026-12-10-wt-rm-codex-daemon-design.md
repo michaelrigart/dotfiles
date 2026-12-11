@@ -216,6 +216,10 @@ followed by the `live-codex-daemon` canary, as today.
    started in. macOS hands out pids in order up to 99,999, so either needs close to 100,000 new
    processes in that time; starting them as fast as fenrir could made about 2,000 a second.
 
+   A restart that fails leaves no pid file, so the next one goes by whether a daemon answers, and
+   starts one beside an old process that no longer does. Accepted too: the new one is launchd's, and
+   `wt-rm` still lists the old one if it is in a checkout.
+
    `check` keeps its guard, which signals nothing. The cost: if a Codex release stops recording the
    start, a process that outlives the CLI's stop fails the restart, where today it is killed.
    Reverse: match the command line again in `restart`.
