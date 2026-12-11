@@ -14,9 +14,12 @@
 #   - the system/init event is checked as it arrives and the run is killed before its result is
 #     used, and the result must report no denied tool call.
 #
+# With --if-due, the way the schedule starts it every morning, it stops at once when a run has already
+# succeeded since Monday; without it, it always runs.
+#
 # Overrides (tests and the live suite; launchd sets none): WEEKLY_RESEARCH_CONFIG, _STATE, _INBOX,
 # _TODAY (YYYY-MM-DD), _TIMEOUT (seconds), _MODEL, _BUDGET, _PATH.
-# Exit 0 a note was written, 1 a failed run, 2 a refusal to start. A second instance exits 0 at once.
+# Exit 0 a note was written or no run was due, 1 a failed run, 2 a refusal to start. A second instance exits 0 at once.
 # Compatible with macOS /bin/bash 3.2.
 set -uo pipefail
 LC_NUMERIC=C
@@ -54,23 +57,34 @@ proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
 run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
-vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0
+vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""
 fetched=0; nrows=0
 
 sanitize() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '[:cntrl:]' | cut -c1-300; }
 last_get() { sed -n "s/^$1=//p" "$state/last-run" 2>/dev/null | head -n 1; }
 
-# The previous run's date and failure count, validated. Read once the lock is held, so every fail_run
-# counts on top of them.
+# The previous run's date and failure count, and the last good run's date, validated. Read once the lock is
+# held, so every fail_run counts on top of them.
 read_previous() {
-  prev_date=$(last_get date); prev_fails=$(last_get failures_in_row)
+  prev_date=$(last_get date); prev_fails=$(last_get failures_in_row); prev_ok=$(last_get last_ok)
   [[ $prev_date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || prev_date=""
   [[ $prev_fails =~ ^[0-9]{1,6}$ ]] || prev_fails=0
+  [[ $prev_ok =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || prev_ok=""
+}
+
+# week_done: a run has succeeded since the Monday of this week. A date that cannot be worked out, or a last
+# good run after today (a wrong clock), is no.
+week_done() {
+  local monday
+  [ -n "$prev_ok" ] && monday=$(/bin/date -j -v-mon -f %Y-%m-%d "$today" +%F 2>/dev/null) \
+    && [[ ! $prev_ok < $monday && ! $prev_ok > $today ]]
 }
 
 write_last_run() { # write_last_run <result> <reason> <cost> <note> <failures in a row>
-  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\n' \
-      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5"; } > "$state/last-run.tmp" \
+  local last_ok=$prev_ok
+  [ "$1" != ok ] || last_ok=$today
+  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\nlast_ok=%s\n' \
+      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5" "$last_ok"; } > "$state/last-run.tmp" \
     && mv "$state/last-run.tmp" "$state/last-run"
 }
 
@@ -261,8 +275,13 @@ status_report() {
   esac
   exit 0
 }
-if [ "$#" = 1 ] && [ "$1" = --status ]; then status_report
-elif [ "$#" != 0 ]; then refuse "usage: weekly-research [--status]"; fi
+if_due=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--status) status_report ;;
+  1:--if-due) if_due=1 ;;
+  *) refuse "usage: weekly-research [--status | --if-due]" ;;
+esac
 
 # no_start <text>: a failure before there is a state folder to record it in; the notification is the record.
 no_start() { printf 'weekly-research: %s\n' "$1" >&2; notify "$1"; exit 1; }
@@ -282,8 +301,11 @@ case $? in
   3) printf 'weekly-research: another run holds %s\n' "$lock" >&2; exit 0 ;;
   *) no_start "cannot take its lock $lock" ;;
 esac
-trap cleanup EXIT
 read_previous
+if [ "$if_due" = 1 ] && week_done; then
+  printf 'weekly-research: the run of %s covers this week\n' "$prev_ok"; exit 0
+fi
+trap cleanup EXIT
 trap 'fail_run "interrupted by a signal"' INT TERM HUP
 mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot create the folders under $state"
 

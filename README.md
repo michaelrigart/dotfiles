@@ -471,8 +471,9 @@ To try again, start the part again from its first step.
 
 3. **First use.** Answer the alerts as they come: Homebrew tools (a changed identity) and mise
    tools whose version moved (a new path). On hercules, before you leave it, check `netbird
-   status`, an ssh login over NetBird, one Vorta backup and one agent line, so the tools that later
-   run unattended raise their alerts now. A machine restored from another machine's backup then
+   status`, an ssh login over NetBird, one Vorta backup, one agent line and the weekly research's
+   first run (its machine-checklist row), so the tools that later run unattended raise their alerts
+   now. A machine restored from another machine's backup then
    stores its own, after *Check* (on hercules, after these checks), with step 4, *Refresh*
    (`create`).
 

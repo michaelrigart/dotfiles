@@ -1,6 +1,8 @@
 # Weekly research: re-run the workflow research when sources change
 
 **Status:** Implemented (branch `feat/weekly-research`, its PR against `main`)
+**Amended by:** [2026-12-11-weekly-research-hercules-design.md](2026-12-11-weekly-research-hercules-design.md)
+(the machine, the schedule, Queue items)
 **Date:** 2026-11-21
 **Branch:** `feat/weekly-research`, in the `wt` checkout `~/.local/share/chezmoi-feat-weekly-research`
 **Sign-off:** Michael, 2026-11-21, in the line's own pane, with the four decisions under

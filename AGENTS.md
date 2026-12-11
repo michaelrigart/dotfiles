@@ -100,8 +100,12 @@ every agent: Claude Code and Codex both load it natively.
   codex`. The daemon would update itself outside Homebrew, so it is pinned to the CLI's package with
   `codex-daemon update`, which leaves launchd's daemon running; Michael re-runs that after every
   `brew upgrade codex`, when no review is active, then runs the `live-codex-daemon` canary.
-- `weekly-research` (spec 2026-11-21-weekly-research): its LaunchAgent loads at Michael's apply on
-  `research_host`; running the job for real is his, never an agent's.
+- `weekly-research` (specs 2026-11-21-weekly-research, 2026-12-11-weekly-research-hercules): its
+  LaunchAgent loads at Michael's apply on `research_host` and tries every morning until the week has
+  a good run; running the job for real is his, never an agent's. Asked to review the weekly
+  research, start from the vault note its Queue item links (the notes folder is on `research_host`),
+  check each proposal against this setup, recommend adopt, test or skip, change nothing unasked,
+  and close the item (say so when the note it links is missing).
 - `~/.config/code/config.json` (`{"default_machine": "<m>", "projects": {"<Org>/<repo>": "<m>"}}`)
   says which machine each project under `~/Code` lives on. chezmoi renders it from the 1Password
   note `Project homes`; edit it with `op-edit ~/.config/code/config.json`, never by hand. On another

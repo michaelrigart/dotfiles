@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Run the weekly research job on Monday morning.
+  Run the weekly research job every morning; with its flag it stops at once when a run has already
+  succeeded since Monday, so a failed run is tried again the next morning.
 
   Managed by chezmoi (source: Library/LaunchAgents/be.netronix.weekly-research.plist.tmpl), and
   deployed only on the machine named research_host in .chezmoidata/machines.toml (.chezmoiignore).
@@ -17,7 +18,9 @@
 
   weekly-research asks a sandboxed Claude Code session to read the sources list, and writes one
   note to its state folder; the vault inbox gets a copy only with a proposal or an upkeep entry, or
-  a failure note after two failed runs. A Mac asleep at 07:30 runs the job on wake. Design: docs/superpowers/specs/2026-11-21-weekly-research-design.md.
+  a failure note after two failed runs. A Mac asleep at 07:30 runs the job on wake. Design:
+  docs/superpowers/specs/2026-11-21-weekly-research-design.md, and for the machine and the schedule
+  2026-12-11-weekly-research-hercules-design.md.
 
   The script pins its own PATH and keeps its own logs under ~/.local/state/weekly-research, so
   launchd's output goes nowhere.
@@ -30,12 +33,11 @@
     <key>ProgramArguments</key>
     <array>
         <string>{{ .chezmoi.homeDir }}/.local/bin/weekly-research</string>
+        <string>--if-due</string>
     </array>
 
     <key>StartCalendarInterval</key>
     <dict>
-        <key>Weekday</key>
-        <integer>1</integer>
         <key>Hour</key>
         <integer>7</integer>
         <key>Minute</key>

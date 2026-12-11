@@ -98,9 +98,13 @@ esac
 EOF
 cat > "$SD/bin/mv" <<'EOF'
 #!/usr/bin/env bash
-# A pass-through mv that records last-run as it is when the state file is moved into place.
+# A pass-through mv that records last-run as it is when the state file is moved into place; with MV_FAIL set, that
+# move fails.
 D=$(cd "$(dirname "$0")/.." && pwd)
-if [[ $1 == */state.tsv.tmp ]]; then { cat "$(dirname "$1")/last-run" 2>/dev/null; echo END; } > "$D/claude.lastrun"; fi
+if [[ $1 == */state.tsv.tmp ]]; then
+  { cat "$(dirname "$1")/last-run" 2>/dev/null; echo END; } > "$D/claude.lastrun"
+  [ -z "${MV_FAIL:-}" ] || exit 1
+fi
 exec /bin/mv "$@"
 EOF
 cat > "$SD/bin/cat" <<'EOF'
@@ -1177,6 +1181,57 @@ ok "an unknown argument exits 2" rc_is 2
 wstatus --status extra
 ok "so does --status with another argument" rc_is 2
 ok "and neither starts a run" absent "$SD/claude.argv"
+
+echo "P. --if-due: one good run a week"
+stub_reset
+due() { clear_records; wra --if-due "$@" >"$T/out" 2>"$T/err" </dev/null; rc=$?; }
+runs() { ok "$1: it runs" test -s "$SD/claude.argv"; }
+# last_ok <date>: a fresh state folder whose last good run is that day's, with more days of logs than a run keeps.
+last_ok() {
+  local d
+  fresh; mkdir -p "$ST/logs"; : > "$ST/lock"
+  for d in 01 02 03 04 05 06 07 08 09 10; do : > "$ST/logs/2026-10-$d.jsonl"; done
+  printf 'date=%s\nresult=ok\nfailures_in_row=0\nlast_ok=%s\n' "$1" "$1" > "$ST/last-run"
+}
+snap() { find "$ST" | sort; cat "$ST/last-run" "$INBOX/.weekly-research-last-run"; }
+# idle <label>: the flag leaves everything as it is.
+idle() {
+  snap > "$T/snap-before"; due; snap > "$T/snap-after"
+  ok "$1: exit 0" rc_is 0
+  ok "$1: claude does not start" absent "$SD/claude.argv"
+  ok "$1: nothing changes" cmp -s "$T/snap-before" "$T/snap-after"
+}
+TODAY=2026-11-23
+fresh; due
+runs "before any run"
+ok "a good run records its date as the last good one" is "$(lr last_ok)" 2026-11-23
+last_ok 2026-11-23
+TODAY=2026-11-23; idle "a good run this Monday, asked the same day"
+TODAY=2026-11-24; idle "a good run this Monday, asked on Tuesday"
+TODAY=2026-11-29; idle "a good run this Monday, asked on Sunday"
+TODAY=2026-11-30; due; runs "a good run last Monday"
+TODAY=2026-11-23; last_ok 2026-11-22; due; runs "a good run on Sunday, asked on Monday"
+TODAY=2026-11-23; fresh; go
+TODAY=2026-11-24; printf '%s\n' noinit > "$SD/mode"; go
+ok "a failed run after a good one is recorded as failed" is "$(lr result)" failed
+ok "and keeps the last good run's date" is "$(lr last_ok)" 2026-11-23
+TODAY=2026-11-25; idle "a good run this week and a failed one after it"
+TODAY=2026-11-23; fresh; go
+ok "a failed run alone has no last good run" is "$(lr result)/$(lr last_ok)" failed/
+stub_reset; TODAY=2026-11-24; due; runs "a failed run alone"
+TODAY=2026-11-23; fresh; go MV_FAIL=1
+ok "a run that cannot move its state is failed, with no last good run" is "$(lr result)/$(lr last_ok)" failed/
+last_ok 2026-11-18; go MV_FAIL=1
+ok "and keeps the one before it" is "$(lr result)/$(lr last_ok)" failed/2026-11-18
+TODAY=2026-11-24; due; runs "a run that could not move its state"
+for junk in junk 2026-11 2026-11-26; do
+  TODAY=2026-11-25; last_ok "$junk"; due; runs "a last good run of '$junk', asked on 2026-11-25"
+done
+last_ok 2026-11-23; TODAY=2026-13-45 due; runs "a date that cannot be worked out"
+TODAY=2026-11-23; last_ok 2026-11-23; go; runs "without the flag, a good run that day"
+last_ok 2026-11-16; due extra
+ok "--if-due with another argument exits 2" rc_is 2
+ok "and starts nothing" absent "$SD/claude.argv"
 
 TODAY=2026-11-23
 echo "K. No stray process"

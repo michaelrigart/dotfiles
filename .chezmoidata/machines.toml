@@ -9,4 +9,4 @@ known_hostnames = ["fenrir", "hercules"]
 # The one machine that runs the weekly research job: its LaunchAgent deploys only there
 # (.chezmoiignore). Moving it also needs `launchctl bootout` and the old plist deleted on the
 # old machine; chezmoi never removes a target it starts to ignore.
-research_host = "fenrir"
+research_host = "hercules"
