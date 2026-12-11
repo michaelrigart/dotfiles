@@ -1,13 +1,15 @@
 #!/bin/zsh
-# wt-app --prompt — `wt-prompt`: it asks for the branch and holds on what must be read. The app's
-#                   new-worktree key and the space menu's New worktree run this in a popup
-#                   (mods/popup), which closes when it ends. Any other argument list is refused.
+# wt-app --prompt [--on <machine> <folder>] — `wt-prompt`: it asks for the branch and holds on what
+#                   must be read. The app's new-worktree key and the space menu's New worktree run
+#                   this in a popup (mods/popup), which closes when it ends. --on is for a space on
+#                   another machine: wt runs there, in <folder>. Any other argument list is refused.
 #
 # `wt` (~/.config/zsh/functions) makes the checkout under its own lifecycle and, from an app
 # terminal, `dev` opens it as a space (open-space). Run from inside the repository or one of its
 # worktrees, as with `wt`. It keeps the caller's PATH: it is `wt`.
 
-[[ $# -eq 1 && $1 == --prompt ]] || { print -ru2 -- "usage: wt-app --prompt"; exit 1 }
+[[ ${1-} == --prompt && ( $# -eq 1 || ( $# -eq 4 && $2 == --on && -n $3 && -n $4 ) ) ]] || {
+  print -ru2 -- "usage: wt-app --prompt [--on <machine> <folder>]"; exit 1 }
 
 # The popup closes with this command, so a failure before wt-prompt takes over is held open
 # the way wt-prompt holds its own.
@@ -20,7 +22,7 @@ source "$HOME/.config/zsh/functions" || { hold; exit 1 }
 
 (( $+functions[wt-prompt] )) || {
   print -ru2 -- "wt-app: ~/.config/zsh/functions no longer defines wt-prompt."; hold; exit 1 }
-wt-prompt || exit $?
+wt-prompt "${@:3}" || exit $?
 # Outside the michael layout the global key still runs this in a tab, where the app leaves a
 # shell behind: a success has nothing left to say, so the tab closes itself. In a popup the
 # terminal is in no tab, and close-own-tab finds none and does nothing.

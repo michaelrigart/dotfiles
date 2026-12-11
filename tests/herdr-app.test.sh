@@ -464,7 +464,7 @@ newworld wt-app-retired
 mkdir -p $world/marker/.config/zsh
 print -r -- ": > $world/sourced" > $world/marker/.config/zsh/functions
 wt_app_refusal() { ( cd $main && HOME=$world/marker "$bin/wt-app" "$@" </dev/null ) >$world/out 2>$world/err; rc=$? }
-for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt"; do
+for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt" "--on otherbox /r" "--prompt --on otherbox"; do
   rm -f $world/sourced
   wt_app_refusal ${=args}
   check "wt-app $args is refused with exit 1" test $rc -eq 1
@@ -472,6 +472,17 @@ for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --
   check "...and nothing on stdout" test ! -s $world/out
   check "...sourcing nothing" test ! -e $world/sourced
 done
+wt_app_refusal --prompt --on otherbox ""
+check "wt-app --prompt --on with an empty folder is refused, sourcing nothing" test $rc -eq 1 -a ! -e $world/sourced
+
+# --on: the branch is asked for here, and otherbox's wt runs in the folder.
+newworld prompt-on
+print 1 > $STUB_DIR/exec-zsh-rc
+run_held newbranch "$bin/wt-app" --prompt --on otherbox /r/Org/repo; rc=$?
+check "wt-app --prompt --on asks for the branch, naming the machine" grep -q 'Branch on otherbox: ' $world/out
+check "...and has otherbox run wt in the folder" did 'hc exec --on otherbox --cwd /r/Org/repo .* wt wt newbranch id='
+check "...holding the popup when that fails" test $rc -ne 0 -a -e $world/held
+check "...with no checkout and no space here" not_did 'space.new'
 
 # --- edit-scrollback ------------------------------------------------------------------------
 # The terminal's text goes to Neovim in a temp file, cursor on the last line, and the file goes
@@ -721,6 +732,49 @@ check "--pick with a broken file exits non-zero" test $rc -ne 0
 check "...prints the code-home: line" grep -q '^code-home: ' $world/out
 check "...makes no space and sends nothing" count_is 0 'space.new\|hc exec'
 check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
+# --pick --on: the checkouts of another machine, chosen here in a popup. Its space is selected when
+# the app lists it, whatever the project's home; otherwise otherbox's own dev opens it first.
+far="/r/Org/my répo-feat"
+farworld() { # <name>: otherbox's listing has $far first; this computer has a space on that path too
+  homeworld $1 '{"default_machine":"'$HERE'","projects":{}}'
+  printf 'worktree %s\nHEAD 0\nbranch refs/heads/feat\n\nworktree /r/Org/repo\nHEAD 0\nbranch refs/heads/main\n\n' $far > $STUB_DIR/exec-git
+  print -r -- $'noise\n:'$far > $STUB_DIR/exec-zsh
+  add_space sp-here $far tH idle
+}
+on_cmd=($bin/open-space --pick --on otherbox /r/Org/repo)
+pick_on() { $on_cmd </dev/null >$world/out 2>&1 }
+no_hold() { ! grep -q 'Press Enter' $world/out }
+selects_far() { did 'space.select {"id":"otherbox/spF"}' && not_did 'sp-here"}' }
+farworld pick-on-listed; remote_space otherbox/spF $far
+pick_on; rc=$?
+check "--pick --on with the checkout's space open selects it" after_ok selects_far
+check "...having only asked otherbox for its checkouts" test "$(grep 'hc exec' $LOG | cut -d' ' -f1-9)" = 'hc exec --on otherbox --cwd /r/Org/repo -- git worktree'
+check "...and does not hold the popup" no_hold
+farworld pick-on-new
+jq --arg f $far '.spaces += [{id: "otherbox/spF", folder: $f, machine: "otherbox", tabs: []}]' $STUB_LS > $STUB_DIR/ls-after.json
+pick_on; rc=$?
+check "--pick --on of a checkout with no space has otherbox's dev open it" did "hc exec --on otherbox --cwd $far .* dev dev $far id="
+check "...then selects that space" after_ok selects_far
+check "...makes none here" not_did 'space.new'
+check "...and does not hold the popup" no_hold
+for prog in git zsh; do
+  farworld pick-on-$prog-fails; print 1 > $STUB_DIR/exec-$prog-rc
+  run_held "" $on_cmd; rc=$?
+  check "--pick --on with the $prog call failing exits non-zero" test $rc -ne 0
+  check "...holds the popup with hc's message on screen" test -e $world/held -a "$(grep -c 'hc: stub' $world/out)" -eq 1
+  check "...and selects nothing" not_did 'space.select'
+done
+farworld pick-on-cancelled; rm $HOME/.local/bin/fzf; printf '#!/bin/sh\nexit 130\n' > $HOME/.local/bin/fzf; chmod +x $HOME/.local/bin/fzf
+pick_on; rc=$?
+check "--pick --on cancelled exits 0 without holding" after_ok no_hold
+check "...and does nothing more" test "$(grep -c . $LOG)" -eq 1
+newworld on-alone
+for args in "--on otherbox /r" "--pick --on" "--pick --on otherbox"; do
+  "$bin/open-space" ${=args} </dev/null >/dev/null 2>$world/err; rc=$?
+  check "open-space $args is refused" test $rc -ne 0 -a "$(grep -c -- '--on needs' $world/err)" -eq 1
+done
+check "...and nothing was asked of anyone" test ! -s $LOG
+
 homeworld home-notpick $cfg_other
 "$bin/open-space" --no-focus $HOME/Code/Org/repo >/dev/null 2>&1; rc=$?
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1

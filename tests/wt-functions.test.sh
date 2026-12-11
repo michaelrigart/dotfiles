@@ -5218,6 +5218,123 @@ rc_is 1 "AA23 the remote script with a hostile git and env first on PATH: still 
 has "Code/Org/other" "AA23 ... by its own check, which asked git on the fixed PATH"
 absent "$ROOTTMP/evil-ran" "AA23 ... and neither hostile tool ran"
 
+# A space on another machine: the branch is asked for here, that machine's own wt or dev runs in the
+# space's checkout, and the resulting space is selected on this screen.
+AAON="$(zsh -fc 'source "$1" && _code_script on' _ "$FUNCS" 2>/dev/null)"
+on_setup() {   # $RR: the second home's Org/repo, with a linked checkout $RR-feat one commit ahead
+  aa_setup
+  RR="$MOCK_REMOTE_HOME/Code/Org/repo"
+  git -C "$RR" worktree add -q -b feat "$RR-feat" && git -C "$RR-feat" commit -q --allow-empty -m feat
+}
+on_app() {   # <folder> — a local space and then otherbox's, both at <folder>
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"machine\":null,\"folder\":\"$1\",\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"machine\":\"otherbox\",\"folder\":\"$1\",\"tabs\":[]}]}"
+}
+on_popup() {   # <folder> <branch> — wt-prompt as the popup runs it, reported as ypop does
+  OUT="$(cd "$HOME" && source "$FUNCS" && _code_pause() { print -r -- 1 >> "$SLOG" } && { print -r -- "$2"; print -r -- SENTINEL } | {
+    wt-prompt otherbox "$1"; s=$?; IFS= read -r rest; print -r -- "REST=$rest"; print -r -- "STATUS=$s" } 2>&1)"
+}
+on_held() { has "Press Enter to close." "$1"; hasline "REST=" "$1, until Enter" }
+on_selects() { alog_has 'do space.select {"id":"otherbox/sp1"}' "$1"; alog_hasnt '"sp9"' "$1, not the local one on the same folder" }
+execs() { grep -cx exec "$CLOG" | tr -d ' ' }
+
+# AA24 New worktree
+on_setup
+on_app "$RR-feature-a"
+on_popup "$RR-feat" feature/a
+has "Branch on otherbox: " "AA24 the prompt names the machine"
+hasline "STATUS=0" "AA24 New on another machine succeeds"
+present "$RR-feature-a" "AA24 the checkout is made there, beside the primary"
+eq "$(git -C "$RR-feature-a" rev-parse HEAD 2>/dev/null)" "$(git -C "$RR-feat" rev-parse HEAD)" "AA24 ... from the HEAD of the checkout that was clicked"
+eq "$(<$CLOG)" "$(print -rl -- exec --on otherbox --cwd "$RR-feat" --timeout 600 -- /bin/zsh -ic "$AAON" wt wt feature/a "")" "AA24 hc is handed the exact exec, and nothing else"
+eq "$(<$OLOG)" "--no-focus $RR-feature-a" "AA24 the space is opened there without taking that screen's focus"
+on_selects "AA24 the space is selected on this screen"
+hasnt "Press Enter to close." "AA24 the popup does not wait"
+hasline "REST=SENTINEL" "AA24 ... and reads nothing more"
+
+# AA25 a repository outside ~/Code, as the dotfiles are
+on_setup
+mkdir -p "$MOCK_REMOTE_HOME/dots" && git init -q -b main "$MOCK_REMOTE_HOME/dots/repo" && git -C "$MOCK_REMOTE_HOME/dots/repo" commit -q --allow-empty -m init
+on_app "$MOCK_REMOTE_HOME/dots/repo-feature-a"
+on_popup "$MOCK_REMOTE_HOME/dots/repo" feature/a
+hasline "STATUS=0" "AA25 a repository outside ~/Code: New succeeds"
+present "$MOCK_REMOTE_HOME/dots/repo-feature-a" "AA25 ... the checkout is made there"
+on_selects "AA25 ... and its space is selected"
+
+# AA26 the project's home is a third machine: New and Open refuse, and nothing is handed on
+on_setup
+print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"thirdbox\"}}" > "$MOCK_REMOTE_HOME/.config/code/config.json"
+on_app "$RR-feature-a"
+on_popup "$RR-feat" feature/a
+hasline "STATUS=1" "AA26 New where the project lives elsewhere: refused"
+has "wt: Org/repo lives on thirdbox, not on $HERE; nothing was created." "AA26 ... naming the home"
+absent "$RR-feature-a" "AA26 ... no checkout"
+eq "$(git -C "$RR" branch --list feature/a)" "" "AA26 ... no branch"
+on_held "AA26 ... and the popup waits"
+: > "$CLOG"
+on_app "$RR-feat"
+run "$HOME" _code_on otherbox "$RR-feat" dev "$RR-feat"
+rc_is 1 "AA26 Open where the project lives elsewhere: refused"
+has "dev: Org/repo lives on thirdbox, not on $HERE; nothing was created." "AA26 ... naming the home"
+eq "$(execs)" "1" "AA26 ... nothing is handed on to the third machine"
+onever "AA26 ... no space is opened"
+alog_hasnt "space.select" "AA26 ... and none is selected"
+
+# AA27 the branch travels as one argument
+on_setup
+on_app "$RR-x"
+on_popup "$RR-feat" "$META"
+hasline "STATUS=0" "AA27 a legal branch full of shell syntax: New succeeds"
+eq "$(git -C "$RR" branch --list --format='%(refname:short)' "$META")" "$META" "AA27 ... on the branch spelled exactly so"
+absent "$RR-feat/x" "AA27 ... and nothing in it was run"
+
+# AA28 Open, with a space in the folder, and a shell there that prints a line of its own
+on_setup
+git init -q -b main "$MOCK_REMOTE_HOME/Code/Org/my repo" && git -C "$MOCK_REMOTE_HOME/Code/Org/my repo" commit -q --allow-empty -m init
+print -r -- 'print noise' > "$MOCK_REMOTE_HOME/.zshrc"
+on_app "$MOCK_REMOTE_HOME/Code/Org/my repo"
+run "$HOME" _code_on otherbox "$MOCK_REMOTE_HOME/Code/Org/my repo" dev "$MOCK_REMOTE_HOME/Code/Org/my repo"
+rc_is 0 "AA28 Open on another machine succeeds"
+eq "$(<$OLOG)" "--no-focus $MOCK_REMOTE_HOME/Code/Org/my repo" "AA28 its space is opened there, without that screen's focus"
+on_selects "AA28 ... and selected on this screen"
+
+# AA29 the remote wt left something to read
+on_setup
+git -C "$RR" worktree add -q -b feature/a "$RR-feature-a"
+print -r -- 'a=1' > "$RR-feature-a/mise.toml"
+on_app "$RR-feature-a"
+on_popup "$RR-feat" feature/a
+hasline "STATUS=0" "AA29 reopening a checkout with an untrusted config succeeds"
+has "is not trusted" "AA29 ... the report is shown"
+on_selects "AA29 ... the space is selected"
+on_held "AA29 ... and the popup waits"
+
+# AA30 the space cannot be selected
+on_setup
+on_popup "$RR-feat" feature/a
+hasline "STATUS=0" "AA30 a space that never appears: New succeeds"
+has "$RR-feature-a on otherbox; its space is not in herdr-app ls, so it was not selected here." "AA30 ... and says so"
+on_held "AA30 ... and the popup waits"
+on_setup
+on_app "$RR-feature-a"; export MOCK_APP_RC=1
+on_popup "$RR-feat" feature/a
+has "could not select otherbox/sp1" "AA30 the app refuses the selection: said"
+on_held "AA30 ... and the popup waits"
+
+# AA31 the remote wt fails, or runs past the time limit
+on_setup
+mkdir "$RR-junk"
+on_popup "$RR-feat" junk
+hasline "STATUS=1" "AA31 a folder in the checkout's place: New fails"
+has "wt: failed on otherbox (hc exec exit 1)." "AA31 ... naming the machine and the status"
+hasnt "wt-prepare" "AA31 ... without the time-out's advice"
+on_held "AA31 ... and the popup waits"
+on_setup; export MOCK_HC_EXEC_AFTER_RC=124
+on_popup "$RR-feat" feature/a
+hasline "STATUS=1" "AA31 a time-out: New fails"
+has "wt-prepare feature/a" "AA31 ... saying how to finish the checkout"
+alog_hasnt "space.select" "AA31 ... selecting nothing"
+on_held "AA31 ... and the popup waits"
+
 export HOME="$REAL_HOME"
 print -r -- ""
 print -r -- "passed: $pass  failed: $fail"
