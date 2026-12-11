@@ -139,8 +139,10 @@ Task 1 where they differ. Task review: `codex-daemon` signals processes.
    `"startSeconds":<digits>`, empty if absent. After it, TERM to each that is `old` at that moment.
 4. `still_running`, on each poll: what is `old` or `unknown`, then `answering`, as now.
 
-Tests, section D. The `ps` stub prints `lstart` as the real one does, from a start in seconds, in
-the caller's `TZ`, with trailing spaces; the fixtures' pid files record that start as Codex does.
+Tests, section D. The `ps` stub's `eww` form goes back to main's, without Task 1's hint, because
+`check` reads it again. The stub prints `lstart` as the real one does, from a start in seconds, in
+the caller's `TZ`, with trailing spaces; the fixtures' pid files record that start as Codex does,
+and `FOREIGN_PID` and the recycled pid's file give a pid another start as well.
 - The existing cases; the recycled pid's, the stop-recycled pid's and the updater's with another
   start, whose command line is the daemon's: exit 0, one kickstart, the process still alive.
 - No start recorded; `ps` failing for that pid; `ps` printing something `date` cannot read: exit 1,
