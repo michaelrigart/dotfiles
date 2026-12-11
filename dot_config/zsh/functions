@@ -458,7 +458,7 @@ _code_on() {
   local -a sp
   typeset -g _WT_NOTICE=""
   print -r -- "$verb: working on $on; its output comes when it is done."
-  out="$("$HOME/.local/bin/hc" exec --on "$on" --cwd "$folder" --timeout 600 \
+  out="$("$HOME/.local/bin/hc" exec --on "$on" --cwd "$folder" --timeout 600 --env WT_DELEGATED=1 \
     -- /bin/zsh -ic "$(_code_script on)" "$verb" "$verb" "$arg" </dev/null)"; rc=$?
   out="${out##*$'\n'}"
   if (( rc )); then

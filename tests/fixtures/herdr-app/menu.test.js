@@ -10,6 +10,7 @@ const is = (what, got, want) => check(what, got === want, got);
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const git = async (command, args, options) => {
   if (command === "/bin/test") return ok("");
+  if (options.cwd === "/tmp") return { code: 128, stdout: "", stderr: "not a git repository" };
   if (args.includes("--show-toplevel")) return ok(`${options.cwd}\n`);
   if (args.includes("--git-common-dir")) return ok("/r/.git\n");
   return ok("worktree /r\nHEAD 0\n\nworktree /r-feat\nHEAD 0\n");
@@ -50,7 +51,16 @@ const wandered = await open(...apart);
 check("New runs where the terminal is, Retire where the space is", wandered.plan?.top === "/r" && wandered.retirePlan?.top === "/r-feat",
   [wandered.plan, wandered.retirePlan]);
 
+// A terminal outside any checkout: Retire alone would take Close's place under the pointer.
+const strayed = await open(apart[0], git, { panes: [{ tab: "t", cwd: "/tmp" }] });
+is("a terminal outside any checkout leaves another machine's space every item", labels(strayed), ALL);
+check("...on the space's own checkout", strayed.plan?.top === "/r-feat", strayed.plan);
+
+const spaced = await open({ ...away, folder: "/r-feat " });
+check("a checkout whose name ends in a space is retired by that name", spaced.retirePlan?.top === "/r-feat ", spaced.retirePlan);
+
 // Whichever answer comes last, nothing moves before it.
+await open(...apart);
 const count = execs().length;
 const early = [];
 for (let held = 0; held < count; held += 1) {

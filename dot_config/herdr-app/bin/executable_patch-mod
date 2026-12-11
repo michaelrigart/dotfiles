@@ -57,14 +57,17 @@ EDITS = {
         # 4. What the actions need is worked out here, while the menu is open, on the space's
         #    machine. It is stored in one step, after the last answer: another machine takes a
         #    few tenths of a second, and items that came one by one would move under the pointer.
+        #    There New and Open fall back on the space's own checkout, for a terminal that is in
+        #    none: Retire alone would take Close's place.
         ('        this.git = await checkout(folder, space.machine).catch(() => null);\n',
-         '        const look = (where) => !where ? [null, null]\n'
-         '          : Promise.all([checkout(where, space.machine), checkoutPlan(where, space.machine)]).catch(() => [null, null]);\n'
+         '        const look = (where) => where && Promise.all([checkout(where, space.machine), checkoutPlan(where, space.machine)])\n'
+         '          .then(([git, plan]) => git && plan && { git, plan }, () => null);\n'
          '        const live = look(folder);\n'
-         '        const [[git, plan], [own, ownPlan]] = await Promise.all([live, space.folder === folder ? live : look(space.folder)]);\n'
-         '        this.git = plan ? git : null;\n'
-         '        this.plan = git ? plan : null;\n'
-         '        this.retirePlan = own === "linked" ? ownPlan : null;\n'),
+         '        const [there, own] = await Promise.all([live, space.folder === folder ? live : look(space.folder)]);\n'
+         '        const at = there || (space.machine ? own : null);\n'
+         '        this.git = at?.git ?? null;\n'
+         '        this.plan = at?.plan ?? null;\n'
+         '        this.retirePlan = own?.git === "linked" ? own.plan : null;\n'),
     ],
     "new-menu": [
         # 1. Load the row helper.

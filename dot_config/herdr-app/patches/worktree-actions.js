@@ -28,7 +28,7 @@ export async function checkoutPlan(folder, on) {
   ]);
   const main = /^worktree (.+)$/m.exec(listed.stdout)?.[1];
   if (top.code !== 0 || listed.code !== 0 || scripts.code !== 0 || !main) return null;
-  return { top: top.stdout.trim(), main };
+  return { top: top.stdout.replace(/\n$/, ""), main };
 }
 
 // `args`: the item's { space, action }. `plan`: checkoutPlan() of that space.

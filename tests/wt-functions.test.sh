@@ -5233,6 +5233,10 @@ on_popup() {   # <folder> <branch> — wt-prompt as the popup runs it, reported 
   OUT="$(cd "$HOME" && source "$FUNCS" && _code_pause() { print -r -- 1 >> "$SLOG" } && { print -r -- "$2"; print -r -- SENTINEL } | {
     wt-prompt otherbox "$1"; s=$?; IFS= read -r rest; print -r -- "REST=$rest"; print -r -- "STATUS=$s" } 2>&1)"
 }
+on_third() {   # a hand-over from the far side to thirdbox would get through
+  mkdir -p "$MOCK_REMOTE_HOME/.local/bin"; ln -s "$HOME/.local/bin/hc" "$MOCK_REMOTE_HOME/.local/bin/hc"
+  export MOCK_HC_MACHINES='{"machines":[{"name":"otherbox","state":"connected"},{"name":"thirdbox","state":"connected"}]}'
+}
 on_held() { has "Press Enter to close." "$1"; hasline "REST=" "$1, until Enter" }
 on_selects() { alog_has 'do space.select {"id":"otherbox/sp1"}' "$1"; alog_hasnt '"sp9"' "$1, not the local one on the same folder" }
 execs() { grep -cx exec "$CLOG" | tr -d ' ' }
@@ -5245,7 +5249,7 @@ has "Branch on otherbox: " "AA24 the prompt names the machine"
 hasline "STATUS=0" "AA24 New on another machine succeeds"
 present "$RR-feature-a" "AA24 the checkout is made there, beside the primary"
 eq "$(git -C "$RR-feature-a" rev-parse HEAD 2>/dev/null)" "$(git -C "$RR-feat" rev-parse HEAD)" "AA24 ... from the HEAD of the checkout that was clicked"
-eq "$(<$CLOG)" "$(print -rl -- exec --on otherbox --cwd "$RR-feat" --timeout 600 -- /bin/zsh -ic "$AAON" wt wt feature/a "")" "AA24 hc is handed the exact exec, and nothing else"
+eq "$(<$CLOG)" "$(print -rl -- exec --on otherbox --cwd "$RR-feat" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$AAON" wt wt feature/a "")" "AA24 hc is handed the exact exec, and nothing else"
 eq "$(<$OLOG)" "--no-focus $RR-feature-a" "AA24 the space is opened there without taking that screen's focus"
 on_selects "AA24 the space is selected on this screen"
 hasnt "Press Enter to close." "AA24 the popup does not wait"
@@ -5263,8 +5267,7 @@ on_selects "AA25 ... and its space is selected"
 # AA26 the project's home is a third machine: New and Open refuse, and nothing is handed on
 on_setup
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"thirdbox\"}}" > "$MOCK_REMOTE_HOME/.config/code/config.json"
-mkdir -p "$MOCK_REMOTE_HOME/.local/bin"; ln -s "$HOME/.local/bin/hc" "$MOCK_REMOTE_HOME/.local/bin/hc"   # a hand-over from there would get through
-export MOCK_HC_MACHINES='{"machines":[{"name":"otherbox","state":"connected"},{"name":"thirdbox","state":"connected"}]}'
+on_third
 on_app "$RR-feature-a"
 on_popup "$RR-feat" feature/a
 hasline "STATUS=1" "AA26 New where the project lives elsewhere: refused"
@@ -5281,6 +5284,15 @@ has "dev: Org/repo lives on thirdbox, not on $HERE; nothing was created." "AA26 
 eq "$(execs)" "1" "AA26 ... nothing is handed on to the third machine"
 onever "AA26 ... no space is opened"
 alog_hasnt "space.select" "AA26 ... and none is selected"
+
+on_setup
+on_third
+mkhook "$RR" "#!/bin/sh
+echo '{\"default_machine\":\"thirdbox\",\"projects\":{}}' > '$MOCK_REMOTE_HOME/.config/code/config.json'"
+on_popup "$RR-feat" feature/a
+hasline "STATUS=1" "AA26 the home changes while the checkout is prepared: New fails"
+eq "$(execs)" "1" "AA26 ... and nothing is handed on to the third machine"
+on_held "AA26 ... and the popup waits"
 
 # AA27 the branch travels as one argument
 on_setup
