@@ -1,9 +1,10 @@
-// Headless stand-ins for what patches/worktree-actions.js and the new-menu mod import ("gpui-kit",
-// "gpui-base" and "herdr"), so the "+" menu's rows run under jsc. An element builder is one
+// Headless stand-ins for what patches/worktree-actions.js and the menu, new-menu and popup mods
+// import ("gpui-kit", "gpui-base" and "herdr"), so they run under jsc. An element builder is one
 // chainable Proxy: any method returns it, and `when(cond, fn)` applies fn when cond holds. The
-// herdr functions read what a test puts in globalThis.__herdr ({ spaces, panes, keys, window,
-// theme, props, shared }) and record every call that does something in its `calls`, as
-// [name, args].
+// herdr functions read what a test puts in globalThis.__herdr ({ spaces, panes, terminals, focused,
+// keys, window, theme, props, shared, exec, commands }) and record every call that does something in
+// its `calls`, as [name, args]. `exec` is a function that answers for the app's; `commands` are
+// the ones nextCommand gives before it waits forever.
 
 const app = () => globalThis.__herdr;
 const record = (name) => (...args) => { app().calls.push([name, args]); };
@@ -28,16 +29,28 @@ export const v_flex = chain;
 
 export const spaces = () => app().spaces ?? [];
 export const panes = () => app().panes ?? [];
+export const terminals = () => app().terminals ?? [];
+export const focused = () => app().focused ?? null;
 export const keys = () => app().keys ?? [];
 export const window = () => app().window ?? { platform: "macos" };
 export const theme = () => app().theme ?? new Proxy({}, { get: (_, k) => String(k) });
 export const props = () => app().props ?? { overlay: "overlay-1" };
 export const shared = (key) => app().shared?.[key];
 export const appHome = () => "/app";
+export const home = () => "/home";
 
 export const run = record("run");
 export const openOverlay = record("openOverlay");
 export const closeOverlay = record("closeOverlay");
 export const setShared = record("setShared");
-export const exec = async (...args) => { record("exec")(...args); return { code: 0, stdout: "", stderr: "" }; };
+export const notify = record("notify");
+export const nextCommand = () => {
+  const c = app().commands?.shift();
+  return c ? Promise.resolve(c) : new Promise(() => {});
+};
+export const exec = async (...args) => {
+  record("exec")(...args);
+  return app().exec ? app().exec(...args) : { code: 0, stdout: "", stderr: "" };
+};
+export const hc = async (...args) => { record("hc")(...args); return { code: 0, stdout: '{"address":"t1"}', stderr: "" }; };
 export const knownAgents = async (...args) => { record("knownAgents")(...args); return []; };

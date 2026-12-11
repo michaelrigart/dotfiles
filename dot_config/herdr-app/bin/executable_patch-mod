@@ -54,14 +54,16 @@ EDITS = {
         ('    if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", '
          '...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });\n',
          '    if (it[1] === "worktree") worktree(it[2], it[2].action === "retire" ? this.retirePlan : this.plan);\n'),
-        # 4. What the actions need is worked out here, while the menu is open. A remote space
-        #    has none of the scripts: it keeps Rename and Close.
+        # 4. What the actions need is worked out here, while the menu is open, on the space's
+        #    machine. It is stored in one step, after the last answer: another machine takes a
+        #    few tenths of a second, and items that came one by one would move under the pointer.
         ('        this.git = await checkout(folder, space.machine).catch(() => null);\n',
-         '        const git = space.machine ? null : await checkout(folder, space.machine).catch(() => null);\n'
-         '        this.plan = git ? await checkoutPlan(folder).catch(() => null) : null;\n'
-         '        this.git = this.plan ? git : null;\n'
-         '        const own = space.machine || !space.folder ? null : await checkout(space.folder, null).catch(() => null);\n'
-         '        this.retirePlan = own === "linked" ? await checkoutPlan(space.folder).catch(() => null) : null;\n'),
+         '        const look = (where) => !where ? [null, null]\n'
+         '          : Promise.all([checkout(where, space.machine), checkoutPlan(where, space.machine)]).catch(() => [null, null]);\n'
+         '        const [[git, plan], [own, ownPlan]] = await Promise.all([look(folder), look(space.folder)]);\n'
+         '        this.git = plan ? git : null;\n'
+         '        this.plan = git ? plan : null;\n'
+         '        this.retirePlan = own === "linked" ? ownPlan : null;\n'),
     ],
     "new-menu": [
         # 1. Load the row helper.

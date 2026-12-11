@@ -40,8 +40,13 @@ check("Open worktree: the action starts open-space --pick in a tab", tab.length 
 check("Open worktree: and never the worktree dialog", dialogs(seen.calls).length === 0, seen.calls);
 
 seen = render([away]);
-check("New worktree: off in a space on another machine", seen.rows.worktree[5] === false, seen.rows.worktree[5]);
-check("Open worktree: off in a space on another machine", seen.rows["worktree-open"][5] === false, seen.rows["worktree-open"][5]);
+for (const [id, action] of [["worktree", "new"], ["worktree-open", "open"]]) {
+  check(`${id}: enabled in a space on another machine`, seen.rows[id][5] === true, seen.rows[id][5]);
+  seen.calls.length = 0;
+  seen.rows[id][3]();
+  const shown = seen.calls.find(([name]) => name === "openOverlay")?.[1][0];
+  check("...its action opens the popup for that machine", shown?.mod === "popup" && shown.props.on === "otherbox" && shown.props.action === action, seen.calls);
+}
 
 let rendered;
 try { rendered = render([]); } catch (e) { rendered = String(e); }
