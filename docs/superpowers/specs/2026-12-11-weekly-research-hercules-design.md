@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 80 lines of non-test code, in one increment: the wrapper 55, the LaunchAgent 15,
+**Size:** about 85 lines of non-test code, in one increment: the wrapper 60, the LaunchAgent 15,
 the rest one or two lines each (`machines.toml`, the checklist, `AGENTS.md`, `README.md`).
 
 **Provisioning:** `weekly-research`, `launchagents`
@@ -76,10 +76,11 @@ only at the first run; the job already fails loudly if it may not.
   and passes `--if-due`.
 - **`--if-due`** exits 0, after taking the lock and before anything else, when the last successful
   run is on or after the Monday of the current week. It writes nothing. Any other case runs.
-- **Last success.** `last-run` gains `last_ok=<date>`: the run's date on success, the previous value
-  carried over on a failure. Without it (a first run, an older file) a run is due. It is its own
-  field because `date` and `result` describe the last run only: a failed run by hand later in the
-  week must not make the job run again.
+- **Last success.** `last-run` gains `last_ok=<date>`: the run's date on success, and on a failure
+  the value the run read when it started, so a run that fails at its very last step does not count.
+  Without it (a first run, an older file) a run is due. It is its own field because `date` and
+  `result` describe the last run only: a failed run by hand later in the week must not make the job
+  run again.
 - The week starts on Monday, so a run that succeeds on Thursday does not move the next one. Each
   source has its own watermark, so a late run misses nothing.
 - Without the flag the command runs as today, for a run by hand and for the suites.
@@ -91,14 +92,18 @@ a suite that redirects the inbox can never reach the real Queue. They use the fu
 the vault note: never over an existing file. A missing `Queue` folder fails the run before the
 model starts, like an unwritable inbox.
 
-- **Something to review:** `<date> Weekly research.md`, written when the note is copied to the vault
-  (a proposal or a source-upkeep entry). It is `State: todo`, `Owner: michael`, `Kind: review`,
+- **Something to review:** `<date> Weekly research.md`, written after the copy step of a run whenever
+  that day's note is in the vault inbox (it holds a proposal or a source-upkeep entry), whether this
+  run put it there or an earlier one that day did. So a run that copied the note and then failed on
+  the item is put right by the next try. It is `State: todo`, `Owner: michael`, `Kind: review`,
   `Project: dotfiles`, `Machine: none`, `Priority: 2`, `Size: S`, so it shows in the Now tab. `Next`
   reads: In a dotfiles session, say: review the weekly research. The body links the vault note
   and holds the date; no proposal's title or count, so nothing from the model.
 - **Failing:** `<date> Weekly research is failing.md`, on the second failure in a row, in place of
   the inbox note: `Kind: fix`, otherwise the same properties. The body holds the machine, the
-  wrapper's reason and the log's path, as the inbox note does today.
+  wrapper's reason and the log's path. The reason there holds only the wrapper's own words and
+  numbers: the line of Claude's or the proxy's error output that two reasons quote today stays in
+  the failure record on the machine.
 - A failure to write the first one fails the run; a failure to write the second posts the macOS
   notification, as today.
 - **The reason says when the network failed.** When the run's proxy logged connections that failed
@@ -134,10 +139,12 @@ it once and the choice comes back to him.
 Suites, all sandboxed but the last:
 - `weekly-research-schedule`: daily, 07:30, the flag, `research_host` is hercules.
 - `weekly-research`, `--if-due`: no record; success on this Monday, on last Sunday, and on Monday
-  asked on Sunday; a failure after a success this week; a failure only; no flag.
+  asked on Sunday; a failure after a success this week; a run that fails on moving its state; a
+  failure only; no flag.
 - `weekly-research`, Queue: a proposal, an upkeep entry, neither; an item already there; the exact
-  item, with no text from the model; a folder that is missing or stops taking writes; the failing
-  item on the second failure only; the connection counts, and none when all connections worked.
+  item, with no text from the model; a folder that is missing; one that stops taking writes, then a
+  second try that day; the failing item on the second failure only, without Claude's error line; the
+  connection counts, and none when all connections worked.
 - `machine-check`, `provisioning`, `load-launchagents` and `agent-instructions` as they are.
 - `live-weekly-research`: its Queue folder is scratch, and the real one is untouched.
 
@@ -162,5 +169,5 @@ is urgent: until step 2 fenrir keeps its Monday run.
    `rsync -a --exclude lock --exclude last-run --exclude 'run.*' ~/.local/state/weekly-research hercules:.local/state/`
 4. Pull, apply, and start the first run; answer Little Snitch as above, and allow access to the
    vault if macOS asks: `launchctl kickstart gui/$(id -u)/be.netronix.weekly-research`
-5. About five minutes later, `weekly-research --status` should say `result: ok` and
+5. About five minutes later, `weekly-research --status` should say today's date, `result: ok` and
    `vault inbox: writable`. Then refresh hercules' Little Snitch backup (README), which can wait.
