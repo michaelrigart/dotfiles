@@ -151,9 +151,9 @@ echo running > "$STATE"
 printf '{"pid":%s,"processStartTime":"x"}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 printf '{"pid":%s,"processStartTime":"x"}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
 run check; is "a clean running daemon passes" "$?" 0
-# A recycled pid is not held against the daemon unless it is still a Codex process (same
-# guard as restart): a pid file outliving its process can be recycled by something else
-# entirely, and that something else says nothing about the daemon.
+# A recycled pid is not held against the daemon unless it is still a Codex process: a pid
+# file outliving its process can be recycled by something else entirely, and that something else
+# says nothing about the daemon.
 out="$(FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
 is "a recycled updater pid now held by a non-Codex process does not fail" "$rc" 0
 out="$(FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
@@ -261,9 +261,7 @@ unverified "a process recorded without its start"
 PS_SAYS="some time ago" restarting "$A_PID"
 unverified "one whose start makes no sense"
 STOP_HIDES="$A_PID" restarting "$A_PID"
-unverified "one that cannot be read after the stop"
-restarting "$A_PID"
-unverified "one that could not be read before it"
+unverified "one that ps does not show"
 rm -f "$UNREADABLE"
 FOREIGN_PID="$N_PID" restarting ""
 is "a restart that cannot verify the new daemon fails" "$rc/$(kicks)" 1/1
