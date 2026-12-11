@@ -191,13 +191,12 @@ followed by the `live-codex-daemon` canary, as today.
 
 ## Decisions made without you
 
-1. **One increment at 160 lines.** The change measures 160 lines of non-test code (`change-facts`:
-   +105 −55) against the `**Size:**` estimate of about 75, past half again (113), which calls for a
+1. **One increment at 130 lines.** The change measures 130 lines of non-test code (`change-facts`:
+   +100 −30) against the `**Size:**` estimate of about 75, past half again (113), which calls for a
    split. Options: split it (say `codex-daemon` first and `wt-rm` after it), or keep one increment.
-   Taken: one. The overrun is in `codex-daemon`: the old way of inspecting a process is replaced
-   for `check` and `restart` alike, and a third of the count is lines removed. A split would put
-   `wt-rm`'s advice and the `restart` it relies on in two PRs, and 160 lines is under the few
-   hundred an increment aims for. Reverse: move the `wt-rm` commit to a PR of its own.
+   Taken: one. The overrun is in `codex-daemon`, whose `restart` took more than estimated. A split
+   would put `wt-rm`'s advice and the `restart` it relies on in two PRs, and 130 lines is under the
+   few hundred an increment aims for. Reverse: move the `wt-rm` commit to a PR of its own.
 2. **`restart` recognises the old daemon by its start time, not its command line.** A first attempt
    kept today's guard, a command line containing `codex` and `app-server`, and did not converge in
    six pre-merge rounds: an editor's arguments or a Codex session's prompt can contain both words,
