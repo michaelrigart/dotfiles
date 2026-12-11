@@ -735,10 +735,11 @@ check "...and leaves its tab open, with the refusal on screen" not_did 'tab.clos
 # --pick --on: the checkouts of another machine, chosen here in a popup. Its space is selected when
 # the app lists it, whatever the project's home; otherwise otherbox's own dev opens it first.
 far="/r/Org/my répo-feat"
+far_lists() { printf 'worktree %s\nHEAD 0\nbranch refs/heads/feat\n\nworktree /r/Org/repo\nHEAD 0\nbranch refs/heads/main\n\n' $1 > $STUB_DIR/exec-git }
 farworld() { # <name>: otherbox's listing has $far first; this computer has a space on that path too
   homeworld $1 '{"default_machine":"'$HERE'","projects":{}}'
-  printf 'worktree %s\nHEAD 0\nbranch refs/heads/feat\n\nworktree /r/Org/repo\nHEAD 0\nbranch refs/heads/main\n\n' $far > $STUB_DIR/exec-git
-  print -r -- $'noise\n:'$far > $STUB_DIR/exec-zsh
+  far_lists $far
+  print -r -- $'noise: x\n:'$far > $STUB_DIR/exec-zsh
   add_space sp-here $far tH idle
 }
 on_cmd=($bin/open-space --pick --on otherbox /r/Org/repo)
@@ -750,6 +751,11 @@ pick_on; rc=$?
 check "--pick --on with the checkout's space open selects it" after_ok selects_far
 check "...having only asked otherbox for its checkouts" test "$(grep 'hc exec' $LOG | cut -d' ' -f1-9)" = 'hc exec --on otherbox --cwd /r/Org/repo -- git worktree'
 check "...and does not hold the popup" no_hold
+homeworld pick-on-home-elsewhere '{"default_machine":"thirdbox","projects":{}}'
+far_lists $HOME/Code/Org/repo-feat; remote_space otherbox/spF $HOME/Code/Org/repo-feat
+pick_on; rc=$?
+check "--pick --on selects an open space whose project lives on a third machine" after_ok selects_far
+check "...and hands nothing over" not_did 'zsh -ic'
 farworld pick-on-new
 jq --arg f $far '.spaces += [{id: "otherbox/spF", folder: $f, machine: "otherbox", tabs: []}]' $STUB_LS > $STUB_DIR/ls-after.json
 pick_on; rc=$?

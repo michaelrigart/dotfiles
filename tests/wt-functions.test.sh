@@ -5290,7 +5290,7 @@ absent "$RR-feat/x" "AA27 ... and nothing in it was run"
 # AA28 Open, with a space in the folder, and a shell there that prints a line of its own
 on_setup
 git init -q -b main "$MOCK_REMOTE_HOME/Code/Org/my repo" && git -C "$MOCK_REMOTE_HOME/Code/Org/my repo" commit -q --allow-empty -m init
-print -r -- 'print noise' > "$MOCK_REMOTE_HOME/.zshrc"
+print -r -- 'print "noise: x"' > "$MOCK_REMOTE_HOME/.zshrc"
 on_app "$MOCK_REMOTE_HOME/Code/Org/my repo"
 run "$HOME" _code_on otherbox "$MOCK_REMOTE_HOME/Code/Org/my repo" dev "$MOCK_REMOTE_HOME/Code/Org/my repo"
 rc_is 0 "AA28 Open on another machine succeeds"
