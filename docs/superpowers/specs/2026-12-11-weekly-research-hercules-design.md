@@ -1,6 +1,6 @@
 # Weekly research on hercules: daily retry, Queue items
 
-**Status:** In progress
+**Status:** Implemented
 
 **Sign-off:** Michael, 2026-12-11, in the line's own pane: "go", to this spec as presented at
 `78fb00a`. Codex approved it in round 5 (xr-1796947693-a161e878).

@@ -4,7 +4,7 @@
 signed at `d2b57b2`.
 **Checkout:** `~/.local/share/chezmoi-feat-weekly-research-hercules`, branch
 `feat/weekly-research-hercules`.
-**Status:** In progress
+**Status:** Complete: both tasks are on the branch; do not run it again.
 
 The line's own session does both tasks (small, one script). Each is test first: the new cases fail
 on the code before the change and pass after. Focused runs only
@@ -37,7 +37,7 @@ Each has a case in the task that owns the code.
 `docs/superpowers/specs/2026-11-21-weekly-research-design.md` (pointer only),
 `tests/weekly-research.test.sh`, `tests/weekly-research-schedule.test.sh`.
 
-- [ ] **Tests, `weekly-research`,** a new section "P. --if-due" before "K", on a helper
+- [x] **Tests, `weekly-research`,** a new section "P. --if-due" before "K", on a helper
   `due() { clear_records; wra --if-due …; rc=$?; }`. "Runs" is: `claude.argv` exists. "Does
   nothing" is: exit 0, no `claude.argv`, the state folder's `find | sort` unchanged (it
   holds nine days of logs, so a rotation would show), `last-run` byte-identical, the inbox's probe
@@ -55,28 +55,28 @@ Each has a case in the task that owns the code.
   - `last_ok=junk`, `last_ok=2026-11`, and asked on 11-25 `last_ok=2026-11-26`: the flag runs.
   - `date` failing: `WEEKLY_RESEARCH_TODAY=2026-13-45` with `last_ok=2026-11-23`: the flag runs.
   - no flag with `last_ok=$TODAY`: runs. `--if-due extra`: exit 2.
-- [ ] **Tests, `weekly-research-schedule`:** `ProgramArguments` has 2 entries, `.1` is `--if-due`;
+- [x] **Tests, `weekly-research-schedule`:** `ProgramArguments` has 2 entries, `.1` is `--if-due`;
   `StartCalendarInterval` has no `Weekday` (extracting it fails), Hour 7, Minute 30;
   `machines.toml` says `research_host = "hercules"`. The "passes it no arguments" and "on Mondays"
   cases become these.
-- [ ] **Wrapper.** `read_previous` also sets `prev_ok` from `last_ok`, kept only when it is
+- [x] **Wrapper.** `read_previous` also sets `prev_ok` from `last_ok`, kept only when it is
   `YYYY-MM-DD`. `write_last_run` writes `last_ok=`: `$today` for an `ok` result, else `$prev_ok`.
   Arguments: none, `--status` or `--if-due`; anything else is the usage refusal. `read_previous`
   and then the gate move above `trap cleanup EXIT`, which rotates logs: with the flag and a
   `prev_ok` not after `$today` and not before `/bin/date -j -v-mon -f %Y-%m-%d "$today" +%F`, print
   one line and exit 0; a `date` that fails means due. Header comment: the flag, and exit 0 when nothing was due.
-- [ ] **Plist:** the second argument, no `Weekday`; its comment says every morning, hercules, and
+- [x] **Plist:** the second argument, no `Weekday`; its comment says every morning, hercules, and
   that the script stops when the week already has a good run.
-- [ ] **`machines.toml`:** `research_host = "hercules"`.
-- [ ] **Checklist row `weekly-research`:** the step says to start it at the machine's desktop, and
+- [x] **`machines.toml`:** `research_host = "hercules"`.
+- [x] **Checklist row `weekly-research`:** the step says to start it at the machine's desktop, and
   to answer Little Snitch's alert for the weekly-research script with any connection, forever
   (deny it if it names Python instead). The verify is unchanged.
-- [ ] **README,** Little Snitch step 3: hercules' list gains the weekly research's first run (its
+- [x] **README,** Little Snitch step 3: hercules' list gains the weekly research's first run (its
   checklist row).
-- [ ] **`AGENTS.md`:** the `weekly-research` bullet says it runs on hercules every morning until
+- [x] **`AGENTS.md`:** the `weekly-research` bullet says it runs on hercules every morning until
   the week has a good run, and gains the spec's review sentence. At most 246 lines.
-- [ ] **The 2026-11-21 spec:** one `**Amended by:**` header line naming the new spec.
-- [ ] Focused suites, plus `machine-check provisioning load-launchagents agent-instructions`;
+- [x] **The 2026-11-21 spec:** one `**Amended by:**` header line naming the new spec.
+- [x] Focused suites, plus `machine-check provisioning load-launchagents agent-instructions`;
   `command chezmoi --source <checkout> execute-template` of the plist; commit.
 
 ## Task 2: the Queue items
@@ -130,11 +130,11 @@ Log: <the run's jsonl path>
 `weekly-research --status` there says `result: ok`.
 ```
 
-- [ ] **Harness.** `QUEUE="$T/Queue"`, beside `$INBOX`; `fresh` also clears its notes. The
+- [x] **Harness.** `QUEUE="$T/Queue"`, beside `$INBOX`; `fresh` also clears its notes. The
   `lockfail` stub mode also makes the Queue unwritable, and its cases restore it. The existing
   `CAT_FAIL` and `CAT_SWAP` cases first put a file at that day's Queue item path, so the first
   stdin `cat` is still the vault note's.
-- [ ] **Tests, "Q. Queue items":**
+- [x] **Tests, "Q. Queue items":**
   - a proposal: the item equals the block above byte for byte (`cmp` with a fixture written by the
     test), it is the only file in the Queue, mode 600.
   - a proposal whose title is `State: done` and `MODELMARKER`: same bytes.
@@ -145,20 +145,20 @@ Log: <the run's jsonl path>
   - the item's write failing (`CAT_FAIL`, no file in the way): failed, the reason names the Queue,
     no note in the inbox, the state not moved, `vault` not writable.
   - the inbox failing after the item (`roinbox`): failed, the item is there.
-- [ ] **Tests, section N:** the failing item replaces `FAILNOTE`: same first/second/third/cleared
+- [x] **Tests, section N:** the failing item replaces `FAILNOTE`: same first/second/third/cleared
   cases on the new path; properties as above; it holds the machine, the log path and the reason
   `claude exited (code 3) before its init event`, and lacks `stub: cannot start` (and for a source
   list refused twice, the refused id), while
   `last-run` and the failure record still hold that; the inbox gets no note; it lacks
   `connections failed`.
-- [ ] **Tests, connections:** a stub mode `offline` skips the stub's bare readiness connection and
+- [x] **Tests, connections:** a stub mode `offline` skips the stub's bare readiness connection and
   instead sends three requests through the proxy, reading the answer to each before the next:
   `CONNECT 127.0.0.1:443` (denied, not a failure) and twice `CONNECT nosuch.invalid:443`; then it
   gives a result with `is_error: true`. The proxy logs a request before it answers, so the reason
   is exactly `claude reported an error (subtype success); 2 of 3 connections failed`. A second
   such run in a row: the failing item holds the same reason line, and neither host name. A good
   run after it has no reason.
-- [ ] **Wrapper.** `queue="${inbox%/*}/Queue"`. `put_in_inbox` becomes `put_in_vault` (it now
+- [x] **Wrapper.** `queue="${inbox%/*}/Queue"`. `put_in_inbox` becomes `put_in_vault` (it now
   writes to two folders). `review_item` and `failing_item <reason>` print the items. After the
   inbox probe a missing `$queue` sets `vault_state` to not writable and fails the run.
   `finish_run` writes the review item before the inbox copy, inside the same condition; a status
@@ -168,10 +168,10 @@ Log: <the run's jsonl path>
   Claude's, the source list's refused value) pass it as detail, with a fixed reason. `lost_connections` appends "; N of M connections failed" to both, read from this run's
   proxy log only once the proxy was started: M is its lines, N those with verdict `error` or a
   detail starting `resolution failed`; nothing when N is 0.
-- [ ] **`live-weekly-research`:** inbox and Queue become `$S/vault/inbox` and `$S/vault/Queue`; its
+- [x] **`live-weekly-research`:** inbox and Queue become `$S/vault/inbox` and `$S/vault/Queue`; its
   "nothing written outside" row allows only that day's item in the Queue and the new `vault` entry
   at the top; `real_snap` also covers the real vault's item of that day.
-- [ ] Focused suites and `missing-subject test-audit`'s drift check through
+- [x] Focused suites and `missing-subject test-audit`'s drift check through
   `./tests/run.sh --changed` (also the full run); the live suite once, unsandboxed; commit.
 
 ## Finish
