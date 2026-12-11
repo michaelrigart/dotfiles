@@ -35,7 +35,9 @@ The "+" menu's two rows, Cmd-Shift-G and Cmd-Shift-O get the same.
   2. New worktree on another machine asks for the branch here, runs that machine's `wt` in the
      clicked checkout, and selects the new space here (`wt-functions` suite).
   3. Open worktree lists that machine's checkouts here and selects the chosen one's space, opening it
-     there first if it has none (`herdr-app` suite).
+     there first if it has none (`herdr-app` suite). The exception to 2 and 3, also where 5 repeats
+     them: when the project's home is a machine other than the space's, New, and Open of a checkout
+     with no space, refuse and name the home instead.
   4. Retire starts `retire` in a tab of that machine's main checkout space, never in a space of
      another machine with the same folder, and brings that tab into view here (`herdr-app` suite).
   5. The "+" menu's two rows, Cmd-Shift-G and Cmd-Shift-O do the same in a remote space with a folder.
