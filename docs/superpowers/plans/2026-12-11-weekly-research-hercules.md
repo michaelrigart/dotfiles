@@ -14,15 +14,14 @@ executed, never prefixed. bash 3.2; match the surrounding comments' density.
 
 **Safety constraints, both tasks:** nothing from the model, a web page or another program's error
 output reaches a Queue item; no existing vault note is overwritten or unlinked; the sandbox
-profile, the proxy, the prompt and the init check stay as they are. A reason may name the job's
-own files and the values of its source list: both are committed here, so they are the wrapper's own.
+profile, the proxy, the prompt and the init check stay as they are.
 
 ## Review focus
 
 Each has a case in the task that owns the code.
 1. `date` failing must leave a run due, never silently skipped (Task 1).
-2. A truncated `last_ok`, or one after today (a wrong clock, an impossible date), counts as none
-   (Task 1).
+2. A truncated `last_ok`, or one after today (a clock that was wrong), counts as none (Task 1).
+   Only the wrapper writes it, so there is no check that it is a real calendar date.
 3. A re-run on a day whose Queue item is already there, closed or not, leaves it byte-identical
    and succeeds (Task 2).
 4. A run whose body holds text like a property (`State: done`) changes no property of the item
@@ -53,7 +52,7 @@ Each has a case in the task that owns the code.
     failed, `last_ok` as it was before that run, empty and then a date of the week before; the
     flag then runs.
   - a failed run only: the flag runs.
-  - `last_ok=junk`, `last_ok=2026-11`, and asked on 11-25 `last_ok=2026-11-99`: the flag runs.
+  - `last_ok=junk`, `last_ok=2026-11`, and asked on 11-25 `last_ok=2026-11-26`: the flag runs.
   - `date` failing: `WEEKLY_RESEARCH_TODAY=2026-13-45` with `last_ok=2026-11-23`: the flag runs.
   - no flag with `last_ok=$TODAY`: runs. `--if-due extra`: exit 2.
 - [ ] **Tests, `weekly-research-schedule`:** `ProgramArguments` has 2 entries, `.1` is `--if-due`;
@@ -148,12 +147,14 @@ Log: <the run's jsonl path>
   - the inbox failing after the item (`roinbox`): failed, the item is there.
 - [ ] **Tests, section N:** the failing item replaces `FAILNOTE`: same first/second/third/cleared
   cases on the new path; properties as above; it holds the machine, the log path and the reason
-  `claude exited (code 3) before its init event`, and lacks `stub: cannot start`, while
+  `claude exited (code 3) before its init event`, and lacks `stub: cannot start` (and for a source
+  list refused twice, the refused id), while
   `last-run` and the failure record still hold that; the inbox gets no note; it lacks
   `connections failed`.
 - [ ] **Tests, connections:** a stub mode `offline` sends two `CONNECT nosuch.invalid:443` through
   the proxy, waits for both answers, then gives a result with `is_error: true`: the reason matches
-  `claude reported an error \(subtype success\); 2 of [0-9]+ connections failed$` and no reason
+  `claude reported an error \(subtype success\); 2 of 3 connections failed$`
+  (the stub's own bare connection is the third) and no reason
   holds `nosuch`. A second such run in a row: the failing item holds the same reason line, and no
   `nosuch`. A good run after it has no reason.
 - [ ] **Wrapper.** `queue="${inbox%/*}/Queue"`. `put_in_inbox` becomes `put_in_vault` (it now
@@ -162,8 +163,8 @@ Log: <the run's jsonl path>
   `finish_run` writes the review item before the inbox copy, inside the same condition; a status
   of 1 sets `vault_state` and fails with "cannot write the Queue item in $queue".
   `fail_run <reason> [detail]`: the failing item gets the reason, the record, `last-run` and stderr
-  get `<reason>: <detail>`; the two callers that quote an error line (the proxy's, Claude's) pass it
-  as detail. `lost_connections` appends "; N of M connections failed" to both, read from this run's
+  get `<reason>: <detail>`; the three callers that quote something (the proxy's error line,
+  Claude's, the source list's refused value) pass it as detail, with a fixed reason. `lost_connections` appends "; N of M connections failed" to both, read from this run's
   proxy log only once the proxy was started: M is its lines, N those with verdict `error` or a
   detail starting `resolution failed`; nothing when N is 0.
 - [ ] **`live-weekly-research`:** inbox and Queue become `$S/vault/inbox` and `$S/vault/Queue`; its
