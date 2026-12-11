@@ -1,6 +1,6 @@
 # wt-rm and the shared Codex daemon
 
-**Status:** In progress (branch `fix/wt-rm-codex-daemon-2`)
+**Status:** Implemented (branch `fix/wt-rm-codex-daemon-2`, its PR against `main`)
 
 **Sign-off:** Michael, 2026-12-10, in the line's own pane: "yes go", to this spec as presented at
 `99e7dfc`, after the spec review approved it in its sixth round.

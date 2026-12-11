@@ -5,7 +5,7 @@ at `f42a63f`.
 **Checkout:** `~/.local/share/chezmoi-fix-wt-rm-codex-daemon-2`, branch `fix/wt-rm-codex-daemon-2`.
 Tasks 1 to 4 come from the first line, `fix/wt-rm-codex-daemon`, by cherry-pick. Task 4b then
 replaces how Task 1's restart recognises the old daemon (the spec's decision 2).
-**Status:** In progress.
+**Status:** Complete (on `fix/wt-rm-codex-daemon-2`); do not run again.
 
 The line's own session does Tasks 1 to 4: they are small, and each is one file and its suite. Tests
 first, shown failing on the code before the change. Run only the suites for what changed
