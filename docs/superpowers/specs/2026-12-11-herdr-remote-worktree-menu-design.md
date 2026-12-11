@@ -19,8 +19,9 @@ The "+" menu's two rows, Cmd-Shift-G and Cmd-Shift-O get the same.
    screen. Open is a popup there, since a tab of this computer cannot sit in a remote space.
 2. Retire runs that machine's own `retire` in a tab there, so every check runs where the checkout is.
 3. A machine that is unreachable or lacks our scripts keeps Rename and Close only.
-4. Your choice: where a project's home is a different machine than the space's, New and Open refuse
-   and name the home. Retire still works, so a left-over line can be removed.
+4. Your choice: where a project's home is a different machine than the space's, New and Open create
+   and open nothing there; they refuse and name the home. Open still selects a space that is already
+   open, and Retire still works, so a left-over line can be finished and removed.
 5. While New works, the popup shows one line; the output comes when it is done.
 
 ## Mandate
@@ -36,7 +37,7 @@ The "+" menu's two rows, Cmd-Shift-G and Cmd-Shift-O get the same.
   3. Open worktree lists that machine's checkouts here and selects the chosen one's space, opening it
      there first if it has none (`herdr-app` suite).
   4. Retire starts `retire` in a tab of that machine's main checkout space, never in a space of
-     another machine with the same folder (`herdr-app` suite).
+     another machine with the same folder, and brings that tab into view here (`herdr-app` suite).
   5. The "+" menu's two rows, Cmd-Shift-G and Cmd-Shift-O do the same in a remote space with a folder.
   6. Local spaces behave as before: the existing cases pass, except those that pinned the limit.
   7. `./tests/run.sh --changed` passes, Codex's pre-merge review approves, and the PR is open, ready
@@ -102,7 +103,8 @@ put Retire under it. They now appear in one step, in which nothing but New takes
 - **New and Open:** opens the invisible `popup` copy with `{ wt: plan.top, on: space.machine, action }`
   and selects the clicked space, as New does now. A local Open keeps its tab.
 - **Retire:** the target is the space whose folder is the main checkout **and whose machine is the
-  clicked space's**. Without one, `space.new` gets that machine (documented by Herdr; not measured).
+  clicked space's**; its new tab is shown and the space selected here, as now. Without one,
+  `space.new`, which shows what it makes, gets that machine (documented by Herdr; not measured).
 
 `plusRow` is enabled for any active space with a folder.
 
@@ -126,7 +128,8 @@ menu still works there, from its terminal's live folder.
   in its prompt and calls `_code_on` instead of `wt`. Any other argument list is still refused.
 - `open-space --pick --on <machine> <folder>` reads the checkouts with
   `hc exec --on <machine> --cwd <folder> -- git worktree list --porcelain`. When the chosen
-  checkout's space is already in this app's listing it selects it; otherwise it calls `_code_on`.
+  checkout's space is already in this app's listing it selects it, whatever the project's home: that
+  is a click in the sidebar. Otherwise it calls `_code_on`, which checks the home.
   A failure waits for Enter, because the popup would close over its message.
 - `_code_on <machine> <folder> <wt|dev> <argument>` prints one line naming the machine, then runs a
   fixed script there in `<folder>`, through `hc exec --timeout 600` and `zsh -ic`, with everything a
@@ -153,7 +156,7 @@ two callers pass `$HOME/Code/…`.
 |---|---|
 | The machine goes away after the menu opened | New, Open: hc's message, held. Retire: Herdr's error toast |
 | The other machine's app window is closed | New: `open-space`'s message, held; the checkout exists. Open: an already listed space is still selected. Retire: refuses before it closes anything |
-| The project's home is another machine | New, Open: the refusal above, held |
+| The project's home is another machine | New, and Open of a checkout with no space: the refusal above, held |
 | Two machines hold the same folder | Every lookup matches machine and folder together |
 
 Retire stays as safe as today: this change only chooses the tab it runs in. `retire`, `wt-rm` and
@@ -168,7 +171,7 @@ Test first, with `otherbox` and `Org/repo`. Suites: `herdr-app`, `wt-functions`.
   rejects; one without `bin/retire`; the list does not change before the last lookup answers.
 - **Actions, headless (`plus.test.js`):** for a remote space, New and Open reach the popup with the
   machine; Retire picks the main checkout's space of that machine with a local space on the same
-  folder listed first; without one, `space.new` carries the machine. The rows are enabled.
+  folder listed first, and selects it; without one, `space.new` carries the machine. The rows are on.
 - **Popup, headless (new `popup.test.js`):** the two commands above from the menu's props and from the
   keys; a local Cmd-Shift-O still starts its tab; nothing runs on the other machine.
 - **`_code_on` (`wt-functions`, the loopback `hc`):** the branch starts from the folder's HEAD; a
@@ -176,7 +179,7 @@ Test first, with `otherbox` and `Org/repo`. Suites: `herdr-app`, `wt-functions`.
   folder; another home is refused with nothing created; a branch name with shell characters stays one
   argument; a notice, a failure and a time-out hold the popup.
 - **`open-space --pick --on` (`herdr-app`):** lists the other machine's checkouts; selects a listed
-  space without a hand-over; hands over otherwise; a failure waits for Enter; a cancelled picker does
+  space without a hand-over, also when the project's home is another machine; hands over otherwise; a failure waits for Enter; a cancelled picker does
   nothing.
 - The cases that pinned "off on another machine" now pin the new behaviour. New fixtures get their
   rows in `tests/subjects/`.
