@@ -9,18 +9,20 @@ signed at `d2b57b2`.
 The line's own session does both tasks (small, one script). Each is test first: the new cases fail
 on the code before the change and pass after. Focused runs only
 (`./tests/run.sh weekly-research weekly-research-schedule`, plus the suites a task names); the full
-`./tests/run.sh --changed` runs once after Task 2. Read `tests/AGENTS.md` first; suites are
+`./tests/run.sh --changed` runs after Task 2 and again in Finish. Read `tests/AGENTS.md` first; suites are
 executed, never prefixed. bash 3.2; match the surrounding comments' density.
 
 **Safety constraints, both tasks:** nothing from the model, a web page or another program's error
 output reaches a Queue item; no existing vault note is overwritten or unlinked; the sandbox
-profile, the proxy, the prompt and the init check stay as they are.
+profile, the proxy, the prompt and the init check stay as they are. A reason may name the job's
+own files and the values of its source list: both are committed here, so they are the wrapper's own.
 
 ## Review focus
 
 Each has a case in the task that owns the code.
 1. `date` failing must leave a run due, never silently skipped (Task 1).
-2. A hand-edited or truncated `last_ok` counts as none (Task 1).
+2. A truncated `last_ok`, or one after today (a wrong clock, an impossible date), counts as none
+   (Task 1).
 3. A re-run on a day whose Queue item is already there, closed or not, leaves it byte-identical
    and succeeds (Task 2).
 4. A run whose body holds text like a property (`State: done`) changes no property of the item
@@ -38,8 +40,9 @@ Each has a case in the task that owns the code.
 
 - [ ] **Tests, `weekly-research`,** a new section "P. --if-due" before "K", on a helper
   `due() { clear_records; wra --if-due …; rc=$?; }`. "Runs" is: `claude.argv` exists. "Does
-  nothing" is: exit 0, no `claude.argv`, the state folder's `find | sort` unchanged, `last-run`
-  byte-identical, the inbox's probe file unchanged.
+  nothing" is: exit 0, no `claude.argv`, the state folder's `find | sort` unchanged (it
+  holds nine days of logs, so a rotation would show), `last-run` byte-identical, the inbox's probe
+  file unchanged.
   - no `last-run` (fresh): runs; afterwards `lr last_ok` is `$TODAY`.
   - `last_ok=2026-11-23` (a Monday): asked on 11-23, 11-24 and 11-29 (Sunday) does nothing; asked
     on 11-30 runs.
@@ -50,7 +53,7 @@ Each has a case in the task that owns the code.
     failed, `last_ok` as it was before that run, empty and then a date of the week before; the
     flag then runs.
   - a failed run only: the flag runs.
-  - `last_ok=junk` and `last_ok=2026-11`: the flag runs.
+  - `last_ok=junk`, `last_ok=2026-11`, and asked on 11-25 `last_ok=2026-11-99`: the flag runs.
   - `date` failing: `WEEKLY_RESEARCH_TODAY=2026-13-45` with `last_ok=2026-11-23`: the flag runs.
   - no flag with `last_ok=$TODAY`: runs. `--if-due extra`: exit 2.
 - [ ] **Tests, `weekly-research-schedule`:** `ProgramArguments` has 2 entries, `.1` is `--if-due`;
@@ -59,10 +62,10 @@ Each has a case in the task that owns the code.
   cases become these.
 - [ ] **Wrapper.** `read_previous` also sets `prev_ok` from `last_ok`, kept only when it is
   `YYYY-MM-DD`. `write_last_run` writes `last_ok=`: `$today` for an `ok` result, else `$prev_ok`.
-  Arguments: none, `--status` or `--if-due`; anything else is the usage refusal. The gate sits
-  right after `read_previous`: with the flag and a `prev_ok` not before
-  `/bin/date -j -v-mon -f %Y-%m-%d "$today" +%F`, print one line and exit 0; a `date` that fails
-  means due. Header comment: the flag, and exit 0 when nothing was due.
+  Arguments: none, `--status` or `--if-due`; anything else is the usage refusal. `read_previous`
+  and then the gate move above `trap cleanup EXIT`, which rotates logs: with the flag and a
+  `prev_ok` not after `$today` and not before `/bin/date -j -v-mon -f %Y-%m-%d "$today" +%F`, print
+  one line and exit 0; a `date` that fails means due. Header comment: the flag, and exit 0 when nothing was due.
 - [ ] **Plist:** the second argument, no `Weekday`; its comment says every morning, hercules, and
   that the script stops when the week already has a good run.
 - [ ] **`machines.toml`:** `research_host = "hercules"`.
@@ -151,7 +154,8 @@ Log: <the run's jsonl path>
 - [ ] **Tests, connections:** a stub mode `offline` sends two `CONNECT nosuch.invalid:443` through
   the proxy, waits for both answers, then gives a result with `is_error: true`: the reason matches
   `claude reported an error \(subtype success\); 2 of [0-9]+ connections failed$` and no reason
-  holds `nosuch`. A good run after it has no reason.
+  holds `nosuch`. A second such run in a row: the failing item holds the same reason line, and no
+  `nosuch`. A good run after it has no reason.
 - [ ] **Wrapper.** `queue="${inbox%/*}/Queue"`. `put_in_inbox` becomes `put_in_vault` (it now
   writes to two folders). `review_item` and `failing_item <reason>` print the items. After the
   inbox probe a missing `$queue` sets `vault_state` to not writable and fails the run.
@@ -170,6 +174,8 @@ Log: <the run's jsonl path>
 
 ## Finish
 
-`change-facts`, the job rendered (`command chezmoi --source <checkout>` on the plist for this host:
-absent, since it is not `research_host`), `sp-architect` whole-branch review and Codex's pre-merge
-review on the same head, spec `Implemented`, this plan `Complete`, PR.
+In this order, on one head: the job rendered for this host (`command chezmoi --source <checkout>`:
+the plist is absent, since this host is not `research_host`); `change-facts`; `sp-architect`'s
+whole-branch review and its fixes; the commit that sets the spec `Implemented` and this plan
+`Complete`; the full `./tests/run.sh --changed`; Codex's pre-merge review. A fix after that repeats
+the last two. Then the PR.
