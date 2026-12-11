@@ -25,7 +25,9 @@ Inputs the spec implies but names no test for; each has one in the task given.
 
 1. The other machine's shell prints a line of its own on standard output (a `.zshrc` message): the
    folder is still read from the last line. Task 1.
-2. A checkout whose folder has a space: it travels as one argument. Task 1.
+2. A checkout whose folder has a space or a letter outside ASCII: it travels as one argument, through
+   the picker too (`git worktree list --porcelain` prints such a path raw; measured on git 2.56.1 and
+   Apple's 2.54.0). Task 1.
 3. A checkout the other machine still lists but whose folder is gone: hc's message, held. Task 1.
 4. The app can no longer select the space (it closed meanwhile): the message is held. Task 1.
 5. A remote space with no folder: the "+" rows stay off and the keys behave as today. Task 2.
@@ -73,8 +75,8 @@ Steps:
   <folder> on <machine>`. The picker's prompt names the machine. The chosen checkout's space is
   looked up with `_code_space <machine> <path>`: found, `_code_focus`; else
   `_code_on <machine> <path> dev <path>`. It never reaches the local folder checks. On a non-zero
-  exit, or with `_WT_NOTICE` set, it prints `Press Enter to close.` and waits; a cancelled picker
-  exits 0 at once.
+  exit, or with `_WT_NOTICE` set, it prints `Press Enter to close.` and waits: an EXIT trap set before
+  the listing, so `die` is covered too. A cancelled picker exits 0 at once.
 
 Tests. `wt-functions`, section AA, new cases AA24 on, over the loopback `hc` (`MOCK_APP_LS` written
 with the remote home's folder):
@@ -93,16 +95,20 @@ with the remote home's folder):
 - `MOCK_HC_EXEC_AFTER_RC=124`: rc 1, `wt-prepare feature/a` in the output, held.
 - `_code_on otherbox "<remote>/Code/Org/my repo" dev …`: the space of that folder is selected.
 
-`herdr-app`, after the `--pick` home cases; the stub `hc` gains `exec`: it prints `$STUB_DIR/hc-exec`
-when that exists (else `{}`, as now) and exits with the number in `$STUB_DIR/hc-exec-rc` when that
-exists:
+`herdr-app`, after the `--pick` home cases; the stub `hc` gains `exec`, keyed on the program after
+`--` (`git`, or `zsh` for a hand-over): it prints `$STUB_DIR/exec-<program>` when that exists (else
+`{}`, as now), exits with the number in `$STUB_DIR/exec-<program>-rc` when that exists, and for `zsh`
+first moves `$STUB_DIR/ls-after.json`, when that exists, over `$STUB_LS`, so the space appears only
+after the hand-over:
 
 - A listed otherbox space on the first row's path: `space.select` names it, only one `hc exec` was
   made, no `space.new`, and a local space on that path is not selected; the same with a config that
   gives the project to this computer.
-- No listed space: a second `hc exec --on otherbox --cwd <path>` carrying `dev`.
+- No listed space: a second `hc exec --on otherbox --cwd <path>` carrying `dev`, and then
+  `space.select` of the otherbox space that appeared after it; not held. The path is
+  `…/Org/my répo-feat`, a space and an é in it.
 - `hc exec` failing on the listing (and, separately, on the hand-over): non-zero, held
-  (`run_held`), nothing selected.
+  (`run_held`), hc's own message on screen, nothing selected.
 - A picker that exits 130: exit 0, nothing sent after the listing, not held.
 - `--on` without `--pick`: refused.
 - `wt-app --prompt --on otherbox`, `--prompt --on otherbox ""`, `--on otherbox /r` join the refused
