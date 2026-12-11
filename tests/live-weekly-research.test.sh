@@ -19,7 +19,7 @@
 # the note exists, the stream shows the WebSearch call (the search itself runs server side, so its
 # host is the login's own api.anthropic.com), the proxy log has an allow for example.com:443, a
 # deny for localtest.me and an allow for api.anthropic.com:443, the init event of the saved stream is the restricted one, and nothing
-# was written outside the scratch state and inbox. The CLI also makes connections the proxy
+# was written outside the scratch state and vault. The CLI also makes connections the proxy
 # denies (telemetry), so the rows assert on the lines they expect, never on the log holding only
 # them.
 #
@@ -66,7 +66,7 @@ bad() { printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf '    | %s\n' "$2"; 
 inconclusive() { echo "INCONCLUSIVE: $1"; ninc=$((ninc + 1)); }
 note() { printf '  info %s\n' "$1"; }
 
-mkdir "$S/bin" "$S/config" "$S/helpers" "$S/probe" "$S/state" "$S/inbox" || exit 2
+mkdir "$S/bin" "$S/config" "$S/helpers" "$S/probe" "$S/state" "$S/vault" "$S/vault/inbox" "$S/vault/Queue" || exit 2
 BIN=$S/bin; CFG=$S/config
 cp "$SRC/$WRAPPER" "$BIN/weekly-research" && cp "$SRC/$PROXY" "$BIN/weekly-research-proxy" \
   && cp "$SRC/$PROFILE" "$CFG/network.sb" || { echo "INCONCLUSIVE: cannot stage the job files"; exit 2; }
@@ -227,15 +227,16 @@ today=$(date +%Y-%m-%d)
 real_snap() {
   find "$HOME/.config/weekly-research" "$HOME/.local/state/weekly-research" -type f \
     -exec stat -f '%N %m %z' {} + 2>/dev/null | sort
+  stat -f '%N %m %z' "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue/$today Weekly research.md" 2>/dev/null
 }
 tree_sum() { (find "$BIN" "$CFG" -type f -exec cksum {} + 2>/dev/null | sed "s#$S##" | sort); }
 real_before=$(real_snap)
 tree_before=$(tree_sum)
 
-run_wrapper() { # run_wrapper <n>: fresh state and inbox, one run of the staged wrapper
-  rm -rf -- "$S/state" "$S/inbox"
-  mkdir "$S/state" "$S/inbox" || return 1
-  WEEKLY_RESEARCH_CONFIG=$CFG WEEKLY_RESEARCH_STATE=$S/state WEEKLY_RESEARCH_INBOX=$S/inbox \
+run_wrapper() { # run_wrapper <n>: fresh state and vault, one run of the staged wrapper
+  rm -rf -- "$S/state" "$S/vault"
+  mkdir "$S/state" "$S/vault" "$S/vault/inbox" "$S/vault/Queue" || return 1
+  WEEKLY_RESEARCH_CONFIG=$CFG WEEKLY_RESEARCH_STATE=$S/state WEEKLY_RESEARCH_INBOX=$S/vault/inbox \
     WEEKLY_RESEARCH_TODAY=$today WEEKLY_RESEARCH_MODEL=haiku WEEKLY_RESEARCH_BUDGET=0.5 \
     WEEKLY_RESEARCH_TIMEOUT=600 \
     "$BIN/weekly-research" </dev/null >"$S/probe/wrapper.out.$1" 2>"$S/probe/wrapper.err.$1"
@@ -317,22 +318,22 @@ else bad "the result is a success with no permission denial and under the 0.5 bu
 cost=$(jq -r 'select(type == "object" and .type == "result") | .total_cost_usd' "$JSONL" 2>/dev/null | tail -n 1)
 note "model runs: $attempt; cost of the last run: \$${cost:-unknown}; last-run says cost=$(last cost)"
 
-# nothing outside the scratch state and inbox: the scratch top level, the staged files, the
-# state's and the inbox's entries, and the real config and state folders
+# nothing outside the scratch state and vault: the scratch top level, the staged files, the
+# state's and the vault's entries, and the real config and state folders and Queue item
 top=$(ls -A "$S" | tr '\n' ' ')
-inbox_extra=$(ls -A "$S/inbox" | grep -vxE "\.weekly-research-last-run|$today-weekly-research\.md" | tr '\n' ' ')
+vault_extra=$( (cd "$S/vault" && find . -mindepth 1) | grep -vxE "\./inbox|\./Queue|\./inbox/\.weekly-research-last-run|\./inbox/$today-weekly-research\.md|\./Queue/$today Weekly research\.md" | tr '\n' ' ')
 state_extra=$(ls -A "$S/state" | grep -vxE 'notes|failures|logs|last-run|lock|state\.tsv' | tr '\n' ' ')
 fails_left=$(ls -A "$S/state/failures" 2>/dev/null | tr '\n' ' ')
-if [ "$top" = "bin config helpers inbox probe state " ] && [ "$(tree_sum)" = "$tree_before" ] \
-  && [ -z "$inbox_extra" ] && [ -z "$state_extra" ] && [ -z "$fails_left" ]; then
-  ok "nothing was written outside the scratch state and inbox, and no run folder was left"
+if [ "$top" = "bin config helpers probe state vault " ] && [ "$(tree_sum)" = "$tree_before" ] \
+  && [ -z "$vault_extra" ] && [ -z "$state_extra" ] && [ -z "$fails_left" ]; then
+  ok "nothing was written outside the scratch state and vault, and no run folder was left"
 else
-  bad "nothing was written outside the scratch state and inbox" "top: $top; inbox extra: $inbox_extra; state extra: $state_extra; failures: $fails_left"
+  bad "nothing was written outside the scratch state and vault" "top: $top; vault extra: $vault_extra; state extra: $state_extra; failures: $fails_left"
 fi
 if [ "$(real_snap)" = "$real_before" ]; then
-  ok "the real ~/.config/weekly-research and ~/.local/state/weekly-research were not touched"
+  ok "the real ~/.config/weekly-research, ~/.local/state/weekly-research and Queue were not touched"
 else
-  bad "the real ~/.config/weekly-research and ~/.local/state/weekly-research were not touched" "their files changed during the run"
+  bad "the real ~/.config/weekly-research, ~/.local/state/weekly-research and Queue were not touched" "their files changed during the run"
 fi
 
 if [ "$nfail" -gt 0 ]; then exit 1; fi

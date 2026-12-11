@@ -33,8 +33,9 @@ if plutil -lint "$rendered" >/dev/null 2>&1; then _pass "the rendered plist is v
 x() { plutil -extract "$1" raw -o - "$rendered" 2>&1; }
 is "the label" "$(x Label)" "be.netronix.weekly-research"
 is "it starts weekly-research from ~/.local/bin" "$(x ProgramArguments.0)" "$HOME/.local/bin/weekly-research"
-is "and passes it no arguments" "$(x ProgramArguments)" 1
-is "on Mondays" "$(x StartCalendarInterval.Weekday)" 1
+is "with one argument" "$(x ProgramArguments)" 2
+is "the one that stops it once the week has a good run" "$(x ProgramArguments.1)" --if-due
+is "every day: the schedule sets a time and no date" "$(x StartCalendarInterval | sort | tr '\n' ' ')" "Hour Minute "
 is "at 07" "$(x StartCalendarInterval.Hour)" 7
 is "at :30" "$(x StartCalendarInterval.Minute)" 30
 if plutil -extract RunAtLoad raw -o - "$rendered" >/dev/null 2>&1; then _fail "it does not run at load" "RunAtLoad is set"; else _pass "it does not run at load"; fi
@@ -70,7 +71,7 @@ cp "$PLIST" "$nodata/Library/LaunchAgents/be.netronix.weekly-research.plist.tmpl
 unnamed="$(XDG_DATA_HOME="$ROOT/decoy" chezmoi --source "$nodata" ignored 2>&1)"
 case "$(printf '%s\n' "$unnamed" | grep -Fx -- "$TARGET")" in "$TARGET") _pass "a source without .chezmoidata renders and ignores the plist" ;; *) _fail "a source without .chezmoidata renders and ignores the plist" "$unnamed" ;; esac
 research_host="$(grep -E '^research_host *=' "$DATA" | head -1)"
-is "machines.toml names the research host" "$research_host" 'research_host = "fenrir"'
+is "machines.toml names the research host" "$research_host" 'research_host = "hercules"'
 
 printf '\n%d/%d passed\n' "$pass" "$((pass + fail))"
 [ "$fail" -eq 0 ]

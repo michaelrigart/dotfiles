@@ -4,7 +4,9 @@
 # The weekly research job. It checks a fixed list of sources for what is new, by running a
 # headless Claude Code session that holds only WebFetch and WebSearch, and writes one dated
 # note to ${XDG_STATE_HOME:-~/.local/state}/weekly-research/notes. The model returns the note's
-# body as text; this script builds the prompt, validates the body and writes the note itself.
+# body as text; this script builds the prompt, validates the body and writes the note itself. A note
+# with something to review is copied to the vault's inbox and gets an item in the Queue folder beside
+# it; a second failure in a row gets an item too.
 #
 # What keeps an agent that reads untrusted pages confined, all outside the model:
 #   - claude starts under sandbox-exec (network.sb) with a clean environment, from an empty
@@ -14,9 +16,12 @@
 #   - the system/init event is checked as it arrives and the run is killed before its result is
 #     used, and the result must report no denied tool call.
 #
+# With --if-due, the way the schedule starts it every morning, it stops at once when a run has already
+# succeeded since Monday; without it, it always runs.
+#
 # Overrides (tests and the live suite; launchd sets none): WEEKLY_RESEARCH_CONFIG, _STATE, _INBOX,
 # _TODAY (YYYY-MM-DD), _TIMEOUT (seconds), _MODEL, _BUDGET, _PATH.
-# Exit 0 a note was written, 1 a failed run, 2 a refusal to start. A second instance exits 0 at once.
+# Exit 0 a note was written or no run was due, 1 a failed run, 2 a refusal to start. A second instance exits 0 at once.
 # Compatible with macOS /bin/bash 3.2.
 set -uo pipefail
 LC_NUMERIC=C
@@ -29,6 +34,7 @@ refuse() { printf 'weekly-research: %s\n' "$1" >&2; exit 2; }
 config=${WEEKLY_RESEARCH_CONFIG:-$HOME/.config/weekly-research}
 state=${WEEKLY_RESEARCH_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/weekly-research}
 inbox=${WEEKLY_RESEARCH_INBOX:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/1. Inbox}
+queue=${inbox%/*}/Queue
 today=${WEEKLY_RESEARCH_TODAY:-$(date +%Y-%m-%d)}
 timeout=${WEEKLY_RESEARCH_TIMEOUT:-1800}
 model=${WEEKLY_RESEARCH_MODEL:-opus}
@@ -54,23 +60,34 @@ proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
 run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
-vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0
+vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""
 fetched=0; nrows=0
 
 sanitize() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '[:cntrl:]' | cut -c1-300; }
 last_get() { sed -n "s/^$1=//p" "$state/last-run" 2>/dev/null | head -n 1; }
 
-# The previous run's date and failure count, validated. Read once the lock is held, so every fail_run
-# counts on top of them.
+# The previous run's date and failure count, and the last good run's date, validated. Read once the lock is
+# held, so every fail_run counts on top of them.
 read_previous() {
-  prev_date=$(last_get date); prev_fails=$(last_get failures_in_row)
+  prev_date=$(last_get date); prev_fails=$(last_get failures_in_row); prev_ok=$(last_get last_ok)
   [[ $prev_date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || prev_date=""
   [[ $prev_fails =~ ^[0-9]{1,6}$ ]] || prev_fails=0
+  [[ $prev_ok =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || prev_ok=""
+}
+
+# week_done: a run has succeeded since the Monday of this week. A date that cannot be worked out, or a last
+# good run after today (a wrong clock), is no.
+week_done() {
+  local monday
+  [ -n "$prev_ok" ] && monday=$(/bin/date -j -v-mon -f %Y-%m-%d "$today" +%F 2>/dev/null) \
+    && [[ ! $prev_ok < $monday && ! $prev_ok > $today ]]
 }
 
 write_last_run() { # write_last_run <result> <reason> <cost> <note> <failures in a row>
-  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\n' \
-      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5"; } > "$state/last-run.tmp" \
+  local last_ok=$prev_ok
+  [ "$1" != ok ] || last_ok=$today
+  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\nlast_ok=%s\n' \
+      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5" "$last_ok"; } > "$state/last-run.tmp" \
     && mv "$state/last-run.tmp" "$state/last-run"
 }
 
@@ -79,13 +96,13 @@ notify() {
   osascript -e "display notification \"$(printf '%s' "$1" | tr -d '"\\')\" with title \"weekly-research\"" >/dev/null 2>&1 9>&- || true
 }
 
-# put_in_inbox <file>: stdin becomes <file>, never over one that exists (a dangling link counts).
+# put_in_vault <file>: stdin becomes <file>, never over one that exists (a dangling link counts).
 # Returns 0 when the file is written, 2 when it was already there (left as it is), 1 when it cannot be written.
 # The file is opened once, exclusively (noclobber makes the redirection O_CREAT|O_EXCL) and written through that
 # descriptor, so a file that appears or is replaced after the open is never truncated. Nothing is ever
 # unlinked here: the path is shared with the vault's sync, so a write that fails leaves whatever is at the path
 # (at worst a partial note of this run, which a later run the same day sees and leaves alone).
-put_in_inbox() {
+put_in_vault() {
   { [ -e "$1" ] || [ -L "$1" ]; } && return 2
   ( set -o noclobber; exec 3> "$1" || exit 3; cat >&3 || exit 1 ) 2>/dev/null
   case $? in
@@ -95,22 +112,45 @@ put_in_inbox() {
   esac
 }
 
-# vault_failure_note <reason>: the vault's note for the second failed run in a row. It holds the
-# wrapper's own reason and the log's path, nothing the model said.
-vault_failure_note() {
-  printf -- '---\ntitle: Weekly research failed %s\ncreated_at: %s\ntags: [weekly-research]\nsource: agent-capture\n---\n' "$today" "$today"
-  printf 'The weekly research job failed in two runs in a row.\n\nReason: %s\nLog: %s\n' "$1" "$jsonl"
+# queue_item <kind> <next>: the properties of a Queue item for Michael, as the queue skill lists them.
+queue_item() {
+  printf -- '---\nState: todo\nOwner: michael\nKind: %s\nProject: dotfiles\nMachine: none\nPriority: 2\nSize: S\nNext: "%s"\nLine: ""\nItem: ""\n---\n\n' "$1" "$2"
 }
 
-# fail_run <reason>: records the failure (never a note) and exits 1. The second failure in a row
-# also leaves one note in the vault inbox; a vault that cannot take it is a notification instead,
-# on every failure.
+# review_item: fixed text and the date, nothing the model said.
+review_item() {
+  queue_item review "In a dotfiles session, say: review the weekly research"
+  printf '## Why\n\nThe weekly research of %s has something to review.\n\n' "$today"
+  printf '## Done when\n\nEach point is adopted, tested or skipped.\n\n## Links\n\n- [[%s-weekly-research]]\n' "$today"
+}
+
+# failing_item <reason>: the wrapper's own reason and the log's path, nothing the model or another
+# program said.
+failing_item() {
+  queue_item fix "In a dotfiles session, say: fix the weekly research"
+  printf '## Why\n\nThe weekly research job failed in two runs in a row on %s.\n\nReason: %s\nLog: %s\n\n' "$(hostname -s)" "$1" "$jsonl"
+  printf '## Done when\n\n`weekly-research --status` there says `result: ok`.\n'
+}
+
+# lost_connections: "; N of M connections failed" once this run's proxy has logged a failed one. Only
+# the counts: a host name there can come from a web page.
+lost_connections() {
+  [ -n "$proxy_pid" ] && [ -r "$proxy_log" ] || return 0
+  awk -F'\t' '$2 == "error" || $4 ~ /^resolution failed/ { n++ } END { if (n) printf "; %d of %d connections failed", n, NR }' "$proxy_log"
+}
+
+# fail_run <reason> [detail]: records the failure (never a note) and exits 1. The second failure in a
+# row also leaves one Queue item; a vault that cannot take it is a notification instead, on every
+# failure. The detail quotes another program or a file: it is recorded, cut short so that the
+# connection count after it fits, but kept out of the item.
 fail_run() {
   trap '' INT TERM HUP
-  local reason count=$((prev_fails + 1)) recorded=1; reason=$(sanitize "$1")
+  local reason lost count=$((prev_fails + 1)) recorded=1
+  lost=$(lost_connections)
+  reason=$(sanitize "$1${2:+: ${2:0:200}}$lost")
   { printf 'date=%s\nreason=%s\nlog=%s\n' "$today" "$reason" "$jsonl"; } > "$state/failures/$today.txt" || recorded=0
   if [ "$vault_state" != "not writable" ] && [ "$count" = 2 ]; then
-    vault_failure_note "$reason" | put_in_inbox "$inbox/$today-weekly-research-failed.md"
+    failing_item "$(sanitize "$1$lost")" | put_in_vault "$queue/$today Weekly research is failing.md"
     [ "$?" != 1 ] || vault_state="not writable"
   fi
   write_last_run failed "$reason" "${cost_txt:-unknown}" "" "$count" || recorded=0
@@ -139,9 +179,9 @@ note_sections() {
 
 # finish_run <body-file> <cost>: writes the note, the vault copy, the state and last-run, exits 0.
 # The run's facts are front matter and the wrapper's sections come first, so nothing in the model's
-# body can stand in for them. The vault copy comes first and the state last: a run that fails before the
+# body can stand in for them. The Queue item and the vault copy come first and the state last: a run that fails before the
 # note is moved into place changes neither the notes nor the state; one that fails after it (writing
-# last-run, moving the state) leaves that day's note, and the vault copy if one was written, but never moves
+# last-run, moving the state) leaves that day's note, and what the vault was given, but never moves
 # the state, so the next run still checks what this one did not record.
 finish_run() {
   local body=$1 cost=$2 note=$state/notes/$today.md cost_field names=""
@@ -159,7 +199,9 @@ finish_run() {
     cat "$body"
   } > "$run/note.new" || fail_run "cannot write the note $note"
   if [ -s "$run/upkeep" ] || [ "$(count_proposals "$body")" -gt 0 ]; then
-    put_in_inbox "$inbox/$today-weekly-research.md" < "$run/note.new"
+    review_item | put_in_vault "$queue/$today Weekly research.md"
+    [ "$?" != 1 ] || { vault_state="not writable"; fail_run "cannot write the Queue item in $queue"; }
+    put_in_vault "$inbox/$today-weekly-research.md" < "$run/note.new"
     case $? in
       0) ;;
       2) # a copy of this day is already there and stays; an upkeep entry it does not carry is not marked reported
@@ -261,8 +303,13 @@ status_report() {
   esac
   exit 0
 }
-if [ "$#" = 1 ] && [ "$1" = --status ]; then status_report
-elif [ "$#" != 0 ]; then refuse "usage: weekly-research [--status]"; fi
+if_due=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--status) status_report ;;
+  1:--if-due) if_due=1 ;;
+  *) refuse "usage: weekly-research [--status | --if-due]" ;;
+esac
 
 # no_start <text>: a failure before there is a state folder to record it in; the notification is the record.
 no_start() { printf 'weekly-research: %s\n' "$1" >&2; notify "$1"; exit 1; }
@@ -282,14 +329,18 @@ case $? in
   3) printf 'weekly-research: another run holds %s\n' "$lock" >&2; exit 0 ;;
   *) no_start "cannot take its lock $lock" ;;
 esac
-trap cleanup EXIT
 read_previous
+if [ "$if_due" = 1 ] && week_done; then
+  printf 'weekly-research: the run of %s covers this week\n' "$prev_ok"; exit 0
+fi
+trap cleanup EXIT
 trap 'fail_run "interrupted by a signal"' INT TERM HUP
 mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot create the folders under $state"
 
 # --- the vault probe: the inbox must take a write before the model costs anything -------------
 if printf '%s\n' "$today" > "$inbox/.weekly-research-last-run" 2>/dev/null; then vault_state=writable
 else vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; fi
+[ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
 
 # --- what the run needs -------------------------------------------------------------------
 claude_bin=$(command -v claude) || fail_run "claude not found on PATH"
@@ -328,7 +379,7 @@ work=$run/work; fifo=$run/stream
 mkdir "$work" "$run/tmp" || fail_run "cannot create the work folders under $run"
 
 validated=$(validate_list "$config/sources.tsv")
-case $validated in '!'*) fail_run "sources.tsv: ${validated#!}" ;; esac
+case $validated in '!'*) fail_run "the source list is not valid" "${validated#!}" ;; esac
 printf '%s\n' "$validated" > "$run/rows"
 cut -f1 "$run/rows" > "$run/ids"
 nrows=$(wc -l < "$run/rows" | tr -d ' ')
@@ -343,7 +394,7 @@ while [ "$i" -lt 50 ]; do
   kill -0 "$proxy_pid" 2>/dev/null || break
   sleep 0.1; i=$((i + 1))
 done
-[[ $port =~ ^[0-9]+$ ]] || fail_run "the fetch proxy could not start: $(head -n 1 "$run/proxy.err" 2>/dev/null)"
+[[ $port =~ ^[0-9]+$ ]] || fail_run "the fetch proxy could not start" "$(head -n 1 "$run/proxy.err" 2>/dev/null)"
 
 # --- the prompt ---------------------------------------------------------------------------
 # fence_for <file>: a backtick fence longer than any run of backticks in the file.
@@ -491,7 +542,7 @@ trap 'fail_run "interrupted by a signal"' INT TERM HUP
 [ ! -e "$run/timedout" ] || fail_run "timed out after $timeout seconds"
 [ -z "$status" ] || fail_run "$status"
 if [ "$got_init" != 1 ]; then
-  fail_run "claude exited (code $crc) before its init event$(head -n 1 "$run/claude.err" 2>/dev/null | sed 's/^/: /')"
+  fail_run "claude exited (code $crc) before its init event" "$(head -n 1 "$run/claude.err" 2>/dev/null)"
 fi
 if [ "$have_result" != 1 ]; then
   if [ "$crc" -ne 0 ]; then fail_run "claude exited with code $crc without a result"; fi
