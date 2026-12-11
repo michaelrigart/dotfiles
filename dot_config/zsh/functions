@@ -274,20 +274,24 @@ _code_home() {
   _CODE_KEY="$key" _CODE_HOME="$home" _CODE_THIS="$this"
 }
 
-# _code_script <wt|dev> — the fixed script the home machine runs, as its first argument after
+# _code_script <wt|dev|on> — the fixed script the other machine runs, as its first argument after
 # zsh -ic. It reads only its positional parameters, so nothing a caller passes is ever parsed as
-# shell. Both compare resolved paths with ~/Code/<name> as written, so a folder that is a link to
+# shell. wt and dev compare resolved paths with ~/Code/<name> as written, so a folder that is a link to
 # another project is refused. wt: "$1" is the project key, and the working directory must be the
 # primary checkout git resolves there (an empty .git folder inside an enclosing repository is not
 # one). dev: "$1" is the path under ~/Code, "$2" the
 # project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch as a full ref (a short name's spelling depends on the copy's other refs); the path
 # must be a checkout of its own, of the repository <key> names (its primary checkout is
 # ~/Code/<key>), on that branch or detached as here, or dev's own name matching and picker would run.
+# on (_code_on): "$1" is wt or dev, "$2" its branch or path, and the working directory is a checkout
+# on this machine, which must be its project's home when it has one. The last line printed is
+# [notice]:<folder>, or failed; neither means that it was cut off.
 _code_script() {
   emulate -L zsh
   case "$1" in
     wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; wt --no-focus "$@" || exit 1' ;;
     dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    on) print -r -- '{ source "$HOME/.config/zsh/functions" && _code_home "$PWD" && { [[ -z "$_CODE_HOME" || "$_CODE_HOME" == "$_CODE_THIS" ]] || { print -ru2 -- "$1: $_CODE_KEY lives on $_CODE_HOME, not on $_CODE_THIS; nothing was created."; false } } && "$1" --no-focus "$2" >&2 } || { print -rl -- "" failed; exit 1 }; f="${_WT_DEST:-$2}"; print -rl -- "" "${_WT_NOTICE:+notice}:${f:A}"' ;;
     *) return 1 ;;
   esac
 }
@@ -336,12 +340,12 @@ _code_handover() {
     -- /bin/zsh -ic "$script" "$@" </dev/null
 }
 
-# _code_space <home> <suffix> — id, folder and Claude terminal (empty when it has none), one per
-# line, of the first space on <home> whose folder is exactly $HOME/Code/<suffix> (the spec records
-# that $HOME is the same on both machines); nothing when there is none.
+# _code_space <machine> <folder> — id, folder and Claude terminal (empty when it has none), one per
+# line, of the first space on <machine> whose folder is exactly <folder> (the spec records that
+# $HOME is the same on both machines); nothing when there is none.
 _code_space() {
   emulate -L zsh
-  "$HOME/.local/bin/herdr-app" ls 2>/dev/null | /usr/bin/jq -r --arg m "$1" --arg f "$HOME/Code/$2" '
+  "$HOME/.local/bin/herdr-app" ls 2>/dev/null | /usr/bin/jq -r --arg m "$1" --arg f "$2" '
     first(.spaces[]? | select(.machine == $m and .folder == $f)) as $sp
     | $sp.id, $sp.folder, (first($sp.tabs[]?.terminals[]? | select(.app == "claude-code") | .terminal) // "")
   ' 2>/dev/null
@@ -352,7 +356,7 @@ _code_pause() {
   /bin/sleep 1
 }
 
-# _code_space_wait <home> <suffix> <claude 0|1> — _code_space, read again every second, up to ten
+# _code_space_wait <machine> <folder> <claude 0|1> — _code_space, read again every second, up to ten
 # listings, until the space is there (and, when <claude> is 1, reports a Claude terminal): the
 # remote space may reach this computer's app a moment after hc exec returns. After the tries it
 # prints what the last listing held: the space without a terminal, or nothing.
@@ -369,11 +373,11 @@ _code_space_wait() {
   print -r -- "$out"
 }
 
-# _code_focus <space-id> — select the space on this computer's screen.
+# _code_focus <space-id> — select the space on this computer's screen. A refusal sets _WT_NOTICE.
 _code_focus() {
   emulate -L zsh
   "$HOME/.local/bin/herdr-app" do space.select "$(/usr/bin/jq -cn --arg id "$1" '{id: $id}')" >/dev/null 2>&1 \
-    || print -ru2 -- "wt: could not select $1 on this screen."
+    || { print -ru2 -- "wt: could not select $1 on this screen."; typeset -g _WT_NOTICE=1 }
 }
 
 # _code_wt_handover <nofocus 0|1> <branch> [start-point] — wt for a project homed on another machine
@@ -407,7 +411,7 @@ _code_wt_handover() {
     fi
     return 1
   fi
-  sp=( "${(@f)$(_code_space_wait "$home" "$key-$slug" 1)}" )
+  sp=( "${(@f)$(_code_space_wait "$home" "$HOME/Code/$key-$slug" 1)}" )
   if [[ -z "${sp[1]-}" ]]; then
     print -r -- "wt: opened $key-$slug on $home; its space is not in herdr-app ls, so it was not selected here."
     return 0
@@ -439,9 +443,36 @@ _code_dev_handover() {
     return 1
   fi
   (( nofocus )) && return 0
-  sp=( "${(@f)$(_code_space_wait "$home" "$rel" 0)}" )
+  sp=( "${(@f)$(_code_space_wait "$home" "$HOME/Code/$rel" 0)}" )
   [[ -n "${sp[1]-}" ]] && { _code_focus "${sp[1]}"; return 0 }
   print -r -- "dev: opened $rel on $home; its space is not in herdr-app ls, so it was not selected here."
+}
+
+# _code_on <machine> <folder> <wt|dev> <branch|path> — run wt or dev on <machine>, in its checkout
+# <folder>, for a space of that machine, and select the space it opened here. Unlike a hand-over it
+# goes where the space is, refuses when the project's home is another machine, and covers
+# repositories outside ~/Code. Sets _WT_NOTICE when something printed must be read.
+_code_on() {
+  emulate -L zsh
+  local on="$1" folder="$2" verb="$3" arg="$4" out rc
+  local -a sp
+  typeset -g _WT_NOTICE=""
+  print -r -- "$verb: working on $on; its output comes when it is done."
+  out="$("$HOME/.local/bin/hc" exec --on "$on" --cwd "$folder" --timeout 600 --env WT_DELEGATED=1 \
+    -- /bin/zsh -ic "$(_code_script on)" "$verb" "$verb" "$arg" </dev/null)"; rc=$?
+  out="${out##*$'\n'}"
+  if (( rc )); then
+    print -ru2 -- "$verb: failed on $on (hc exec exit $rc)."
+    [[ "$verb" == wt && "$out" != failed ]] \
+      && print -ru2 -- "wt: the checkout may exist there, unprepared: wt-prepare $(_wt_q "$arg"), run there in $(_wt_tilde_q "$folder"), finishes it."
+    return 1
+  fi
+  [[ "$out" == notice:* ]] && _WT_NOTICE=1
+  folder="${out#*:}"
+  sp=( "${(@f)$(_code_space_wait "$on" "$folder" 0)}" )
+  [[ -n "${sp[1]-}" ]] && { _code_focus "${sp[1]}"; return 0 }
+  _WT_NOTICE=1
+  print -r -- "$verb: opened $folder on $on; its space is not in herdr-app ls, so it was not selected here."
 }
 
 # _wt_clean <worktree> — 0 clean, 1 dirty, 2 state unknown.
@@ -1213,22 +1244,23 @@ wt() {
   dev "${focus[@]}" "$_WT_DEST"
 }
 
-# wt-prompt — interactive surface for Herdr's worktree popup. Kept tiny: everything
-# else stays in wt, so the popup cannot grow a second lifecycle implementation.
+# wt-prompt [<machine> <folder>] — interactive surface for Herdr's worktree popup. Kept tiny:
+# everything else stays in wt, so the popup cannot grow a second lifecycle implementation. With a
+# machine, its wt runs there, in <folder>.
 wt-prompt() {
   emulate -L zsh
   local branch
-  print -n -- "Branch: "
+  print -n -- "Branch${1:+ on $1}: "
   IFS= read -r branch || branch=""
   if [[ -z "$branch" ]]; then
     print -ru2 -- "wt: cancelled (no branch entered)."
     return 1
   fi
-  wt "$branch"
+  if (( $# )); then _code_on "$1" "$2" wt "$branch"; else wt "$branch"; fi
   local rc=$?
   # The popup closes with the command, so hold it open for what Michael must be able to read:
-  # a failure, and the two lines a reopen leaves in _WT_NOTICE (the untrusted-config report,
-  # and the never-prepared line after a carry).
+  # a failure, and what _WT_NOTICE stands for: the two lines a reopen leaves (the untrusted-config
+  # report, and the never-prepared line after a carry), or a space that could not be selected.
   if (( rc != 0 )) || [[ -n "${_WT_NOTICE:-}" ]]; then
     print -r -- "Press Enter to close."
     IFS= read -r || true

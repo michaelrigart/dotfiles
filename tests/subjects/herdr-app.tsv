@@ -39,8 +39,10 @@ dot_config/zsh/functions	zsh	guard
 tests/fixtures/herdr-app/hidden.test.js	data	-
 tests/fixtures/herdr-app/local.test.js	data	-
 tests/fixtures/herdr-app/menu-stubs.js	data	-
+tests/fixtures/herdr-app/menu.test.js	data	-
 tests/fixtures/herdr-app/newmenu.test.js	data	-
 tests/fixtures/herdr-app/plus.test.js	data	-
+tests/fixtures/herdr-app/popup.test.js	data	-
 tests/fixtures/herdr-app/remote.test.js	data	-
 tests/fixtures/herdr-app/render.zsh	zsh	-
 tests/fixtures/herdr-app/respaces-guard.test.js	data	-

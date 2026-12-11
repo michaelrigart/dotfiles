@@ -464,7 +464,7 @@ newworld wt-app-retired
 mkdir -p $world/marker/.config/zsh
 print -r -- ": > $world/sourced" > $world/marker/.config/zsh/functions
 wt_app_refusal() { ( cd $main && HOME=$world/marker "$bin/wt-app" "$@" </dev/null ) >$world/out 2>$world/err; rc=$? }
-for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt"; do
+for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --no-focus" "--prompt newbranch" "--no-focus --prompt" "--on otherbox /r" "--prompt --on otherbox"; do
   rm -f $world/sourced
   wt_app_refusal ${=args}
   check "wt-app $args is refused with exit 1" test $rc -eq 1
@@ -472,6 +472,17 @@ for args in "" "newbranch" "newbranch start" "--no-focus newbranch" "--prompt --
   check "...and nothing on stdout" test ! -s $world/out
   check "...sourcing nothing" test ! -e $world/sourced
 done
+wt_app_refusal --prompt --on otherbox ""
+check "wt-app --prompt --on with an empty folder is refused, sourcing nothing" test $rc -eq 1 -a ! -e $world/sourced
+
+# --on: the branch is asked for here, and otherbox's wt runs in the folder.
+newworld prompt-on
+print 1 > $STUB_DIR/exec-zsh-rc
+run_held newbranch "$bin/wt-app" --prompt --on otherbox /r/Org/repo; rc=$?
+check "wt-app --prompt --on asks for the branch, naming the machine" grep -q 'Branch on otherbox: ' $world/out
+check "...and has otherbox run wt in the folder" did 'hc exec --on otherbox --cwd /r/Org/repo .* wt wt newbranch id='
+check "...holding the popup when that fails" test $rc -ne 0 -a -e $world/held
+check "...with no checkout and no space here" not_did 'space.new'
 
 # --- edit-scrollback ------------------------------------------------------------------------
 # The terminal's text goes to Neovim in a temp file, cursor on the last line, and the file goes
@@ -721,6 +732,59 @@ check "--pick with a broken file exits non-zero" test $rc -ne 0
 check "...prints the code-home: line" grep -q '^code-home: ' $world/out
 check "...makes no space and sends nothing" count_is 0 'space.new\|hc exec'
 check "...and leaves its tab open, with the refusal on screen" not_did 'tab.close'
+# --pick --on: the checkouts of another machine, chosen here in a popup. Its space is selected when
+# the app lists it, whatever the project's home; otherwise otherbox's own dev opens it first.
+far="/r/Org/my répo-feat"
+far_lists() { printf 'worktree %s\nHEAD 0\nbranch refs/heads/feat\n\nworktree /r/Org/repo\nHEAD 0\nbranch refs/heads/main\n\n' $1 > $STUB_DIR/exec-git }
+farworld() { # <name>: otherbox's listing has $far first; this computer has a space on that path too
+  homeworld $1 '{"default_machine":"'$HERE'","projects":{}}'
+  far_lists $far
+  print -r -- $'noise: x\n:'$far > $STUB_DIR/exec-zsh
+  add_space sp-here $far tH idle
+}
+on_cmd=($bin/open-space --pick --on otherbox /r/Org/repo)
+pick_on() { $on_cmd </dev/null >$world/out 2>&1 }
+no_hold() { ! grep -q 'Press Enter' $world/out }
+selects_far() { did 'space.select {"id":"otherbox/spF"}' && not_did 'sp-here"}' }
+farworld pick-on-listed; remote_space otherbox/spF $far
+pick_on; rc=$?
+check "--pick --on with the checkout's space open selects it" after_ok selects_far
+check "...having only asked otherbox for its checkouts" test "$(grep 'hc exec' $LOG | cut -d' ' -f1-9)" = 'hc exec --on otherbox --cwd /r/Org/repo -- git worktree'
+check "...and does not hold the popup" no_hold
+homeworld pick-on-home-elsewhere '{"default_machine":"thirdbox","projects":{}}'
+far_lists $HOME/Code/Org/repo-feat; remote_space otherbox/spF $HOME/Code/Org/repo-feat
+pick_on; rc=$?
+check "--pick --on selects an open space whose project lives on a third machine" after_ok selects_far
+check "...and hands nothing over" not_did 'zsh -ic'
+farworld pick-on-new
+jq --arg f $far '.spaces += [{id: "otherbox/spF", folder: $f, machine: "otherbox", tabs: []}]' $STUB_LS > $STUB_DIR/ls-after.json
+pick_on; rc=$?
+check "--pick --on of a checkout with no space has otherbox's dev open it" did "hc exec --on otherbox --cwd $far .* dev dev $far id="
+check "...then selects that space" after_ok selects_far
+check "...makes none here" not_did 'space.new'
+check "...and does not hold the popup" no_hold
+for prog in git zsh; do
+  farworld pick-on-$prog-fails; print 1 > $STUB_DIR/exec-$prog-rc
+  run_held "" $on_cmd; rc=$?
+  check "--pick --on with the $prog call failing exits non-zero" test $rc -ne 0
+  check "...holds the popup with hc's message on screen" test -e $world/held -a "$(grep -c 'hc: stub' $world/out)" -eq 1
+  check "...and selects nothing" not_did 'space.select'
+done
+fzf_exits() { rm $HOME/.local/bin/fzf; printf '#!/bin/sh\nexit %s\n' $1 > $HOME/.local/bin/fzf; chmod +x $HOME/.local/bin/fzf }
+farworld pick-on-fzf-fails; fzf_exits 2
+run_held "" $on_cmd; rc=$?
+check "--pick --on with fzf failing holds the popup, with the reason on screen" test $rc -ne 0 -a -e $world/held -a "$(grep -c 'fzf exit 2' $world/out)" -eq 1
+farworld pick-on-cancelled; fzf_exits 130
+pick_on; rc=$?
+check "--pick --on cancelled exits 0 without holding" after_ok no_hold
+check "...and does nothing more" test "$(grep -c . $LOG)" -eq 1
+newworld on-alone
+for args in "--on otherbox /r" "--pick --on" "--pick --on otherbox"; do
+  "$bin/open-space" ${=args} </dev/null >/dev/null 2>$world/err; rc=$?
+  check "open-space $args is refused" test $rc -ne 0 -a "$(grep -c -- '--on needs' $world/err)" -eq 1
+done
+check "...and nothing was asked of anyone" test ! -s $LOG
+
 homeworld home-notpick $cfg_other
 "$bin/open-space" --no-focus $HOME/Code/Org/repo >/dev/null 2>&1; rc=$?
 check "a plain open-space does not consult the file" test $rc -eq 0 -a "$(grep -c 'space.new' $LOG)" -eq 1
@@ -807,6 +871,8 @@ check "keys.json binds cmd-0 and ABC-AZERTY's cmd-à to app.zoom_reset" \
   jq -e '[.global["cmd-0", "cmd-à"] == "app.zoom_reset"] | all' ${bin:h}/keys.json >/dev/null
 check "keys.json binds Ctrl+Cmd+arrows to pane.resize that way" \
   jq -e '[("left", "right", "up", "down") as $d | .global["ctrl-cmd-\($d)"] == "pane.resize:\($d)"] | all' ${bin:h}/keys.json >/dev/null
+check "keys.json gives the michael layout popup.open on cmd-shift-o, and the rest open-space --pick in a tab" \
+  jq -e '.["layout:michael"]["cmd-shift-o"] == "popup.open" and (.global["cmd-shift-o"].args.argv | (.[0] | endswith("/bin/open-space")) and .[1:] == ["--pick"])' ${bin:h}/keys.json >/dev/null
 # A key written twice in one object keeps one of its bindings at most, and jq never says so.
 check "keys.json names no key twice in one object" /usr/bin/python3 -I -c '
 import json, sys
@@ -938,12 +1004,13 @@ fi
 # --- rows.js, phases.js and the usage mod: what the spaces pane draws, what waits while hidden ----
 # Run headless under JavaScriptCore (the runtime herdr-app-resume uses): the modules' imports are
 # pointed at fixtures/herdr-app/rows-stubs.js in a scratch copy, so the sources stay as they ship.
-# The "+" menu's rows run the same way, against fixtures/herdr-app/menu-stubs.js.
+# The menus' worktree items and the popup mod run the same way, against
+# fixtures/herdr-app/menu-stubs.js.
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js; do
+         $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -952,14 +1019,15 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,menu-stubs}.js $d/
   # Each start of the guard the test makes is a fresh copy, so its module state is new and the stubs' shared values are not.
   for n in {1..24}; do stubbed $SRC/dot_config/herdr-app/mods/respaces-guard/main.js > $d/respaces-guard-$n.js; done
   stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
   check "rows.js, phases.js, the usage mod and the respaces guard import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js $d/respaces-guard-1.js)"
-  check "worktree-actions.js imports only what menu-stubs.js stands in for" \
-    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js)"
+  stubbed $SRC/dot_config/herdr-app/mods/popup/main.js menu-stubs.js > $d/popup.js
+  check "worktree-actions.js and the popup mod import only what menu-stubs.js stands in for" \
+    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js $d/popup.js)"
   jstest() {
     js_out=$($jsc -m $d/$1.test.js 2>&1); js_rc=$?
     print -r -- $js_out
@@ -967,7 +1035,7 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   }
-  for t in rows hidden usage remote local respaces-guard plus; do jstest $t; done
+  for t in rows hidden usage remote local respaces-guard plus popup; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
   if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
@@ -975,8 +1043,14 @@ if [[ -x $jsc ]]; then
     check "the patched new-menu imports only what menu-stubs.js stands in for, and the row helper" \
       test -z "$(grep -h '^import .* from "[^.]' $d/new-menu.js)" -a -n "$(grep -F 'import { plusRow } from "./worktree-actions.js";' $d/new-menu.js)"
     jstest newmenu
+    # The patched menu the same way; its items() is exported, so the test reads what render draws.
+    mkdir -p $d/m; cp $shipped/menu/main.js $d/m/main.js; $bin/patch-mod menu $d/m >/dev/null 2>&1
+    { stubbed $d/m/main.js menu-stubs.js; print 'export { items };' } > $d/menu.js
+    check "the patched menu imports only what menu-stubs.js stands in for, and the actions" \
+      test -z "$(grep -h '^import .* from "[^.]' $d/menu.js)" -a -n "$(grep -F 'import { worktree, checkoutPlan } from "./worktree-actions.js";' $d/menu.js)"
+    jstest menu
   else
-    skipped+=2; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 2 patched new-menu checks did not run"
+    skipped+=4; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 4 patched menu and new-menu checks did not run"
   fi
   # The remote read script: what phases.js sends to another machine, run here against scratch repositories.
   print 'import { FACTS } from "./phases.js"; print(FACTS);' > $d/facts.js
@@ -1058,7 +1132,7 @@ end"
   check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=41; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row and patched new-menu checks did not run"
+  skipped+=44; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup and patched menu and new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.

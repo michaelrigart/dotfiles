@@ -2,6 +2,9 @@
 # open-space [options] [repo] — build or focus a project space in the Herdr app.
 # open-space --pick           — choose among the checkouts of the repository this terminal is in
 #                               (fzf). The app's key runs this in a tab of its own.
+# open-space --pick --on <machine> <folder>
+#                             — the same for the repository <folder> is in on another machine, in a
+#                               popup (mods/popup): the space is opened there and selected here.
 #
 #   --no-focus          leave the user's focus where it was: space.new always takes it, so the
 #                       active space is noted first and selected again at the end.
@@ -44,10 +47,11 @@ pane_of() {
 }
 
 here=${0:A:h}
-pick= nofocus= claude_cmd= codex_cmd=
+pick= on= nofocus= claude_cmd= codex_cmd=
 while (( $# )); do
   case $1 in
     --pick) pick=1 ;;
+    --on) [[ -n ${2-} ]] || die "--on needs a machine"; on=$2; shift ;;
     --no-focus) nofocus=1 ;;
     --claude-cmd) (( $# > 1 )) || die "--claude-cmd needs a command"; claude_cmd=$2; shift ;;
     --codex-cmd) (( $# > 1 )) || die "--codex-cmd needs a command"; codex_cmd=$2; shift ;;
@@ -58,18 +62,49 @@ while (( $# )); do
   shift
 done
 
+[[ -z $on || ( -n $pick && -n ${1-} ) ]] || die "--on needs --pick and a folder"
+
+# The popup closes with this command, so what must be read holds it open.
+hold() {
+  local rc=$?
+  (( rc )) || [[ -n ${_WT_NOTICE-} ]] || return 0
+  print -r -- "Press Enter to close."
+  IFS= read -r || true
+}
+[[ -z $on ]] || trap hold EXIT
+
+# checkouts [folder] — `git worktree list` for this terminal's repository, or for <folder>'s on $on.
+checkouts() {
+  if [[ -n $on ]]; then
+    "$HOME/.local/bin/hc" exec --on "$on" --cwd "$1" -- git worktree list --porcelain
+  else
+    git worktree list --porcelain 2>/dev/null
+  fi
+}
+
 if [[ -n $pick ]]; then
-  # Every checkout of the repository this terminal is in, as "branch<TAB>path".
-  rows=$(git worktree list --porcelain 2>/dev/null | awk '
+  # Every checkout of the repository, as "branch<TAB>path".
+  rows=$(checkouts "$@" | awk '
     /^worktree / { path = substr($0, 10); branch = "(detached)" }
     /^branch /   { branch = substr($0, 8); sub("^refs/heads/", "", branch) }
     /^bare$/     { path = "" }
     /^$/         { if (path != "") print branch "\t" path; path = "" }
     END          { if (path != "") print branch "\t" path }') || rows=
+  [[ -n $rows || -z $on ]] || die "cannot list the checkouts of $1 on $on"
   [[ -n $rows ]] || die "not inside a git repository"
-  choice=$(print -r -- "$rows" | fzf --prompt='worktree> ' --delimiter='\t' --tabstop=40 --no-multi) || {
-    "$here/close-own-tab"; exit 0 }
+  choice=$(print -r -- "$rows" | fzf --prompt="worktree${on:+ on $on}> " --delimiter='\t' --tabstop=40 --no-multi) || {
+    rc=$?
+    [[ -n $on ]] || { "$here/close-own-tab"; exit 0 }
+    (( rc == 1 || rc == 130 )) || die "the picker failed (fzf exit $rc)"
+    exit 0 }
   set -- "${choice#*$'\t'}"
+fi
+
+if [[ -n $on ]]; then
+  source "$HOME/.config/zsh/functions" || die "cannot read $HOME/.config/zsh/functions"
+  sp=( "${(@f)$(_code_space "$on" "$1")}" )
+  if [[ -n ${sp[1]-} ]]; then _code_focus "${sp[1]}"; else _code_on "$on" "$1" dev "$1" || exit 1; fi
+  exit 0
 fi
 
 repo=${1:-$PWD}

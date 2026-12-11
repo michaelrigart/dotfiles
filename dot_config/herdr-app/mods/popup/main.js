@@ -3,6 +3,8 @@
 //   popup.scratch      alt+p          a scratch shell, 80% x 80%
 //   popup.scrollback   alt+s          the focused terminal's scrollback in Neovim, 90% x 90%
 //   popup.wt           cmd+shift+g    `wt` asking for a branch, 60% x 40%
+//   popup.open         cmd+shift+o    the checkouts of a space on another machine, 60% x 40%;
+//                                     in a space here, the same list in a tab
 //
 // Each is a terminal the core runs that no space holds, shown in a modal dialog over the window.
 // The dialog closes by itself when its terminal ends, so a popup lasts as long as its program.
@@ -10,13 +12,15 @@
 // dialog from closing it.
 //
 // The core runs it on this computer, so in a space on another machine lazygit and scratch open
-// a tab there, as before. Scrollback and wt still run here, from the home folder.
+// a tab there, as before. Scrollback, wt and open still run here, from the home folder; wt and
+// open are given the machine and the space's folder, and do their work there.
 //
 // The space menu's New worktree is the one popup with a second way in, as is the "+" menu's New
 // worktree row (michael-new-menu): each hands the folder over as props (`props.wt`) of an
 // invisible overlay copy of this mod, which shows the wt popup there and closes itself. The
 // menu's own tasks end with it, and a space it has just selected is not yet visible to the
-// layout's copy, which would read the previous space.
+// layout's copy, which would read the previous space. Both menus' Open worktree on another machine
+// comes in the same way: `props.on` is the machine and `props.action` "new" or "open".
 
 import { View, div } from "gpui-kit";
 import { spaces, focused, run, hc, home, appHome, notify, openOverlay, closeOverlay, props, nextCommand } from "herdr";
@@ -25,10 +29,8 @@ import { spaces, focused, run, hc, home, appHome, notify, openOverlay, closeOver
 // a repository's mise tools reach lazygit's git hooks, and wt finds what it does in a tab.
 const LOGIN = ["/bin/sh", "-c", 'exec "${SHELL:-/bin/zsh}" -lic \'exec "$@"\' popup "$@"', "sh"];
 
-const COMMANDS = ["lazygit", "scratch", "scrollback", "wt"];
-// The wt popup, for the key and for the menu's overlay copy alike.
-const WT = { width: 0.6, height: 0.4 };
-const wtArgv = () => [`${appHome()}/bin/wt-app`, "--prompt"];
+const COMMANDS = ["lazygit", "scratch", "scrollback", "wt", "open"];
+const pickArgv = () => [`${appHome()}/bin/open-space`, "--pick"];
 
 export default class Popup extends View {
   init(_props, cx) {
@@ -36,9 +38,9 @@ export default class Popup extends View {
       // The menu's overlay copy: it draws nothing and has one job.
       cx.spawn(async (cx) => {
         try {
-          await this.show(wtArgv(), props().wt, WT.width, WT.height, cx);
+          await this.worktree(props().action, props().wt, props().on, cx);
         } catch (e) {
-          notify({ title: "Popup wt failed", body: String(e?.message ?? e), level: "warning" });
+          notify({ title: "Popup worktree failed", body: String(e?.message ?? e), level: "warning" });
         }
         closeOverlay(props().overlay);
       });
@@ -84,8 +86,19 @@ export default class Popup extends View {
   async wt(cx) {
     // The space's own folder, not a pane's live one, which may have wandered into another checkout.
     const space = spaces().find((s) => s.active);
-    const cwd = space && !space.machine && space.folder ? space.folder : home();
-    return this.show(wtArgv(), cwd, WT.width, WT.height, cx);
+    return this.worktree("new", space?.folder || home(), space?.folder ? space.machine : null, cx);
+  }
+
+  async open(cx) {
+    const space = spaces().find((s) => s.active);
+    if (space?.machine && space.folder) return this.worktree("open", space.folder, space.machine, cx);
+    run("terminal.open", { argv: pickArgv(), name: "open worktree" });
+  }
+
+  // The worktree popup for a folder, for the keys and for the menus' overlay copy alike.
+  worktree(action, folder, on, cx) {
+    const argv = action === "open" ? pickArgv() : [`${appHome()}/bin/wt-app`, "--prompt"];
+    return this.show(on ? [...argv, "--on", on, folder] : argv, on ? home() : folder, 0.6, 0.4, cx);
   }
 
   async show(argv, cwd, width, height, cx) {

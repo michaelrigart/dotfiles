@@ -8,6 +8,9 @@
 #   ls        fails (exit 1) when $STUB_DIR/hc-ls-fail exists
 #   read <t>  $STUB_DIR/read-<t>
 #   machine ls   $STUB_DIR/hc-machines.json when it exists (what lists the machines connected), else {}
+#   exec … -- <program> …   $STUB_DIR/exec-<program> when it exists, else {}; with $STUB_DIR/exec-<program>-rc it says
+#             "hc: stub" on stderr and exits with that number. For zsh, $STUB_DIR/ls-after.json, when it exists,
+#             first becomes the app's listing ($STUB_LS): what the far side opened
 #   keys, send   only logged; "hc-args" gives their arguments one by one, as they were split
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
@@ -28,5 +31,11 @@ case "$1" in
   keys|send)
     printf 'hc-args' >> "$STUB_LOG"; for a in "$@"; do printf ' [%s]' "$a" >> "$STUB_LOG"; done; echo >> "$STUB_LOG" ;;
   machine) if [ "$2" = ls ] && [ -f "$STUB_DIR/hc-machines.json" ]; then cat "$STUB_DIR/hc-machines.json"; else echo '{}'; fi ;;
+  exec)
+    while [ "$#" -gt 1 ] && [ "$1" != -- ]; do shift; done
+    prog=$(basename -- "${2:-none}")
+    if [ "$prog" = zsh ] && [ -f "$STUB_DIR/ls-after.json" ]; then mv "$STUB_DIR/ls-after.json" "$STUB_LS"; fi
+    if [ -f "$STUB_DIR/exec-$prog" ]; then cat "$STUB_DIR/exec-$prog"; else echo '{}'; fi
+    if [ -f "$STUB_DIR/exec-$prog-rc" ]; then echo "hc: stub" >&2; exit "$(cat "$STUB_DIR/exec-$prog-rc")"; fi ;;
   *) echo '{}' ;;
 esac
