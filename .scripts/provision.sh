@@ -736,13 +736,11 @@ fi
 # ============================================================================
 # A pin restarts the daemon, which would interrupt a running review on a machine that has
 # one, so only a machine with no daemon package is pinned; `codex-daemon-pin` in the
-# checklist reports the rest. A daemon restarted from a Herdr terminal keeps that terminal's
-# variables, so the pin runs with the LaunchAgent's environment (env -i, its PATH and XDG variables).
+# checklist reports the rest.
 if [ "$CODEX_FRESH" -eq 1 ]; then
   log_info "Pinning the Codex daemon to the CLI's package..."
-  CODEX_PIN_CMD='codex app-server daemon update --from-cli --yes'
-  if ! CODEX_BIN=$("${HOME}/.local/bin/codex-daemon" real-bin 2>/dev/null </dev/null) || [ -z "$CODEX_BIN" ]; then
-    warn "codex daemon not pinned: codex-daemon real-bin found no codex — run: ${CODEX_PIN_CMD} (with the real codex, from a shell outside Herdr)"
+  if ! "${HOME}/.local/bin/codex-daemon" real-bin >/dev/null 2>&1 </dev/null; then
+    warn "codex daemon not pinned: codex-daemon real-bin found no codex — run: codex-daemon update"
   else
     # The update needs a selected package, which the daemon configure.sh's LaunchAgent started
     # selects on its own time (the third VM run pinned too early and failed).
@@ -752,17 +750,10 @@ if [ "$CODEX_FRESH" -eq 1 ]; then
       [ $((waited % 60)) -eq 0 ] && log_info "  still waiting for the Codex daemon to select its package (${waited}s)"
     done
     if [ ! -e "$DAEMON_CURRENT" ] && [ ! -L "$DAEMON_CURRENT" ]; then
-      warn "codex daemon not pinned: it selected no package within 5 minutes — check ~/.local/state/codex-daemon.log, then run: ${CODEX_PIN_CMD} (with the real codex, from a shell outside Herdr)"
+      warn "codex daemon not pinned: it selected no package within 5 minutes — check ~/.local/state/codex-daemon.log, then run: codex-daemon update"
     else
-      # TMPDIR as launchd gives a daemon: the per-user temp directory, else the caller's.
-      PIN_TMPDIR=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null </dev/null) || PIN_TMPDIR=""
-      [ -n "$PIN_TMPDIR" ] || PIN_TMPDIR="${TMPDIR:-/tmp}"
-      env -i HOME="${HOME}" USER="${USER}" LOGNAME="${LOGNAME:-${USER}}" SHELL="${SHELL}" TMPDIR="${PIN_TMPDIR}" \
-        PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/bin:${HOMEBREW_PREFIX}/bin:${HOMEBREW_PREFIX}/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        XDG_CONFIG_HOME="${XDG_CONFIG_HOME}" XDG_DATA_HOME="${XDG_DATA_HOME}" \
-        XDG_STATE_HOME="${XDG_STATE_HOME}" XDG_CACHE_HOME="${XDG_CACHE_HOME}" \
-        "$CODEX_BIN" app-server daemon update --from-cli --yes </dev/null \
-        || warn "codex daemon not pinned — run: ${CODEX_BIN} app-server daemon update --from-cli --yes (from a shell outside Herdr)"
+      "${HOME}/.local/bin/codex-daemon" update --yes </dev/null \
+        || warn "codex daemon not pinned — run: codex-daemon update"
     fi
   fi
 else

@@ -2538,6 +2538,42 @@ eq "$(lock_reason_of "$GS")" "wt-managed; remove with command wt-rm" "the regist
 run "$REPO" git branch --list --format='%(refname:short)' grace-stays
 eq "$OUT" "grace-stays" "the branch survives the refusal"
 
+# The shared Codex daemon, when it was started from the checkout: killing it ends every Codex
+# session and review on the machine, so no Codex process is ever in the kill command.
+advises_restart() { # advises_restart <branch> <when>
+  has "46311 69785: Codex. Do not kill these" "$2, it says not to kill Codex's processes"
+  has "one may be the shared daemon" "$2, it says why"
+  has "once no review is running" "$2, it says when a restart is safe"
+  hasline "        codex-daemon restart
+        wt-rm $1" "$2, it gives the restart, then the retry, each on its own line"
+}
+setup
+run "$REPO" wt codex-only
+CO="$HOME/Code/Org/repo-codex-only"
+export MOCK_LSOF_SPEC="$(lsof_spec 1 launchd / 46311 codex "$CO" 69785 codex-code-mode-host "$CO/log")"
+run "$REPO" wt-rm codex-only
+rc_is 1 "the Codex daemon in the checkout blocks removal"
+hasline "    46311 codex" "the refusal lists it like any process"
+print -r -- "$OUT" | grep -qE '^ +kill ' && _fail "a refusal over Codex alone gives no kill command" \
+                                         || _pass "a refusal over Codex alone gives no kill command"
+advises_restart codex-only "over Codex alone"
+[[ -d "$CO" ]] && _pass "the checkout survives a Codex refusal" || _fail "the checkout survives a Codex refusal"
+eq "$(lock_reason_of "$CO")" "wt-managed; remove with command wt-rm" "the registration survives a Codex refusal"
+run "$REPO" git branch --list --format='%(refname:short)' codex-only
+eq "$OUT" "codex-only" "the branch survives a Codex refusal"
+
+setup
+run "$REPO" wt codex-mixed
+CM="$HOME/Code/Org/repo-codex-mixed"
+export MOCK_LSOF_SPEC="$(lsof_spec 46311 codex "$CM" 5150 node_repl "$CM" 69785 codex-code-mode-host "$CM" 5151 not-codex "$CM")"
+run "$REPO" wt-rm codex-mixed
+rc_is 1 "Codex beside another process blocks removal"
+hasline "        kill 5150 5151" "the kill command names only the others"
+advises_restart codex-mixed "over a mix"
+hasnt "Stop them yourself" "nothing says to stop all of them"
+has "Stop the others yourself" "it says to stop the others"
+eq "$(print -r -- "$OUT" | grep -c "wt-rm codex-mixed\$")" "1" "the retry is given once"
+
 setup
 run "$REPO" wt grace-fails
 GF="$HOME/Code/Org/repo-grace-fails"

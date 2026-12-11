@@ -325,13 +325,21 @@ NV
 printf '#!/usr/bin/env bash\necho "sysctl $*" >> "$CALLS"\necho "${HV:-0}"\n' > "$T/bin/sysctl"
 # chezmoi also logs the marker provisioning sets for its apply; fail-chezmoi-apply fails the apply.
 printf '#!/usr/bin/env bash\necho "chezmoi $*" >> "$CALLS"\necho "chezmoi-env DOTFILES_PROVISIONING=${DOTFILES_PROVISIONING:-unset}" >> "$CALLS"\n/usr/bin/env | sed "s/^/chezmoi-fullenv /" >> "$CALLS"\n[ "$1" = apply ] && [ -e "$SBX_ROOT/fail-chezmoi-apply" ] && exit 1\nexit 0\n' > "$T/bin/chezmoi"
-# The pin runs the real codex through `codex-daemon real-bin`, under env -i: the stub codex
-# cannot read $CALLS from the environment, so its path is baked in, and it logs its whole
-# environment (that is what the pin's clean-environment assertions read).
-mkdir -p "$T/home/.local/bin" "$T/codexbin"
-printf '#!/usr/bin/env bash\necho "codex-daemon $*" >> "$CALLS"\n[ -e "$SBX_ROOT/read-stdin-codex-daemon" ] && { read -r _ || exit 1; }\ncase "$1" in real-bin) echo "%s/codexbin/codex";; esac\nexit 0\n' "$T" > "$T/home/.local/bin/codex-daemon"
-# Like the real one, `daemon update` fails until the daemon has selected a package (its link).
-printf '#!/usr/bin/env bash\necho "codex $*" >> "%s"\n/usr/bin/env | sed "s/^/codex-env /" >> "%s"\n[ -e "%s/read-stdin-codex" ] && { read -r _ || exit 1; }\n[ -e "%s/fail-codex" ] && exit 1\ncase "$*" in "app-server daemon update"*) [ -L "$HOME/.codex/packages/app-server-daemon/current" ] || { echo "Error: no daemon package is selected" >&2; exit 1; };; esac\nexit 0\n' "$CALLS" "$CALLS" "$T" "$T" > "$T/codexbin/codex"
+# Like the real one, `codex-daemon update` fails until the daemon has selected a package (its link).
+mkdir -p "$T/home/.local/bin"
+cat > "$T/home/.local/bin/codex-daemon" <<'CD'
+#!/usr/bin/env bash
+echo "codex-daemon $*" >> "$CALLS"
+[ -e "$SBX_ROOT/read-stdin-codex-daemon" ] && { read -r _ || exit 1; }
+case "$1" in
+  real-bin) echo /x/codex ;;
+  update)
+    [ -e "$SBX_ROOT/read-stdin-codex" ] && { read -r _ || exit 1; }
+    [ -e "$SBX_ROOT/fail-codex" ] && exit 1
+    [ -L "$HOME/.codex/packages/app-server-daemon/current" ] || { echo "Error: no daemon package is selected" >&2; exit 1; } ;;
+esac
+exit 0
+CD
 # sleep returns at once with $T/fast-sleep, except the sudo keep-alive's 60, and with
 # $T/mk-current-at-sleep the daemon selects its package (the link) during the first one.
 cat > "$T/bin/sleep" <<'SL'
@@ -345,8 +353,6 @@ if [ -e "$SBX_ROOT/fast-sleep" ] && [ "$1" != 60 ]; then
 fi
 exec /bin/sleep "$@"
 SL
-# getconf is how the pin finds launchd's per-user TMPDIR; fail-getconf makes it print nothing.
-printf '#!/usr/bin/env bash\necho "getconf $*" >> "$CALLS"\n[ -e "$SBX_ROOT/fail-getconf" ] && exit 1\necho "$SBX_ROOT/darwin-tmp/"\n' > "$T/bin/getconf"
 # Scripts provision.sh calls BY PATH bypass $PATH, so stub them by path.
 # reconcile-agents.sh (step 9) is also where a codex plugin step could create the daemon's
 # package link, long before step 16: $T/mk-current-early makes the stub do that.
@@ -396,7 +402,7 @@ chmod +x "$T/bin/_mut"
 for t in rm chmod find mv; do
   printf '#!/usr/bin/env bash\nexec "%s/bin/_mut" %s "$@"\n' "$T" "$t" > "$T/bin/$t"
 done
-chmod +x "$T"/bin/* "$T"/brew/bin/brew "$T"/brew/bin/zsh "$T"/src/.scripts/* "$T/home/.local/bin/codex-daemon" "$T/codexbin/codex" "$ST_STUB"
+chmod +x "$T"/bin/* "$T"/brew/bin/brew "$T"/brew/bin/zsh "$T"/src/.scripts/* "$T/home/.local/bin/codex-daemon" "$ST_STUB"
 
 # Guard the harness against itself. Verifying that a containment assertion CAN fail
 # must never be done by pointing an override at the real binary -- that executes it.
@@ -918,26 +924,13 @@ has "neovim: not everything installed" "and it warns"
 
 echo "P. the Codex pin runs only on a machine with no daemon package"
 PKG="$T/home/.codex/packages/app-server-daemon"
-PIN="codex app-server daemon update --from-cli --yes"
+PIN="codex-daemon update --yes"
 rm -rf "$T/home/.codex"; reset; run 'hercules\ny\n'
 rc_is 0 "a fresh machine finishes"
 called "$PIN" "a machine with no daemon package is pinned to the CLI's package"
-called "codex-daemon real-bin" "through the real binary codex-daemon names, not a bare codex"
+called "codex-daemon real-bin" "once codex-daemon has found a codex"
 cl=$(grep -n 'configure.sh --hostname' "$CALLS" | head -1 | cut -d: -f1); pl=$(grep -n "^$PIN" "$CALLS" | head -1 | cut -d: -f1)
 { [ -n "$cl" ] && [ -n "$pl" ] && [ "$cl" -lt "$pl" ]; } && _pass "after configure.sh" || _fail "after configure.sh"
-called "codex-env HOME=$T/home" "the pin has HOME"
-called "codex-env PATH=$T/home/.local/share/mise/shims:$T/home/.local/bin:$T/brew/bin:$T/brew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" "and the LaunchAgent's PATH"
-called "codex-env USER=tester" "and USER"
-called "codex-env LOGNAME=" "and LOGNAME (zsh fills one in for a caller that had none)"
-called "codex-env SHELL=/bin/zsh" "and SHELL"
-called "codex-env TMPDIR=$T/darwin-tmp/" "and launchd's per-user TMPDIR from getconf"
-for v in CONFIG:.config DATA:.local/share STATE:.local/state CACHE:.cache; do
-  called "codex-env XDG_${v%%:*}_HOME=$T/home/${v#*:}" "and XDG_${v%%:*}_HOME"
-done
-not_called "codex-env CALLS=" "and nothing else of the caller's environment"
-rm -rf "$T/home/.codex"; : > "$T/fail-getconf"; reset; run 'hercules\ny\n'
-rm -f "$T/fail-getconf"
-called "codex-env TMPDIR=$T/caller-tmp" "a getconf that prints nothing falls back to the caller's TMPDIR"
 rm -rf "$T/home/.codex"; reset; run 'hercules\ny\n'
 called "$PIN" "a daemon package configure.sh itself created does not stop the pin: it is read at the start"
 rm -rf "$T/home/.codex"; : > "$T/mk-current-early"; reset; run 'hercules\ny\n'
@@ -947,7 +940,7 @@ called "$PIN" "and still does not stop the pin: a fresh machine is read before s
 rm -rf "$T/home/.codex"; : > "$T/fail-codex"; reset; run 'hercules\ny\n'
 rm -f "$T/fail-codex"
 rc_is 0 "a failing pin does not end the run"
-has "codex app-server daemon update --from-cli --yes" "and the warning names the manual command"
+has "codex daemon not pinned — run: codex-daemon update" "and the warning names the manual command"
 # The third VM run: the daemon launchd had just started selected its package only after the pin
 # had run, and "no daemon package is selected" left the machine unpinned for good.
 rm -rf "$T/home/.codex"; : > "$T/no-daemon-package"; : > "$T/fast-sleep"; : > "$T/mk-current-at-sleep"
@@ -1028,7 +1021,7 @@ reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
 has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
-has "codex daemon not pinned — run: $T/codexbin/codex" "the pin reads /dev/null"
+has "codex daemon not pinned — run: codex-daemon update" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
 for t in netbird nvim codex machine-check; do rm -f "$T/read-stdin-$t"; done
 rm -rf "$T/home/.codex"

@@ -71,9 +71,10 @@ forbid "herdr plugin change" "${B}herdr[[:space:]]+plugin[[:space:]]+(link|unlin
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise install'
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise use node@22'
 forbid "mise change"       "${B}mise[[:space:]]+(install|use|trust|upgrade|uninstall|prune|set|unset|self-update)" 'mise trust'
-forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" '"$real" app-server daemon update --from-cli'
-forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon install'
-forbid "daemon change"     "${B}daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon uninstall'
+forbid "daemon change"     "${B}(codex-)?daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" '"$real" app-server daemon update --from-cli'
+forbid "daemon change"     "${B}(codex-)?daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'codex-daemon update --yes'
+forbid "daemon change"     "${B}(codex-)?daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon install'
+forbid "daemon change"     "${B}(codex-)?daemon[[:space:]]+(update|start|stop|restart|install|uninstall)" 'tagteam daemon uninstall'
 forbid "launchctl change"  "${B}launchctl[[:space:]]+(setenv|unsetenv|config)" 'launchctl setenv X y'
 forbid "launchctl change"  "${B}launchctl[[:space:]]+(setenv|unsetenv|config)" 'launchctl config user path /x'
 forbid "sed -i"            "${B}sed[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*(-[A-Za-z]*i|--in-place)" "sed -i '' s/a/b/ x"

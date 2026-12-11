@@ -19,10 +19,14 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")"
-trap 'kill $A_PID $B_PID $C_PID 2>/dev/null; rm -rf "$T"' EXIT
-A_PID=""; B_PID=""; C_PID=""
+trap 'kill -9 $(jobs -pr) 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$T/localbin" "$T/brew" "$T/cask/bin" "$T/stub" "$T/codexhome/app-server-daemon"
 export CALLS="$T/calls" STATE="$T/state" CODEX_HOME="$T/codexhome" CODEX_DAEMON_WAIT=2
+# pids the ps stub reports as started later, or refuses to read; and when it says the rest started
+# (3 December 2026, 02:08:04 UTC).
+export RECYCLED="$T/recycled" UNREADABLE="$T/unreadable" STARTED=1796263684
+# The record Codex puts in the server's pid file as soon as it has been read once.
+export NEXT_RECORD="$T/next-record"
 
 # The launcher's directory: real-bin must never answer with anything in here.
 printf '#!/bin/sh\necho LAUNCHER\n' > "$T/localbin/codex"
@@ -32,9 +36,24 @@ cat > "$T/cask/bin/codex" <<'C'
 case "$*" in
   "app-server daemon version")
     st="$(cat "$STATE" 2>/dev/null || echo notRunning)"
+    case "$st" in
+      "stopping 1") echo notRunning > "$STATE"; st=running ;;
+      stopping*) echo "stopping $((${st#stopping } - 1))" > "$STATE"; st=running ;;
+    esac
     if [ -n "${PRETTY:-}" ]; then printf '{\n  "status": "%s"\n}\n' "$st"
     else printf '{"status":"%s"}\n' "$st"; fi ;;
-  "app-server daemon stop") echo "codex stop" >> "$CALLS"; echo notRunning > "$STATE" ;;
+  "app-server daemon stop")
+    echo "codex stop" >> "$CALLS"
+    [ -z "${STOP_IGNORED:-}" ] || exit 0
+    rm -f "$CODEX_HOME/app-server-daemon/daemon.pid" "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
+    echo "${STOP_SLOW:+stopping }${STOP_SLOW:-notRunning}" > "$STATE"
+    [ -z "${STOP_RECYCLES:-}" ] || echo "$STOP_RECYCLES" > "$RECYCLED"
+    [ -z "${STOP_HIDES:-}" ] || echo "$STOP_HIDES" > "$UNREADABLE"
+    if [ -n "${STOP_SIGNAL:-}" ]; then kill -s "$STOP_SIGNAL" "$PPID"; kill -s "$STOP_SIGNAL" $$; fi ;;
+  "app-server daemon update --from-cli --yes")
+    echo "codex update in $(pwd -P)" >> "$CALLS"
+    if [ -n "${UPDATE_SIGNAL:-}" ]; then kill -s "$UPDATE_SIGNAL" "$PPID"; kill -s "$UPDATE_SIGNAL" $$; fi
+    [ -z "${UPDATE_FAIL:-}" ] ;;
   *) echo "REAL $*" ;;
 esac
 C
@@ -49,22 +68,32 @@ exit 0
 L
 cat > "$T/stub/ps" <<'P'
 #!/bin/sh
-# `ps eww -o command= -p PID` shows the environment; `ps -o command= -p PID` does not.
+# `ps eww -o command= -p PID` shows the environment; `ps -o lstart= -p PID` is when it started.
 [ -n "${PS_FAIL:-}" ] && exit 1
 pid=""; for a in "$@"; do pid="$a"; done
+[ "$pid" = "$(cat "$UNREADABLE" 2>/dev/null)" ] && exit 1
+case "$*" in
+  "-o lstart= -p $pid")
+    [ "$pid" = "$(cat "$RECYCLED" 2>/dev/null)" ] && STARTED=$((STARTED + 1))
+    if [ -n "${PS_SAYS:-}" ]; then echo "$PS_SAYS"; else date -r "$STARTED" '+%c    '; fi
+    exit ;;
+  eww*) ;;
+  *) exit 1 ;;
+esac
 cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
-if [ "$1" = eww ]; then
-  case " ${DIRTY_PIDS:-} " in
-    *" $pid "*) cmd="$cmd HOME=/h HERDR_LEFTOVER=1" ;;
-    *) cmd="$cmd HOME=/h" ;;
-  esac
-fi
-echo "$cmd"
+echo "$cmd HOME=/h"
 P
-chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps"
+cat > "$T/stub/sed" <<'S'
+#!/bin/sh
+/usr/bin/sed "$@"; rc=$?
+[ ! -e "$NEXT_RECORD" ] || mv "$NEXT_RECORD" "$CODEX_HOME/app-server-daemon/daemon.pid"
+exit $rc
+S
+chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps" "$T/stub/sed"
 
-run() { PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
+# Neither the time zone nor the language of the caller may change what it makes of a start time.
+run() { TZ=Europe/Brussels LC_ALL=nl_BE.UTF-8 PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
 real_path="$(cd "$T/cask/bin" && pwd -P)/codex"
 
 echo "A. real-bin"
@@ -129,20 +158,17 @@ echo running > "$STATE"
 printf '{"pid":%s,"processStartTime":"x"}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 printf '{"pid":%s,"processStartTime":"x"}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
 run check; is "a clean running daemon passes" "$?" 0
-out="$(DIRTY_PIDS="$A_PID $B_PID" run check 2>&1)"; rc=$?
-is "a daemon whose environment still holds a HERDR_ variable passes" "$rc" 0
-# A recycled pid is not held against the daemon unless it is still a Codex process (same
-# guard as restart): a pid file outliving its process can be recycled by something else
-# entirely, and that something else says nothing about the daemon.
-out="$(DIRTY_PIDS=$B_PID FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
+# A recycled pid is not held against the daemon unless it is still a Codex process: a pid
+# file outliving its process can be recycled by something else entirely, and that something else
+# says nothing about the daemon.
+out="$(FOREIGN_PID=$B_PID run check 2>&1)"; rc=$?
 is "a recycled updater pid now held by a non-Codex process does not fail" "$rc" 0
-out="$(DIRTY_PIDS=$A_PID FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
+out="$(FOREIGN_PID=$A_PID run check 2>&1)"; rc=$?
 is "but a recycled SERVER pid held by a non-Codex process is a hard failure" "$rc" 1
 is "and says it is not a Codex process" "$(printf '%s' "$out" | grep -c 'not a Codex process')" 1
-# An environment that cannot be read is not known to be clean, and `ps` is exactly what a
-# sandbox denies. Inspection failure must fail the check, never pass it.
+# `ps` is exactly what a sandbox denies. Inspection failure must fail the check, never pass it.
 out="$(PS_FAIL=1 run check 2>&1)"; rc=$?
-is "an environment that cannot be read fails" "$rc" 1
+is "a process that cannot be inspected fails" "$rc" 1
 is "and says it could not inspect" "$(printf '%s' "$out" | grep -c 'cannot inspect')" 1
 mv "$CODEX_HOME/app-server-daemon/daemon.pid" "$T/daemon.pid.bak"
 out="$(run check 2>&1)"; rc=$?
@@ -151,25 +177,37 @@ is "and names the file" "$(printf '%s' "$out" | grep -c 'daemon.pid')" 1
 mv "$T/daemon.pid.bak" "$CODEX_HOME/app-server-daemon/daemon.pid"
 kill "$B_PID" 2>/dev/null; sleep 0.5
 run check; is "a supervisor pid whose process is gone is skipped, not a failure" "$?" 0
+printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
+run check 2>/dev/null; is "but a server pid whose process is gone is one" "$?" 1
+printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
 echo notRunning > "$STATE"
 out="$(run check 2>&1)"; rc=$?
 is "a daemon that does not answer fails" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'not answering')" 1
 
 echo "D. restart"
+PIDDIR="$CODEX_HOME/app-server-daemon"
+# recorded <pid>: what Codex writes in a pid file; UNRECORDED=1: without the start in seconds.
+recorded() {
+  printf '{"pid":%s,"processStartTime":"x"' "$1"
+  [ -n "${UNRECORDED:-}" ] \
+    || printf ',"processIdentity":{"bootId":"B","uniqueId":7,"startSeconds":%s,"startMicroseconds":712045}' "$STARTED"
+  printf '}'
+}
+alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
 kill "$A_PID" 2>/dev/null
 sleep 60 & A_PID=$!
 sleep 60 & B_PID=$!
 sleep 60 & C_PID=$!   # the server the restarted daemon reports
-printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
-printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
-echo running > "$STATE"; : > "$CALLS"
-FOREIGN_PID="$B_PID" NEW_SERVER_PID="$C_PID" run restart; rc=$?
+recorded "$A_PID" > "$PIDDIR/daemon.pid"
+recorded "$B_PID" > "$PIDDIR/daemon-updater.pid"
+echo running > "$STATE"; : > "$CALLS"; echo "$B_PID" > "$RECYCLED"
+FOREIGN_PID="$A_PID" NEW_SERVER_PID="$C_PID" run restart; rc=$?
 is "restart ends with a clean running daemon" "$rc" 0
 is "it stops the daemon first" "$(grep -c 'codex stop' "$CALLS")" 1
 sleep 0.5   # let bash reap the signalled child, or kill -0 still sees a zombie
-is "a surviving Codex daemon process is signalled" "$(kill -0 "$A_PID" 2>/dev/null && echo alive || echo gone)" gone
-is "a recycled pid belonging to something else is not" "$(kill -0 "$B_PID" 2>/dev/null && echo alive || echo gone)" alive
+is "the old daemon's process is signalled, whatever its command line" "$(alive "$A_PID")" gone
+is "a recycled pid is not, even if its command line is a daemon's" "$(alive "$B_PID")" alive
 is "and the daemon is started again through launchd" "$(grep -c 'launchctl kickstart' "$CALLS")" 1
 is "stop happens before the kickstart, not after" \
    "$([ "$(grep -n 'codex stop' "$CALLS" | head -1 | cut -d: -f1)" \
@@ -177,13 +215,118 @@ is "stop happens before the kickstart, not after" \
 
 sleep 60 & A_PID=$!
 sleep 60 & B_PID=$!
-printf '{"pid":%s}' "$A_PID" > "$CODEX_HOME/app-server-daemon/daemon.pid"
-printf '{"pid":%s}' "$B_PID" > "$CODEX_HOME/app-server-daemon/daemon-updater.pid"
+recorded "$A_PID" > "$PIDDIR/daemon.pid"
+recorded "$B_PID" > "$PIDDIR/daemon-updater.pid"
 echo notRunning > "$STATE"; : > "$CALLS"
-out="$(KICK_STARTS=0 FOREIGN_PID="$B_PID" run restart 2>&1)"; rc=$?
+out="$(KICK_STARTS=0 run restart 2>&1)"; rc=$?
 is "restart fails when ensure cannot bring the daemon back" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'did not start within')" 1
-kill "$A_PID" "$B_PID" 2>/dev/null; sleep 0.5
+
+# restarting <server pid> [<updater pid>]: restart a daemon that runs under these.
+sleep 300 & N_PID=$!
+restarting() {
+  rm -f "$PIDDIR/daemon.pid" "$PIDDIR/daemon-updater.pid" "$RECYCLED"
+  [ -z "$1" ] || recorded "$1" > "$PIDDIR/daemon.pid"
+  [ -z "${2:-}" ] || recorded "$2" > "$PIDDIR/daemon-updater.pid"
+  echo running > "$STATE"; : > "$CALLS"
+  out="$(NEW_SERVER_PID="$N_PID" run restart 2>&1)"; rc=$?
+}
+kicks() { grep -c 'launchctl kickstart' "$CALLS"; }
+says() { printf '%s' "$out" | grep -c -- "$1"; }
+# A live process that ignores TERM, as $S_PID.
+stubborn() {
+  rm -f "$T/stubborn"
+  sh -c 'trap "" TERM; : > "$1"; exec sleep 60' sh "$T/stubborn" & S_PID=$!
+  until [ -e "$T/stubborn" ]; do sleep 0.1; done
+}
+end_stubborn() { kill -9 "$S_PID"; wait "$S_PID"; S_PID=""; } 2>/dev/null
+
+STOP_IGNORED=1 restarting ""
+is "a daemon that still answers after the stop fails the restart" "$rc/$(says 'it still answers')" 1/1
+is "and launchd is not asked for another" "$(kicks)" 0
+STOP_SLOW=2 restarting ""
+is "a daemon that stops answering after a moment is restarted" "$rc/$(kicks)" 0/1
+stubborn; restarting "$S_PID"
+is "a server that outlives the stop fails the restart, by pid" "$rc/$(says "still running ($S_PID)")" 1/1
+is "and launchd is not asked for another" "$(kicks)" 0
+end_stubborn
+sleep 60 & A_PID=$!
+stubborn; restarting "$A_PID" "$S_PID"
+is "so does an updater that outlives it" "$rc/$(says "still running ($S_PID)")/$(kicks)" 1/1/0
+end_stubborn
+sleep 60 & A_PID=$!
+STOP_RECYCLES="$A_PID" restarting "$A_PID"
+is "a pid recycled at the stop is neither signalled nor waited for" \
+   "$rc/$(kicks)/$(alive "$A_PID")" 0/1/alive
+STARTED=1 recorded "$A_PID" > "$NEXT_RECORD"; restarting "$A_PID"
+is "a pid is never paired with the start of another record" "$rc/$(kicks)/$(alive "$A_PID")" 0/1/gone
+sleep 60 & A_PID=$!
+unverified() { # unverified <what>: $A_PID may be the old daemon or not
+  is "$1 is not signalled, and fails the restart" \
+     "$rc/$(says "still running ($A_PID)")/$(kicks)/$(alive "$A_PID")" 1/1/0/alive
+}
+UNRECORDED=1 restarting "$A_PID"
+unverified "a process recorded without its start"
+PS_SAYS="some time ago" restarting "$A_PID"
+unverified "one whose start makes no sense"
+STOP_HIDES="$A_PID" restarting "$A_PID"
+unverified "one that ps does not show"
+rm -f "$UNREADABLE"
+FOREIGN_PID="$N_PID" restarting ""
+is "a restart that cannot verify the new daemon fails" "$rc/$(kicks)" 1/1
+for sig in HUP INT; do
+  STOP_SIGNAL=$sig restarting ""
+  is "a SIG$sig during the stop does not leave the daemon stopped" "$rc/$(kicks)" 0/1
+done
+
+echo "D2. update"
+mkdir -p "$T/home"
+question="codex-daemon: updating restarts the daemon, which interrupts any running review. Continue? [y/N] "
+# updating [<arg>...]: update a running daemon from a folder that is not ~; answers come on stdin.
+updating() {
+  rm -f "$PIDDIR/daemon.pid" "$PIDDIR/daemon-updater.pid"
+  echo running > "$STATE"; : > "$CALLS"
+  out="$(cd "$T/stub" && HOME="$T/home" NEW_SERVER_PID="$N_PID" run update "$@" 2>&1)"; rc=$?
+}
+asked() { case "$out" in "$question"*) echo asked ;; *) echo "not asked" ;; esac; }
+updating --yes </dev/null
+is "it updates from ~, then restarts through launchd" "$rc:$(tr '\n' '|' < "$CALLS")" \
+   "0:codex update in $(cd "$T/home" && pwd -P)|codex stop|launchctl kickstart gui/$(id -u)/be.netronix.codex-app-server|"
+is "--yes asks nothing" "$(asked)" "not asked"
+for answer in y YES; do
+  echo "$answer" > "$T/answer"; updating < "$T/answer"
+  is "'$answer' to the question updates" "$rc/$(asked)/$(grep -c 'codex update' "$CALLS")/$(kicks)" 0/asked/1/1
+done
+for answer in n "" yesterday; do
+  echo "$answer" > "$T/answer"; updating < "$T/answer"
+  is "'$answer' changes nothing" "$rc/$(asked)/$(says 'not updated')/$(wc -c < "$CALLS" | tr -d ' ')" 1/asked/1/0
+done
+updating </dev/null
+is "nor does no answer" "$rc/$(asked)/$(says 'not updated')/$(wc -c < "$CALLS" | tr -d ' ')" 1/asked/1/0
+UPDATE_FAIL=1 updating --yes
+is "a failed update still restarts the daemon, and fails" \
+   "$rc/$(says 'package was not updated')/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1/1
+UPDATE_FAIL=1 KICK_STARTS=0 updating --yes
+is "a failed update and a failed restart are both reported" \
+   "$rc/$(says 'package was not updated')/$(says 'did not start within')" 1/1/1
+# PIPE: a Ctrl-C also ends the `tee` the output may go to.
+for sig in HUP INT PIPE; do
+  UPDATE_SIGNAL=$sig updating --yes
+  is "a SIG$sig during the update still restarts the daemon through launchd, and fails" \
+     "$rc/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1
+done
+# A closed terminal also takes the messages' way out.
+rm -f "$PIDDIR/daemon.pid"; echo running > "$STATE"; : > "$CALLS"
+UPDATE_FAIL=1 HOME="$T/home" NEW_SERVER_PID="$N_PID" run update --yes >/dev/null 2>&-; rc=$?
+is "so does a failed update that cannot say so" "$rc/$(grep -c 'codex stop' "$CALLS")/$(kicks)" 1/1/1
+for args in --bogus "--yes extra"; do
+  echo y > "$T/answer"; updating $args < "$T/answer"
+  is "'update $args' is a usage error" "$rc/$(says 'usage:')/$(wc -c < "$CALLS" | tr -d ' ')" 1/1/0
+done
+echo notRunning > "$STATE"; : > "$CALLS"
+rm -f "$PIDDIR/daemon.pid"
+NEW_SERVER_PID="$N_PID" HOME="$T/home" run update --yes >/dev/null 2>&1; rc=$?
+is "with no daemon running it updates and starts one" "$rc/$(grep -c 'codex update' "$CALLS")/$(kicks)" 0/1/1
 
 echo "E. the LaunchAgent"
 rendered="$T/agent.plist"

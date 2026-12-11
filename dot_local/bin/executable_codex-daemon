@@ -14,6 +14,8 @@
 #   codex-daemon ensure     start the daemon through launchd unless it already answers
 #   codex-daemon check      exit 0 only if it answers and its pid is a Codex app-server process
 #   codex-daemon restart    restart it; disconnects every open Codex TUI
+#   codex-daemon update     pin its package to the installed CLI's, then restart it; asks first,
+#                           unless given --yes
 set -eu
 # Runs outside the sandbox (called by xreview and by Michael), so it resolves no mise shim,
 # which would load a repository's mise.toml (spec 2026-10-16, sandbox write boundary).
@@ -26,6 +28,7 @@ LABEL="${CODEX_DAEMON_LABEL:-be.netronix.codex-app-server}"
 PIDS="$CODEX_HOME_DIR/app-server-daemon"
 
 die() { printf 'codex-daemon: %s\n' "$1" >&2; exit 1; }
+usage() { die "usage: codex-daemon real-bin | ensure | check | restart | update [--yes]"; }
 
 # A subshell body, so the IFS and noglob changes cannot leak into the caller.
 real_bin() (
@@ -109,28 +112,86 @@ cmd_check() {
   return 0
 }
 
-cmd_restart() {
-  "$REAL" app-server daemon stop >/dev/null 2>&1 || true
-  # A supervisor that survives `stop` would restart the server with its old environment.
-  # Only a pid that is still a Codex daemon process is signalled: pid files outlive their
-  # processes, and a recycled pid belongs to someone else.
-  for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
-    pid="$(pid_of "$f")" || continue
-    [ -n "$pid" ] || continue
-    case "$(ps -o command= -p "$pid" 2>/dev/null)" in
-      *codex*app-server*) kill "$pid" 2>/dev/null || true ;;
-    esac
+# state_of <pid>:<start>: old, when the process started in that second since 1970; unknown, when
+# that cannot be told; else gone. Its command line proves nothing: an editor's, or that of a Codex
+# session whose prompt names the daemon, can read the same.
+state_of() {
+  pid="${1%%:*}"
+  kill -0 "$pid" 2>/dev/null || { echo gone; return 0; }
+  # UTC and C, or the caller's time zone and language would change what is read.
+  started="$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null || true)"
+  started="$(TZ=UTC0 LC_ALL=C date -j -f '%a %b %d %T %Y' "$started" +%s 2>/dev/null || true)"
+  if [ -z "$started" ] || [ "$1" = "$pid:" ]; then echo unknown
+  elif [ "$1" = "$pid:$started" ]; then echo old
+  else echo gone; fi
+}
+
+# still_running <pid>:<start>...: print what is left of the daemon that ran as these; exit 1 if
+# nothing is.
+still_running() {
+  left=""
+  for process in "$@"; do
+    case "$(state_of "$process")" in old|unknown) left="$left ${process%%:*}" ;; esac
   done
-  sleep 1
+  if [ -n "$left" ]; then printf '%s\n' "${left# }"
+  elif answering; then echo "it still answers"
+  else return 1; fi
+}
+
+cmd_restart() {
+  # Stopped halfway, this would leave every session without a daemon.
+  trap '' HUP INT
+  # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
+  old=""
+  for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
+    old="$old $(sed -n -e 's/.*"pid":\([0-9][0-9]*\).*"startSeconds":\([0-9][0-9]*\).*/\1:\2/p' -e t \
+      -e 's/.*"pid":\([0-9][0-9]*\).*/\1:/p' "$f" 2>/dev/null || true)"
+  done
+  "$REAL" app-server daemon stop >/dev/null 2>&1 || true
+  # A supervisor that survives `stop` would restart the server with its old environment, and a
+  # server that survives it would be taken for the one launchd is asked for below.
+  for process in $old; do
+    [ "$(state_of "$process")" != old ] || kill "${process%%:*}" 2>/dev/null || true
+  done
+  wait="${CODEX_DAEMON_WAIT:-10}"
+  i=0
+  while left="$(still_running $old)"; do
+    [ "$i" -lt "$wait" ] || die "the old daemon is still running ($left), so nothing was started"
+    sleep 1
+    i=$((i + 1))
+  done
   cmd_ensure
   cmd_check
+}
+
+cmd_update() {
+  if [ "$*" != --yes ]; then
+    [ "$#" -eq 0 ] || usage
+    printf 'codex-daemon: updating restarts the daemon, which interrupts any running review. Continue? [y/N] ' >&2
+    read -r answer || answer=""
+    case "$answer" in [yY]|[yY][eE][sS]) ;; *) die "not updated" ;; esac
+  fi
+  # The CLI restarts a running daemon itself, in the caller's directory and with its environment:
+  # hence ~ here, and the restart through launchd after it, which a Ctrl-C or a closed terminal
+  # must not skip either: it ends the CLI, not this.
+  trap : HUP INT PIPE
+  cd "$HOME"
+  updated=1
+  "$REAL" app-server daemon update --from-cli --yes </dev/null || {
+    updated=0
+    echo "codex-daemon: the daemon's package was not updated" >&2 || true
+  }
+  cmd_restart
+  [ "$updated" = 1 ]
 }
 
 case "${1:-}" in
   real-bin)
     real_bin || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}" ;;
-  ensure|check|restart)
+  ensure|check|restart|update)
     REAL="$(real_bin)" || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}"
-    "cmd_$1" ;;
-  *) die "usage: codex-daemon real-bin | ensure | check | restart" ;;
+    cmd="cmd_$1"
+    shift
+    "$cmd" "$@" ;;
+  *) usage ;;
 esac
