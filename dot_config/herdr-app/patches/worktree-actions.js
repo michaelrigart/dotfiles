@@ -1,9 +1,8 @@
 // What the michael-menu clone does for a space's worktree items: New worktree, Open worktree
 // and Retire worktree, and the michael-new-menu clone for the "+" menu's New and Open rows
 // (plusRow). New worktree opens mods/popup's wt prompt; Open and Retire run one of
-// ~/.config/herdr-app/bin's scripts in a tab, where its prompt and its output stay readable. In a
-// space on another machine Open is a popup too, since a tab there could not select a space on
-// this screen, and Retire's tab is on that machine, which its scripts must be on as well.
+// ~/.config/herdr-app/bin's scripts in a tab, where its prompt and its output stay readable.
+// On another machine Open is a popup too: a tab there could not select a space on this screen.
 //
 // Source of truth: ~/.config/herdr-app/patches/worktree-actions.js. bin/respaces copies it
 // into the michael-menu and michael-new-menu clones of Herdr's `menu` and `new-menu` mods; edit
@@ -18,9 +17,9 @@ import { run, spaces, exec, appHome, openOverlay } from "herdr";
 const bin = (name) => `${appHome()}/bin/${name}`;
 
 // The checkout a space was made at: its top level and the main checkout, the first entry of
-// `git worktree list`, as wt's own _wt_primary reads it. `folder`: for Retire the space's own
-// `.folder`, not a pane's live folder, which may have wandered into another checkout. `on`: the
-// machine it is on, when that is another one; null when that machine lacks the scripts.
+// `git worktree list`, as wt's own _wt_primary reads it. `folder`: the space's own `.folder`
+// (for Retire the menu passes that, not a pane's live folder, which may have wandered into another
+// checkout). `on`: the machine it is on when that is another one; null when it lacks the scripts.
 export async function checkoutPlan(folder, on) {
   const [top, listed, scripts] = await Promise.all([
     exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }),
@@ -60,10 +59,10 @@ export function plusRow(action, space) {
   return [() => worktree({ space: space.id, action }, { top: space.folder }), "", Boolean(space?.folder)];
 }
 
-// The retire tab goes in the main checkout's space, else in a new space at the main checkout, on
-// the machine the checkout is on: never in a space that may close (wt puts every worktree beside
-// the main checkout, and retire refuses any other folder). What closes, and whether it may, is
-// checkout-spaces' to decide.
+// The retire tab goes in the main checkout's space, else in a new space at the main checkout:
+// never in a space that may close (wt puts every worktree beside the main checkout, and retire
+// refuses any other folder). What closes, and whether it may, is checkout-spaces' to decide.
+// Space and tab are on the machine the checkout is on.
 function retire(space, { top, main }) {
   const machine = space.machine ?? "";
   const target = spaces().find((s) => (s.machine ?? "") === machine && s.folder === main);

@@ -15,12 +15,12 @@
 // a tab there, as before. Scrollback, wt and open still run here, from the home folder; wt and
 // open are given the machine and the space's folder, and do their work there.
 //
-// The space menu's New worktree has a second way in, as has the "+" menu's New worktree row
-// (michael-new-menu), and both menus' Open worktree on another machine: each hands the folder
-// over as props ({ wt, on, action }: the folder, its machine or null, "new" or "open") of an
-// invisible overlay copy of this mod, which shows the popup there and closes itself. The menu's
-// own tasks end with it, and a space it has just selected is not yet visible to the layout's
-// copy, which would read the previous space.
+// The space menu's New worktree is the one popup with a second way in, as is the "+" menu's New
+// worktree row (michael-new-menu): each hands the folder over as props (`props.wt`) of an
+// invisible overlay copy of this mod, which shows the wt popup there and closes itself. The
+// menu's own tasks end with it, and a space it has just selected is not yet visible to the
+// layout's copy, which would read the previous space. Both menus' Open worktree on another machine
+// comes in the same way: `props.on` is the machine and `props.action` "new" or "open".
 
 import { View, div } from "gpui-kit";
 import { spaces, focused, run, hc, home, appHome, notify, openOverlay, closeOverlay, props, nextCommand } from "herdr";
