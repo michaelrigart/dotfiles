@@ -93,9 +93,9 @@ yourself — from .worktreehook teardown if the project starts them:` and the ki
 spec's Codex paragraph, `codex-daemon restart`, and the `wt-rm` line.
 
 Tests, each through `lsof_spec`:
-- `46311 codex` and `69785 codex-code-mode-host`: exit 1; no line of spaces and `kill`; the spec's
-  five lines, from `46311 69785: Codex.` to the `wt-rm` line, whole and consecutive; the directory,
-  its lock reason and the branch survive.
+- `46311 codex` and `69785 codex-code-mode-host`: exit 1; no line of spaces and `kill`; both pids
+  in the Codex sentence; `codex-daemon restart` directly followed by the `wt-rm` line; the
+  directory, its lock reason and the branch survive.
 - Those two with `5150 node_repl` and `5151 not-codex`: `        kill 5150 5151`; both Codex pids in
   the paragraph; the retry line once.
 - The existing cases unchanged.
@@ -136,7 +136,8 @@ Task 1 where they differ. Task review: `codex-daemon` signals processes.
    empty `<start>`, or no epoch from `TZ=UTC0 LC_ALL=C date -j -f '%a %b %d %T %Y' <it> +%s`, where
    `<it>` is `TZ=UTC0 LC_ALL=C ps -o lstart= -p <pid>`. It reads no command line.
 3. Before the CLI's stop, `cmd_restart` collects `<pid>:<start>` from each pid file, `<start>` from
-   `"startSeconds":<digits>`, empty if absent. After it, TERM to each that is `old` at that moment.
+   `"startSeconds":<digits>`, empty if absent, in one read of the file. After it, TERM to each that
+   is `old` at that moment.
 4. `still_running`, on each poll: what is `old` or `unknown`, then `answering`, as now.
 
 Tests, section D. The `ps` stub's `eww` form goes back to main's, without Task 1's hint, because

@@ -141,12 +141,11 @@ still_running() {
 cmd_restart() {
   # Stopped halfway, this would leave every session without a daemon.
   trap '' HUP INT
-  # Read before the stop, which removes the pid files.
+  # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
   old=""
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
-    pid="$(pid_of "$f")" || continue
-    [ -n "$pid" ] || continue
-    old="$old $pid:$(sed -n 's/.*"startSeconds":\([0-9][0-9]*\).*/\1/p' "$f" 2>/dev/null || true)"
+    old="$old $(sed -n -e 's/.*"pid":\([0-9][0-9]*\).*"startSeconds":\([0-9][0-9]*\).*/\1:\2/p' -e t \
+      -e 's/.*"pid":\([0-9][0-9]*\).*/\1:/p' "$f" 2>/dev/null || true)"
   done
   "$REAL" app-server daemon stop >/dev/null 2>&1 || true
   # A supervisor that survives `stop` would restart the server with its old environment, and a

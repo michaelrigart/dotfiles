@@ -19,8 +19,7 @@ _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 is() { if [ "$2" = "$3" ]; then _pass "$1"; else _fail "$1" "$2"; fi; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")"
-trap 'kill -9 $A_PID $B_PID $C_PID $N_PID $S_PID 2>/dev/null; rm -rf "$T"' EXIT
-A_PID=""; B_PID=""; C_PID=""; N_PID=""; S_PID=""
+trap 'kill -9 $(jobs -pr) 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$T/localbin" "$T/brew" "$T/cask/bin" "$T/stub" "$T/codexhome/app-server-daemon"
 export CALLS="$T/calls" STATE="$T/state" CODEX_HOME="$T/codexhome" CODEX_DAEMON_WAIT=2
 # pids the ps stub reports as started later, or refuses to read; and when it says the rest started
@@ -214,7 +213,6 @@ echo notRunning > "$STATE"; : > "$CALLS"
 out="$(KICK_STARTS=0 run restart 2>&1)"; rc=$?
 is "restart fails when ensure cannot bring the daemon back" "$rc" 1
 is "and says so" "$(printf '%s' "$out" | grep -c 'did not start within')" 1
-kill "$A_PID" "$B_PID" 2>/dev/null; sleep 0.5
 
 # restarting <server pid> [<updater pid>]: restart a daemon that runs under these.
 sleep 300 & N_PID=$!
@@ -252,6 +250,14 @@ sleep 60 & A_PID=$!
 STOP_RECYCLES="$A_PID" restarting "$A_PID"
 is "a pid recycled at the stop is neither signalled nor waited for" \
    "$rc/$(kicks)/$(alive "$A_PID")" 0/1/alive
+# A pid file that Codex rewrites while it is read: the next reader gets another process's record.
+mkfifo "$T/rewritten"
+{ recorded "$A_PID" > "$T/rewritten"; sleep 0.5; STARTED=1 recorded "$A_PID" > "$T/rewritten"; } &
+rm -f "$PIDDIR/daemon.pid"; ln -s "$T/rewritten" "$PIDDIR/daemon.pid"
+echo running > "$STATE"; : > "$CALLS"; rm -f "$RECYCLED"
+NEW_SERVER_PID="$N_PID" run restart; rc=$?
+is "a pid is never paired with the start of another record" "$rc/$(kicks)/$(alive "$A_PID")" 0/1/gone
+sleep 60 & A_PID=$!
 unverified() { # unverified <what>: $A_PID may be the old daemon or not
   is "$1 is not signalled, and fails the restart" \
      "$rc/$(says "still running ($A_PID)")/$(kicks)/$(alive "$A_PID")" 1/1/0/alive
@@ -269,7 +275,6 @@ for sig in HUP INT; do
   STOP_SIGNAL=$sig restarting ""
   is "a SIG$sig during the stop does not leave the daemon stopped" "$rc/$(kicks)" 0/1
 done
-kill "$A_PID" 2>/dev/null
 
 echo "D2. update"
 mkdir -p "$T/home"
