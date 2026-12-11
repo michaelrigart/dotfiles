@@ -92,10 +92,11 @@ a suite that redirects the inbox can never reach the real Queue. They use the fu
 the vault note: never over an existing file. A missing `Queue` folder fails the run before the
 model starts, like an unwritable inbox.
 
-- **Something to review:** `<date> Weekly research.md`, for a run whose note goes to the vault inbox (it
-  holds a proposal or a source-upkeep entry), written just before that copy. So no note reaches the
-  inbox without an item; a run that fails between the two leaves an item whose note is missing,
-  which shows, and the next try writes both. It is `State: todo`, `Owner: michael`, `Kind: review`,
+- **Something to review:** `<date> Weekly research.md`, for a run whose note goes to the vault
+  inbox (it holds a proposal or a source-upkeep entry), written just before that copy. So no note
+  reaches the inbox without an item. A run that fails between the two leaves an item whose note is
+  missing: the next try checks the same news again, since a failed run moves no watermark, and the
+  review session tells Michael that the note is missing and closes the item. It is `State: todo`, `Owner: michael`, `Kind: review`,
   `Project: dotfiles`, `Machine: none`, `Priority: 2`, `Size: S`, so it shows in the Now tab. `Next`
   reads: In a dotfiles session, say: review the weekly research. The body links the vault note
   and holds the date; no proposal's title or count, so nothing from the model.
@@ -115,7 +116,8 @@ model starts, like an unwritable inbox.
 
 One sentence in `AGENTS.md`: asked to review the weekly research, start from the vault note its
 Queue item links (the notes folder is on `research_host`), check each proposal against this
-setup, recommend adopt, test or skip, change nothing unasked, and close the item.
+setup, recommend adopt, test or skip, change nothing unasked, and close the item (say so when the
+note it links is missing).
 
 ### Little Snitch
 
@@ -143,8 +145,8 @@ Suites, all sandboxed but the last:
   failure only; no flag.
 - `weekly-research`, Queue: a proposal, an upkeep entry, neither; an item already there; the exact
   item, with no text from the model; a folder that is missing; one that stops taking writes, with no
-  note in the inbox then; the failing item on the second failure only, without Claude's error line; the
-  connection counts, and none when all connections worked.
+  note in the inbox then; the failing item on the second failure only, without Claude's error line;
+  the connection counts, and none when all connections worked.
 - `machine-check`, `provisioning`, `load-launchagents` and `agent-instructions` as they are.
 - `live-weekly-research`: its Queue folder is scratch, and the real one is untouched.
 
