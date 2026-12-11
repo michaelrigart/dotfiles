@@ -25,8 +25,8 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/weekly-research.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 
 # The deployed layout: both scripts side by side, the config folder beside them.
-BIN="$T/bin"; CFG="$T/config"; HOME_D="$T/home"; INBOX="$T/inbox"; SD="$T/stub"
-mkdir -p "$BIN" "$CFG" "$SD/bin" "$SD/nobin" "$T/jqonly" "$INBOX" \
+BIN="$T/bin"; CFG="$T/config"; HOME_D="$T/home"; INBOX="$T/inbox"; QUEUE="$T/Queue"; SD="$T/stub"
+mkdir -p "$BIN" "$CFG" "$SD/bin" "$SD/nobin" "$T/jqonly" "$INBOX" "$QUEUE" \
   "$HOME_D/.config/agents" "$HOME_D/.local/share/chezmoi/docs/superpowers/specs"
 cp "$WR" "$BIN/weekly-research"; cp "$PROXY" "$BIN/proxy.real"
 # The proxy the wrapper starts is a stub that records its pid (one line per run), opens a fifo of its own and execs
@@ -81,7 +81,7 @@ printf '%s\n' "$$" > "$D/claude.pid"
 cat > "$D/claude.stdin"
 cat "$(cat "$D/inbox-path")/.weekly-research-last-run" > "$D/claude.probe" 2>/dev/null
 port=${HTTPS_PROXY##*:}
-if (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
+if [ "$(cat "$D/mode")" != offline ] && (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
 asst='{"type":"assistant","message":{"content":[{"type":"text","text":"Fetching"}]}}'
 case "$(cat "$D/mode")" in
   ok) cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
@@ -91,7 +91,13 @@ case "$(cat "$D/mode")" in
   hang) cat "$D/init.json"; echo "$asst"; exec sleep 30 ;;
   stubborn) trap '' TERM; cat "$D/init.json"; echo "$asst"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
   roinbox) chmod 555 "$(cat "$D/inbox-path")"; cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
-  lockfail) chmod 555 "$(cat "$D/inbox-path")"; echo "stub: cannot start" >&2; exit 3 ;;
+  lockfail) i=$(cat "$D/inbox-path"); chmod 555 "$i" "${i%/*}/Queue"; echo "stub: cannot start" >&2; exit 3 ;;
+  offline)
+    # One request the proxy denies, then two whose host has no address; the proxy logs each before it answers.
+    for h in 127.0.0.1 nosuch.invalid nosuch.invalid; do
+      exec 3<>/dev/tcp/127.0.0.1/"$port"; printf 'CONNECT %s:443 HTTP/1.1\r\n\r\n' "$h" >&3; cat <&3 >/dev/null; exec 3>&-
+    done
+    cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
   stubinit) trap '' TERM; cat "$D/init.json"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
   badinit) cat "$D/init.json"; while [ "$SECONDS" -lt 30 ]; do sleep 0.2; done; : > "$D/survived"; cat "$D/result.json" ;;
 esac
@@ -165,7 +171,7 @@ WRBASH=/bin/bash
 [ -x "$WRBASH" ] || { echo "no $WRBASH to run the wrapper under" >&2; exit 2; }
 wr() { wrenv; env "${WRE[@]}" "$@" "$WRBASH" "$BIN/weekly-research"; }
 wra() { wrenv; env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" "$@"; }
-fresh() { n=$((n + 1)); ST="$T/state-$n"; rm -f "$INBOX"/*.md; }
+fresh() { n=$((n + 1)); ST="$T/state-$n"; rm -f "$INBOX"/*.md "$QUEUE"/*.md; }
 clear_records() { rm -f "$SD"/claude.* "$SD"/sandbox.argv "$SD"/osascript.args "$SD"/survived; }
 go() { clear_records; wr "$@" >"$T/out" 2>"$T/err" </dev/null; rc=$?; }
 # run [VAR=val ...]: a fresh state folder, then one run.
@@ -1020,22 +1026,24 @@ ok "and is not written through" absent "$T/nowhere/x"
 rm -f "$INBOX/2026-11-23-weekly-research.md"
 # The cat shim renames THEIRS over the vault path when the note is written. This catches a write that goes to the
 # path by name after stdin is read (e.g. `printf '%s' "$(cat)" > "$1"`), which would truncate THEIRS. It does not
-# catch a create-then-reopen `put_in_inbox`: no shim can run between that version's two builtin opens, so the
+# catch a create-then-reopen `put_in_vault`: no shim can run between that version's two builtin opens, so the
 # single-open property itself has no behavioural test (it was checked once with the swap injected between the
 # old version's two opens, in a scratch copy).
-fresh; printf 'THEIRS\n' > "$T/theirs"
+# The day's Queue item is there already in these cases, so the first stdin cat is the vault note's.
+queued() { printf 'x\n' > "$QUEUE/2026-11-23 Weekly research.md"; }
+fresh; queued; printf 'THEIRS\n' > "$T/theirs"
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$INBOX/2026-11-23-weekly-research.md"
 ok "a file that replaces the vault path as the note is written does not fail the run" is "$(lr result)" ok
 ok "and is left byte-identical: the note is not written to the path by name" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" THEIRS
 ok "and the swap happened" absent "$T/theirs"
 rm -f "$INBOX/2026-11-23-weekly-research.md"
 # A write that fails after the exclusive create never unlinks the path: whatever is there stays.
-fresh; fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_FAIL=1
+fresh; queued; fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_FAIL=1
 failed "a vault write that fails"
 ok "the vault is reported not writable" is "$(lr vault)" "not writable"
 ok "the partial note of the run stays where it was written" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" PART
 rm -f "$INBOX/2026-11-23-weekly-research.md"
-fresh; printf 'THEIRS\n' > "$T/theirs"; fill 1 10 2026-11-20 | mkrows
+fresh; queued; printf 'THEIRS\n' > "$T/theirs"; fill 1 10 2026-11-20 | mkrows
 srun 2026-11-23 1 CAT_FAIL=1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$INBOX/2026-11-23-weekly-research.md"
 failed "a vault write that fails after a file replaced the placeholder"
 ok "the file a sync put there is left byte-identical" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" THEIRS
@@ -1069,6 +1077,7 @@ SMODE=roinbox; fill 1 10 2026-11-21 | mkrows; srun 2026-11-23 1
 chmod 755 "$INBOX"; SMODE=ok
 failed "a vault that stops taking writes after the probe"
 ok "its reason names the vault" has "$ST/failures/$TODAY.txt" "vault"
+ok "its Queue item was written first, so no note is in the inbox without one" test -s "$QUEUE/2026-11-23 Weekly research.md"
 ok "last-run says the vault is not writable" is "$(lr vault)" "not writable"
 ok "it notifies" test -s "$SD/osascript.args"
 ok "it leaves the state byte-identical" cmp -s "$ST/state.tsv" "$T/state-before"
@@ -1078,28 +1087,34 @@ ok "the status says the inbox is not writable" is "$(wra --status | sed -n 's/^v
 
 echo "N. Failures in a row and the vault"
 TODAY=2026-11-23
-FAILNOTE=$INBOX/2026-11-23-weekly-research-failed.md
+FAILNOTE="$QUEUE/2026-11-23 Weekly research is failing.md"
+queue_notes() { ls "$QUEUE" | wc -l | tr -d ' '; }
 stub_reset; printf '%s\n' noinit > "$SD/mode"
 fresh; go
 ok "the first failure counts one" is "$(lr failures_in_row)" 1
-ok "and writes no vault note" is "$(inbox_notes)" 0
+ok "and writes no Queue item" is "$(queue_notes)" 0
 ok "and does not notify (the vault is fine)" absent "$SD/osascript.args"
 go
 ok "the second failure counts two" is "$(lr failures_in_row)" 2
-ok "and writes the vault note" test -s "$FAILNOTE"
-ok "the note has the vault's front matter" is "$(sed -n 1,6p "$FAILNOTE" | tr '\n' '|')" "---|title: Weekly research failed 2026-11-23|created_at: 2026-11-23|tags: [weekly-research]|source: agent-capture|---|"
-ok "it holds the reason" has "$FAILNOTE" "Reason: claude exited (code 3) before its init event: stub: cannot start"
+ok "and writes the Queue item" test -s "$FAILNOTE"
+ok "that one only" is "$(queue_notes)" 1
+ok "and nothing in the inbox" is "$(inbox_notes)" 0
+ok "the item is a fix for Michael" is "$(sed -n 1,12p "$FAILNOTE" | tr '\n' '|')" '---|State: todo|Owner: michael|Kind: fix|Project: dotfiles|Machine: none|Priority: 2|Size: S|Next: "In a dotfiles session, say: fix the weekly research"|Line: ""|Item: ""|---|'
+ok "it names the machine" has "$FAILNOTE" "failed in two runs in a row on $(hostname -s)."
+ok "it holds the reason, without claude's own error line" grep -qxF "Reason: claude exited (code 3) before its init event" "$FAILNOTE"
 ok "and the log's path" has "$FAILNOTE" "Log: $ST/logs/2026-11-23.jsonl"
 ok "and no model text" lacks "$FAILNOTE" MODELMARKER
+ok "the failure record has the error line" has "$ST/failures/2026-11-23.txt" "reason=claude exited (code 3) before its init event: stub: cannot start"
+ok "and so has last-run" is "$(lr reason)" "claude exited (code 3) before its init event: stub: cannot start"
 cp "$FAILNOTE" "$T/failnote-1"
 TODAY=2026-11-24 go
 ok "the third failure counts three" is "$(lr failures_in_row)" 3
-ok "and writes no vault note" absent "$INBOX/2026-11-24-weekly-research-failed.md"
+ok "and writes no Queue item" absent "$QUEUE/2026-11-24 Weekly research is failing.md"
 ok "the first one is as it was" cmp -s "$FAILNOTE" "$T/failnote-1"
 TODAY=2026-11-23
 fresh; rm -f "$FAILNOTE"
 go; go
-ok "two failures on a day write the note" test -s "$FAILNOTE"
+ok "two failures on a day write the item" test -s "$FAILNOTE"
 cp "$FAILNOTE" "$T/failnote-2"
 stub_reset; go
 ok "a good run clears the count" is "$(lr failures_in_row)" 0
@@ -1107,7 +1122,7 @@ printf '%s\n' exit1 > "$SD/mode"; go
 ok "the first failure after it counts one" is "$(lr failures_in_row)" 1
 go
 ok "the second one counts two again" is "$(lr failures_in_row)" 2
-ok "and that day's failure note is left byte-identical" cmp -s "$FAILNOTE" "$T/failnote-2"
+ok "and that day's failing item is left byte-identical" cmp -s "$FAILNOTE" "$T/failnote-2"
 ok "it still holds the first reason" has "$FAILNOTE" "code 3"
 rm -f "$FAILNOTE"
 stub_reset
@@ -1118,12 +1133,25 @@ for want in 1 2 3; do
   ok "an unwritable inbox, failure $want: osascript is called" test -s "$SD/osascript.args"
 done
 INB=$INBOX
+fresh; CFGD="$T/cfg-id" go; CFGD="$T/cfg-id" go
+ok "a source list refused twice: the item says so, without the refused value" grep -qxF "Reason: the source list is not valid" "$FAILNOTE"
+ok "which the failure record holds" has "$ST/failures/2026-11-23.txt" 'the id "Bad_Id"'
+stub_reset; jq -c '.is_error = true' "$SD/result.json" > "$T/res-offline.json"; cp "$T/res-offline.json" "$SD/result.json"
+printf '%s\n' offline > "$SD/mode"
+fresh; go
+OFFLINE="claude reported an error (subtype success); 2 of 3 connections failed"
+ok "a run whose connections failed counts them" is "$(lr reason)" "$OFFLINE"
+go
+ok "the failing item has the same reason" grep -qxF "Reason: $OFFLINE" "$FAILNOTE"
+ok "and names no host" bash -c '! grep -qE "nosuch|127\.0" "$0"' "$FAILNOTE"
+stub_reset; go
+ok "a good run after it has no reason" is "$(lr result)/$(lr reason)" ok/
 stub_reset; printf '%s\n' lockfail > "$SD/mode"
-fresh; go; chmod 755 "$INBOX"
+fresh; go; chmod 755 "$INBOX" "$QUEUE"
 ok "a failure after the probe, the first: no notification" absent "$SD/osascript.args"
-go; chmod 755 "$INBOX"
-ok "the second, when the inbox stopped taking the note: osascript is called" test -s "$SD/osascript.args"
-ok "and no note was written" absent "$FAILNOTE"
+go; chmod 755 "$INBOX" "$QUEUE"
+ok "the second, when the Queue stopped taking the item: osascript is called" test -s "$SD/osascript.args"
+ok "and no item was written" absent "$FAILNOTE"
 ok "last-run says the vault is not writable" is "$(lr vault)" "not writable"
 ok "and so does the status" is "$(wra --status | sed -n 's/^vault inbox: //p')" "not writable"
 stub_reset
@@ -1181,6 +1209,66 @@ ok "an unknown argument exits 2" rc_is 2
 wstatus --status extra
 ok "so does --status with another argument" rc_is 2
 ok "and neither starts a run" absent "$SD/claude.argv"
+
+echo "Q. Queue items"
+TODAY=2026-11-23; SCFG=cfg-10; SMODE=ok
+ITEM="$QUEUE/2026-11-23 Weekly research.md"
+cat > "$T/item" <<'EOF'
+---
+State: todo
+Owner: michael
+Kind: review
+Project: dotfiles
+Machine: none
+Priority: 2
+Size: S
+Next: "In a dotfiles session, say: review the weekly research"
+Line: ""
+Item: ""
+---
+
+## Why
+
+The weekly research of 2026-11-23 has something to review.
+
+## Done when
+
+Each point is adopted, tested or skipped.
+
+## Links
+
+- [[2026-11-23-weekly-research]]
+EOF
+fresh; fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1
+ok "a proposal: the Queue item is the fixed text" cmp -s "$ITEM" "$T/item"
+ok "and the only one" is "$(queue_notes)" 1
+ok "and private" is "$(stat -f %Lp "$ITEM" 2>/dev/null || stat -c %a "$ITEM")" 600
+sed 's/^State: todo/State: done/' "$T/item" > "$ITEM"; cp "$ITEM" "$T/item-done"
+srun 2026-11-23 1
+ok "a second run that day is a good run" is "$(lr result)" ok
+ok "and leaves the closed item as it is" cmp -s "$ITEM" "$T/item-done"
+fresh
+sbody 1 < "$T/rows" | awk '/^### 1\./ { print "### 1. MODELMARKER"; print "State: done"; next } { print }' > "$T/b-prop.md"
+stub_reset; stub_body "$T/b-prop.md"; CFGD="$T/cfg-10" go
+ok "a proposal that reads like an item's property is a good run" is "$(lr result)" ok
+ok "and changes nothing in the item" cmp -s "$ITEM" "$T/item"
+fresh; { fill 1 1 2025-01-01; fill 2 10 2026-11-20; } | mkrows; srun 2026-11-23 0
+ok "an upkeep entry alone gets the item too" cmp -s "$ITEM" "$T/item"
+fresh; fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 0
+ok "a run with nothing to review gets none" is "$(lr result)/$(queue_notes)" ok/0
+mv "$QUEUE" "$T/queue-away"
+fresh; srun 2026-11-23 1
+mv "$T/queue-away" "$QUEUE"
+failed "no Queue folder"
+ok "no Queue folder: the reason names it" has "$ST/failures/$TODAY.txt" "Queue folder is missing: $QUEUE"
+ok "no Queue folder: it notifies" test -s "$SD/osascript.args"
+ok "no Queue folder: claude never started" absent "$SD/claude.argv"
+fresh; srun 2026-11-23 1 CAT_FAIL=1
+failed "a Queue item that cannot be written"
+ok "a Queue item that cannot be written: the reason names the Queue" has "$ST/failures/$TODAY.txt" "cannot write the Queue item in $QUEUE"
+ok "a Queue item that cannot be written: no note in the inbox" is "$(inbox_notes)" 0
+ok "a Queue item that cannot be written: the state does not move" absent "$ST/state.tsv"
+ok "a Queue item that cannot be written: the vault is reported not writable" is "$(lr vault)" "not writable"
 
 echo "P. --if-due: one good run a week"
 stub_reset
