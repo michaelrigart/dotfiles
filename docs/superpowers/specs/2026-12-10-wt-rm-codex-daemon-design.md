@@ -211,6 +211,11 @@ followed by the `live-codex-daemon` canary, as today.
    - not comparable (no start recorded, or `ps` does not say): never signalled, but waited for, so
      a process that stays makes the restart fail.
 
+   Two gaps remain, and are accepted: a pid reused in the milliseconds between the comparison and
+   the signal, which `sh` can only send by pid, and one reused within the second both processes
+   started in. macOS hands out pids in order up to 99,999, so either needs close to 100,000 new
+   processes in that time; starting them as fast as fenrir could made about 2,000 a second.
+
    `check` keeps its guard, which signals nothing. The cost: if a Codex release stops recording the
    start, a process that outlives the CLI's stop fails the restart, where today it is killed.
    Reverse: match the command line again in `restart`.
