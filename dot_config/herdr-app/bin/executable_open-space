@@ -92,7 +92,10 @@ if [[ -n $pick ]]; then
   [[ -n $rows || -z $on ]] || die "cannot list the checkouts of $1 on $on"
   [[ -n $rows ]] || die "not inside a git repository"
   choice=$(print -r -- "$rows" | fzf --prompt="worktree${on:+ on $on}> " --delimiter='\t' --tabstop=40 --no-multi) || {
-    [[ -n $on ]] || "$here/close-own-tab"; exit 0 }
+    rc=$?
+    [[ -n $on ]] || { "$here/close-own-tab"; exit 0 }
+    (( rc == 1 || rc == 130 )) || die "the picker failed (fzf exit $rc)"
+    exit 0 }
   set -- "${choice#*$'\t'}"
 fi
 

@@ -770,7 +770,11 @@ for prog in git zsh; do
   check "...holds the popup with hc's message on screen" test -e $world/held -a "$(grep -c 'hc: stub' $world/out)" -eq 1
   check "...and selects nothing" not_did 'space.select'
 done
-farworld pick-on-cancelled; rm $HOME/.local/bin/fzf; printf '#!/bin/sh\nexit 130\n' > $HOME/.local/bin/fzf; chmod +x $HOME/.local/bin/fzf
+fzf_exits() { rm $HOME/.local/bin/fzf; printf '#!/bin/sh\nexit %s\n' $1 > $HOME/.local/bin/fzf; chmod +x $HOME/.local/bin/fzf }
+farworld pick-on-fzf-fails; fzf_exits 2
+run_held "" $on_cmd; rc=$?
+check "--pick --on with fzf failing holds the popup, with the reason on screen" test $rc -ne 0 -a -e $world/held -a "$(grep -c 'fzf exit 2' $world/out)" -eq 1
+farworld pick-on-cancelled; fzf_exits 130
 pick_on; rc=$?
 check "--pick --on cancelled exits 0 without holding" after_ok no_hold
 check "...and does nothing more" test "$(grep -c . $LOG)" -eq 1
