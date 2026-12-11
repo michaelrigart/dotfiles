@@ -25,6 +25,8 @@ export CALLS="$T/calls" STATE="$T/state" CODEX_HOME="$T/codexhome" CODEX_DAEMON_
 # pids the ps stub reports as started later, or refuses to read; and when it says the rest started
 # (3 December 2026, 02:08:04 UTC).
 export RECYCLED="$T/recycled" UNREADABLE="$T/unreadable" STARTED=1796263684
+# The record Codex puts in the server's pid file as soon as it has been read once.
+export NEXT_RECORD="$T/next-record"
 
 # The launcher's directory: real-bin must never answer with anything in here.
 printf '#!/bin/sh\necho LAUNCHER\n' > "$T/localbin/codex"
@@ -82,7 +84,13 @@ cmd="/x/codex app-server --listen unix://"
 [ "$pid" = "${FOREIGN_PID:-none}" ] && cmd="/usr/bin/some-other-program"
 echo "$cmd HOME=/h"
 P
-chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps"
+cat > "$T/stub/sed" <<'S'
+#!/bin/sh
+/usr/bin/sed "$@"; rc=$?
+[ ! -e "$NEXT_RECORD" ] || mv "$NEXT_RECORD" "$CODEX_HOME/app-server-daemon/daemon.pid"
+exit $rc
+S
+chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps" "$T/stub/sed"
 
 # Neither the time zone nor the language of the caller may change what it makes of a start time.
 run() { TZ=Europe/Brussels LC_ALL=nl_BE.UTF-8 PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
@@ -250,12 +258,7 @@ sleep 60 & A_PID=$!
 STOP_RECYCLES="$A_PID" restarting "$A_PID"
 is "a pid recycled at the stop is neither signalled nor waited for" \
    "$rc/$(kicks)/$(alive "$A_PID")" 0/1/alive
-# A pid file that Codex rewrites while it is read: the next reader gets another process's record.
-mkfifo "$T/rewritten"
-{ recorded "$A_PID" > "$T/rewritten"; sleep 0.5; STARTED=1 recorded "$A_PID" > "$T/rewritten"; } &
-rm -f "$PIDDIR/daemon.pid"; ln -s "$T/rewritten" "$PIDDIR/daemon.pid"
-echo running > "$STATE"; : > "$CALLS"; rm -f "$RECYCLED"
-NEW_SERVER_PID="$N_PID" run restart; rc=$?
+STARTED=1 recorded "$A_PID" > "$NEXT_RECORD"; restarting "$A_PID"
 is "a pid is never paired with the start of another record" "$rc/$(kicks)/$(alive "$A_PID")" 0/1/gone
 sleep 60 & A_PID=$!
 unverified() { # unverified <what>: $A_PID may be the old daemon or not
