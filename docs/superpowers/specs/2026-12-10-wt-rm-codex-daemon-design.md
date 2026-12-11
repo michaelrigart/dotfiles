@@ -1,6 +1,6 @@
 # wt-rm and the shared Codex daemon
 
-**Status:** In progress (branch `fix/wt-rm-codex-daemon`)
+**Status:** In progress (branch `fix/wt-rm-codex-daemon-2`)
 
 **Sign-off:** Michael, 2026-12-10, in the line's own pane: "yes go", to this spec as presented at
 `99e7dfc`, after the spec review approved it in its sixth round.
@@ -119,10 +119,10 @@ Codex sessions reconnect twice. Any argument other than `--yes` is a usage error
 
 **`codex-daemon restart`** ignores a failed stop today: one second later it finds the old daemon
 answering, so it never asks launchd for a new one, and reports success. It also looks for the old
-processes only after the CLI's stop, which removes their pid file. It now notes first which of the
-server's and the updater's recorded pids are Codex app-server processes (the guard it has today, so
-a recycled pid is neither signalled nor waited for). Then it stops and signals them as today, and
-waits until they have exited and nothing answers, for as long as `ensure` waits (10 s). Otherwise
+processes only after the CLI's stop, which removes their pid file. It now notes first the server's
+and the updater's recorded pids, each with its recorded start time, so that a recycled pid is
+neither signalled nor waited for (decision 2). Then it stops and signals them, and waits until they
+have exited and nothing answers, for as long as `ensure` waits (10 s). Otherwise
 it exits 1 saying that the old daemon is still running. Past that point only launchd starts a
 daemon. From the stop on it ignores Ctrl-C and a closed terminal, which would leave every session
 without a daemon.
@@ -198,3 +198,24 @@ followed by the `live-codex-daemon` canary, as today.
    for `check` and `restart` alike, and a third of the count is lines removed. A split would put
    `wt-rm`'s advice and the `restart` it relies on in two PRs, and 160 lines is under the few
    hundred an increment aims for. Reverse: move the `wt-rm` commit to a PR of its own.
+2. **`restart` recognises the old daemon by its start time, not its command line.** A first attempt
+   kept today's guard, a command line containing `codex` and `app-server`, and did not converge in
+   six pre-merge rounds: an editor's arguments or a Codex session's prompt can contain both words,
+   and a pid checked once can belong to another process by the time it is signalled. Codex 0.175.0
+   records a process's start in its pid file (`processIdentity.startSeconds`, in seconds since
+   1970). Options: keep the guard; compare start times; or rely on the CLI's stop alone, with
+   nothing signalled or waited for. Taken: start times. `restart` compares the recorded start with
+   the one `ps` reports, both in UTC, each time before it signals a process or waits for one:
+   - the same second: it is the old daemon, signalled and waited for;
+   - another second, or no such process: neither;
+   - not comparable (no start recorded, or `ps` does not say): never signalled, but waited for, so
+     a process that stays makes the restart fail.
+
+   `check` keeps its guard, which signals nothing. The cost: if a Codex release stops recording the
+   start, a process that outlives the CLI's stop fails the restart, where today it is killed.
+   Reverse: match the command line again in `restart`.
+
+   Test cases, in place of the recycled pid's in `codex-daemon` case 5: a process with another start
+   is neither signalled nor waited for, also when it takes the pid at the stop and whatever its
+   command line; one that cannot be compared, for each reason, is not signalled and fails the
+   restart without a call to `launchctl`; and the comparison holds in another time zone.

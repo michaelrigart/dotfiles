@@ -2,7 +2,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-wt-rm-codex-daemon-design.md` (one increment), signed
 at `f42a63f`.
-**Checkout:** `~/.local/share/chezmoi-fix-wt-rm-codex-daemon`, branch `fix/wt-rm-codex-daemon`.
+**Checkout:** `~/.local/share/chezmoi-fix-wt-rm-codex-daemon-2`, branch `fix/wt-rm-codex-daemon-2`.
+Tasks 1 to 4 come from the first line, `fix/wt-rm-codex-daemon`, by cherry-pick. Task 4b then
+replaces how Task 1's restart recognises the old daemon (the spec's decision 2).
 **Status:** In progress.
 
 The line's own session does Tasks 1 to 4: they are small, and each is one file and its suite. Tests
@@ -123,9 +125,34 @@ Check: `./tests/run.sh provision`, `provisioning`, `agent-instructions`, and
 
 Commit: `Provisioning and docs: the Codex pin is codex-daemon update`.
 
+## Task 4b: `restart` recognises the old daemon by its start time
+
+**Depends on:** Tasks 1 and 2. **Files:** as Task 1. Spec, decision 2. It replaces steps 2 to 4 of
+Task 1 where they differ. Task review: `codex-daemon` signals processes.
+
+1. `cmd_check` and `inspect` go back to main's, byte for byte.
+2. `state_of <pid>:<start>` prints `gone` when `kill -0` fails or the process started in another
+   second, `old` when it started in that second, and `unknown` when there is nothing to compare: an
+   empty `<start>`, or no epoch from `TZ=UTC0 LC_ALL=C date -j -f '%a %b %d %T %Y' <it> +%s`, where
+   `<it>` is `TZ=UTC0 LC_ALL=C ps -o lstart= -p <pid>`. It reads no command line.
+3. Before the CLI's stop, `cmd_restart` collects `<pid>:<start>` from each pid file, `<start>` from
+   `"startSeconds":<digits>`, empty if absent. After it, TERM to each that is `old` at that moment.
+4. `still_running`, on each poll: what is `old` or `unknown`, then `answering`, as now.
+
+Tests, section D. The `ps` stub prints `lstart` as the real one does, from a start in seconds, in
+the caller's `TZ`, with trailing spaces; the fixtures' pid files record that start as Codex does.
+- The existing cases; the recycled pid's, the stop-recycled pid's and the updater's with another
+  start, whose command line is the daemon's: exit 0, one kickstart, the process still alive.
+- No start recorded; `ps` failing for that pid; `ps` printing something `date` cannot read: exit 1,
+  the pid named, no `launchctl` call, the process still alive.
+- A process with the recorded start whose command line is not the daemon's is signalled.
+- All of it under `TZ=Europe/Brussels`, with a start in a single-digit day.
+
+Commit: `codex-daemon restart: know the old daemon by its start time`.
+
 ## Task 5: finish
 
-**Depends on:** Tasks 1 to 4.
+**Depends on:** Tasks 1 to 4b.
 
 - Run `codex-daemon update` (answered `y`, then `n`) once as a user would, from a checkout folder,
   with the suite's isolated Codex home, live fixture pid and `codex`, `launchctl` and `ps` stubs;
