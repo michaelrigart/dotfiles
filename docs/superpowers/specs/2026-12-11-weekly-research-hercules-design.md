@@ -96,10 +96,11 @@ model starts, like an unwritable inbox.
   inbox (it holds a proposal or a source-upkeep entry), written just before that copy. So no note
   reaches the inbox without an item. A run that fails between the two leaves an item whose note is
   missing: the next try checks the same news again, since a failed run moves no watermark, and the
-  review session tells Michael that the note is missing and closes the item. It is `State: todo`, `Owner: michael`, `Kind: review`,
-  `Project: dotfiles`, `Machine: none`, `Priority: 2`, `Size: S`, so it shows in the Now tab. `Next`
-  reads: In a dotfiles session, say: review the weekly research. The body links the vault note
-  and holds the date; no proposal's title or count, so nothing from the model.
+  review session tells Michael that the note is missing and closes the item. It is `State: todo`,
+  `Owner: michael`, `Kind: review`, `Project: dotfiles`, `Machine: none`, `Priority: 2`, `Size: S`,
+  so it shows in the Now tab. `Next` reads: In a dotfiles session, say: review the weekly research.
+  The body links the vault note and holds the date; no proposal's title or count, so nothing from
+  the model.
 - **Failing:** `<date> Weekly research is failing.md`, on the second failure in a row, in place of
   the inbox note: `Kind: fix`, otherwise the same properties. The body holds the machine, the
   wrapper's reason and the log's path. The reason there holds only the wrapper's own words and
