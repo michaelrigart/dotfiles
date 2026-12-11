@@ -151,12 +151,13 @@ Log: <the run's jsonl path>
   list refused twice, the refused id), while
   `last-run` and the failure record still hold that; the inbox gets no note; it lacks
   `connections failed`.
-- [ ] **Tests, connections:** a stub mode `offline` sends two `CONNECT nosuch.invalid:443` through
-  the proxy, waits for both answers, then gives a result with `is_error: true`: the reason matches
-  `claude reported an error \(subtype success\); 2 of 3 connections failed$`
-  (the stub's own bare connection is the third) and no reason
-  holds `nosuch`. A second such run in a row: the failing item holds the same reason line, and no
-  `nosuch`. A good run after it has no reason.
+- [ ] **Tests, connections:** a stub mode `offline` skips the stub's bare readiness connection and
+  instead sends three requests through the proxy, reading the answer to each before the next:
+  `CONNECT 127.0.0.1:443` (denied, not a failure) and twice `CONNECT nosuch.invalid:443`; then it
+  gives a result with `is_error: true`. The proxy logs a request before it answers, so the reason
+  is exactly `claude reported an error (subtype success); 2 of 3 connections failed`. A second
+  such run in a row: the failing item holds the same reason line, and neither host name. A good
+  run after it has no reason.
 - [ ] **Wrapper.** `queue="${inbox%/*}/Queue"`. `put_in_inbox` becomes `put_in_vault` (it now
   writes to two folders). `review_item` and `failing_item <reason>` print the items. After the
   inbox probe a missing `$queue` sets `vault_state` to not writable and fails the run.
