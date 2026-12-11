@@ -2542,6 +2542,8 @@ eq "$OUT" "grace-stays" "the branch survives the refusal"
 # session and review on the machine, so no Codex process is ever in the kill command.
 advises_restart() { # advises_restart <branch> <when>
   has "46311 69785: Codex. Do not kill these" "$2, it says not to kill Codex's processes"
+  has "one may be the shared daemon" "$2, it says why"
+  has "once no review is running" "$2, it says when a restart is safe"
   hasline "        codex-daemon restart
         wt-rm $1" "$2, it gives the restart, then the retry, each on its own line"
 }
