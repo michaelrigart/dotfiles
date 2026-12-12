@@ -793,6 +793,10 @@ mkrow sp.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: /Merge : /' "$Q/s
 gh_view OPEN $H 4; gh_view OPEN $H 5
 qm sync
 check "sync: list items from the first column under MergeCommand are its value and go when it is rebuilt" test "$(same "$Q/sq.md" "$T/sq.clean" && echo y)" = y
+awk '/^MergeCommand: / && !d { print "MergeCommand:"; print "- one"; print "# between"; print "- two"; print "# after"; print "-custom: keep"; d = 1; next } { print }' "$T/sq.clean" > "$Q/sq.md"
+awk '/^MergeCommand: / && !d { print; print "# after"; print "-custom: keep"; d = 1; next } { print }' "$T/sq.clean" > "$T/sq.want"
+qm sync
+check "sync: a list with a comment between its items goes whole; a comment after it and a key that starts with a hyphen stay" test "$(same "$Q/sq.md" "$T/sq.want" && echo y)" = y
 check "sync: properties nested under another key are not the four: the row is kept byte for byte and printed" test "$(same "$Q/ne.md" "$T/ne.orig" && echo y)" = y -a "$(grep -cxF "$GH5" "$T/out")" = 1
 check "sync: a plain key with a space before its colon is that key" test "$rc" = 0 -a "$(same "$Q/sp.md" "$T/sp.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 2
 qm clear "$Q/ne.md"

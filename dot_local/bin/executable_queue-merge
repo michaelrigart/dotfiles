@@ -161,10 +161,13 @@ def forge_for(url):
     return None
 
 
+SEQ = re.compile(r"-([ \t\r]|$)")  # a list item from the first column, part of the value of the key above
+
+
 def idle(line):
-    """A blank line, or an indented comment-only line: neither ends a value, and a write deletes neither
+    """A blank line, or a comment-only line: neither ends a value, and a write deletes neither after one
     (but a comment-like line inside a quoted value that has not closed is that value's text)."""
-    return not line.strip(" \t\r") or (line[0] in " \t" and line.lstrip(" \t").startswith("#"))
+    return not line.strip(" \t\r") or line.lstrip(" \t").startswith("#")
 
 
 class Raw(str):
@@ -244,7 +247,7 @@ class Note:
                 name = decode(name)
             if colon and name == key:
                 j = i + 1
-                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t-"):
+                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t" or SEQ.match(self.lines[j])):
                     j += 1
                 raw = self.lines[i].partition(":")[2].strip(" \t\r")
                 closed = raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None
