@@ -214,7 +214,7 @@ def decode(raw):
         return inside.replace("''", "'")
     if raw[:1] in ('"', "'"):
         return Raw(raw)  # a quote that does not close on this line, or text after it
-    return "" if raw[:1] == "#" else re.split(r"[ \t]#", raw, 1)[0].rstrip()
+    return "" if raw[:1] == "#" else re.split(r"[ \t]#", raw, 1)[0].rstrip(" \t")
 
 
 def fmt(key, value):

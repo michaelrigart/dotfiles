@@ -818,6 +818,12 @@ check "set on a note whose Item is a block value ending on a #-line, with a key 
 note "$Q/ik.md"; awk '/^Item: / && !d { print "Item: |+"; print "  text"; print ""; print "Zed: 1"; d = 1; next } { print }' "$Q/ik.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ik.md"
 qm set "$Q/ik.md" $GH4 $H "$SAFE"
 check "set: the row goes after the blank line that ends a block-valued Item, right before the next key" test "$rc" = 0 -a "$(awk '/^  text$/ { getline; a = $0; getline; print a "|" $0; exit }' "$Q/ik.md")" = '|Merge: "safe to merge"' -a "$(awk '/^MergeCommand: / { getline; print; exit }' "$Q/ik.md")" = "Zed: 1"
+rm -f "$Q"/*.md
+mkrow nb.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Merge: \"safe to merge\"\$/Merge: safe to merge$(printf '\302\240')/" "$Q/nb.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/nb.md"
+grep -c "^Merge: safe to merge$(printf '\302\240')\$" "$Q/nb.md" | grep -qx 1 || { echo "queue-merge.test: the no-break-space fixture is not as meant" >&2; exit 2; }
+gh_view OPEN $H 4
+qm sync
+check "sync: a plain Merge ending in a no-break space is not a safe state: the row is cleared, nothing printed, no forge call" test "$(cleared "$Q/nb.md" && echo y)" = y -a ! -s "$T/out" -a ! -s "$STUB/calls.log"
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
