@@ -1400,6 +1400,8 @@ echo "Z. the live Azure probes can fail"
 # (spec 2026-12-12-xreview-guard-cli-az-sandbox).
 LIVE="$SRC/tests/live-credential-boundary.test.sh"
 AZT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-azure.XXXXXX")"
+# Without the folder the fake homes and the ssh-add stub would land at the filesystem root.
+[ -n "$AZT" ] && [ -d "$AZT" ] || { echo "INCONCLUSIVE: no temporary folder for the Azure fixtures" >&2; exit 2; }
 trap 'chmod -R u+rwx "$AZT" 2>/dev/null; rm -rf "$OPD" "${MT:-}" "$AZT"' EXIT
 mkdir -p "$AZT/bin"; printf '#!/bin/sh\nexit 0\n' > "$AZT/bin/ssh-add"; chmod 755 "$AZT/bin/ssh-add"
 # az_run <home>: AZ_ALL is the whole output, AZ_KEYS its AZURE_ lines, AZ_FAILED the AZURE_ keys
