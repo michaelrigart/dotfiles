@@ -269,9 +269,10 @@ a condition under which a row is cleared, and none touches the mandate.
    value, so reformatting a row clears nothing; it writes double-quoted. A write replaces a
    key's whole value, continuation lines and repeats of the key included, and keeps the note's
    line ends, so every row can be rewritten or cleared. A value over several lines is not
-   decoded: the tool has no YAML parser and takes no dependency for one. It reads as empty,
-   which for `Merge` is not a safe state and for `Head` is not the forge's head, as the signed
-   rules already clear; a `MergeCommand` over several lines is rebuilt (decision 1). To
+   decoded: the tool has no YAML parser and takes no dependency for one. `sync` leaves a row
+   whose `Merge`, `PR` or `Head` is such a value as it is, names it on stderr (exit 1) and does
+   not print it (decision 2); `set` and `clear` on that note replace the values as always. A
+   `MergeCommand` over several lines is rebuilt (decision 1). To
    reverse: return to one-line double-quoted reading and one-line replacement.
 
 ## Actions performed
