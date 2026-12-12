@@ -45,7 +45,8 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
   - `set`, each safe state, GitHub and GitLab: the four values, the exact command; Azure: empty
     command; a plain row has no CI prefix.
   - The conditional command, executed with `sh -c` against the stubs: pending and failed CI never
-    reach the merge log; green reaches it once with the head pin. GitHub and GitLab.
+    reach the merge log; green reaches it once with the head pin. GitHub and GitLab. GitLab
+    also with a green pipeline reported for another `sha`: no merge call.
   - `set` with `check first`, `hold: x; then check first: y`, a merged PR, another forge head:
     a note with a row gets four `""`; a note without the keys is byte for byte unchanged.
   - `set` with a failing forge stub: an existing row is cleared, exit 2.
@@ -67,8 +68,9 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
   directory and `os.replace`. Values are written as double-quoted YAML (`\\` and `\"` escaped).
   A forge call is `subprocess.run([...], timeout=30)` with a list, never a shell.
 - [ ] **Focused run:** `./tests/run.sh queue-merge missing-subject hook-path`.
-- [ ] **Revert check:** with the head comparison removed, and separately with the CI prefix
-  removed, the suite fails; restore.
+- [ ] **Revert check:** with the head comparison in `set` removed, with the CI prefix removed,
+  and with the `.sha` predicate of the GitLab prefix removed, each separately, the suite fails;
+  restore.
 
 ## Task 2: the skills and their pins
 
@@ -80,7 +82,10 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 - [ ] **Pins first.** In `rules.tsv`: change `q-one-note`, `q-waiting`, `q-line-note`,
   `q-merge-ready`, `q-live-check`, `q-data` and the `wt-line`/`autonomous-run` rows that restate
   them; add `q-prop-merge`, `q-prop-pr`, `q-prop-head`, `q-prop-mergecommand` and
-  `q-queue-merge`. In `agent-instructions.test.sh`, add the absent pins "one per open question"
+  `q-queue-merge`. The changed `q-waiting` row pins, for the interview, the goal and done-when
+  and the spec sign-off alike, that the line sets its own note to `State: waiting-on-michael`
+  and `Owner: michael`, and back to `doing` and `agent` once answered. In
+  `agent-instructions.test.sh`, add the absent pins "one per open question"
   and "not copied into the queue" for the queue skill. Run the suite: the new rows fail.
 - [ ] **`queue` skill,** as the spec's "One note per line": the heading "One note per item and
   one per line"; the four rows in the property table and the sentence that only `queue-merge`
@@ -98,25 +103,36 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 ## Task 3: the tab
 
 **Depends on:** Task 1 (the property names), Task 2.
+**Files:** `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue/Queue.base` (the
+mandate's target, by this full path only) and the spec's `## Actions performed`.
 
+- [ ] **Check first.** Write the expected result to the scratchpad: a copy of the file as it is
+  now with the two blocks inserted at the mandate's anchors by a script. Before any edit:
+  neither block's first line (`  note.Merge:`, `    name: Ready to merge`) is in the file, and
+  each anchor is there exactly once. If an anchor is missing or doubled, park the edit with its
+  text (decision 2) and stop this task. If a block is already there, the action ran or half-ran:
+  never repeat a call whose block is present; an `## Actions performed` entry that says
+  "started" with no outcome and a file that is not the expected result is parked, not retried.
 - [ ] Commit a line under `## Actions performed` in the spec: the action, "started", the time.
-- [ ] Check that each anchor of the mandate's action is in `Queue.base` exactly once; if not,
-  park the edit with its text (decision 2) and skip the next step.
-- [ ] Make the two Edit calls exactly as the mandate gives them; diff the file against a copy
-  taken before: additions only, the two blocks.
-- [ ] Commit the outcome under `## Actions performed`.
+- [ ] Make the two Edit calls exactly as the mandate gives them.
+- [ ] The file is byte for byte the expected result; then commit the outcome under
+  `## Actions performed`. A difference is recorded as the outcome and parked.
 
 ## Finish
 
-- [ ] `./tests/run.sh --changed`; fix a red run first.
 - [ ] Run the tool as its user will, against a scratch `QUEUE_DIR` with a copy of this line's
   note and stubbed forges: `set`, `sync`, `clear`. Record what it showed.
 - [ ] `change-facts origin/main...feat/queue-merge-view`; over 495 lines of code, split
   (decision 5).
-- [ ] Final whole-branch review (`sp-architect`), then Codex's pre-merge review against
-  `origin/main...feat/queue-merge-view`.
-- [ ] Spec to `Implemented`, plan to `Complete`; push; `gh pr create` against `main`, assigned to
-  Michael, with the merge state (`--boundary "merge tooling: queue-merge writes merge commands"`,
-  `--check` one look at the Ready to merge tab).
+- [ ] Final whole-branch review (`sp-architect`); fix what gets code.
+- [ ] Spec to `Implemented`, plan to `Complete`, in one commit: the last commit of the branch.
+- [ ] `./tests/run.sh --changed` on that commit; a red run is fixed and the two steps above
+  repeat.
+- [ ] Codex's pre-merge review against `origin/main...feat/queue-merge-view`, on that same
+  head. Any later commit repeats the suite and the review.
+- [ ] Push; `gh pr create` against `main`, assigned to Michael, with the merge state
+  (`--boundary "merge tooling: queue-merge writes merge commands"`, `--check` one look at the
+  Ready to merge tab). The PR body cites the PR in the records only by what is known before it
+  opens: the spec says `Implemented` with the branch name.
 - [ ] From this checkout, `dot_local/bin/executable_queue-merge set` on this line's own note
   with the PR's URL, the head and the Merge line; close the queue notes; `mandate end pr <url>`.
