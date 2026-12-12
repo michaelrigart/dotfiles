@@ -6,49 +6,51 @@
 **Branch:** `chore/instruction-weight-2`, checkout `~/.local/share/chezmoi-chore-instruction-weight-2`
 **Source:** Michael, 2026-12-12 ("see what you can do to improve. Keep our research and findings in
 mind"); follows `2026-11-13-instruction-weight-design.md` (item 41 of the 2026-11-11 setup review).
-**Size:** about 20 lines of non-test code, all comments (the header of `executable_codex` and of
-six gated suites); the rest is instruction text: about 75 lines leave `AGENTS.md`, about 25 are
-added elsewhere. Rests on the sentence table below.
+**Size:** about 20 lines of non-test code, all comments (the headers of `executable_codex`,
+`executable_codex-daemon` and seven gated suites); the rest is instruction text: about 55 lines
+leave `AGENTS.md`, about 20 are added elsewhere. Rests on the sentence table below.
 **Provisioning:** none — no machine setup changes.
 
 ## Summary
 
 The dotfiles `AGENTS.md` loads in every dotfiles session, subagent dispatch and Codex review: 245
-lines, 20,808 bytes, about 5,200 tokens (bytes ÷ 4). Most of what can leave is already written
-where the work happens (`./tests/run.sh --help`, the launcher's header, each suite's
-`# test-requires:` line, `dot_config/herdr-app/AGENTS.local.md`), so this is mostly removing a
-second copy and leaving a one-line pointer. Result: at most 200 lines and 16,000 bytes (about
-4,000 tokens, −23%), held by a byte cap, because the line cap alone let the file grow 2.1 KB
-since 2026-11-13. No rule is lost or weakened. Michael's choices: the three points under
-"Differs from the interview", and the mandate.
+lines, 20,808 bytes, about 5,200 tokens (bytes ÷ 4). Much of its detail is already written where
+the work happens (`./tests/run.sh --help`, the launcher's header, the suites' own headers,
+`dot_config/herdr-app/AGENTS.local.md`), so this removes the second copy and leaves a pointer.
+Result: at most 215 lines and 16,800 bytes (about 4,200 tokens, −19%), held by a byte cap,
+because the line cap alone let the file grow 2.1 KB since 2026-11-13. No rule is lost or
+weakened, and whatever binds at the moment a suite is invoked stays in the root. Michael's
+choices: the four points under "Differs from the interview", and the mandate.
 
 ## Mandate
 
-- **Goal.** Cut the dotfiles `AGENTS.md` by about a quarter by moving single-topic detail to the
-  place an agent reads when it does that work, a one-line pointer left in the root, no rule lost
-  or weakened; and pin a cap that holds the size.
+- **Goal.** Cut the dotfiles `AGENTS.md` by about a fifth by moving single-topic detail to the
+  place an agent reads when it does that work, a pointer left in the root, no rule lost or
+  weakened; and pin a cap that holds the size.
 - **Done when.**
-  1. `AGENTS.md` is at most 200 lines and 16,000 bytes, with no line wider than 100 columns
+  1. `AGENTS.md` is at most 215 lines and 16,800 bytes, with no line wider than 100 columns
      outside table rows and fenced code; the PR shows before/after lines, bytes and tokens.
-  2. `tests/agent-instructions.test.sh` fails when `AGENTS.md` passes 200 lines, 16,500 bytes or
+  2. `tests/agent-instructions.test.sh` fails when `AGENTS.md` passes 215 lines, 17,000 bytes or
      the width rule; each of the three passes the revert check.
-  3. Every row of the sentence table holds on the final commit: a moved sentence is in its home,
+  3. Every row of the sentence table holds on the final commit: a moved clause is in its home,
      a duplicate's other copy says the same, a dropped one is no rule. The plan carries the
      table at sentence level.
-  4. Every existing `rules.tsv` row passes with its terms unchanged; each pointer left in the
-     root and each moved rule's new home has a row.
-  5. The blocks under "Stays word for word" are byte-identical to main apart from rewrapping.
+  4. Every existing `rules.tsv` row passes with its terms unchanged; every moved clause has a
+     row on its home, and every pointer a row whose terms hold its path and its trigger.
+  5. The blocks under "Stays word for word" are identical to main apart from rewrapping.
   6. `./tests/run.sh --changed` passes; Codex's pre-merge review approves; a PR is open against
      `main`, assigned to Michael, with its merge state.
   7. The final report lists the memory notes that look stale; none is changed.
-- **May touch.** This repository only: `AGENTS.md`, `tests/AGENTS.md`, `README.md`,
-  `tests/agent-instructions.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`,
-  `tests/subjects/`, comment lines of suites under `tests/` and of `tests/run.sh`, comment lines
-  of `dot_local/bin/executable_codex`, `dot_local/bin/executable_codex-daemon` and
-  `.scripts/install-claude-managed-settings.sh`, `dot_config/herdr-app/AGENTS.local.md`,
-  `dot_claude/skills/wt-line/SKILL.md`, `docs/superpowers/`; and this line's queue notes in the
-  vault. Not: the three fragments, any executable line of any script, guards, hooks, settings,
-  `.chezmoiignore`, memory.
+- **May touch.** This repository only: `AGENTS.md`; `README.md`;
+  `tests/agent-instructions.test.sh`; `tests/fixtures/agent-instructions/rules.tsv`;
+  `tests/subjects/agent-instructions.tsv`; comment lines of `tests/run.sh` and of the suites
+  `zshrc`, `reconcile-agents`, `ssh-credential-inventory`, `live-deny-modes`, `live-rm-denies`,
+  `live-weekly-research` and `live-codex-daemon`; comment lines of
+  `dot_local/bin/executable_codex`, `dot_local/bin/executable_codex-daemon` and
+  `.scripts/install-claude-managed-settings.sh`; `dot_config/herdr-app/AGENTS.local.md`; this
+  spec and its plan under `docs/superpowers/`; and this line's queue notes in the vault. Not:
+  the three fragments, skills, any executable line of any script, guards, hooks, settings,
+  `.chezmoiignore`, other design records, memory.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
@@ -63,101 +65,104 @@ since 2026-11-13. No rule is lost or weakened. Michael's choices: the three poin
 
 ## Differs from the interview
 
-1. **200 lines, not 190.** Drafting the table showed the bytes hold (about 15.5 KB) and the
-   lines do not without squeezing sentences, which is how a clause gets lost. Tokens follow
-   bytes. The caps are 200 lines and 16,500 bytes.
-2. **No nested `AGENTS.md` for herdr-app.** The app owns `~/.config/herdr-app/AGENTS.md`, and
+1. **A fifth, not a quarter: 215 lines and 16,800 bytes, not 190 and 16,000.** The spec review
+   showed that four paragraphs I meant to move bind when a suite is invoked or when routing
+   code is reviewed, so they stay. The caps are 215 lines and 17,000 bytes.
+2. **Project homes stays whole.** The `wt-line` skill loads only when a line is opened; an
+   agent changing `dev` or the app's picker never loads it.
+3. **No nested `AGENTS.md` for herdr-app.** The app owns `~/.config/herdr-app/AGENTS.md`, and
    the source already has `dot_config/herdr-app/AGENTS.local.md`, which states most of the
    root's paragraph. The missing clauses go there; the root points at it.
-3. **The runner's knobs leave the root.** The 2026-11-13 spec put the scheduling and lock text
-   back at pre-merge because `tests/AGENTS.md` does not load while running. Its new home is the
-   runner's own `--help`, which does. What a run's reader needs stays: exit 75, the differing
-   assertion count, never wrap it in `lockf`.
+4. **The runner's knobs leave the root.** The 2026-11-13 spec put the scheduling and lock text
+   back at pre-merge because `tests/AGENTS.md` does not load while running. Their home is now
+   the runner's own `--help`. What a run's reader needs stays: exit 75, the differing assertion
+   count, never wrap it in `lockf`.
 
 ## Design
 
 **The test for each sentence.** It stays in the root when it is a rule that binds before its
-home is open, or tells a reader what a run's output means. It leaves when its home is read at
-the moment it binds, and then the root keeps a pointer naming that moment. A pointer is itself
-a rule and gets a `rules.tsv` row. Nothing moves into an agent body: a measured finding is that
-Sonnet subagents ignore rules there, and the root file reaches every agent as project context.
+home is open (invoking a suite included), or tells a reader what a run's output means. It
+leaves when the root can name the moment its home must be read, and that moment comes before
+the sentence binds. Such a pointer is a rule: it names the path and the moment, and has a
+`rules.tsv` row holding both. Nothing moves into an agent body (measured: Sonnet subagents
+ignore rules there); the root file reaches every agent, Codex included, as project context.
 
-**Stays word for word** (done-when 5): Never commit a secret; the `.chezmoiignore` allowlist;
-edit in a `wt` checkout and the preview commands; the fragments bullet; main stays clean; a
-line ends with its PR and no agent merges; the provisioning rule, "running it for real … is
-Michael's" and `forge-protection.sh check`; the pre-push hook; weekly-research; the Checks
-line and command block; the gating paragraph; never run the four `live-*` suites unsandboxed;
-control for sandbox mode; never brace expansion (first three sentences); passed/total; Reading
-a run; the `tests/AGENTS.md` pointer.
+**Stays word for word** (done-when 5): the introduction with "This repo is public."; Never
+commit a secret; the `.chezmoiignore` allowlist; edit in a `wt` checkout and the preview
+commands; the fragments bullet with "nothing private goes in them"; main stays clean; a line
+ends with its PR and no agent merges; the provisioning rule, "running it for real … is
+Michael's" and `forge-protection.sh check`; the pre-push hook; weekly-research; project homes;
+the Checks line and command block; the gating paragraph; the `git-pre-push-hook` and
+`forge-protection` notes; the `live-write-boundary` sibling paragraph; never run the four
+`live-*` suites unsandboxed; control for sandbox mode; never brace expansion, with which suite
+takes an argument; passed/total; Reading a run; the `tests/AGENTS.md` pointer.
 
 ### Sentence table
 
 `dup` = the home already says it and the root's copy goes; `move` = the text is added to the
-home; `drop` = explanation, no rule. Trigger = what loads the home when the sentence binds.
+home; `drop` = explanation, no rule.
 
-| # | Root text (lines on main) | Verdict | Home | Trigger |
+| # | Root text (lines on main) | Verdict | Home | When the home is read |
 |---|---|---|---|---|
-| 1 | shell snapshot omits `_` functions, public ones reload (29–31) | dup | `dot_config/zsh/functions`, `functions-reload` comment | editing that file |
-| 2 | herdr-app: `create_` seed, `add --create`, the `michael-*` mods come from `respaces` (35–38) | dup | `dot_config/herdr-app/AGENTS.local.md` | root pointer: before `chezmoi add` there or a change under `dot_config/herdr-app/` |
+| 1 | shell snapshot omits `_` functions, public ones reload (29–31) | dup | `dot_config/zsh/functions`, the `functions-reload` comment | editing that file, the only place the rule is applied |
+| 2 | herdr-app: `create_` seed, `add --create`, the `michael-*` mods come from `respaces` (35–38) | dup | `dot_config/herdr-app/AGENTS.local.md` | root pointer: before `chezmoi add` under `~/.config/herdr-app` or a change under `dot_config/herdr-app/` |
 | 3 | herdr-app: plain `add` makes it fully managed, `re-add` skips it; edit `.json.tmpl` in the source; the suites; `patch-mod` checks skip or fail (36–40) | move | same | same |
 | 4 | `.scripts` helper inventory (66–67) | drop | Layout and the directory | — |
-| 5 | managed-settings installer: what it installs, refuses `managed-settings.d` (75–77) | dup | the script's header | reading the script before running its suite |
-| 6 | codex launcher: why it shadows, attach or refuse, `--no-daemon` (96–99) | dup | header of `executable_codex` | editing or debugging the launcher |
-| 7 | `tests/zshenv.test.sh` pins the PATH order (97–98) | move | same header | same |
-| 8 | daemon would update itself outside Homebrew; `update` leaves launchd's daemon running (100–101) | move | header of `executable_codex-daemon`, `update` | running or editing `codex-daemon` |
-| 9 | project homes: `wt`, `dev` and the picker hand over with `hc exec`; New and Open worktree act on that machine and refuse when it is not the home (112–114) | move | `wt-line` skill, Opening a line | the skill loads before a line is opened |
-| 10 | `RUN_JOBS` default, buffered output in name order, `# test-serial`, `# test-slow` (146–152) | dup | `tests/run.sh` header | root pointer: `./tests/run.sh --help` for the knobs; `tests/AGENTS.md` names both markers for suite authors |
-| 11 | `xreview-packet` F7 example; "no suite carries it today"; `jq` timings (148–154) | drop | — | — |
-| 12 | runner picks a non-shim `jq`, exits 2 without one or below 1.8.1 (153–154) | dup | `tests/run.sh` header; the runner prints it | the exit itself |
-| 13 | lock path, `RUN_SH_LOCK`, what a waiting runner prints, non-integer exits 2, `RUN_SH_LOCKED` (156–162) | dup | `tests/run.sh` header; the runner prints who holds the lock | `--help`; the wait itself |
-| 14 | per-suite "Why" cells of the gated table (179–185) | dup, missing clauses move | each suite's `# test-requires:` line and the comment under it | `run.sh` prints the line on every skip; opening the suite to run it by name |
-| 15 | `git-pre-push-hook` needs `gitleaks`, dry-run pushes; `forge-protection` stubs, two minutes (194–196) | move | those suites' headers | opening the suite |
-| 16 | `live-write-boundary` sibling probe (198–200) | dup | the suite prints `INCONCLUSIVE: sibling:` with its next step | the run's own output |
-| 17 | which suite takes an argument (212–214) | move | `tests/AGENTS.md`, Suite-specific | reading a file under `tests/` |
-| 18 | cold cache and `xreview-guard-cli`: the list of suites and causes (220–226) | dup | each suite's `INCONCLUSIVE:` line names the cause and the next step | the run's own output |
-| 19 | Troubleshooting: 1Password CLI, script permissions (243–245) | move / dup | `README.md` (Michael's step); "Scripts are mode `755`" stays in Rules | — |
+| 5 | managed-settings installer: what it installs, refuses `managed-settings.d` (75–77) | dup | the script's header | agents only run its suite; the safety sentence stays in the root |
+| 6 | codex launcher: attach or refuse, `--no-daemon` (98–99) | dup | header of `executable_codex` | root pointer: before changing the launcher, `codex-daemon` or the PATH order in `zshenv` |
+| 7 | `zshenv` puts `~/.local/bin` in front after `brew shellenv`; `tests/zshenv.test.sh` pins it (96–98) | move | same header | same |
+| 8 | daemon would update itself outside Homebrew; `update` leaves launchd's daemon running (100–101) | move | header of `executable_codex-daemon`, at `update` | same |
+| 9 | `RUN_JOBS` default, buffered output in name order, `# test-serial`, `# test-slow` (146–152) | dup | `tests/run.sh` header | root pointer: `./tests/run.sh --help` before setting a knob or marking a suite |
+| 10 | `xreview-packet` F7 example; "no suite carries it today"; `jq` timings (148–154) | drop | — | — |
+| 11 | runner picks a non-shim `jq`, exits 2 without one or below 1.8.1 (153–154) | dup | `tests/run.sh` header; the runner prints the reason when it exits | `--help`; the exit's own line |
+| 12 | lock path, `RUN_SH_LOCK`, what a waiting runner prints, non-integer exits 2, `RUN_SH_LOCKED` (156–162) | dup | `tests/run.sh` header; the waiting runner prints who holds the lock | `--help`; the wait's own line |
+| 13 | heavy row: which files count as a subject, "committed or not", "whenever it cannot tell" (178) | dup | `tests/run.sh` header | `--help` |
+| 14 | per-suite "Why" cells of the gated table (179–185) | dup, missing clauses move | the suite's header comment | root pointer: before running a gated suite by exact name, read its header |
+| 15 | cold cache and `xreview-guard-cli`: the list of suites (220–226) | dup | each suite's `INCONCLUSIVE:` line names the cause and the next step | the run's own output |
+| 16 | Troubleshooting: 1Password CLI, script permissions (243–245) | move / dup | `README.md` (Michael's step); "Scripts are mode `755`" stays in Rules | — |
 
 **What the root keeps of each.** (2–3) "chezmoi manages only Michael's files in
 `~/.config/herdr-app`" and the pointer. (5) only `configure.sh` runs it, never `chezmoi apply`,
 and the safety sentence. (6–8) the launcher shadows Homebrew's `codex`; `codex-daemon real-bin`,
 never `command -v codex`; Michael re-runs `codex-daemon update` after every `brew upgrade
-codex`, when no review is active, then the canary. (9) what the file says, its shape, `op-edit`
-never by hand, the tools refuse and never fall back, the dotfiles have no home, fixtures use
-`Org/repo` and `otherbox`. (10–13) suites run in parallel and `RUN_JOBS=1` is sequential; the
-verdicts are the same either way though a load-sensitive count can differ; one runner per
-machine, a waiting one says who holds the lock; `RUN_SH_LOCK_WAIT` and exit 75 with no suite
-run; never wrap it in `lockf`; the `--help` pointer. (18) an `INCONCLUSIVE:` exit 2 from a cold
-external cache, a CLI upgrade or a missing CLI is not a regression; the line under the `????`
-row names the cause and the next step.
+codex`, when no review is active, then the canary; the pointer. (9–13) suites run in parallel
+and `RUN_JOBS=1` is sequential; the verdicts are the same either way though a load-sensitive
+count can differ; one runner per machine, a waiting one says who holds the lock;
+`RUN_SH_LOCK_WAIT` and exit 75 with no suite run; never wrap it in `lockf`; the pointer.
+(15) an `INCONCLUSIVE:` exit 2 from a cold external cache, a CLI upgrade that changed the
+gated commands or a missing CLI is not a regression; the line under the `????` row names the
+cause and the next step.
 
-**The gated table (14)** becomes one row per requirement, not per suite. Each row keeps its
-suites, what they need and when to run them; "sandboxed, it exits 2 (INCONCLUSIVE), not green"
-stays once for the unsandboxed rows:
+**The gated table (14)** becomes one row per requirement. Each row keeps its suites, what they
+need, what running them costs or does, and when to run them:
 
-| Needs | Suites | When |
+| Needs | Suites | What and when |
 |---|---|---|
-| `heavy` | the four, with today's rule text unchanged | `--changed` before every pre-merge review; all four by name after a tool upgrade |
-| unsandboxed | `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | by exact name |
-| unsandboxed + model | `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | after each Claude Code upgrade; they spend model calls |
-| unsandboxed + the Herdr app + clean daemon | `live-codex-daemon` | from a terminal of the app after `chezmoi apply`, when no review is active |
+| `heavy` | the four, with their timings | `--changed` before every pre-merge review; all four by name after a tool upgrade, with the command |
+| unsandboxed | `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | sandboxed, each exits 2 (INCONCLUSIVE), not green |
+| unsandboxed + model | `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | spend model calls, each capped; `claude` writes under `~/.claude`; after each Claude Code upgrade |
+| unsandboxed + the Herdr app + clean daemon | `live-codex-daemon` | drives the real daemon and a scratch app tab; from a terminal of the app after `chezmoi apply`, when no review is active |
 | **fresh session after `chezmoi apply`, and SANDBOXED** | the four `live-*` boundary suites | they measure the sandbox |
 
-A `# test-requires:` line stays one line (`run.sh` reads the first match and prints it whole);
-a clause it lacks goes in the comment lines under it.
+What leaves is per-suite explanation (how many runs, which modes, which syscall the sandbox
+denies). `run.sh` strips the comment from a `# test-requires:` line before printing a skip, so
+the skip line is no trigger: the root's read-the-header pointer is.
 
 ## Testing
 
-- **Caps** (`agent-instructions`): `AGENTS.md` at most 200 lines and 16,500 bytes; no line over
-  100 columns outside rows starting with `|` and fenced blocks. The `AGENTS.md` fragments bullet
-  names the caps beside the fragments'.
-- **`rules.tsv`:** no existing row changes. New rows: the pointers of rows 2, 10 and 18; the
-  kept rules of 6–8 and 9; the moved text in its home for rows 3, 8, 9 and 17; and safety rows
-  for "Never commit a secret", "stays on a clean `main`" and "running it for real", which have
+- **Caps** (`agent-instructions`): `AGENTS.md` at most 215 lines and 17,000 bytes; no line over
+  100 columns outside rows starting with `|` and fenced blocks. The fragments bullet is the one
+  word-for-word block that gains a clause: it names these caps beside the fragments'.
+- **`rules.tsv`:** no existing row changes. New rows: one per `move` clause on its home (rows
+  3, 7, 8, 14, 16); one per `dup` home for the clause the root no longer states (rows 1, 2, 5,
+  6, 9, 11, 12, 13); one per pointer (rows 2, 6, 9, 14) whose terms are the path and each
+  moment the pointer names; the kept rules of 6–8; and safety rows for "This repo is public.",
+  "Never commit a secret", "stays on a clean `main`" and "running it for real", which have
   none today.
-- **Duplicates:** for each `dup` row the plan quotes the home's sentence beside the root's, and
-  a clause missing there is added (decision 1).
-- **Stays word for word:** a check in the plan compares those blocks, whitespace-collapsed,
-  between `origin/main` and the branch.
+- **Stays word for word:** a check in the plan prints those blocks, whitespace-collapsed, from
+  `origin/main` and from the branch, and they are equal.
+- **Triggers:** for each pointer the plan names the entry point of each agent kind (a Claude
+  session, a subagent, Codex) and shows the root sentence it reads there.
 - **Pre-merge:** `./tests/run.sh --changed`, heavy lines quoted; the report gives lines, bytes
   and tokens for `AGENTS.md` and each file that grew, measured on the final commit.
 
@@ -167,9 +172,10 @@ a clause it lacks goes in the comment lines under it.
 - A skill for weekly-research or for running tests: its description would load in every
   session of every repository.
 - Path-scoped `.claude/rules/`: Codex does not read them.
-- Moving the gated-suite requirements out of the root: they bind before a suite is opened.
+- Moving the gated-suite requirements, or anything that binds when a suite is invoked, out of
+  the root; moving project homes to the `wt-line` skill.
 
 ## Out of scope
 
-The three fragments (capped, trimmed twice); skills other than the `wt-line` addition; memory
-(reported only); other repositories' `AGENTS.md`.
+The three fragments (capped, trimmed twice); skills; memory (reported only); other
+repositories' `AGENTS.md`.
