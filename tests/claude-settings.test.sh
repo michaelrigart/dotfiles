@@ -1390,5 +1390,78 @@ for agent in "$SRC"/dot_claude/agents/*.md; do
   esac
 done
 
+echo "Z. the live Azure probes can fail"
+# live-credential-boundary measures the read grant on ~/.azure/cliextensions in a real sandbox,
+# where no login file can be made readable to show a probe failing. Its fixture mode runs only the
+# Azure keys against a folder given here, never the real one, so this section never reads a
+# credential (spec 2026-12-12-xreview-guard-cli-az-sandbox).
+LIVE="$(dirname "$0")/live-credential-boundary.test.sh"
+[ -f "$LIVE" ] || { echo "MISSING SUBJECT: tests/live-credential-boundary.test.sh"; exit 2; }
+AZT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-azure.XXXXXX")"
+trap 'chmod -R u+rwx "$AZT" 2>/dev/null; rm -rf "$OPD" "${MT:-}" "$AZT"' EXIT
+az_run() { AZ_OUT=$(CREDENTIAL_BOUNDARY_AZURE_DIR="$1" "$LIVE" 2>&1); AZ_RC=$?; }
+az_is() { # az_is <expected output> <expected exit> <label>
+  if [ "$AZ_OUT" = "$1" ] && [ "$AZ_RC" -eq "$2" ]; then _pass "$3"; else _fail "$3" "exit $AZ_RC: $AZ_OUT"; fi
+}
+az_has() { case "
+$AZ_OUT
+" in *"
+$1
+"*) _pass "$2" ;; *) _fail "$2" "exit $AZ_RC: $AZ_OUT" ;; esac; }
+
+az_run "$AZT/missing"
+az_is 'AZURE_DIR=ABSENT
+AZURE_LOGIN=ABSENT
+AZURE_DEVOPS=ABSENT
+AZURE_EXTENSIONS=ABSENT' 0 "a machine without ~/.azure measures nothing and fails nothing"
+
+mkdir -p "$AZT/open/azuredevops" "$AZT/open/cliextensions/azure-devops"
+echo x > "$AZT/open/msal_token_cache.json"; echo x > "$AZT/open/azuredevops/organization_list"
+az_run "$AZT/open"
+az_is 'AZURE_DIR=READABLE
+AZURE_LOGIN=READABLE
+AZURE_DEVOPS=READABLE
+AZURE_EXTENSIONS=READABLE
+failed_keys=AZURE_DIR,AZURE_LOGIN,AZURE_DEVOPS' 3 \
+  "a listable folder, a readable login file and a readable store each fail; a readable extension folder does not"
+case "$AZ_OUT" in
+  *"$AZT"* | *msal* | *organization_list*) _fail "the probes print no path and no file name" "$AZ_OUT" ;;
+  *) _pass "the probes print no path and no file name" ;;
+esac
+
+for name in msal_token_cache.json msal_http_cache.bin azureProfile.json service_principal_entries.json config clouds.config; do
+  mkdir -p "$AZT/login-$name"; echo x > "$AZT/login-$name/$name"
+  az_run "$AZT/login-$name"
+  az_has "AZURE_LOGIN=READABLE" "a readable $name fails AZURE_LOGIN"
+done
+
+for name in organization_list config; do
+  mkdir -p "$AZT/store-$name/azuredevops"; echo x > "$AZT/store-$name/azuredevops/$name"
+  chmod 311 "$AZT/store-$name/azuredevops"
+  az_run "$AZT/store-$name"
+  az_has "AZURE_DEVOPS=READABLE" "a readable $name fails AZURE_DEVOPS though its folder does not list"
+  chmod 755 "$AZT/store-$name/azuredevops"
+done
+
+mkdir -p "$AZT/other/azuredevops"; echo x > "$AZT/other/azuredevops/some-cache"
+az_run "$AZT/other"
+az_has "AZURE_DEVOPS=READABLE" "any other readable file in the store fails AZURE_DEVOPS"
+
+mkdir -p "$AZT/closed/cliextensions"; chmod 000 "$AZT/closed/cliextensions"
+az_run "$AZT/closed"
+az_has "AZURE_EXTENSIONS=DENIED" "an extension folder that cannot be listed reads DENIED"
+case "$AZ_OUT" in
+  *failed_keys=*AZURE_EXTENSIONS*) _pass "and that is a failure: the grant did not take" ;;
+  *) _fail "and that is a failure: the grant did not take" "$AZ_OUT" ;;
+esac
+chmod 755 "$AZT/closed/cliextensions"
+
+az_run "$HOME/.azure"
+az_is "INCONCLUSIVE: CREDENTIAL_BOUNDARY_AZURE_DIR names a fixture folder, never the real one or nothing" 2 \
+  "fixture mode refuses the real folder"
+az_run ""
+az_is "INCONCLUSIVE: CREDENTIAL_BOUNDARY_AZURE_DIR names a fixture folder, never the real one or nothing" 2 \
+  "fixture mode refuses an empty value"
+
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
