@@ -248,7 +248,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 Decisions 1 to 3 settle cases the task review of `queue-merge` showed and the sections above
 do not; none adds a condition under which a row is cleared. Decision 4 is about the size of
-the increment, decision 5 tightens one generated command, decision 6 keeps another, decision 7 accepts a limit of decision 3. None changes May touch, Dependencies or the pre-authorised action.
+the increment, decision 5 tightens one generated command, decision 6 keeps another, decision 7 settles which lines a write may delete. None changes May touch, Dependencies or the pre-authorised action.
 
 1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
    held, so a note written by anything else could list a command without its CI check, or any
@@ -285,9 +285,9 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    lines from the first column (every property indented, a flow mapping, a `?` key, a tag or
    an anchor at the start of a line) is not read at all: `set` and `clear` refuse the note,
    `sync` names it (exit 1) and leaves it. A write never deletes a
-   comment-only line or a blank line that follows a value, whatever its depth; the one
-   exception is a quoted value that has not closed, where every line up to the next key is
-   its text. So a repeated `Merge`, `PR` or `Head` keeps
+   comment-only line, inside a value or after it, nor a blank line after a value; a value
+   whose quote does not close on its own line is one the tool cannot read. List items from
+   the first column under a key are part of its value. So a repeated `Merge`, `PR` or `Head` keeps
    every occurrence, loses its command and is named; a repeated `MergeCommand` is rebuilt as
    one value; `set` and `clear` leave one occurrence of each key. `set` prints its clearing
    message only when it cleared a row; an error (a forge it cannot read, a refusal) is always
@@ -338,16 +338,14 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    reading of two APIs into every pasted command. The reviewer's position: bind the test to
    the commit. To reverse: generate the prefix from the commit's check runs and statuses.
 
-7. **A comment after a quoted value that closes on a later line goes with the value.**
-   Three review rounds went into which comment-only lines a rewrite may delete. The rule is
-   the last sentences of decision 3: none, except under a value whose opening quote does not
-   close on its own line, where every line up to the next key is taken as its text. The
-   reviewer's position: find the closing quote on the later line and keep a comment after it.
-   Options: follow quotes over lines; keep the rule. Taken: keep the rule. Following a quoted
-   value over lines is the YAML parser decision 3 declined; the cost of not doing it is one
-   comment line lost when a hand-written value of that shape is rewritten, and no writer of
-   these notes produces the shape. To reverse: scan the continuation lines for the closing
-   quote and end the value there.
+7. **No comment-only line is deleted, so the tool need not know where a value ends.** Four
+   review rounds went into which comment-only lines belong to a value over several lines
+   (a block value's depth, a quote closing on a later line, a comment between list items);
+   each rule had a case that deleted a comment outside the value. Options: follow YAML's
+   rules for each form, which is the parser decision 3 declined; never delete a comment-only
+   line. Taken: never delete one. A line of a block or quoted value that starts with `#` then
+   stays behind as a comment when that value is replaced; the value was being replaced
+   anyway and the note stays valid. To reverse: delete every line of a replaced value.
 
 ## Actions performed
 
