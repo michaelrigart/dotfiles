@@ -250,24 +250,29 @@ a condition under which a row is cleared, and none touches the mandate.
 
 1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
    held, so a note written by anything else could list a command without its CI check, or any
-   shell text. Options: keep it as stored; clear the row; rebuild the command. Taken: for a row
-   it keeps, `sync` writes `MergeCommand` again as what the tool builds from `PR`, `Head` and
-   `Merge` whenever the stored value differs, and prints that. The row stays, as the signed
-   rule says, and the command is always the tool's. To reverse: drop the comparison in `sync`.
+   shell text. Options: keep it as stored; clear the row; rebuild the command. Taken: `sync`
+   writes `MergeCommand` again as what the tool builds from `PR`, `Head` and `Merge` whenever
+   the stored value differs, before it asks the forge and whether or not the forge answers, so
+   a wrong command does not outlast one `sync`; with a `PR` or `Head` it cannot build from, the
+   command becomes `""`. The row stays, as the signed rule says. To reverse: drop the comparison in `sync`.
 2. **`sync` prints only rows it checked in this run.** A row whose forge could not be reached,
    or whose note changed or could not be written, stays in the note as before but is named on
    stderr (exit 1) instead of being printed among the checked rows. Options: print every row
    left; mark unchecked rows; leave them out. Taken: leave them out, so the printed batch holds
    only commands checked a moment ago. Printed values have control characters removed. To
    reverse: print every row whose `Merge` is not empty.
-3. **Values the tool did not write in its own form.** A key given twice, a value over several
-   lines or not double-quoted, CRLF line ends: rewriting only the key's own line could break
-   such a note's frontmatter. Options: refuse the note; rewrite one line anyway; replace the
-   whole value. Taken: a write replaces a key's whole value, continuation lines and repeats of
-   the key included, and keeps the note's line ends, so every row can still be cleared or
-   rewritten. A value that is not a one-line double-quoted string reads as not the tool's: such
-   a `Merge` is not a safe state and the row is cleared, such a `Head` is not the forge's head,
-   such a `MergeCommand` is rebuilt (decision 1). To reverse: return to one-line replacement.
+3. **Values not in the tool's own form.** An editor can rewrite a note's frontmatter: plain or
+   single-quoted values, a value folded over lines, a key given twice, CRLF line ends.
+   Rewriting only the key's own line could then break the note. Options: refuse the note;
+   rewrite one line anyway; read and replace whole values. Taken: the tool reads a one-line
+   value in any of YAML's three forms (double-quoted, single-quoted, plain) by its decoded
+   value, so reformatting a row clears nothing; it writes double-quoted. A write replaces a
+   key's whole value, continuation lines and repeats of the key included, and keeps the note's
+   line ends, so every row can be rewritten or cleared. A value over several lines is not
+   decoded: the tool has no YAML parser and takes no dependency for one. It reads as empty,
+   which for `Merge` is not a safe state and for `Head` is not the forge's head, as the signed
+   rules already clear; a `MergeCommand` over several lines is rebuilt (decision 1). To
+   reverse: return to one-line double-quoted reading and one-line replacement.
 
 ## Actions performed
 
