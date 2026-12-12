@@ -106,19 +106,22 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 **Files:** `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue/Queue.base` (the
 mandate's target, by this full path only) and the spec's `## Actions performed`.
 
-- [ ] **Check first.** If `.superpowers/queue-base/expected` exists in this checkout, this is
-  a resume: make no Edit call, compare the live file with it byte for byte, record "done" when
-  they are equal, and record and park the action when they differ. Otherwise, neither block's
-  first line (`  note.Merge:`, `    name: Ready to merge`) may be in the file and each anchor
-  must be there exactly once: if not, park the edit with its text (decision 2) and stop this
-  task; a block present with no preserved expected file is parked the same way, never retried.
-  Then save the file as it is to `.superpowers/queue-base/before` and, built from it by a
-  script that inserts the two blocks at the anchors, `.superpowers/queue-base/expected`
-  (untracked execution state, kept until the run ends).
-- [ ] Commit a line under `## Actions performed` in the spec: the action, "started", the time.
+The spec's `## Actions performed` is the only record of where the action stands, as the
+`autonomous-run` skill's "One executor, once" says:
+
+- [ ] **No "started" entry: prepare.** Neither block's first line (`  note.Merge:`,
+  `    name: Ready to merge`) is in the file and each anchor is there exactly once; if not,
+  park the edit with its text (decision 2) and stop this task. Build the expected result in
+  `.superpowers/queue-base/expected` (untracked) from the file as it is, with a script that
+  inserts the two blocks at the anchors. Preparing changes nothing in the vault, so it is
+  repeated from the top after an interruption.
+- [ ] Commit the entry: the action, "started", the time.
 - [ ] Make the two Edit calls exactly as the mandate gives them.
-- [ ] The file is byte for byte `.superpowers/queue-base/expected`; then commit the outcome under
-  `## Actions performed`. A difference is recorded as the outcome and parked.
+- [ ] Compare the file with the expected result byte for byte and commit the outcome: "done",
+  or the difference, which is then parked with the file's state.
+- [ ] **A "started" entry with no outcome** (an interruption): make no Edit call and build
+  nothing. Record "interrupted" as the outcome and park the action with what the file holds
+  now (neither block, one, or both), for Michael to finish or accept.
 
 ## Finish
 
