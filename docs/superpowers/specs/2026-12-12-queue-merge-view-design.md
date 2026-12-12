@@ -248,7 +248,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 Decisions 1 to 3 settle cases the task review of `queue-merge` showed and the sections above
 do not; none adds a condition under which a row is cleared. Decision 4 is about the size of
-the increment, decision 5 tightens one generated command, decision 6 keeps another. None changes May touch, Dependencies or the pre-authorised action.
+the increment, decision 5 tightens one generated command, decision 6 keeps another, decision 7 accepts a limit of decision 3. None changes May touch, Dependencies or the pre-authorised action.
 
 1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
    held, so a note written by anything else could list a command without its CI check, or any
@@ -337,6 +337,17 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    checks on an unchanged head, not this case, which is accepted here. The replacement would put a hand-built
    reading of two APIs into every pasted command. The reviewer's position: bind the test to
    the commit. To reverse: generate the prefix from the commit's check runs and statuses.
+
+7. **A comment after a quoted value that closes on a later line goes with the value.**
+   Three review rounds went into which comment-only lines a rewrite may delete. The rule is
+   the last sentences of decision 3: none, except under a value whose opening quote does not
+   close on its own line, where every line up to the next key is taken as its text. The
+   reviewer's position: find the closing quote on the later line and keep a comment after it.
+   Options: follow quotes over lines; keep the rule. Taken: keep the rule. Following a quoted
+   value over lines is the YAML parser decision 3 declined; the cost of not doing it is one
+   comment line lost when a hand-written value of that shape is rewritten, and no writer of
+   these notes produces the shape. To reverse: scan the continuation lines for the closing
+   quote and end the value there.
 
 ## Actions performed
 
