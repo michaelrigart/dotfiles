@@ -105,8 +105,10 @@ PR's title, body or comments: only its state and head.
   the forge for the PR. It writes the row when the state after `**Merge:**` is exactly a safe
   state, the PR is open, the forge's head equals `<head>`, and the note's `State` is `done`. In every other case it sets all four to `""` and
   says why on stderr. It refuses (exit 2, nothing written) a note outside the queue folder, a
-  note with no frontmatter or no `Line`, a `<head>` that is not 40 hex characters, a URL of no
-  known forge, and a forge it cannot reach.
+  note with no frontmatter or no `Line`, a `<head>` that is not 40 hex characters and a URL of
+  no known forge. A forge it cannot reach also exits 2, after clearing any row the note had.
+- **`queue-merge clear <note>`.** Sets all four to `""`, with no forge call and the same
+  refusals for the note.
 - **`queue-merge sync`.** For each note in the folder whose `Merge` is not empty: a `Merge` that
   is not a safe state, or a note whose `State` is not `done`, clears the row without a forge
   call. Otherwise it asks the forge for the PR in `PR`. Merged, closed, or a head other than
@@ -186,7 +188,8 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   runs `queue-merge set` with the note, the PR's URL, the head and the Merge line, and again
   after every later `merge-state`; then `queue-merge sync`. Any other line finishes as today,
   and runs `set` too when it had a row, which clears it. A finished line that takes up work
-  again sets its note back to `doing`, which takes it out of the tab; `sync` then clears the row.
+  again runs `queue-merge clear` on its note as it sets it back to `doing`, so an old row is
+  gone before the note can be `done` again.
 - **Merge-ready PRs** are listed in the Ready to merge tab from those properties; nothing else
   about a PR is copied into the queue. No agent merges: the command is Michael's to paste.
 - **Saying what waits on Michael** starts with `queue-merge sync`.
@@ -197,13 +200,17 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 - `tests/queue-merge.test.sh` (new, with `tests/subjects/queue-merge.tsv`), with `gh`, `glab` and
   `az` stubbed on `PATH` and a temporary `QUEUE_DIR`:
   - `set` with each safe state writes the row for GitHub and GitLab, and an empty command for
-    Azure; a conditional row's command carries the forge's CI prefix, a plain row's does not.
+    Azure; a plain row's command has no CI prefix.
+  - A conditional row's command, run with the stubbed CLIs: pending or failed CI never reaches
+    the merge stub; green CI reaches it once, with the head pin.
+  - `set` with a failing forge stub clears a row the note had and exits 2; `clear` empties a row
+    and calls no forge.
   - `set` with `check first`, `hold: …; then check first`, a merged PR, a forge head other than
     `<head>`, a note in `doing` or `waiting-on-michael`: all four `""`.
   - `set` keeps every other line of the note byte for byte, body included, and a `Next` holding
     `: ` and `\"`.
-  - `set` refuses a note outside the folder, one without `Line`, a short head, an unknown host, a
-    failing stub; the note is unchanged.
+  - `set` refuses a note outside the folder, one without `Line`, a short head, an unknown host;
+    the note is unchanged.
   - `sync` clears merged, closed, moved-head and invalid-state rows and a row on a note that is
     not `done`, keeps an open one, and prints only the rows left.
   - `sync` leaves notes without the properties byte for byte, and with one failing forge keeps
@@ -218,7 +225,8 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 - Reading the merge state from PR bodies; clearing rows from `wt-rm`; a LaunchAgent timer; a
   `Waiting` property; folding parked steps; listing `check first` rows; a backfill; keeping a
-  separate question note for every line question; the tool reading CI.
+  separate question note for every line question; the tool reading CI; a conditional GitHub
+  row without `--admin` or without a command.
 
 ## Risks
 
@@ -226,6 +234,9 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   the PR lists one look at the tab under Check by hand.
 - **A stale row** until someone runs `sync`: every finishing line runs it, and the command pins
   the head, so a stale row's command fails instead of merging something else.
+- **A check rerun between the CI test and the merge** of a conditional GitHub row, on the same
+  head, would be bypassed by `--admin`. The window is the moment between two chained commands;
+  dropping `--admin` would instead block every repository that requires a review.
 - **Two writers of one note.** The re-read leaves a window of milliseconds in which a line's
   edit could be overwritten; a row is written on a `done` note, which its line no longer edits.
 - **Old and new notes coexist.** Lines started before the apply write separate question notes;
