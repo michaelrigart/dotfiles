@@ -82,6 +82,10 @@ withrow() { note "$1"; row "safe to merge" "$GH" "$H" "$GHCMD" > "$ROWFILE"; sed
 val() { sed -n '2,/^---$/{/^---$/q;p;}' "$1" | sed -n "s/^$2: \"\\(.*\\)\"\$/\\1/p" | sed 's/\\"/"/g; s/\\\\/\\/g'; }
 cleared() { grep -qx 'Merge: ""' "$1" && grep -qx 'PR: ""' "$1" && grep -qx 'Head: ""' "$1" && grep -qx 'MergeCommand: ""' "$1"; }
 strip4() { grep -vE '^(Merge|PR|Head|MergeCommand): ' "$1"; }
+strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t#]/ { next } { skip = 0; print }' "$1"; }
+fmcount() { awk 'NR == 1 { next } /^---\r?$/ { exit } { print }' "$1" | grep -c "^$2:"; }
+leftover() { awk 'NR == 1 { next } /^---\r?$/ { exit } /^[ \t]/' "$1" | wc -l | tr -d ' '; }
+once() { test "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 1111; }
 # check <label> <command...>: pass when the command succeeds
 check() { local label=$1; shift; if "$@"; then _pass "$label"; else _fail "$label" "rc=$rc out: $(head -c 400 "$T/out") err: $(head -c 400 "$T/err")"; fi; }
 rc_is() { [ "$rc" = "$1" ]; }
@@ -543,6 +547,60 @@ for how in "not json" "unknown state" "no head"; do
 done
 clear_stubs
 
+# 9f. a row with keys missing, comments, odd lines after a key, an unexpected error, a hostile file name
+rm -f "$Q"/*.md; clear_stubs
+note "$Q/a1-nopr.md"; sed '/^Item: /a\
+Merge: "check first"' "$Q/a1-nopr.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a1-nopr.md"
+note "$Q/a2-nohead.md"; sed '/^Item: /a\
+Merge: "safe to merge"\
+PR: "'"$GH4"'"' "$Q/a2-nohead.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a2-nohead.md"
+note "$Q/a3-mergeonly.md"; sed '/^Item: /a\
+Merge: "safe to merge"' "$Q/a3-mergeonly.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a3-mergeonly.md"
+mkrow z-ok.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/z-ok.md" "$T/z.orig"
+gh_view OPEN $H 4; gh_view OPEN $H 5
+qm sync
+check "sync with rows that lack PR or Head: exit 0, no traceback" test "$rc" = 0 -a "$(grep -c Traceback "$T/err")" = 0
+for n in a1-nopr a2-nohead a3-mergeonly; do
+  check "sync clears $n and adds no key" test "$(val "$Q/$n.md" Merge)|$(val "$Q/$n.md" PR)" = "|" -a "$(grep -c '^Merge: ""' "$Q/$n.md")" -gt 0 -a "$(fmcount "$Q/$n.md" Head)$(fmcount "$Q/$n.md" MergeCommand)" = 00
+done
+check "sync goes on to the notes after them, and prints that row" test "$(grep -cxF "$GH5" "$T/out")" = 1 -a "$(same "$Q/z-ok.md" "$T/z.orig" && echo y)" = y
+reset_calls
+rm -f "$Q"/*.md
+mkrow e1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow e2.md "safe to merge" $GH5 $H "$(ghb 5)"
+head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.4.out"
+qm sync
+check "sync survives an unexpected error on one note: exit 1, the note named, no traceback" test "$rc" = 1 -a "$(grep -c 'e1.md' "$T/err")" -gt 0 -a "$(grep -c Traceback "$T/err")" = 0
+check "sync goes on after it and prints the other row only" test "$(grep -cxF "$GH5" "$T/out")|$(grep -cxF "$GH4" "$T/out")" = "1|0"
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow w1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow w2.md "safe to merge" $GH5 $H "$(ghb 5)"
+awk '{ print } /^Merge: "safe/ && !d { print "  "; d = 1 }' "$Q/w1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/w1.md"
+awk '{ print } /^Merge: "safe/ && !d { print "  # x"; d = 1 }' "$Q/w2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/w2.md"
+cp "$Q/w1.md" "$T/w1.orig"; cp "$Q/w2.md" "$T/w2.orig"
+gh_view OPEN $H 4; gh_view OPEN $H 5
+qm sync
+check "sync: a whitespace-only line after a key is not part of its value" test "$rc" = 0 -a "$(same "$Q/w1.md" "$T/w1.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
+check "sync: an indented comment line after a key is not part of its value" test "$(same "$Q/w2.md" "$T/w2.orig" && echo y)" = y -a "$(grep -cxF "$GH5" "$T/out")" = 1
+reset_calls
+rm -f "$Q"/*.md
+mkrow c1.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: safe to merge # note/' "$Q/c1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c1.md"
+mkrow c2.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: "safe to merge" # note/' "$Q/c2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c2.md"
+mkrow c3.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^PR: "\(.*\)"$|PR: \1 # x|' "$Q/c3.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c3.md"
+mkrow c4.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^Project: .*|Project: "Org/repo #1" # c|' "$Q/c4.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c4.md"
+for n in c1 c2 c3 c4; do cp "$Q/$n.md" "$T/$n.orig"; done
+check "the comment fixtures hold their comments" test "$(grep -c ' # ' "$Q/c1.md" "$Q/c2.md" "$Q/c3.md" | tr '\n' ' ')" = "$Q/c1.md:1 $Q/c2.md:1 $Q/c3.md:1 "
+qm sync
+check "sync: rows with a trailing comment on a plain Merge, a quoted Merge and a plain PR are kept byte for byte" test "$rc" = 0 -a "$(same "$Q/c1.md" "$T/c1.orig" && same "$Q/c2.md" "$T/c2.orig" && same "$Q/c3.md" "$T/c3.orig" && echo y)" = y
+check "sync prints all four rows" eq "$(grep -cxF "$GH4" "$T/out")" 4
+check "sync prints a quoted value with ' #' inside whole, and without the comment after it" eq "$(grep -c '^Org/repo #1$' "$T/out")" 1
+reset_calls
+rm -f "$Q"/*.md
+mkrow "$(printf 'x\033[2J')y.md" "safe to merge" $GH4 $H "$(ghb 4)"
+gh_view MERGED $H 4
+qm sync
+check "sync: a file name with an escape sequence is named on stderr without the control byte" test "$(grep -c 'cleared' "$T/err")" = 1 -a "$(grep -c "$(printf '\033')" "$T/err")" = 0 -a "$(grep -c 'x\[2Jy.md' "$T/err")" = 1
+reset_calls; clear_stubs
+
 # 10. a note changed while the forge was asked
 rm -f "$Q"/*.md
 mkrow j.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/j.md" "$T/j.orig"
@@ -566,14 +624,11 @@ check "set: that run exits 1 and says so on stderr" test "$rc" = 1 -a -s "$T/err
 clear_stubs; reset_calls
 
 # 10b. set and clear replace a key's whole value: a folded command, a repeated key, CRLF line ends
-strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
-fmcount() { awk 'NR == 1 { next } /^---\r?$/ { exit } { print }' "$1" | grep -c "^$2:"; }
-leftover() { awk 'NR == 1 { next } /^---\r?$/ { exit } /^[ \t]/' "$1" | wc -l | tr -d ' '; }
-once() { test "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 1111; }
 odd_note() { # <path> <kind>
   note "$1"
   case $2 in
     folded) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  gh pr merge 12\n  --extra\n' $GH $H > "$ROWFILE" ;;
+    commented) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  gh pr merge 12\n# comment\n  --extra\n' $GH $H > "$ROWFILE" ;;
     repeated) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: "c"\nMerge: "again"\n  continued\n' $GH $H > "$ROWFILE" ;;
     *) row "safe to merge" $GH $H "$GHCMD" > "$ROWFILE" ;;
   esac
@@ -581,7 +636,7 @@ odd_note() { # <path> <kind>
   [ "$2" != crlf ] || { sed 's/$/\r/' "$1" > "$T/s.tmp"; cp "$T/s.tmp" "$1"; }
 }
 gh_view OPEN $H
-for kind in folded repeated crlf; do
+for kind in folded commented repeated crlf; do
   odd_note "$Q/x.md" $kind; cp "$Q/x.md" "$T/x.orig"
   qm clear "$Q/x.md"
   tr -d '\r' < "$Q/x.md" > "$T/x.lf"
@@ -606,6 +661,10 @@ check "clear on a CRLF note without the keys leaves it byte for byte" same "$Q/x
 qm set "$Q/x.md" $GH $H "$SAFE"
 check "set on a CRLF note without the keys adds them once" once "$Q/x.md"
 check "set on a CRLF note without the keys keeps every line CRLF" eq "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" 0
+odd_note "$Q/x.md" crlf; qm clear "$Q/x.md"; tr -d '\r' < "$Q/x.md" > "$T/x.lf"
+check "clear on a CRLF row that changes: all four are empty and every line still ends in CRLF" test "$(cleared "$T/x.lf" && echo y)" = y -a "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" = 0
+odd_note "$Q/x.md" crlf; gh_view OPEN $H2; qm set "$Q/x.md" $GH $H2 "$COND"; tr -d '\r' < "$Q/x.md" > "$T/x.lf"
+check "set of another row on a CRLF note: the values change and every line still ends in CRLF" test "$(val "$T/x.lf" Head)|$(val "$T/x.lf" Merge)" = "$H2|safe to merge once CI is green" -a "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" = 0
 reset_calls
 
 # 11. the tool only reads from the forges

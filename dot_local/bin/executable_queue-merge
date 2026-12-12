@@ -14,8 +14,12 @@ set    <head> is the commit given to merge-state and <merge-line> its `**Merge:*
        A forge that cannot be read clears the row too, and exits 2.
 clear  all four become "", with no forge call.
 sync   for each note whose Merge is not empty: a state that is not safe, or a PR or Head that is
-       not valid, clears the row; so does a PR that merged or closed or a head that moved. A forge
-       that cannot be read keeps the row and makes the exit status 1. Prints the rows left.
+       not valid, clears the row; so does a PR that merged or closed or a head that moved. Before
+       the forge is asked it rebuilds the row's command from Merge, PR and Head and writes it when
+       the stored one differs (`""` when it cannot build one). A forge that cannot be read, a row
+       it cannot read, a note that changed or cannot be written, and an unexpected error on a note
+       keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
+       checked in this run (open at the same head), with the command it built.
 
 The forge is asked first; the note is then read again and written only if its four values are
 still the ones the forge was asked about. Clearing never adds a key. Every value in a generated
@@ -55,7 +59,7 @@ class ForgeError(Exception):
 
 
 def say(text):
-    sys.stderr.write("queue-merge: %s\n" % text)
+    sys.stderr.write("queue-merge: %s\n" % printable(text))
 
 
 def call(cmd):
@@ -159,11 +163,17 @@ class Raw(str):
 
 
 def decode(raw):
-    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
-        return re.sub(r'\\(["\\])', r"\1", raw[1:-1])
-    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return raw[1:-1].replace("''", "'")
-    return raw
+    quoted = re.fullmatch(r'"((?:[^"\\]|\\.)*)"(?:\s+#.*)?', raw)
+    if quoted:
+        return re.sub(r'\\(["\\])', r"\1", quoted.group(1))
+    quoted = re.fullmatch(r"'((?:[^']|'')*)'(?:\s+#.*)?", raw)
+    if quoted:
+        return quoted.group(1).replace("''", "'")
+    return re.sub(r"(^|\s+)#.*$", "", raw)
+
+
+def neutral(line):
+    return not line.strip(" \t\r") or line.lstrip(" \t").startswith("#")
 
 
 def fmt(key, value):
@@ -191,9 +201,9 @@ class Note:
             name, colon, _ = self.lines[i].partition(":")
             if colon and name == key:
                 j = i + 1
-                while j < self.end and (not self.lines[j].strip("\r") or self.lines[j][0] in " \t"):
+                while j < self.end and (neutral(self.lines[j]) or self.lines[j][0] in " \t"):
                     j += 1
-                while j > i + 1 and not self.lines[j - 1].strip("\r"):
+                while j > i + 1 and neutral(self.lines[j - 1]):
                     j -= 1
                 out.append((i, j))
         return out
@@ -344,7 +354,7 @@ def sync_note(name, path):
     seen = note.row()
     if note.end is None or not seen[0]:
         return None, True
-    merge, url, head, stored = seen
+    merge, url, head, stored = (value or "" for value in seen)
     if any(isinstance(value, Raw) for value in seen[:3]):
         if stored:
             apply(name, path, seen, {"MergeCommand": ""}, "command cleared")
@@ -386,8 +396,8 @@ def cmd_sync(qdir):
             if os.path.islink(path) or not os.path.isfile(path):
                 raise OSError("not a regular note, not followed")
             row, checked = sync_note(name, path)
-        except OSError as err:
-            say("%s: skipped: %s" % (name, err))
+        except Exception as err:
+            say("%s: skipped: %s" % (name, err or type(err).__name__))
             status = 1
             continue
         status = status or int(not checked)
