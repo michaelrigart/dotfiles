@@ -247,7 +247,9 @@ class Note:
                     j += 1
                 raw = self.lines[i].partition(":")[2].strip(" \t\r")
                 whole = raw[:1] not in (">", "|") and (raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None)
-                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or whole and idle(self.lines[j - 1])):
+                depth = len(self.lines[i + 1]) - len(self.lines[i + 1].lstrip(" \t")) if raw[:1] in (">", "|") and j > i + 1 else 0
+                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or idle(self.lines[j - 1]) and (
+                        whole or len(self.lines[j - 1]) - len(self.lines[j - 1].lstrip(" \t")) < depth)):
                     j -= 1
                 out.append((i, j))
         return out

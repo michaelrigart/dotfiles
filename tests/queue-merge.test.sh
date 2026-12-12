@@ -757,6 +757,13 @@ awk '/^MergeCommand: / && !d { print; print ""; d = 1; next } { print }' "$T/bk.
 gh_view OPEN $H 4
 qm sync
 check "sync: a blank line after a folded MergeCommand is still there once the command is rebuilt" test "$rc" = 0 -a "$(same "$Q/bk.md" "$T/bk.want" && echo y)" = y
+rm -f "$Q"/*.md
+awk '/^MergeCommand: / && !d { print "MergeCommand: >-"; print "    gh pr merge 4"; print "  # after the value"; d = 1; next } { print }' "$T/bk.clean" > "$Q/bc.md"
+awk '/^MergeCommand: / && !d { print; print "  # after the value"; d = 1; next } { print }' "$T/bk.clean" > "$T/bc.want"
+awk '/^MergeCommand: / && !d { print "MergeCommand: >-"; print "  gh pr merge 4"; print "  # in the value"; d = 1; next } { print }' "$T/bk.clean" > "$Q/bd.md"
+qm sync
+check "sync: a comment indented less than a folded command lies after it and survives the rebuild" test "$(same "$Q/bc.md" "$T/bc.want" && echo y)" = y
+check "sync: a line starting with # at the folded command's own depth is part of it and is replaced" test "$(same "$Q/bd.md" "$T/bk.clean" && echo y)" = y
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow in.md "safe to merge once CI is green" $GH4 $H "$(ghb 4)"
