@@ -121,7 +121,10 @@ no row here pins a phrase: every row's terms are whole sentences or whole lines.
 
 - **A passage of a script.** The suite's block parser reads every `# …` comment line as a block
   of its own, so a passage gets one row per comment line: the anchor and the one term are both
-  the whole line, without its leading `#` (a `;` is written `\;`). A word changed anywhere in
+  the whole line, without its leading `#`. The parser unescapes `\;` in terms only, so the
+  anchor is the raw line and a `;` is written `\;` in the term alone. One exception:
+  `tests/run.sh:51–52` hold the `jq` timing the spec drops (row 10), so line 51 is pinned up to
+  ", because" and line 52 from "With none" on. A word changed anywhere in
   the passage fails a row. Each line occurs once in its file (asserted when the rows are
   generated). Ids are `<prefix>-<n>`, numbered down the passage.
 - **A Markdown block.** One row; its terms are every sentence of the block, whole.
@@ -208,13 +211,14 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
 | `a-inconclusive` | no | `is not a regression: the line` | the sentence |
 | `a-caps` | no | `` `AGENTS.md` itself stays within`` | the sentence |
 
-- [ ] Run `agent-instructions`: the three cap checks fail, and so do six rows
+- [ ] Run `agent-instructions`: the three cap checks fail, and so do six pointer rows
   (`a-herdr-pointer`, `a-codex-pointer`, `a-help-pointer`, `a-gated-header`, `a-inconclusive`,
-  `a-caps`); the five safety rows pass on main's text, and so do `a-lock` and `a-codex-rules` once
-  their terms are cut to the sentences main shares with the new text (the rest join after the
-  rewrite). For the five safety rows, the revert check: change one word of each of two
-  different sentences in turn (for `a-secret`: `.env.GITLAB_TOKEN`, then `apply --dry-run`), see
-  the row fail each time, restore.
+  `a-caps`); `a-real-run` fails too, on the rewritten installer sentence. The other four safety rows
+  pass on main's text, and so do `a-lock` and `a-codex-rules` once their terms are cut to the
+  sentences main shares with the new text (the rest join after the rewrite). Revert check for
+  each safety row, after the rewrite: change one word in each of two different sentences in
+  turn, see the row fail each time, restore. For `a-secret` three: `.env.GITLAB_TOKEN`,
+  `apply --dry-run` (the same sentence, both redactions), and "must print nothing".
 - [ ] Rewrite `AGENTS.md` as "The root's new text" says. Run `agent-instructions`: all pass;
   `wc -l -c AGENTS.md` is at most 220 and 17,000.
 - [ ] Revert checks, each restored after: blank lines appended up to 221 lines fail the line
