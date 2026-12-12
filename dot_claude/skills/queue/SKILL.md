@@ -74,8 +74,8 @@ One list of work items, independent of any client, plus whatever waits on Michae
   that takes up work again runs `queue-merge clear <note>`. For an Azure DevOps PR the URL is
   the web one (`https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`), and the
   sandbox hides Azure's login: when the tool reports `az exited`, `az account show` in the
-  sandbox shows why, and only when that says there is no login is the same `queue-merge`
-  command run again outside the sandbox. The command in a
+  sandbox shows why, and only when that fails on `~/.azure` (`Operation not permitted`) or says there
+  is no login is the same `queue-merge` command run again outside the sandbox. The command in a
   row is Michael's to paste: no agent runs it.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
