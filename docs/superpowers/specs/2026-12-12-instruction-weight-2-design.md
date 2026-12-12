@@ -180,3 +180,29 @@ the skip line is no trigger: the root's read-the-header pointer is.
 
 The three fragments (capped, trimmed twice); skills; memory (reported only); other
 repositories' `AGENTS.md`.
+
+## Decisions made without you
+
+1. **More leaves the root than the sentence table listed** (2026-12-12, at plan review).
+   - **What came up.** Codex's plan review measured the root text the plan prescribed at about
+     17,900 bytes; done-when 1 allows 17,000. Built by script from main, it was 17,971 bytes and
+     231 lines.
+   - **Options.** (a) End the run on an unmet done-when. (b) Cut text under "Stays word for
+     word". (c) Cut further among text that is neither protected nor a rule, and shorten each
+     pointer to its path and its moment.
+   - **Taken: (c),** the only one that meets the signed done-when and touches no protected text
+     and no rule. The draft then measures 218 lines and 16,844 bytes, with every protected text
+     found whole. The table gains these rows:
+
+     | # | Root text (lines on main) | Verdict | Home |
+     |---|---|---|---|
+     | 17 | Layout entries `.chezmoiignore`, `.chezmoiexternal.toml`, `.chezmoitemplates/agents/`, `.scripts/`, `tests/`, `private_dot_ssh/`, `docs/superpowers/` (121–125, 128, 130) | dup | the Rules bullets on the allowlist and the ignored paths, the skills, the fragments, `.scripts/`, `tests/` and secrets. "(never deployed)" is dropped: chezmoi never deploys `.chezmoitemplates`. The other five entries stay |
+     | 18 | heavy row: "skipped by default for their length", "An exact name or `--all` runs one regardless" (178) | dup | the gating paragraph above the table and the command block |
+     | 19 | model row: "each capped by `--max-budget-usd`", "`claude` writes session state under `~/.claude`, which the sandbox denies" (183–185) | dup, the cap moves | the three suites' headers (row 14) |
+     | 20 | lock: "again each minute" (158) | dup | `tests/run.sh` header |
+
+     Each pointer names its path and its moments and no summary of the home. The gated-suite
+     pointer also names `--changed` and `--changed=<ref>`, which lift a heavy suite's gate. Row
+     15's kept sentence is the one this spec already gives under "What the root keeps".
+   - **To reverse.** Restore those lines from main's `AGENTS.md` and raise the two caps in
+     `tests/agent-instructions.test.sh` and in the fragments bullet by what they add.
