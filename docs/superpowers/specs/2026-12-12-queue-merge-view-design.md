@@ -188,8 +188,10 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   runs `queue-merge set` with the note, the PR's URL, the head and the Merge line, and again
   after every later `merge-state`; then `queue-merge sync`. Any other line finishes as today,
   and runs `set` too when it had a row, which clears it. A finished line that takes up work
-  again runs `queue-merge clear` on its note as it sets it back to `doing`, so an old row is
-  gone before the note can be `done` again.
+  again runs `queue-merge clear` on its note as it sets it back to `doing`. Every finish also
+  starts with `clear`, and the note goes to `done` only after a `clear` that exited 0: a note
+  never becomes `done` while it holds a row `set` has not just written. `clear` exits 1 when
+  it cannot write.
 - **Merge-ready PRs** are listed in the Ready to merge tab from those properties; nothing else
   about a PR is copied into the queue. No agent merges: the command is Michael's to paste.
 - **Saying what waits on Michael** starts with `queue-merge sync`.
@@ -203,8 +205,8 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
     Azure; a plain row's command has no CI prefix.
   - A conditional row's command, run with the stubbed CLIs: pending or failed CI never reaches
     the merge stub; green CI reaches it once, with the head pin.
-  - `set` with a failing forge stub clears a row the note had and exits 2; `clear` empties a row
-    and calls no forge.
+  - `set` with a failing forge stub clears a row the note had and exits 2; `clear` empties a row,
+    calls no forge, and exits 1 leaving the note as it was when the folder is not writable.
   - `set` with `check first`, `hold: …; then check first`, a merged PR, a forge head other than
     `<head>`, a note in `doing` or `waiting-on-michael`: all four `""`.
   - `set` keeps every other line of the note byte for byte, body included, and a `Next` holding
