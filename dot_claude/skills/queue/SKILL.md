@@ -72,8 +72,10 @@ One list of work items, independent of any client, plus whatever waits on Michae
   `merge-state`: it writes the row for a safe state and clears it for any other. Then it runs
   `queue-merge sync`, which clears every row whose PR merged, closed or moved. A finished line
   that takes up work again runs `queue-merge clear <note>`. For an Azure DevOps PR the URL is
-  the web one (`https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`), and `az`
-  fails in the sandbox: after that failure run the same command outside it. The command in a
+  the web one (`https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`), and the
+  sandbox hides Azure's login: when the tool reports `az exited`, `az account show` in the
+  sandbox shows why, and only when that says there is no login is the same `queue-merge`
+  command run again outside the sandbox. The command in a
   row is Michael's to paste: no agent runs it.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
