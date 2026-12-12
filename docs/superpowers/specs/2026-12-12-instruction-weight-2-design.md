@@ -37,7 +37,8 @@ choices: the four points under "Differs from the interview", and the mandate.
      table at sentence level.
   4. Every existing `rules.tsv` row passes with its terms unchanged; every moved clause has a
      row on its home, and every pointer a row whose terms hold its path and its trigger.
-  5. The blocks under "Stays word for word" are identical to main apart from rewrapping.
+  5. Each text under "Stays word for word" occurs whole in the branch's `AGENTS.md`, as it is
+     on main apart from rewrapping.
   6. `./tests/run.sh --changed` passes; Codex's pre-merge review approves; a PR is open against
      `main`, assigned to Michael, with its merge state.
   7. The final report lists the memory notes that look stale; none is changed.
@@ -149,8 +150,8 @@ the skip line is no trigger: the root's read-the-header pointer is.
 ## Testing
 
 - **Caps** (`agent-instructions`): `AGENTS.md` at most 220 lines and 17,200 bytes; no line over
-  100 columns outside rows starting with `|` and fenced blocks. The fragments bullet is the one
-  word-for-word block that gains a clause: it names these caps beside the fragments'.
+  100 columns outside rows starting with `|` and fenced blocks. The fragments bullet
+  gains one sentence after its last, naming these caps; its text on main stays whole before it.
 - **`rules.tsv`:** no existing row changes. New rows: one per `move` clause on its home (rows
   3, 7, 8, 14); one per `dup` home for the clause the root no longer states (rows 1, 2, 5, 9,
   11, 12, 13); one per pointer (rows 2, 7, 9, 14) whose terms are the path and every moment
@@ -158,8 +159,9 @@ the skip line is no trigger: the root's read-the-header pointer is.
   rules of 7–8; and safety rows for "This repo is public.",
   "Never commit a secret", "stays on a clean `main`" and "running it for real", which have
   none today.
-- **Stays word for word:** a check in the plan prints those blocks, whitespace-collapsed, from
-  `origin/main` and from the branch, and they are equal.
+- **Stays word for word:** a check in the plan takes each listed text from `origin/main`,
+  whitespace-collapsed, and finds it as one unbroken run in the branch's file, collapsed the
+  same way; it fails when a word of any of them is removed or changed.
 - **Triggers:** for each pointer the plan names the entry point of each agent kind (a Claude
   session, a subagent, Codex) and shows the root sentence it reads there.
 - **Pre-merge:** `./tests/run.sh --changed`, heavy lines quoted; the report gives lines, bytes
