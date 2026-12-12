@@ -243,6 +243,16 @@ G
 # after the first status call, $T/netbird-status-later when it exists (the preflight reads the first,
 # step 8c the later ones): its line k answers the k-th later call, its last line every call after, and
 # an empty line is a status that cannot be read. `up` writes its stdin to $T/netbird-up-stdin;
+# az installs its azure-devops extension by creating the folder; fail-az fails it and creates nothing.
+cat > "$T/bin/az" <<'AZ'
+#!/usr/bin/env bash
+echo "az $*" >> "$CALLS"
+if [ "$1 $2" = "extension add" ]; then
+  [ -e "$SBX_ROOT/fail-az" ] && exit 1
+  mkdir -p "$HOME/.azure/cliextensions/azure-devops"
+fi
+exit 0
+AZ
 # fail-netbird-up fails only `up`.
 cat > "$T/bin/netbird" <<'NB'
 #!/usr/bin/env bash
@@ -909,6 +919,22 @@ reset; : > "$T/fail-netbird"; run 'hercules\ny\n'
 rm -f "$T/fail-netbird"
 rc_is 0 "a failing NetBird install does not end the run"
 has "sudo netbird service install && sudo netbird service start" "and the warning names the two commands"
+
+echo "N2. the azure-devops extension of az is installed once"
+# One check over two runs in the same home: the first installs, the second finds the folder the
+# first left and adds no call, so the log holds exactly one.
+AZ_EXT="$T/home/.azure/cliextensions/azure-devops"
+reset; rm -rf "$T/home/.azure"; run 'hercules\ny\n'
+rc_is 0 "a run without the azure-devops extension finishes"
+called "az extension add --name azure-devops --yes" "the missing extension is installed, without a prompt"
+[ -d "$AZ_EXT" ] && run 'hercules\ny\n'
+n=$(grep -cF -- "az extension add" "$CALLS")
+[ "$n" -eq 1 ] && _pass "a second run does not install it again" || _fail "a second run does not install it again (calls: $n)"
+reset; rm -rf "$T/home/.azure"; : > "$T/fail-az"; run 'hercules\ny\n'
+rm -f "$T/fail-az"
+rc_is 0 "a failing extension install does not end the run"
+has "run: az extension add --name azure-devops" "and the warning names the command"
+rm -rf "$T/home/.azure"
 
 echo "O. Neovim plugins"
 reset; run 'hercules\ny\n'
