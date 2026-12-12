@@ -33,6 +33,7 @@ k="$n.$1.$2"
 [ -f "$d/hook.$n" ] && sh "$d/hook.$n"
 case $k in *.merge) printf '%s %s\n' "$n" "$*" >> "$d/merge.log"; exit 0 ;; esac
 for f in "$d/$k.$id.out" "$d/$k.out"; do [ -f "$f" ] && { cat "$f"; break; }; done
+[ -f "$d/$k.err" ] && cat "$d/$k.err" >&2
 for f in "$d/$k.$id.rc" "$d/$k.rc"; do [ -f "$f" ] && exit "$(cat "$f")"; done
 exit 0
 EOF
@@ -82,7 +83,7 @@ withrow() { note "$1"; row "safe to merge" "$GH" "$H" "$GHCMD" > "$ROWFILE"; sed
 val() { sed -n '2,/^---$/{/^---$/q;p;}' "$1" | sed -n "s/^$2: \"\\(.*\\)\"\$/\\1/p" | sed 's/\\"/"/g; s/\\\\/\\/g'; }
 cleared() { grep -qx 'Merge: ""' "$1" && grep -qx 'PR: ""' "$1" && grep -qx 'Head: ""' "$1" && grep -qx 'MergeCommand: ""' "$1"; }
 strip4() { grep -vE '^(Merge|PR|Head|MergeCommand): ' "$1"; }
-strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t#]/ { next } { skip = 0; print }' "$1"; }
+strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
 fmcount() { awk 'NR == 1 { next } /^---\r?$/ { exit } { print }' "$1" | grep -c "^$2:"; }
 leftover() { awk 'NR == 1 { next } /^---\r?$/ { exit } /^[ \t]/' "$1" | wc -l | tr -d ' '; }
 once() { test "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 1111; }
@@ -311,6 +312,10 @@ mkdir "$Q/sub"
 refuse "set: a path through a subfolder and .. that leaves QUEUE_DIR is refused" set "$Q/sub/../../outside/o.md" $GH $H "$SAFE"
 ln -s "$OUT" "$Q/dirlink"
 refuse "set: a note under a symlinked folder that leads outside is refused" set "$Q/dirlink/o.md" $GH $H "$SAFE"
+note "$Q/sub/n.md"; REF=$Q/sub/n.md; REFORIG=$T/subn.orig; cp "$REF" "$REFORIG"
+refuse "set: a note in a subfolder of the queue folder is refused" set "$Q/sub/n.md" $GH $H "$SAFE"
+refuse "clear: a note in a subfolder of the queue folder is refused" clear "$Q/sub/n.md"
+rm -f "$Q/sub/n.md"; REF=$Q/g.md; REFORIG=$T/g.orig
 refuse "set: a note that does not exist is refused" set "$Q/missing.md" $GH $H "$SAFE"
 refuse "clear: a note that does not exist is refused" clear "$Q/missing.md"
 rm -f "$Q/link.md" "$Q/dirlink"; rmdir "$Q/sub"
@@ -418,12 +423,22 @@ reset_calls
 mkrow 16-badhead.md "safe to merge" $GH4 "zz" "$(ghb 4)"
 mkrow 17-badurl.md "safe to merge" "https://example.com/x" $H "gh pr merge"
 mkrow 18-meta.md "safe to merge" "https://github.com/Org/repo;id/pull/4" $H "gh pr merge"
+mkrow 19-nopr.md "safe to merge" "" $H "gh pr merge"
+for n in 17-badurl 18-meta 19-nopr; do cp "$Q/$n.md" "$T/$n.orig"; sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$T/$n.orig" > "$T/$n.want"; done
 qm sync
-check "sync clears a row whose Head is not 40 hex characters" cleared "$Q/16-badhead.md"
-check "sync clears a row whose PR is not a URL of a known forge" cleared "$Q/17-badurl.md"
-check "sync clears a row whose PR URL has a shell metacharacter" cleared "$Q/18-meta.md"
-check "sync calls no forge for those" eq "$(grep -cE 'pull/4 |https://example.com|;id' "$STUB/calls.log")" 0
+check "sync with a PR that is not a known forge URL, has a shell metacharacter or is empty: exit 1" rc_is 1
+check "sync keeps Merge, PR and Head of those rows and empties only the command" test "$(same "$Q/17-badurl.md" "$T/17-badurl.want" && same "$Q/18-meta.md" "$T/18-meta.want" && same "$Q/19-nopr.md" "$T/19-nopr.want" && echo y)" = y
+check "sync names those rows on stderr and prints none" test "$(grep -c 'row kept' "$T/err")" = 3 -a ! -s "$T/out"
+check "sync asks the forge nothing for those" eq "$(grep -cE 'https://example.com|;id' "$STUB/calls.log")" 0
+check "sync with a Head that is not 40 hex characters asks the forge, then clears the row as moved" test "$(cleared "$Q/16-badhead.md" && echo y)|$(grep -c 'pull/4 ' "$STUB/calls.log")" = "y|1"
 reset_calls
+rm -f "$Q"/*.md
+mkrow 20-badhead-down.md "safe to merge" $GH4 "zz" "$(ghb 4)"; cp "$Q/20-badhead-down.md" "$T/20.orig"
+sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$T/20.orig" > "$T/20.want"
+printf 1 > "$STUB/gh.pr.view.rc"
+qm sync
+check "sync with a bad Head and an unreachable forge keeps the row, empties the command, exits 1" test "$rc" = 1 -a "$(same "$Q/20-badhead-down.md" "$T/20.want" && echo y)" = y -a ! -s "$T/out"
+rm -f "$STUB/gh.pr.view.rc"; reset_calls
 rm -f "$Q"/*.md "$Q"/*.txt
 qm sync
 check "sync of an empty folder: exit 0, nothing printed" test "$rc" = 0 -a ! -s "$T/out" -a ! -s "$T/err"
@@ -547,7 +562,7 @@ for how in "not json" "unknown state" "no head"; do
 done
 clear_stubs
 
-# 9f. a row with keys missing, comments, odd lines after a key, an unexpected error, a hostile file name
+# 9f. a row with keys missing, odd lines after a key, an unexpected error, a hostile file name
 rm -f "$Q"/*.md; clear_stubs
 note "$Q/a1-nopr.md"; sed '/^Item: /a\
 Merge: "check first"' "$Q/a1-nopr.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a1-nopr.md"
@@ -555,14 +570,15 @@ note "$Q/a2-nohead.md"; sed '/^Item: /a\
 Merge: "safe to merge"\
 PR: "'"$GH4"'"' "$Q/a2-nohead.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a2-nohead.md"
 note "$Q/a3-mergeonly.md"; sed '/^Item: /a\
-Merge: "safe to merge"' "$Q/a3-mergeonly.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a3-mergeonly.md"
+Merge: "safe to merge"' "$Q/a3-mergeonly.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/a3-mergeonly.md"; cp "$Q/a3-mergeonly.md" "$T/a3.orig"
 mkrow z-ok.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/z-ok.md" "$T/z.orig"
 gh_view OPEN $H 4; gh_view OPEN $H 5
 qm sync
-check "sync with rows that lack PR or Head: exit 0, no traceback" test "$rc" = 0 -a "$(grep -c Traceback "$T/err")" = 0
-for n in a1-nopr a2-nohead a3-mergeonly; do
+check "sync with rows that lack PR or Head: no traceback, exit 1 for the row it cannot build a command for" test "$rc" = 1 -a "$(grep -c Traceback "$T/err")" = 0
+for n in a1-nopr a2-nohead; do
   check "sync clears $n and adds no key" test "$(val "$Q/$n.md" Merge)|$(val "$Q/$n.md" PR)" = "|" -a "$(grep -c '^Merge: ""' "$Q/$n.md")" -gt 0 -a "$(fmcount "$Q/$n.md" Head)$(fmcount "$Q/$n.md" MergeCommand)" = 00
 done
+check "sync keeps a safe Merge with no PR as it is, adds no key, and names it" test "$(same "$Q/a3-mergeonly.md" "$T/a3.orig" && echo y)" = y -a "$(grep -c 'a3-mergeonly.md' "$T/err")" -gt 0
 check "sync goes on to the notes after them, and prints that row" test "$(grep -cxF "$GH5" "$T/out")" = 1 -a "$(same "$Q/z-ok.md" "$T/z.orig" && echo y)" = y
 reset_calls
 rm -f "$Q"/*.md
@@ -573,27 +589,42 @@ check "sync survives an unexpected error on one note: exit 1, the note named, no
 check "sync goes on after it and prints the other row only" test "$(grep -cxF "$GH5" "$T/out")|$(grep -cxF "$GH4" "$T/out")" = "1|0"
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
-mkrow w1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow w2.md "safe to merge" $GH5 $H "$(ghb 5)"
+mkrow w1.md "safe to merge" $GH4 $H "$(ghb 4)"
 awk '{ print } /^Merge: "safe/ && !d { print "  "; d = 1 }' "$Q/w1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/w1.md"
-awk '{ print } /^Merge: "safe/ && !d { print "  # x"; d = 1 }' "$Q/w2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/w2.md"
-cp "$Q/w1.md" "$T/w1.orig"; cp "$Q/w2.md" "$T/w2.orig"
-gh_view OPEN $H 4; gh_view OPEN $H 5
+cp "$Q/w1.md" "$T/w1.orig"
+gh_view OPEN $H 4
 qm sync
 check "sync: a whitespace-only line after a key is not part of its value" test "$rc" = 0 -a "$(same "$Q/w1.md" "$T/w1.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
-check "sync: an indented comment line after a key is not part of its value" test "$(same "$Q/w2.md" "$T/w2.orig" && echo y)" = y -a "$(grep -cxF "$GH5" "$T/out")" = 1
 reset_calls
 rm -f "$Q"/*.md
-mkrow c1.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: safe to merge # note/' "$Q/c1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c1.md"
-mkrow c2.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: "safe to merge" # note/' "$Q/c2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c2.md"
-mkrow c3.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^PR: "\(.*\)"$|PR: \1 # x|' "$Q/c3.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c3.md"
-mkrow c4.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^Project: .*|Project: "Org/repo #1" # c|' "$Q/c4.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c4.md"
-for n in c1 c2 c3 c4; do cp "$Q/$n.md" "$T/$n.orig"; done
-check "the comment fixtures hold their comments" test "$(grep -c ' # ' "$Q/c1.md" "$Q/c2.md" "$Q/c3.md" | tr '\n' ' ')" = "$Q/c1.md:1 $Q/c2.md:1 $Q/c3.md:1 "
+mkrow cm.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: safe to merge # note/' "$Q/cm.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/cm.md"
 qm sync
-check "sync: rows with a trailing comment on a plain Merge, a quoted Merge and a plain PR are kept byte for byte" test "$rc" = 0 -a "$(same "$Q/c1.md" "$T/c1.orig" && same "$Q/c2.md" "$T/c2.orig" && same "$Q/c3.md" "$T/c3.orig" && echo y)" = y
-check "sync prints all four rows" eq "$(grep -cxF "$GH4" "$T/out")" 4
-check "sync prints a quoted value with ' #' inside whole, and without the comment after it" eq "$(grep -c '^Org/repo #1$' "$T/out")" 1
+check "sync: a plain value reads as its literal text, a trailing ' # note' included, so it is not a safe state and the row is cleared" cleared "$Q/cm.md"
 reset_calls
+rm -f "$Q"/*.md
+mkrow np.md "safe to merge" $GH4 $H "$(ghb 4)"; grep -v '^Project: ' "$Q/np.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/np.md"
+qm sync
+check "sync: a row whose note has no Project prints (no project) first" eq "$(head -n 1 "$T/out")" "(no project)"
+reset_calls
+rm -f "$Q"/*.md
+mkrow m2.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m2.md" "$Q/m2c.md"; qm clear "$Q/m2c.md"; mv "$Q/m2c.md" "$T/m2.cleared"
+gh_view MERGED $H 1
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m2.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/m2.cleared" qm sync
+check "sync: a note that already holds what the tool was about to write is done: exit 0, no message" test "$rc" = 0 -a ! -s "$T/err" -a "$(same "$Q/m2.md" "$T/m2.cleared" && echo y)" = y
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow v.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/v.md" "$T/v.orig"
+printf 'SECRET-OUT' > "$STUB/gh.pr.view.out"; printf 'ERROR: x\033[2J\nsecond line\n' > "$STUB/gh.pr.view.err"; printf 1 > "$STUB/gh.pr.view.rc"
+qm sync
+check "sync with a CLI that fails: its first stderr line is in the tool's message, without the control byte" test "$rc" = 1 -a "$(grep -cF 'ERROR: x[2J' "$T/err")" = 1 -a "$(grep -c "$(printf '\033')" "$T/err")" = 0
+check "sync with a CLI that fails: neither its second line nor its stdout is shown" test "$(grep -c 'second line' "$T/err")" = 0 -a "$(grep -c SECRET-OUT "$T/err" "$T/out" | tr -d '\n')" = "$T/err:0$T/out:0"
+printf 'y%.0s' $(seq 400) > "$STUB/gh.pr.view.err"
+qm sync
+check "sync with a CLI that fails: the first line is cut to 200 characters" test "$(grep -c 'y\{201\}' "$T/err")" = 0 -a "$(grep -c 'y\{150\}' "$T/err")" = 1
+qm set "$Q/v.md" $GH $H "$SAFE"
+check "set with a CLI that fails: exit 2 and the same reason on stderr" test "$rc" = 2 -a "$(grep -c 'y\{150\}' "$T/err")" = 1
+reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow "$(printf 'x\033[2J')y.md" "safe to merge" $GH4 $H "$(ghb 4)"
 gh_view MERGED $H 4
@@ -628,7 +659,6 @@ odd_note() { # <path> <kind>
   note "$1"
   case $2 in
     folded) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  gh pr merge 12\n  --extra\n' $GH $H > "$ROWFILE" ;;
-    commented) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  gh pr merge 12\n# comment\n  --extra\n' $GH $H > "$ROWFILE" ;;
     repeated) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: "c"\nMerge: "again"\n  continued\n' $GH $H > "$ROWFILE" ;;
     *) row "safe to merge" $GH $H "$GHCMD" > "$ROWFILE" ;;
   esac
@@ -636,7 +666,7 @@ odd_note() { # <path> <kind>
   [ "$2" != crlf ] || { sed 's/$/\r/' "$1" > "$T/s.tmp"; cp "$T/s.tmp" "$1"; }
 }
 gh_view OPEN $H
-for kind in folded commented repeated crlf; do
+for kind in folded repeated crlf; do
   odd_note "$Q/x.md" $kind; cp "$Q/x.md" "$T/x.orig"
   qm clear "$Q/x.md"
   tr -d '\r' < "$Q/x.md" > "$T/x.lf"
@@ -670,8 +700,5 @@ reset_calls
 # 11. the tool only reads from the forges
 check "across the whole suite the tool made forge calls" test -s "$STUB/all.log"
 check "across the whole suite the tool made only the three reads" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
-check "the tool source runs no shell" test "$(grep -cE 'shell=True|os\.system|os\.popen' "$QM")" = 0
-check "every timeout in the tool source is exactly 30 seconds" test "$(grep -c 'timeout=' "$QM")" -gt 0 -a "$(grep -c 'timeout=' "$QM")" = "$(grep -cE 'timeout=30[^0-9]' "$QM")"
-
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

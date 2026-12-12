@@ -276,14 +276,23 @@ a condition under which a row is cleared, and none touches the mandate.
    `MergeCommand` over several lines is rebuilt (decision 1). To
    reverse: return to one-line double-quoted reading and one-line replacement.
 
-4. **The tool is larger than estimated, and the increment is not split.** The Size line put
-   the tool at 230 lines; with decisions 1 to 3 it is about 430, the only non-test code of the
-   change (`change-facts` counts the skill text as documentation), against 330 estimated for
-   the whole increment and 2,000 as the ceiling. Expected decision 5 said I would split the
-   tool out after the text. Options: split the text and the tool into two increments; keep
-   one. Taken: keep one. Merged first, the skill text would tell every line to run a tool that
-   is not there, and the tool alone has no caller; neither half works on `main` without the
-   other. To reverse: nothing to undo; the PR is one reviewable unit of about 430 lines of code.
+4. **The tool outgrew its estimate, and I did not split the increment: this departs from
+   expected decision 5.** The Size line put the tool at 230 lines; with decisions 1 to 3 it is
+   about 430, past the 345 at which decision 5 said I would split it out as a second increment
+   after the text. It is the change's only non-test code (`change-facts` counts the skill text
+   as documentation); the whole increment was estimated at 330 and the ceiling is 2,000.
+   Options: (a) split as signed, text first: `main` would then tell every line to run a tool
+   that is not there; (b) split tool first, the text stacked on it: both halves work alone, at
+   the price of a second line, a second pre-merge review and a second PR waiting on Michael's
+   merge, with the tab empty until both are in; (c) keep one increment. Taken: (c). The
+   mandate's goal is fewer things waiting on his merge, a split exists to keep a review
+   readable, and 430 lines in one new file with its own suite is within what an increment
+   aims for. To reverse, before the merge: take option (b). Increment 1 keeps
+   `dot_local/bin/executable_queue-merge`, `tests/queue-merge.test.sh`,
+   `tests/subjects/queue-merge.tsv`, this spec and the plan, and merges first: the tool is on
+   `PATH` and nothing calls it. Increment 2, a line stacked on it, holds the three skills,
+   `rules.tsv` and `agent-instructions.test.sh`; from its merge the skills call the tool. The
+   tab in `Queue.base` is already there and lists nothing until then.
 
 ## Actions performed
 
