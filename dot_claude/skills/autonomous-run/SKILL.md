@@ -206,6 +206,6 @@ review. An offer (a second-brain note, a follow-up) never ends a turn mid-run: i
 report. The final report follows `wt-line`. Before `mandate end`, close the queue notes: the line's
 own note goes to `done` (PR open, the forge carries the merge; or `no-pr` because the work moves to
 a restart line) or `waiting-on-michael` (a parked step, an owed review), its merge row is
-written or cleared with `queue-merge set`, and the item note goes as the `queue` skill says (to
+written with `queue-merge set`, or cleared with `queue-merge clear` when there is no PR, and the item note goes as the `queue` skill says (to
 `done` with its PR when this is the item's last open line); `mandate end` refuses while the note says `doing` or `todo`. Then end the
 mandate (The stop-guard).

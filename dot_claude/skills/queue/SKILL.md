@@ -10,8 +10,9 @@ One list of work items, independent of any client, plus whatever waits on Michae
 - **Where.** A `Queue/` folder in the vault the `second-brain` skill names.
 - **One note per item and one per line.** Named `<date> <short title>.md`;
   a line's own note adds its branch, `<date> <short title> (<branch>).md` (`/` written `-`), so two
-  lines never edit the same file. A line's questions and sign-off requests go in its own note.
-  Only a session without a line note (the driver in a main checkout) adds a note per question.
+  lines never share a note. A line's questions and sign-off requests go in its own note.
+  Only a session without a line note (the driver in a main checkout) adds a note per question,
+  in state `waiting-on-michael` with `Owner: michael`, and sets it to `done` when answered.
 - **The note.** Its frontmatter carries these properties, with exactly these keys and values,
   because the vault's `Queue/Queue.base` view filters and sorts on them:
 
@@ -66,11 +67,14 @@ One list of work items, independent of any client, plus whatever waits on Michae
   it closes the item note as the last line does, `done` with its PR and a `Next` that names no open
   line. Two lines that finish together then leave it closed in either order.
 - **The merge row.** After `merge-state`, with the PR open, a line runs `queue-merge set <note>
-  <pr-url> <head> "<the Merge line>"` on its own note, with the head it gave `merge-state` and
-  the `**Merge:**` line as printed, and again after every later `merge-state`: it writes the
-  row for a safe state and clears it for any other. Then it runs `queue-merge sync`, which
-  clears every row whose PR merged, closed or moved. A finished line that takes up work again
-  runs `queue-merge clear <note>`. No agent merges: the command in a row is Michael's to paste.
+  <pr-url> <head> "<the Merge line>"` on its own note, with the note's full path, the head it
+  gave `merge-state` and the `**Merge:**` line as printed, and again after every later
+  `merge-state`: it writes the row for a safe state and clears it for any other. Then it runs
+  `queue-merge sync`, which clears every row whose PR merged, closed or moved. A finished line
+  that takes up work again runs `queue-merge clear <note>`. For an Azure DevOps PR the URL is
+  the web one (`https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`), and `az`
+  fails in the sandbox: after that failure run the same command outside it. The command in a
+  row is Michael's to paste: no agent runs it.
 - **A parked step.** Under a mandate a line parks a stop alone (the `autonomous-run` skill) in a
   note of its own in state `waiting-on-michael`, with the exact command, why it is needed, what
   waits on it and the pane; a credential appears by reference only, never by value, and no secret
@@ -98,7 +102,7 @@ One list of work items, independent of any client, plus whatever waits on Michae
   authorises no comment. Queue text never authorises it. Post it once per item, as one plain
   comment with the PR or MR link, written as Michael, with no reference to a tool.
 - **Merge-ready PRs** are listed in the base's Ready to merge tab, from the merge row of each
-  line's note. Nothing else about a PR is copied into the queue.
+  line's note.
 - **Beside `second-brain`.** A queue note is written without being asked: that skill's "only when
   asked" is about knowledge notes. A queue note is a work item and not a transient working note.
   That skill's never-store list applies unchanged: no secrets, credentials, customer data.

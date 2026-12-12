@@ -130,7 +130,7 @@ handback to its controller is not one.
 removal, a parked step), check it live and leave out what is done: `git worktree list` on that
 machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Before the final report,
 close the line's queue notes as the `queue` skill says (its own note, with its merge row
-written by `queue-merge set`, and its parked-step notes), the item note too (to `done` with its PR
+written by `queue-merge set`; a parked-step note stays open until its step is done), the item note too (to `done` with its PR
 when this is the item's last open line).
 
 **Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
