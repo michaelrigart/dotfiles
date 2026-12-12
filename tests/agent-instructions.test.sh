@@ -137,8 +137,9 @@ lines=$(wc -l < "$SRC/AGENTS.md" | tr -d ' ')
 bytes=$(wc -c < "$SRC/AGENTS.md" | tr -d ' ')
 [ "$bytes" -le 17200 ] && _pass "AGENTS.md is at most 17200 bytes ($bytes)" || _fail "AGENTS.md is at most 17200 bytes" "$bytes"
 too_wide=$(awk '
-  !fence && match($0, /^(```+|~~~+)/) { fence = 1; fc = substr($0, 1, 1); fl = RLENGTH; next }
-  fence { t = $0; sub(/[ \t]+$/, "", t); if (length(t) >= fl && t ~ ("^[" fc "]+$")) fence = 0; next }
+  { m = $0; sub(/^ ? ? ?/, "", m) }
+  !fence && match(m, /^(```+|~~~+)/) { fence = 1; fc = substr(m, 1, 1); fl = RLENGTH; next }
+  fence { sub(/[ \t]+$/, "", m); if (length(m) >= fl && m ~ ("^[" fc "]+$")) fence = 0; next }
   !/^\|/ && length($0) > 100 { print FILENAME ":" NR }' "$SRC/AGENTS.md" | head -3)
 [ -z "$too_wide" ] && _pass "AGENTS.md has no prose line wider than 100 columns" || _fail "AGENTS.md has no prose line wider than 100 columns" "$too_wide"
 lines=$(wc -l < "$FRAG/claude-code.md" | tr -d ' ')

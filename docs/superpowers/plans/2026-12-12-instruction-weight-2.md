@@ -311,3 +311,5 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
   width check tracks the opening fence's character and length (a `~~~` block is exempt, and a
   three-backtick line inside a four-backtick block no longer ends it). The budget notes say the
   cap is per `claude -p` call. The row on the installer's usage line is gone (72 passage rows).
+- **Codex pre-merge round 2 (`xr-1797099865-b858dce5`): one minor finding, fixed.** A fence
+  marker may be indented by up to three spaces, opening or closing, as CommonMark allows.
