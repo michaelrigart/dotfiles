@@ -155,7 +155,12 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # push guard and the xreview gate, and a /ship or /steward watch runs git with
         # hooks off (https://code.claude.com/docs/en/ship-command.md). This turns both
         # commands off; it needs v2.1.331 or later.
-        "CLAUDE_CODE_DISABLE_SHIP": "1"
+        "CLAUDE_CODE_DISABLE_SHIP": "1",
+        # tagteam switches the signed-in account under running sessions. Per the v2.1.339
+        # changelog a session then shows a "This session belongs to another account"
+        # dialog, and this variable turns it off (v2.1.341: for `claude -p` too).
+        # `tagteam doctor` looks for exactly the string "1".
+        "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"
       } + $agent_tokens,
       # No agent attribution in git history or MR/PR descriptions. `attribution`
       # supersedes the deprecated `includeCoAuthoredBy` and adds `sessionUrl`, which is
