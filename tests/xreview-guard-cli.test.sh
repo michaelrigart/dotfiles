@@ -18,16 +18,18 @@
 # Equal to the pin: PASS per group. Different, or a CLI missing or failing: INCONCLUSIVE and exit 2,
 # never exit 1, since this is the environment drifting, not a regression in this repository.
 #
-#   ./tests/xreview-guard-cli.test.sh   (sandboxed is fine, but only because the suite also sets
-#   AZURE_EXTENSION_DIR: the azure-devops extension is read from ~/.azure/cliextensions, since a
-#   fresh AZURE_CONFIG_DIR has none. Without the extension the suite reports INCONCLUSIVE.)
+#   ./tests/xreview-guard-cli.test.sh   (sandboxed is fine: the suite sets AZURE_EXTENSION_DIR,
+#   since a fresh AZURE_CONFIG_DIR has no extension, and the sandbox settings open
+#   ~/.azure/cliextensions and nothing else of ~/.azure, spec 2026-12-12-xreview-guard-cli-az-sandbox.
+#   A session started before that grant was applied, or a machine without the extension, reports
+#   INCONCLUSIVE and names the directory.)
 set -uo pipefail
 
 PROCEDURE="read each new command's --help, then gate it, deny it or leave it, in the change that updates this pin"
 
-PIN_VERSIONS='glab 1.131.0
-gh 2.105.0
-az 2.93.0, azure-devops 1.0.8'
+PIN_VERSIONS='glab 1.138.0
+gh 2.107.0
+az 2.94.1, azure-devops 1.0.8'
 
 PIN_GLAB_MR='approve
 approvers
@@ -249,7 +251,12 @@ group() {
   local got
   got=$("$@" | LC_ALL=C sort -u)
   if [ -z "$got" ]; then
-    note "$label: the installed $cli listed no names (failed or unreadable)"
+    # Both streams are discarded: the check prints no entry of the directory and no raw error.
+    if [ "$cli" = az ] && ! /bin/ls -A "$AZURE_EXTENSION_DIR" >/dev/null 2>&1; then
+      note "$label: the az extension directory $AZURE_EXTENSION_DIR is not readable (a session started before the sandbox grant was applied, or the azure-devops extension is not installed)"
+    else
+      note "$label: the installed $cli listed no names (failed or unreadable)"
+    fi
     return
   fi
   local want added removed
