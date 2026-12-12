@@ -1,7 +1,7 @@
 # Plan: instruction weight 2
 
 **Spec:** `docs/superpowers/specs/2026-12-12-instruction-weight-2-design.md` (one increment), signed
-at `5374679`, with decision 1 under "Decisions made without you" (rows 17–20).
+at `5374679`, with decisions 1 (rows 17–20) and 2 under "Decisions made without you".
 **Checkout:** `~/.local/share/chezmoi-chore-instruction-weight-2`, branch
 `chore/instruction-weight-2`.
 **Status:** In progress
@@ -9,13 +9,14 @@ at `5374679`, with decision 1 under "Decisions made without you" (rows 17–20).
 The line's own session does all three tasks: they are small and each builds on the last. Focused
 run: `./tests/run.sh agent-instructions`, plus the suites a task names; `./tests/run.sh --changed`
 after Task 3. Read `tests/AGENTS.md` first; suites are executed, never prefixed. Only comment
-lines change in any script, and no executable line.
+lines change in any script; the one exception is `tests/agent-instructions.test.sh`, whose cap
+checks done-when 2 requires (spec decision 2).
 
 **Constraints, all tasks (from the spec):** no rule lost or weakened; a clause a home lacks is
 added to that home, never dropped; every text under the spec's "Stays word for word" survives as
 one unbroken run; no existing `rules.tsv` row changes; nothing outside the spec's "May touch".
 
-**Measured.** The root text below was built by script from main's file: 218 lines, 16,819 bytes,
+**Measured.** The root text below was built by script from main's file: 218 lines, 16,845 bytes,
 no prose line over 100 bytes, and the word-for-word check of Task 3 finds all 37 protected runs.
 
 ## Review focus
@@ -101,8 +102,8 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
     header." Under `--changed` that is every heavy suite, since the runner also runs one when
     it cannot tell.
 14. The paragraph 220–226: "An `INCONCLUSIVE:` exit 2 from a cold external cache, from a CLI
-    upgrade that changed what `xreview-guard-cli` pins, or from a missing CLI is not a
-    regression: the line `run.sh` shows under the suite's `????` row names the cause and the
+    upgrade that changed what `xreview-guard-cli` pins, or from a missing CLI or az extension
+    directory is not a regression: the line `run.sh` shows under the suite's `????` row names the cause and the
     next step."
 15. Layout lines 121–125, 128 and 130 are deleted.
 
@@ -131,6 +132,7 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `h-installer-lock` | `.scripts/install-claude-managed-settings.sh` | `Installs the Claude Code managed mods lock` | `managed mods lock` |
 | `h-installer-target` | same | `as /Library/Application Support/ClaudeCode/managed-settings.json` | `ClaudeCode/managed-settings.json` |
 | `h-installer-d` | same | `a managed-settings.d beside it is always` | `managed-settings.d` |
+| `h-installer-refused` | same | `refused. Writes use sudo.` | `refused` |
 | `h-codex-order` | `dot_local/bin/executable_codex` | `in front of Homebrew after` | `` `brew shellenv` (which prepends) `` |
 | `h-codex-order-pin` | same | `tests/zshenv.test.sh pins the order` | `pins the order` |
 | `h-daemon-pin` | `dot_local/bin/executable_codex-daemon` | `would update itself outside Homebrew` | `pins it to the CLI's package` |
@@ -138,9 +140,14 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `h-run-jobs` | `tests/run.sh` | `RUN_JOBS at a time` | `half the online CPUs, at least 2` |
 | `h-run-order` | same | `output is buffered and printed in name order` | `the verdicts are the same either way` |
 | `h-run-serial` | same | ``carries a `# test-serial` line`` | `test-serial` |
+| `h-run-serial-alone` | same | `runs alone after the parallel ones` | `so does every suite gated on a condition other than` |
 | `h-run-slow` | same | ``A suite marked `# test-slow` is dispatched ahead`` | `in the parallel phase` |
+| `h-run-slow-heavy` | same | `one too, when a run selects it` | `the marked ones go` |
+| `h-run-slow-longest` | same | `longest first, by the first integer in the marker's comment` | `none` |
+| `h-run-slow-ties` | same | `counts as 0), ties by name` | `The marker orders dispatch only` |
+| `h-run-slow-unaffected` | same | ``something other than `heavy`, is unaffected`` | `is unaffected` |
 | `h-run-lock` | same | `RUN_SH_LOCK (default` | `tests-run.lock` |
-| `h-run-wait` | same | `that has to wait prints at once, and then each minute, who holds the lock` | `each minute` |
+| `h-run-wait` | same | `that has to wait prints at once, and then each minute, who holds the lock` | `who holds the lock and for how` |
 | `h-run-waited` | same | `once it has the lock, how long it waited` | `how long it waited` |
 | `h-run-integer` | same | `A value that is not a non-negative integer exits 2` | `exits 2` |
 | `h-run-nested` | same | `an invocation that sees it does not` | `RUN_SH_LOCKED=1` |
@@ -148,14 +155,20 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `h-run-jq-floor` | same | `one older than 1.8.1` | `With none` |
 | `h-run-jq-exit` | same | `exits 2 before any suite` | `prints one line on stderr` |
 | `h-run-subjects` | same | `files of tests/subjects/<suite>.tsv (one` | `in the working` |
+| `h-run-own-file` | same | `tree or at the merge base, its own file and tests/run.sh` | `its own file` |
 | `h-run-tree` | same | `the working tree against the merge base` | `merge base` |
 | `h-req-reconcile` | `tests/reconcile-agents.test.sh` | `sandboxed, mktemp is denied (exit 2)` | `writes temp dirs and an XDG config dir` |
 | `h-req-ssh` | `tests/ssh-credential-inventory.test.sh` | `it exits 2 (INCONCLUSIVE), not green` | `deny blocks enumeration` |
 | `h-req-zshrc` | `tests/zshrc.test.sh` | `the sandbox has no pty devices` | `opens a pseudo-terminal` |
 | `h-req-deny-modes` | `tests/live-deny-modes.test.sh` | `# test-requires: unsandboxed, model` | `spends model calls`; `claude writes session state under ~/.claude, which the sandbox denies` |
+| `h-deny-modes-modes` | same | `holds in every permission mode: default, auto, acceptEdits and` | `Canary that a deny rule` |
+| `h-deny-modes-control` | same | `A control run` | `overlay` |
 | `h-deny-modes-cap` | same | `Each run is capped by --max-budget-usd.` | `capped by --max-budget-usd` |
 | `h-req-rm-denies` | `tests/live-rm-denies.test.sh` | `# test-requires: unsandboxed, model` | `spends haiku calls`; `claude writes session state under ~/.claude, which the sandbox denies` |
 | `h-rm-denies-runs` | same | `about 24 haiku runs when no retry is needed` | `Run after each Claude Code upgrade` |
+| `h-rm-denies-faithful` | same | `a run that was not faithful` | `the model rewrote the command` |
+| `h-rm-denies-retry` | same | `even after its retry` | `a denial named another command` |
+| `h-rm-denies-throwaway` | same | `with HOME set to a throwaway` | `It renders the real rules` |
 | `h-rm-denies-cap` | same | `Each run is capped by --max-budget-usd.` | `capped by --max-budget-usd` |
 | `h-req-weekly` | `tests/live-weekly-research.test.sh` | `sandbox-exec cannot start inside the sandbox` | `spends two haiku calls` |
 | `h-weekly-state` | same | `claude also writes session state under ~/.claude` | `which the sandbox denies` |
@@ -197,11 +210,12 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `a-help-pointer` | no | `` `./tests/run.sh --help` `` | ``Before setting a knob or marking a suite (`# test-serial`, `# test-slow`)`` |
 | `a-lock` | no | `**The runner locks itself:**` | `exits 75`; `runs no suite`; ``Never wrap it in `lockf` yourself`` |
 | `a-gated-header` | no | `read the suite's header` | `its exact name`; `` `--all` ``; `` `--changed` or `--changed=<ref>`, or the file itself`` |
-| `a-inconclusive` | no | `is not a regression: the line` | `cold external cache`; `` `xreview-guard-cli` ``; `a missing CLI`; `names the cause and the next step` |
+| `a-inconclusive` | no | `is not a regression: the line` | `cold external cache`; `` `xreview-guard-cli` ``; `a missing CLI or az extension directory`; `names the cause and the next step` |
 | `a-caps` | no | `` `AGENTS.md` itself stays within`` | `220 lines and 17,200 bytes` |
 
-- [ ] Run `agent-instructions`: the three cap checks and the eight pointer and cap rows fail;
-  the five safety rows pass on main's text.
+- [ ] Run `agent-instructions`: the three cap checks fail, and so do seven rows
+  (`a-herdr-pointer`, `a-codex-rules`, `a-codex-pointer`, `a-help-pointer`, `a-gated-header`,
+  `a-inconclusive`, `a-caps`); the five safety rows and `a-lock` pass on main's text.
 - [ ] Rewrite `AGENTS.md` as "The root's new text" says. Run `agent-instructions`: all pass;
   `wc -l -c AGENTS.md` is at most 220 and 17,000.
 - [ ] Revert checks, each restored after: blank lines appended up to 221 lines fail the line
@@ -231,10 +245,12 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
   as the root's secrets rule says, differs from main's render only in three files:
   `~/.local/bin/codex` and `~/.local/bin/codex-daemon` by the comment lines of rows 7 and 8, and
   `~/.config/herdr-app/AGENTS.local.md` by the Markdown of rows 3a–3c.
-- [ ] `./tests/run.sh --changed`; `change-facts origin/main...HEAD`; measure lines, bytes and
-  bytes ÷ 4 on main and on the branch for `AGENTS.md` and each file that grew; record all here.
-- [ ] Final review (`sp-architect`); then the last commit sets the spec to `Implemented` and
-  this plan to `Complete`; Codex's pre-merge review; push.
+- [ ] Final review (`sp-architect`) and its fixes; then the last commit sets the spec to
+  `Implemented` and this plan to `Complete`, with the two records above in it.
+- [ ] On that commit: `./tests/run.sh --changed`; `change-facts origin/main...HEAD`; lines,
+  bytes and bytes ÷ 4 on main and on the branch for `AGENTS.md` and each file that grew. These
+  go in the PR and the final report, not in a later commit. Then Codex's pre-merge review; a
+  fix round repeats this step on its last commit; push.
 - [ ] The PR: against `main`, assigned to Michael, its body carrying the before/after table
   (lines, bytes, tokens), "Decisions made without you" and the `merge-state` output; check the
   assignee and the base with `gh pr view`.

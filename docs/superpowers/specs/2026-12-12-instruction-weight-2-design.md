@@ -206,3 +206,23 @@ repositories' `AGENTS.md`.
      15's kept sentence is the one this spec already gives under "What the root keeps".
    - **To reverse.** Restore those lines from main's `AGENTS.md` and raise the two caps in
      `tests/agent-instructions.test.sh` and in the fragments bullet by what they add.
+
+2. **The cap checks are executable lines of `tests/agent-instructions.test.sh`** (2026-12-12, at
+   plan review).
+   - **What came up.** "May touch" names `tests/agent-instructions.test.sh` whole, and done-when
+     2 requires it to fail past the caps; the same bullet's "Not:" list says "any executable
+     line of any script". Read literally, the two cannot both hold.
+   - **Options.** (a) Read "any script" as covering the test file, so done-when 2 cannot be
+     met. (b) Read the specific grant as governing for that one file: the scripts whose
+     comment lines alone may change are the ones the bullet lists as "comment lines of".
+   - **Taken: (b).** Done-when 2 is signed and can only be met by changing that file's checks,
+     and the bullet names the file without the "comment lines of" limit it puts on every
+     script it means to restrict. The executable change is confined to replacing the one
+     246-line check with the line, byte and width checks. No executable line of any other
+     file changes.
+   - **To reverse.** Restore the 246-line check from main; the caps then hold only as text in
+     the fragments bullet.
+
+3. **Row 15 keeps the az extension case** (2026-12-12, at plan review). The kept sentence
+   reads "from a missing CLI or az extension directory", as main does; "What the root keeps"
+   above shortened it to "a missing CLI". To reverse: nothing to reverse, main's clause stays.
