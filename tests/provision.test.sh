@@ -243,12 +243,14 @@ G
 # after the first status call, $T/netbird-status-later when it exists (the preflight reads the first,
 # step 8c the later ones): its line k answers the k-th later call, its last line every call after, and
 # an empty line is a status that cannot be read. `up` writes its stdin to $T/netbird-up-stdin;
-# az installs its azure-devops extension by creating the folder; fail-az fails it and creates nothing.
+# az installs its azure-devops extension by creating the folder; fail-az fails it and creates nothing,
+# and read-stdin-az makes the install read one line of stdin and fail on EOF.
 cat > "$T/bin/az" <<'AZ'
 #!/usr/bin/env bash
 echo "az $*" >> "$CALLS"
 if [ "$1 $2" = "extension add" ]; then
   [ -e "$SBX_ROOT/fail-az" ] && exit 1
+  [ -e "$SBX_ROOT/read-stdin-az" ] && { read -r _ || exit 1; }
   mkdir -p "$HOME/.azure/cliextensions/azure-devops"
 fi
 exit 0
@@ -1041,16 +1043,17 @@ echo "T. no new step can hang the unattended run on stdin"
 # Each stub below reads a line of stdin and fails on EOF; the run is fed spare lines, so a step
 # that left stdin open would read one and succeed, and its warning would be missing.
 SPARE='hercules\ny\nx\nx\nx\nx\nx\nx\n'
-rm -rf "$T/home/.codex"
-for t in netbird nvim codex machine-check; do : > "$T/read-stdin-$t"; done
+rm -rf "$T/home/.codex" "$T/home/.azure"
+for t in netbird nvim codex machine-check az; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
+has "azure-devops extension not installed" "az extension add reads /dev/null"
 has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
 has "codex daemon not pinned — run: codex-daemon update" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
-for t in netbird nvim codex machine-check; do rm -f "$T/read-stdin-$t"; done
-rm -rf "$T/home/.codex"
+for t in netbird nvim codex machine-check az; do rm -f "$T/read-stdin-$t"; done
+rm -rf "$T/home/.codex" "$T/home/.azure"
 for t in codex-daemon netbird; do : > "$T/read-stdin-$t"; done
 echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"
 reset; run "$SPARE"

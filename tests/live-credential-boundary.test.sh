@@ -75,28 +75,7 @@ azure_probes() {
   return 0
 }
 
-# Fixture mode, for tests/claude-settings.test.sh: with CREDENTIAL_BOUNDARY_AZURE_DIR set the suite
-# measures only the Azure keys, against that folder and never the real one, so their failure
-# branches can be shown without a login file being readable.
 AZ="$HOME/.azure"
-if [ -n "${CREDENTIAL_BOUNDARY_AZURE_DIR+x}" ]; then
-  AZ=$CREDENTIAL_BOUNDARY_AZURE_DIR
-  refuse=0
-  if [ -z "$AZ" ]; then
-    refuse=1
-  else
-    given=$(cd "$AZ" 2>/dev/null && pwd -P) || given=$AZ
-    real=$(cd "$HOME/.azure" 2>/dev/null && pwd -P) || real="$HOME/.azure"
-    case "$given" in "$real" | "$HOME/.azure" | "$HOME/.azure/") refuse=1 ;; esac
-    case "$AZ" in "$HOME/.azure" | "$HOME/.azure/") refuse=1 ;; esac
-  fi
-  if [ "$refuse" -eq 1 ]; then
-    echo "INCONCLUSIVE: CREDENTIAL_BOUNDARY_AZURE_DIR names a fixture folder, never the real one or nothing"
-    exit 2
-  fi
-  azure_probes
-  finish
-fi
 
 for name in \
   borg \

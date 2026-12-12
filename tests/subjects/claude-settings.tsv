@@ -13,4 +13,4 @@ dot_claude/skills/plan-run/SKILL.md	prose	-
 dot_claude/skills/queue/SKILL.md	prose	-
 dot_claude/skills/wt-line/SKILL.md	prose	-
 dot_config/agents/plugins.conf	data	own,guard
-tests/live-credential-boundary.test.sh	bash	-
+tests/live-credential-boundary.test.sh	bash	guard

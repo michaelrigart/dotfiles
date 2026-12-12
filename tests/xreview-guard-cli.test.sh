@@ -22,7 +22,7 @@
 #   since a fresh AZURE_CONFIG_DIR has no extension, and the sandbox settings open
 #   ~/.azure/cliextensions and nothing else of ~/.azure, spec 2026-12-12-xreview-guard-cli-az-sandbox.
 #   A session started before that grant was applied, or a machine without the extension, reports
-#   INCONCLUSIVE and names the directory.)
+#   INCONCLUSIVE; when the directory itself cannot be read, the line names it.)
 set -uo pipefail
 
 PROCEDURE="read each new command's --help, then gate it, deny it or leave it, in the change that updates this pin"
