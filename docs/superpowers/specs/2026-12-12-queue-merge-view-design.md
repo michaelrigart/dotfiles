@@ -242,3 +242,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   only rows whose PR merged, closed or moved.
 - **Old and new notes coexist.** Lines started before the apply write separate question notes;
   every view treats both shapes alike.
+
+## Actions performed
+
+- The pre-authorised edit of `Queue.base` (two Edit-tool insertions): started 2026-12-12 18:52.
