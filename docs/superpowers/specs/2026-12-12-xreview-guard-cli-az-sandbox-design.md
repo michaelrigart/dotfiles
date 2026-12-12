@@ -1,6 +1,6 @@
 # xreview-guard-cli gives a verdict in the sandbox
 
-**Status:** Approved
+**Status:** Implemented (the pull request of branch `fix/xreview-guard-cli-az-sandbox`)
 
 **Sign-off:** Michael, 2026-12-12, in the line's own pane: "I follow your recommendations", to
 this spec as presented at `74e2032`, after the spec review approved it in its third round
