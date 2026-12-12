@@ -750,6 +750,14 @@ check "sync: quoted keys and a space before the colon name the same properties: 
 qm clear "$Q/qh.md"
 check "clear on such a note leaves each of the four once, empty, under its plain key" test "$(cleared "$Q/qh.md" && once "$Q/qh.md" && echo y)" = y -a "$(fmcount "$Q/qh.md" '"Merge"')$(fmcount "$Q/qh.md" "'Head' ")" = 00
 reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow bk.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/bk.md" "$T/bk.clean"
+awk '/^MergeCommand: / && !d { print "MergeCommand: >-"; print "  gh pr merge 4"; print ""; d = 1; next } { print }' "$T/bk.clean" > "$Q/bk.md"
+awk '/^MergeCommand: / && !d { print; print ""; d = 1; next } { print }' "$T/bk.clean" > "$T/bk.want"
+gh_view OPEN $H 4
+qm sync
+check "sync: a blank line after a folded MergeCommand is still there once the command is rebuilt" test "$rc" = 0 -a "$(same "$Q/bk.md" "$T/bk.want" && echo y)" = y
+reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
 qm set "$Q/n1.md" $GH $H "$SAFE"

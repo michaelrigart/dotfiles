@@ -243,7 +243,7 @@ class Note:
                     j += 1
                 raw = self.lines[i].partition(":")[2].strip(" \t\r")
                 whole = raw[:1] not in (">", "|") and (raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None)
-                while whole and j > i + 1 and idle(self.lines[j - 1]):
+                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or whole and idle(self.lines[j - 1])):
                     j -= 1
                 out.append((i, j))
         return out
