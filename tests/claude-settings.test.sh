@@ -419,8 +419,9 @@ emit '{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_API_KEY":"k","
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "live ANTHROPIC_* env keys never survive an apply"
 emit '{}'
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "the owned env carries no ANTHROPIC_* key"
-emit '{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}'
+emit '{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0","CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG":"0"}}'
 jq_is '.env.CLAUDE_CODE_DISABLE_SHIP' 1 "a live CLAUDE_CODE_DISABLE_SHIP of 0 is forced back to 1"
+jq_is '.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG' 1 "a live CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG of 0 is forced back to 1"
 emit "$FIRST"
 if [ "$(printf '%s' "$OUT" | jq -S .)" = "$(printf '%s' "$FIRST" | jq -S .)" ]; then
   _pass "a second apply changes nothing"
@@ -497,6 +498,12 @@ jq_is '.env.SSL_CERT_FILE' /etc/ssl/cert.pem \
 # /ship pushes and opens pull requests outside the forge guard, the push guard and the
 # xreview gate, and a watch runs git with hooks off, so the variable turns both commands off.
 jq_is '.env.CLAUDE_CODE_DISABLE_SHIP' 1 "/ship and /steward are disabled by environment"
+# tagteam switches the signed-in account under running sessions, and its doctor looks for
+# exactly the string "1", so a number would not count.
+jq_is '.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG | type' string \
+      "the account dialog variable is a string"
+jq_is '.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG' 1 \
+      "the other-account dialog is disabled by environment"
 if [ -s /etc/ssl/cert.pem ]; then
   _pass "the pinned root bundle exists on this machine"
 else
