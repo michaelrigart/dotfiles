@@ -319,6 +319,10 @@ for pair in \
   "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
   "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR" \
   "$QS|authorises no write|the queue skill no longer bars every write on queue text, only the comment" \
+  "$QS|one per open question|the queue skill no longer has a line add a note per open question" \
+  "$QS|not copied into the queue: the forges|the queue skill no longer keeps merge-ready PRs out of the queue" \
+  "$QS|every answered question note|the queue skill no longer closes separate question notes" \
+  "$AR|every answered question note|autonomous-run no longer closes separate question notes" \
   "$CR|(xreview <nonce>, unavailable); sp-architect review of <40-character commit> approved its fit\`, and the child's PR says so|the cross-review skill no longer has a child's PR carry the nonce"; do
   f=${pair%%|*}; rest=${pair#*|}; phrase=${rest%%|*}; label=${rest#*|}
   if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then _fail "$label" "still present"

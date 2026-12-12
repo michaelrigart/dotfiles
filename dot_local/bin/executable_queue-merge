@@ -1,0 +1,490 @@
+#!/usr/bin/python3 -I
+"""queue-merge set <note> <pr-url> <head> <merge-line> | clear <note> | sync
+
+Keep the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) of the queue notes that the
+Ready to merge tab lists. It merges nothing: its only forge calls are three reads of a PR's state
+and head (`gh pr view`, `glab mr view`, `az repos pr show`), each with a 30-second timeout, run
+without a shell, and it never reads a PR's title, body or comments. It changes only those four keys
+of a note's first frontmatter block, only in a note directly inside the queue folder (QUEUE_DIR,
+default the vault's MSB/Queue), through a temporary file beside the note and os.replace.
+
+set    <head> is the commit given to merge-state and <merge-line> its `**Merge:**` line. The row is
+       written when that state is exactly `safe to merge` or `safe to merge once CI is green`, the
+       PR is open and the forge's head is <head>; otherwise a row that is there is cleared (all
+       four become "") and stderr says why.
+       A forge that cannot be read clears the row too, and exits 2.
+clear  all four become "", with no forge call.
+sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
+       is not a known forge URL, or a Merge, PR or Head the tool cannot read (over several lines,
+       a key given twice, an unknown escape), keeps the row, empties its command
+       and names it (exit 1). Otherwise the row's command is rebuilt from Merge, PR and Head and
+       written when the stored one differs (`""` for a Head that is not 40 hex characters), then the
+       forge is asked: a PR that merged or closed or a head that moved clears the row. A forge that
+       cannot be read, a note that changed or cannot be written, and an unexpected error on a note
+       keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
+       checked in this run (open at the same head), with the command it built.
+
+The note is read again after the forge is asked and written only if it still holds the values the
+forge was asked about. Clearing never adds a key. Every value in a generated command is checked: a
+PR number is digits, a repository, host and path match a strict pattern, a head is 40 hex characters.
+A block that is not `key: value` lines from the first column (all indented, a flow
+mapping) is not read: set and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
+Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
+"""
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+DEFAULT = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
+KEYS = ("Merge", "PR", "Head", "MergeCommand")
+CLEARED = dict.fromkeys(KEYS, "")
+SAFE = ("safe to merge", "safe to merge once CI is green")
+PREFIX = "**Merge:** "
+HEAD = re.compile(r"[0-9A-Fa-f]{40}")
+USAGE = "usage: queue-merge set <note> <pr-url> <head> <merge-line> | clear <note> | sync"
+OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
+NAME = r"(?!\.{1,2}/)[A-Za-z0-9._-]{1,100}"
+SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
+HOST = r"[A-Za-z0-9][A-Za-z0-9.-]{0,200}\.[A-Za-z]{2,24}"
+NUM = r"[0-9]{1,9}"
+
+
+class Refuse(Exception):
+    pass
+
+
+class ForgeError(Exception):
+    pass
+
+
+def say(text):
+    sys.stderr.write("queue-merge: %s\n" % printable(text))
+
+
+def call(cmd):
+    try:
+        done = subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise ForgeError("%s: %s" % (cmd[0], type(err).__name__))
+    if done.returncode:
+        raise ForgeError("%s exited %d" % (cmd[0], done.returncode))
+    try:
+        return json.loads(done.stdout)
+    except (ValueError, RecursionError):
+        raise ForgeError("%s printed no JSON" % cmd[0])
+
+
+def field(data, *path):
+    for key in path:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
+
+
+def verdict(states, state, head):
+    if not isinstance(state, str) or state not in states:
+        raise ForgeError("the forge gave no state it knows")
+    if not isinstance(head, str) or not HEAD.fullmatch(head):
+        raise ForgeError("the forge gave no head commit")
+    return states[state], head.lower()
+
+
+class GitHub:
+    PATTERN = re.compile(r"https://github\.com/(%s)/(%s)/pull/(%s)" % (OWNER, NAME, NUM), re.ASCII)
+    STATES = {"OPEN": "open", "MERGED": "merged", "CLOSED": "closed"}
+
+    def __init__(self, url, owner, name, number):
+        self.url, self.repo, self.n = url, owner + "/" + name, number
+
+    def read(self):
+        data = call(["gh", "pr", "view", self.url, "--json", "state,headRefOid"])
+        return verdict(self.STATES, field(data, "state"), field(data, "headRefOid"))
+
+    def command(self, head, ci):
+        merge = "gh pr merge %s -R %s --merge --admin --match-head-commit %s" % (self.n, self.repo, head)
+        return ("gh pr checks %s -R %s && " % (self.n, self.repo) if ci else "") + merge
+
+
+class GitLab:
+    PATTERN = re.compile(r"https://(%s)/(%s(?:/%s)+)/-/merge_requests/(%s)" % (HOST, SEG, SEG, NUM), re.ASCII)
+    STATES = {"opened": "open", "merged": "merged", "closed": "closed"}
+
+    def __init__(self, url, host, path, number):
+        if host.lower() in ("github.com", "dev.azure.com"):
+            raise ValueError(host)
+        self.repo, self.n = host + "/" + path, number
+
+    def read(self):
+        data = call(["glab", "mr", "view", self.n, "-R", self.repo, "--output", "json"])
+        return verdict(self.STATES, field(data, "state"), field(data, "sha"))
+
+    def command(self, head, ci):
+        merge = "glab mr merge %s -R %s --sha %s --auto-merge=false" % (self.n, self.repo, head)
+        check = (
+            "glab mr view %s -R %s --output json | jq -e '.head_pipeline.status == \"success\" and "
+            ".head_pipeline.sha == \"%s\" and .sha == \"%s\"' && " % (self.n, self.repo, head, head)
+        )
+        return (check if ci else "") + merge
+
+
+class Azure:
+    PATTERN = re.compile(
+        r"https://dev\.azure\.com/(%s)/[A-Za-z0-9._~%%+-]{1,100}/_git/[A-Za-z0-9._~%%+-]{1,100}/pullrequest/(%s)"
+        % (r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", NUM), re.ASCII)
+    STATES = {"active": "open", "completed": "merged", "abandoned": "closed"}
+
+    def __init__(self, url, org, number):
+        self.org, self.n = org, number
+
+    def read(self):
+        data = call(["az", "repos", "pr", "show", "--id", self.n, "--org", "https://dev.azure.com/" + self.org,
+                     "--output", "json"])
+        return verdict(self.STATES, field(data, "status"), field(data, "lastMergeSourceCommit", "commitId"))
+
+    def command(self, head, ci):
+        return ""
+
+
+def forge_for(url):
+    for kind in (GitHub, GitLab, Azure):
+        found = kind.PATTERN.fullmatch(url)
+        if found:
+            try:
+                return kind(url, *found.groups())
+            except ValueError:
+                return None
+    return None
+
+
+SEQ = re.compile(r"-([ \t\r]|$)")  # a list item from the first column, part of the value of the key above
+
+
+def idle(line):
+    """A blank line, or a comment-only line: neither ends a value, and a write deletes no comment-only line."""
+    return not line.strip(" \t\r") or line.lstrip(" \t").startswith("#")
+
+
+class Raw(str):
+    """A value the tool cannot read (over several lines, a repeated key, an unknown escape), kept as written."""
+
+
+def quoted(raw, quote):
+    """The inside of a value in `quote`s that only whitespace or a ` #` comment follows, else None."""
+    i = 1
+    while i < len(raw):
+        if quote == '"' and raw[i] == "\\":
+            i += 2
+        elif raw[i] == quote and not (quote == "'" and raw[i + 1:i + 2] == "'"):
+            rest = raw[i + 1:]
+            tail = rest.lstrip(" \t")
+            return raw[1:i] if not tail or (tail[0] == "#" and tail != rest) else None
+        else:
+            i += 2 if raw[i] == quote else 1
+    return None
+
+
+ESCAPES = {
+    "0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r",
+    "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029",
+}
+
+
+def escape(found):
+    code = found.group(1)
+    if code in ESCAPES:
+        return ESCAPES[code]
+    if len(code) > 1:
+        return chr(int(code[1:], 16))
+    raise ValueError(code)
+
+
+def decode(raw):
+    inside = quoted(raw, raw[0]) if raw[:1] in ('"', "'") else None
+    if inside is not None and raw[0] == '"':
+        try:
+            return re.sub(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)", escape, inside, flags=re.S)
+        except (ValueError, OverflowError):
+            return Raw(raw)
+    if inside is not None:
+        return inside.replace("''", "'")
+    if raw[:1] in ('"', "'"):
+        return Raw(raw)  # a quote that does not close on this line, or text after it
+    return "" if raw[:1] == "#" else re.split(r"[ \t]#", raw, 1)[0].rstrip(" \t")
+
+
+def fmt(key, value):
+    return '%s: "%s"' % (key, value.replace("\\", "\\\\").replace('"', '\\"'))
+
+
+class Note:
+    """A note's lines, and its first frontmatter block (lines 1 to end - 1) when it has one."""
+
+    def __init__(self, path):
+        with open(path, "rb") as source:
+            self.lines = source.read().decode("utf-8", "surrogateescape").split("\n")
+        self.end = None
+        self.eol = "\r" if self.lines[0].endswith("\r") else ""
+        if self.lines[0].rstrip("\r") == "---":
+            for i in range(1, len(self.lines)):
+                if self.lines[i].rstrip("\r") == "---":
+                    self.end = i
+                    break
+        body = [line for line in self.lines[1:self.end or 1] if line.strip(" \t\r") and line.lstrip(" \t")[:1] != "#"]
+        # A block that is not `key: value` lines from the first column is not read at all.
+        self.odd = bool(body) and (body[0][0] in " \t" or any(line[0] in "{[!&*|>%@`" or SEQ.match("-" + line[1:]) and line[0] == "?" for line in body))
+
+    def spans(self, key):
+        """(first line, line after the last) of each `key:` in the block, continuation lines included."""
+        out = []
+        for i in range(1, self.end or 1):
+            name, colon, _ = self.lines[i].partition(":")
+            name = name.rstrip(" \t")
+            if name[:1] in ('"', "'"):
+                name = decode(name)
+            if colon and name == key:
+                j = i + 1
+                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t" or SEQ.match(self.lines[j])):
+                    j += 1
+                while j > i + 1 and idle(self.lines[j - 1]):
+                    j -= 1
+                out.append((i, j))
+        return out
+
+    def get(self, key):
+        spans = self.spans(key)
+        if not spans:
+            return None
+        i, j = spans[0]
+        raw = self.lines[i].partition(":")[2].strip(" \t\r")
+        if len(spans) > 1 or j - i > 1 or raw[:1] in (">", "|"):
+            return Raw("\n".join(line for a, b in spans for line in self.lines[a:b]))
+        return decode(raw)
+
+    def row(self):
+        return tuple(self.get(key) for key in KEYS)
+
+    def need_line(self, name):
+        if self.end is None or self.odd:
+            raise Refuse("%s has no frontmatter the tool can read" % name)
+        if not self.get("Line"):
+            raise Refuse("%s has no Line" % name)
+
+    def render(self, new, add):
+        """The lines with each key of `new` holding its value: whole values replaced, repeats dropped,
+        every comment-only line kept."""
+        edits, missing = [], []
+        ends = [j for key in KEYS for _, j in self.spans(key)]
+        for key, value in new.items():
+            spans = self.spans(key)
+            got = self.get(key)
+            for n, (i, j) in enumerate(spans):
+                if n or isinstance(got, Raw) or got != value:
+                    notes = [line for line in self.lines[i + 1:j] if line.lstrip(" \t").startswith("#")]
+                    edits.append((i, j, ([] if n else [fmt(key, value) + self.eol]) + notes))
+            if not spans:
+                missing.append(fmt(key, value) + self.eol)
+        if add and missing:
+            item = self.spans("Item")
+            at = max(ends) if ends else item[0][1] if item else self.end
+            while at < self.end and idle(self.lines[at]):
+                at += 1  # right before the next key: never inside the value above or its comments
+            edits.append((at, at, missing))
+        lines = list(self.lines)
+        for i, j, repl in sorted(edits, key=lambda edit: -edit[0]):
+            lines[i:j] = repl
+        return lines
+
+
+def save(path, lines):
+    data = "\n".join(lines).encode("utf-8", "surrogateescape")
+    fd, tmp = tempfile.mkstemp(prefix=".queue-merge.", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+        os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def settle(path, seen, new, add, own=False):
+    """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
+    already holds them, None when it changed."""
+    note = Note(path)
+    if note.end is None or note.odd or (own and not note.get("Line")):
+        return None
+    lines = note.render(new, add)
+    if lines == note.lines:
+        return "had"
+    if note.row() != seen:
+        return None
+    save(path, lines)
+    return "wrote"
+
+
+def inside(root, path):
+    real = os.path.realpath(path)
+    return real if os.path.dirname(real) == root and os.path.isfile(real) else None
+
+
+def folder(qdir):
+    root = os.path.realpath(qdir)
+    if not os.path.isdir(root):
+        raise Refuse("no queue folder at %s" % qdir)
+    return root
+
+
+def locate(qdir, arg):
+    root = folder(qdir)
+    path = inside(root, arg)
+    if path is None:
+        raise Refuse("%s is not a note directly inside the queue folder" % arg)
+    return path
+
+
+def cmd_set(qdir, arg, url, head, line):
+    path = locate(qdir, arg)
+    note = Note(path)
+    note.need_line(arg)
+    if not HEAD.fullmatch(head):
+        raise Refuse("the head must be 40 hexadecimal characters")
+    forge = forge_for(url)
+    if forge is None:
+        raise Refuse("the URL is not a pull request of a known forge")
+    head = head.lower()
+    state = line[len(PREFIX):] if line.startswith(PREFIX) else None
+    status, why = 0, None
+    if state not in SAFE:
+        why = "the merge state is not safe"
+    else:
+        try:
+            found, forge_head = forge.read()
+        except ForgeError as err:
+            status, why = 2, "the PR cannot be read"
+            say("%s: %s" % (arg, err))
+        else:
+            if found != "open":
+                why = "the PR is %s" % found
+            elif forge_head != head:
+                why = "the PR head is %s, not %s" % (forge_head, head)
+    new, add = (CLEARED, False) if why else (dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True)
+    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add, own=True) else status or 1
+
+
+def cmd_clear(qdir, arg):
+    path = locate(qdir, arg)
+    note = Note(path)
+    note.need_line(arg)
+    return 0 if apply(arg, path, note.row(), CLEARED, "row cleared") else 1
+
+
+def apply(name, path, seen, new, what, add=False, own=False):
+    """Write `new` and say `what` once it is written; False (said) when the note changed meanwhile."""
+    done = settle(path, seen, new, add, own)
+    if done == "wrote":
+        say("%s: %s" % (name, what))
+    elif not done:
+        say("%s: changed meanwhile; left as it is, run it again" % name)
+    return bool(done)
+
+
+def keep(name, path, seen, why):
+    """A row sync cannot build a command for: it stays, its command is emptied, and it is named."""
+    if seen[3]:
+        apply(name, path, seen, {"MergeCommand": ""}, "command cleared")
+    say("%s: row kept: %s" % (name, why))
+    return None, False
+
+
+def sync_note(name, path):
+    """(the row to print or None, whether the row was checked and written as it should be)."""
+    note = Note(path)
+    if note.odd:
+        say("%s: not checked: its frontmatter is not plain `key: value` lines" % name)
+        return None, False
+    seen = note.row()
+    if note.end is None or not seen[0]:
+        return None, True
+    merge, url, head, stored = (value or "" for value in seen)
+    if any(isinstance(value, Raw) for value in seen[:3]):
+        return keep(name, path, seen, "a value over several lines, of a repeated key or with an unknown escape cannot be read")
+    if merge not in SAFE:
+        return None, apply(name, path, seen, CLEARED, "cleared: the merge state is not safe")
+    forge = forge_for(url)
+    if forge is None:
+        return keep(name, path, seen, "the PR is not a pull request of a known forge")
+    head = head.lower()
+    built = forge.command(head, merge == SAFE[1]) if HEAD.fullmatch(head) else ""
+    if (stored or "") != built:
+        if not apply(name, path, seen, {"MergeCommand": built}, "command rebuilt", add=True):
+            return None, False
+        seen = seen[:3] + (built,)
+    try:
+        found, forge_head = forge.read()
+    except ForgeError as err:
+        say("%s: row kept: %s" % (name, err))
+        return None, False
+    if found != "open" or forge_head != head:
+        why = "the PR is %s" % found if found != "open" else "the head moved to %s" % forge_head
+        return None, apply(name, path, seen, CLEARED, "cleared: " + why)
+    fresh = Note(path)
+    if fresh.odd or fresh.row() != seen:
+        say("%s: changed meanwhile; not printed, run it again" % name)
+        return None, False
+    project = note.get("Project")
+    return (project if isinstance(project, str) and not isinstance(project, Raw) and project else "(no project)", url, head, built), True
+
+
+def printable(text):
+    return "".join(char for char in text if char.isprintable())
+
+
+def cmd_sync(qdir):
+    root = folder(qdir)
+    status, rows = 0, []
+    for name in sorted(os.listdir(root)):
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        path = os.path.join(root, name)
+        try:
+            if os.path.islink(path) or not os.path.isfile(path):
+                raise OSError("not a regular note, not followed")
+            row, checked = sync_note(name, path)
+        except Exception as err:
+            say("%s: skipped: %s" % (name, str(err) or type(err).__name__))
+            status = 1
+            continue
+        status = status or int(not checked)
+        if row:
+            rows.append(row)
+    if rows:
+        sys.stdout.write("\n\n".join("\n".join(printable(v) for v in row[:3] + (row[3] or "(no command)",)) for row in rows) + "\n")
+    return status
+
+
+def main(argv):
+    qdir = os.environ.get("QUEUE_DIR") or os.path.expanduser(DEFAULT)
+    try:
+        if argv[:1] == ["set"] and len(argv) == 5:
+            return cmd_set(qdir, *argv[1:])
+        if argv[:1] == ["clear"] and len(argv) == 2:
+            return cmd_clear(qdir, argv[1])
+        if argv == ["sync"]:
+            return cmd_sync(qdir)
+        raise Refuse(USAGE)
+    except (Refuse, OSError) as err:
+        say(str(err))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
