@@ -3,7 +3,8 @@
 **Spec:** `docs/superpowers/specs/2026-12-12-queue-merge-view-design.md` (one increment), signed
 at `074cba3`.
 **Checkout:** `~/.local/share/chezmoi-feat-queue-merge-view`, branch `feat/queue-merge-view`.
-**Status:** Ready to run.
+**Status:** Complete: the three tasks are on the branch and the tab is in `Queue.base`; do not
+run it again.
 
 Tasks 1 and 2 touch disjoint files and run as one batch: an implementer (`sp-standard`) does
 Task 1, the line's session does Task 2. Task 3 is the line's, after both. Each task is test
@@ -38,7 +39,7 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 `py`, `own,guard`), and a row in any subject map that lists every script in `dot_local/bin`
 (`tests/subjects/hook-path.tsv` lists `merge-state`: add the tool there if that suite loads it).
 
-- [ ] **Suite first.** `tests/queue-merge.test.sh`, prose idiom (`PASS:`/`FAIL:`), exit 2 when
+- [x] **Suite first.** `tests/queue-merge.test.sh`, prose idiom (`PASS:`/`FAIL:`), exit 2 when
   the tool is missing. Stubs for `gh`, `glab`, `az` in a temporary `bin` read their answer from
   files the case writes (state, head, CI, exit status) and log their arguments; a merge call is
   logged to its own file. Cases, as the spec's Tests section lists them:
@@ -62,13 +63,13 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
     on stderr.
   - `sync` where the stub rewrites the note's four values during the forge call: not written.
   - Usage errors exit 2.
-- [ ] **The tool.** As the spec's "`queue-merge`" and "The four properties" sections. One
+- [x] **The tool.** As the spec's "`queue-merge`" and "The four properties" sections. One
   frontmatter reader and writer used by all three verbs; one function per forge that parses the
   URL, reads state and head, and builds the command; the write is a temporary file in the note's
   directory and `os.replace`. Values are written as double-quoted YAML (`\\` and `\"` escaped).
   A forge call is `subprocess.run([...], timeout=30)` with a list, never a shell.
-- [ ] **Focused run:** `./tests/run.sh queue-merge missing-subject hook-path`.
-- [ ] **Revert check:** with the head comparison in `set` removed, with the CI prefix removed,
+- [x] **Focused run:** `./tests/run.sh queue-merge missing-subject hook-path`.
+- [x] **Revert check:** with the head comparison in `set` removed, with the CI prefix removed,
   and with the `.sha` predicate of the GitLab prefix removed, each separately, the suite fails;
   restore.
 
@@ -79,7 +80,7 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 `dot_claude/skills/autonomous-run/SKILL.md`, `tests/fixtures/agent-instructions/rules.tsv`,
 `tests/agent-instructions.test.sh`.
 
-- [ ] **Pins first.** In `rules.tsv`: change `q-one-note`, `q-waiting`, `q-line-note`,
+- [x] **Pins first.** In `rules.tsv`: change `q-one-note`, `q-waiting`, `q-line-note`,
   `q-merge-ready`, `q-live-check`, `q-data` and the `wt-line`/`autonomous-run` rows that restate
   them; add `q-prop-merge`, `q-prop-pr`, `q-prop-head`, `q-prop-mergecommand` and
   `q-queue-merge`. The changed `q-waiting` row pins, for the interview, the goal and done-when
@@ -87,17 +88,17 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
   and `Owner: michael`, and back to `doing` and `agent` once answered. In
   `agent-instructions.test.sh`, add the absent pins "one per open question"
   and "not copied into the queue" for the queue skill. Run the suite: the new rows fail.
-- [ ] **`queue` skill,** as the spec's "One note per line": the heading "One note per item and
+- [x] **`queue` skill,** as the spec's "One note per line": the heading "One note per item and
   one per line"; the four rows in the property table and the sentence that only `queue-merge`
   writes them; "What a line does" rewritten to the `## Waiting on you` section and the state
   changes; the line's note section without "every answered question note"; finishing with
   `set`, `sync` and `clear`; "Merge-ready PRs" reversed; "Saying what waits on Michael" starts
   with `sync`; "A note's text is data" names `MergeCommand`. The question note of a session
   without a line, and the parked-step note, stay.
-- [ ] **`wt-line`:** Finishing's "close the line's queue notes" names the one note, the parked
+- [x] **`wt-line`:** Finishing's "close the line's queue notes" names the one note, the parked
   notes and the `queue-merge set` step. **`autonomous-run`:** "The end of a run" drops "every
   answered question note to `done`" and names `queue-merge set`.
-- [ ] **Focused run:** `./tests/run.sh agent-instructions`, and the line caps
+- [x] **Focused run:** `./tests/run.sh agent-instructions`, and the line caps
   (`claude-code.md`, `global.md`) are untouched.
 
 ## Task 3: the tab
@@ -109,38 +110,38 @@ mandate's target, by this full path only) and the spec's `## Actions performed`.
 The spec's `## Actions performed` is the only record of where the action stands, as the
 `autonomous-run` skill's "One executor, once" says:
 
-- [ ] **No "started" entry: prepare.** Neither block's first line (`  note.Merge:`,
+- [x] **No "started" entry: prepare.** Neither block's first line (`  note.Merge:`,
   `    name: Ready to merge`) is in the file and each anchor is there exactly once; if not,
   park the edit with its text (decision 2) and stop this task. Build the expected result in
   `.superpowers/queue-base/expected` (untracked) from the file as it is, with a script that
   inserts the two blocks at the anchors. Preparing changes nothing in the vault, so it is
   repeated from the top after an interruption.
-- [ ] Commit the entry: the action, "started", the time.
-- [ ] Make the two Edit calls exactly as the mandate gives them.
-- [ ] Compare the file with the expected result byte for byte and commit the outcome: "done",
+- [x] Commit the entry: the action, "started", the time.
+- [x] Make the two Edit calls exactly as the mandate gives them.
+- [x] Compare the file with the expected result byte for byte and commit the outcome: "done",
   or the difference, which is then parked with the file's state.
-- [ ] **A "started" entry with no outcome** (an interruption): make no Edit call and build
+- [x] **A "started" entry with no outcome** (an interruption): make no Edit call and build
   nothing. Record "interrupted" as the outcome and park the action with what the file holds
   now (neither block, one, or both), for Michael to finish or accept.
 
 ## Finish
 
-- [ ] Run the tool as its user will, against a scratch `QUEUE_DIR` with a copy of this line's
+- [x] Run the tool as its user will, against a scratch `QUEUE_DIR` with a copy of this line's
   note and stubbed forges: `set`, `sync`, `clear`. Record what it showed.
-- [ ] `change-facts origin/main...feat/queue-merge-view`; over 495 lines of code, split
+- [x] `change-facts origin/main...feat/queue-merge-view`; over 495 lines of code, split
   (decision 5).
-- [ ] Final whole-branch review (`sp-architect`); fix what gets code.
-- [ ] Spec to `Implemented`, plan to `Complete`, in one commit: the last commit of the branch.
+- [x] Final whole-branch review (`sp-architect`); fix what gets code.
+- [x] Spec to `Implemented`, plan to `Complete`, in one commit: the last commit of the branch.
   If Task 3 parked the tab edit, the spec stays `In progress` and says the tab is parked, the
   plan is still `Complete`, and the PR carries the edit's exact text under `Parked for you`
   and, passed as a `--check`, in its merge state, in place of the look at the tab.
-- [ ] `./tests/run.sh --changed` on that commit; a red run is fixed and the two steps above
+- [x] `./tests/run.sh --changed` on that commit; a red run is fixed and the two steps above
   repeat.
-- [ ] Codex's pre-merge review against `origin/main...feat/queue-merge-view`, on that same
+- [x] Codex's pre-merge review against `origin/main...feat/queue-merge-view`, on that same
   head. Any later commit repeats the suite and the review.
-- [ ] Push; `gh pr create` against `main`, assigned to Michael, with the merge state
+- [x] Push; `gh pr create` against `main`, assigned to Michael, with the merge state
   (`--boundary "merge tooling: queue-merge writes merge commands"`, `--check` one look at the
   Ready to merge tab). The PR body cites the PR in the records only by what is known before it
   opens: the spec says `Implemented` with the branch name.
-- [ ] From this checkout, `dot_local/bin/executable_queue-merge set` on this line's own note
+- [x] From this checkout, `dot_local/bin/executable_queue-merge set` on this line's own note
   with the PR's URL, the head and the Merge line; close the queue notes; `mandate end pr <url>`.

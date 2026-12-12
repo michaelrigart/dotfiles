@@ -1,6 +1,6 @@
 # Queue: a "Ready to merge" tab, and one note per line
 
-**Status:** In progress
+**Status:** Implemented (branch `feat/queue-merge-view`)
 
 **Sign-off:** Michael, 2026-12-12, in the line's own pane: "go", to this spec as presented at
 `b754210`. Codex approved it in round 7 (xr-1797095721-12f7eada).
