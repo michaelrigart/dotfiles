@@ -239,7 +239,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   dropping `--admin` would instead block every repository that requires a review.
 - **Two writers of one note.** The re-read leaves a window of milliseconds in which a line's
   edit could be overwritten; `set` and `clear` are run by the note's own line, and `sync` writes
-  only rows whose PR merged, closed or moved.
+  only a row's four keys.
 - **Old and new notes coexist.** Lines started before the apply write separate question notes;
   every view treats both shapes alike.
 
@@ -275,6 +275,15 @@ a condition under which a row is cleared, and none touches the mandate.
    (exit 1) and does not print it (decision 2); `set` and `clear` on that note replace the values as always. A
    `MergeCommand` over several lines is rebuilt (decision 1). To
    reverse: return to one-line double-quoted reading and one-line replacement.
+
+4. **The tool is larger than estimated, and the increment is not split.** The Size line put
+   the tool at 230 lines; with decisions 1 to 3 it is about 430, the only non-test code of the
+   change (`change-facts` counts the skill text as documentation), against 330 estimated for
+   the whole increment and 2,000 as the ceiling. Expected decision 5 said I would split the
+   tool out after the text. Options: split the text and the tool into two increments; keep
+   one. Taken: keep one. Merged first, the skill text would tell every line to run a tool that
+   is not there, and the tool alone has no caller; neither half works on `main` without the
+   other. To reverse: nothing to undo; the PR is one reviewable unit of about 430 lines of code.
 
 ## Actions performed
 
