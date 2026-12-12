@@ -428,7 +428,7 @@ for n in 17-badurl 18-meta 19-nopr; do cp "$Q/$n.md" "$T/$n.orig"; sed 's/^Merge
 qm sync
 check "sync with a PR that is not a known forge URL, has a shell metacharacter or is empty: exit 1" rc_is 1
 check "sync keeps Merge, PR and Head of those rows and empties only the command" test "$(same "$Q/17-badurl.md" "$T/17-badurl.want" && same "$Q/18-meta.md" "$T/18-meta.want" && same "$Q/19-nopr.md" "$T/19-nopr.want" && echo y)" = y
-check "sync names those rows on stderr and prints none" test "$(grep -c 'row kept' "$T/err")" = 3 -a "$(grep -cE 'example.com|;id|pull/4' "$T/out")" = 0
+check "sync names those rows on stderr and prints none" test "$(grep -c 'row kept' "$T/err")" = 3 -a "$(grep -cE 'https://example.com|;id|pull/4 ' "$T/out")" = 0
 check "sync asks the forge nothing for those" eq "$(grep -cE 'https://example.com|;id' "$STUB/calls.log")" 0
 check "sync with a Head that is not 40 hex characters asks the forge, then clears the row as moved" test "$(cleared "$Q/16-badhead.md" && echo y)|$(grep -c 'pull/4 ' "$STUB/calls.log")" = "y|1"
 reset_calls

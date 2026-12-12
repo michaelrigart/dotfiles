@@ -284,7 +284,7 @@ a condition under which a row is cleared, and none touches the mandate.
    Options: (a) split as signed, text first: `main` would then tell every line to run a tool
    that is not there; (b) split tool first, the text stacked on it: both halves work alone, at
    the price of a second line, a second pre-merge review and a second PR waiting on Michael's
-   merge, with the tab empty until both are in; (c) keep one increment. Taken: (c). The
+   merge; (c) keep one increment. Taken: (c). The
    mandate's goal is fewer things waiting on his merge, a split exists to keep a review
    readable, and 430 lines in one new file with its own suite is within what an increment
    aims for. To reverse, before the merge: take option (b). Increment 1 keeps
