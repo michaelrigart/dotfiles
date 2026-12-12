@@ -110,9 +110,12 @@ mandate's target, by this full path only) and the spec's `## Actions performed`.
   now with the two blocks inserted at the mandate's anchors by a script. Before any edit:
   neither block's first line (`  note.Merge:`, `    name: Ready to merge`) is in the file, and
   each anchor is there exactly once. If an anchor is missing or doubled, park the edit with its
-  text (decision 2) and stop this task. If a block is already there, the action ran or half-ran:
-  never repeat a call whose block is present; an `## Actions performed` entry that says
-  "started" with no outcome and a file that is not the expected result is parked, not retried.
+  text (decision 2) and stop this task. The expected result is built only in this step, from
+  a file that holds neither block, and is never rebuilt. If a block is already there, the
+  action ran or half-ran: no Edit call is made. The action then counts as done only when each
+  block is in the file exactly once, the properties block directly after its anchor and the
+  view block directly before its anchor; that outcome is recorded. Anything else (one block
+  only, a block elsewhere or twice) is recorded and parked, not retried.
 - [ ] Commit a line under `## Actions performed` in the spec: the action, "started", the time.
 - [ ] Make the two Edit calls exactly as the mandate gives them.
 - [ ] The file is byte for byte the expected result; then commit the outcome under
@@ -126,6 +129,9 @@ mandate's target, by this full path only) and the spec's `## Actions performed`.
   (decision 5).
 - [ ] Final whole-branch review (`sp-architect`); fix what gets code.
 - [ ] Spec to `Implemented`, plan to `Complete`, in one commit: the last commit of the branch.
+  If Task 3 parked the tab edit, the spec stays `In progress` and says the tab is parked, the
+  plan is still `Complete`, and the PR carries the edit's exact text under `Parked for you`
+  and, passed as a `--check`, in its merge state, in place of the look at the tab.
 - [ ] `./tests/run.sh --changed` on that commit; a red run is fixed and the two steps above
   repeat.
 - [ ] Codex's pre-merge review against `origin/main...feat/queue-merge-view`, on that same
