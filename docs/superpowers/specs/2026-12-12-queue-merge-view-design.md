@@ -326,9 +326,10 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    green commit, pass `gh pr checks`, and move back to the pinned one before `gh pr merge`
    runs. Options: keep `gh pr checks <n> -R <owner>/<repo> &&`; replace it with a query of the
    pinned commit's check runs and statuses through `gh api`. Taken: keep it. The case needs
-   two force-pushes of the PR's branch, the second in the moment between two chained
-   commands, by someone who can already push to that branch; the pin still merges only the
-   reviewed commit, and Risks accepts that window. The replacement would put a hand-built
+   the branch to move on to a green commit (an ordinary push) and then be forced back to the
+   pinned one in the moment between two chained commands, by someone who can already push to
+   that branch; the pin still merges only the reviewed commit. Risks covers a rerun of the
+   checks on an unchanged head, not this case, which is accepted here. The replacement would put a hand-built
    reading of two APIs into every pasted command. The reviewer's position: bind the test to
    the commit. To reverse: generate the prefix from the commit's check runs and statuses.
 
