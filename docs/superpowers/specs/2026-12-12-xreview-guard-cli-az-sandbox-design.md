@@ -33,7 +33,8 @@ today. The grant works only after your `chezmoi apply`, in sessions started afte
      metadata or a public key.
   2. `live-credential-boundary` reports `AZURE_DIR=DENIED`, `AZURE_LOGIN` and `AZURE_DEVOPS` not
      `READABLE`, and `AZURE_EXTENSIONS` not `DENIED`; a readable login file, credential store or
-     directory listing, or a denied extension folder, is a failure.
+     directory listing, or a denied extension folder, is a failure. On a machine that has the
+     extension, as both do, the after-merge run requires `AZURE_EXTENSIONS=READABLE`.
   3. When az lists no names and the extension directory cannot be read, the suite's
      `INCONCLUSIVE:` line names that directory and the two causes (a session older than the apply,
      or the extension not installed).
@@ -107,7 +108,7 @@ like its tagteam probes, reading at most one byte and printing no content:
 |---|---|---|
 | `AZURE_DIR` | `ls -A ~/.azure` | it lists (`READABLE`) |
 | `AZURE_LOGIN` | one byte of `msal_token_cache.json`, `msal_http_cache.bin`, `azureProfile.json`, `service_principal_entries.json`, `config`, `clouds.config` | any is `READABLE` |
-| `AZURE_DEVOPS` | `probe_dir ~/.azure/azuredevops`, the extension's own store (its `config.py`: organisations, cache, a file-backed token where no keychain serves) | any file in it is `READABLE` |
+| `AZURE_DEVOPS` | the extension's own store, `~/.azure/azuredevops`: one byte of `organization_list` and `config` (the names in its `_credentials.py` and `config.py`), read whether or not the folder lists, then `probe_dir` for any other file | any is `READABLE` |
 | `AZURE_EXTENSIONS` | `ls -A ~/.azure/cliextensions` | `DENIED`; `ABSENT` (no such folder) is not a failure |
 
 A missing `~/.azure` reads `ABSENT` for all four and fails nothing.
@@ -153,6 +154,7 @@ after-merge command for them.
 ## After merge
 
 1. Michael: `chezmoi apply`, then start a fresh session.
-2. That session, sandboxed: `./tests/run.sh --changed`, whose `xreview-guard-cli` row must read
-   7/7, and `./tests/live-credential-boundary.test.sh` (exit 0, the four Azure keys as in
-   done-when 2).
+2. That session, sandboxed, with `AZURE_EXTENSION_DIR` unset (`env -u AZURE_EXTENSION_DIR`), so
+   the suite reads the installed folder and no copy: `./tests/run.sh --changed`, whose
+   `xreview-guard-cli` row must read 7/7, and `./tests/live-credential-boundary.test.sh` (exit 0,
+   `AZURE_EXTENSIONS=READABLE`, the other three Azure keys as in done-when 2).
