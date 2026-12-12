@@ -18,7 +18,9 @@ SUITE="$SRC/tests/live-credential-boundary.test.sh"
 [ -f "$SUITE" ] || { echo "missing script under test: $SUITE" >&2; exit 2; }
 pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
-_fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
+# The detail is printed on one indented line, so a status block of the live suite never reaches
+# column 0 and run.sh, which keeps only indented lines after a FAIL, shows all of it.
+_fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$(printf '%s' "$2" | tr '\n' ' ')"; fail=$((fail + 1)); }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/cbprobe.XXXXXX") || exit 2
 T=$(cd "$T" && pwd -P) || exit 2
