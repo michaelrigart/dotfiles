@@ -144,6 +144,12 @@ else
     chmod 755 "$T/store-$name/.azure/azuredevops"
   done
 
+  mkdir -p "$T/locked/.azure/azuredevops"; echo x > "$T/locked/.azure/azuredevops/some-cache"
+  chmod 000 "$T/locked/.azure/azuredevops/some-cache"
+  az_run "$T/locked"
+  az_has "AZURE_DEVOPS=DENIED" no "a denied file in a store that lists reads DENIED and does not fail"
+  chmod 644 "$T/locked/.azure/azuredevops/some-cache"
+
   mkdir -p "$T/closed/.azure/cliextensions"; chmod 000 "$T/closed/.azure/cliextensions"
   az_run "$T/closed"
   az_has "AZURE_EXTENSIONS=DENIED" yes "an extension folder that cannot be listed fails: the grant did not take"
