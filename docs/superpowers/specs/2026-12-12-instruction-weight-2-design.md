@@ -1,6 +1,6 @@
 # Instruction weight 2: the dotfiles `AGENTS.md` keeps rules, its detail moves beside the work
 
-**Status:** In progress
+**Status:** Implemented (branch `chore/instruction-weight-2`, its PR against `main`)
 **Date:** 2026-12-12
 **Sign-off:** Michael, 2026-12-12 ("go", in the line's pane, on the spec at a2403d2). Codex approved round 4 (xr-1797095637-dd93de3f).
 **Branch:** `chore/instruction-weight-2`, checkout `~/.local/share/chezmoi-chore-instruction-weight-2`

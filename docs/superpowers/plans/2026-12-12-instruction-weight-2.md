@@ -1,10 +1,11 @@
 # Plan: instruction weight 2
 
 **Spec:** `docs/superpowers/specs/2026-12-12-instruction-weight-2-design.md` (one increment), signed
-at `0f5fd9b` (`5374679` before the rebase on `origin/main`), with decisions 1 (rows 17–20) and 2 under "Decisions made without you".
+at `0f5fd9b` (`5374679` before the rebase on `origin/main`), with decisions 1 (rows 17–20), 2 and
+3 under "Decisions made without you".
 **Checkout:** `~/.local/share/chezmoi-chore-instruction-weight-2`, branch
 `chore/instruction-weight-2`.
-**Status:** In progress
+**Status:** Complete (branch `chore/instruction-weight-2`, its PR against `main`); do not run again
 
 The line's own session does all three tasks: they are small and each builds on the last. Focused
 run: `./tests/run.sh agent-instructions`, plus the suites a task names; `./tests/run.sh --changed`
@@ -70,7 +71,8 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
    sentence reads "The zsh wrapper reaches agent shells too: off main it refuses previews, …".
 2. From "`settings.json` is a `create_` seed" through "moves a patched line." (35–40): "Before a
    `chezmoi add` or `re-add` whose scope includes that folder, or a change under
-   `dot_config/herdr-app/`, read `dot_config/herdr-app/AGENTS.local.md`."
+   `dot_config/herdr-app/`, and when a `herdr-app` suite fails, read
+   `dot_config/herdr-app/AGENTS.local.md`."
 3. After "pins all three, and the renders." (52): "`AGENTS.md` itself stays within 220 lines and
    17,200 bytes, pinned there too."
 4. From " (`provision.sh`," through "`preflight-ssh-agent.sh`)" (66–67): deleted.
@@ -94,7 +96,7 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
     pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed
     against main, and runs it whenever it cannot tell. After a tool upgrade …".
 11. Rows 179–181: "| `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | unsandboxed |
-    sandboxed, each exits 2 (INCONCLUSIVE) rather than green |".
+    sandboxed, each exits 2 rather than green |".
 12. Rows 183–185: "| `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | unsandboxed +
     model | spend model calls. Run after each Claude Code upgrade |".
 13. After the table, a new paragraph: "Before any command that runs a gated suite (its exact
@@ -261,3 +263,47 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
   assignee and the base with `gh pr view`.
 - [ ] The final report lists the memory notes that look stale, read from the memory index and
   checked against the repository; none is edited.
+
+## Evidence (Task 3)
+
+- **Task 1, red then green.** With the rows added and no text moved, `agent-instructions` read
+  408/418: the 73 passage rows, `h-herdr-mods` and `h-design-records` passed on main's text, and
+  exactly the seven added-line rows, `h-herdr-seed`, `h-herdr-tmpl` and `h-herdr-suites` failed.
+  After the text: `agent-instructions` 418/418, `herdr-app` 904/904, `codex-launcher` 116/116,
+  `codex-daemon` 89/89, `missing-subject` 77/77.
+- **Task 2, red then green.** Before the rewrite `agent-instructions` read 421/433: the three
+  caps failed (245 lines, 20,808 bytes, line 16 too wide), and so did the six pointer rows,
+  `a-real-run`, `a-lock` and `a-codex-rules`. The last two carry their whole paragraph as one
+  term, which is stricter than the cut-down terms this plan allowed, so they fail before the
+  rewrite too. After it: 433/433.
+- **Revert checks.** 221 lines fails the line cap only; a table row padded to 17,201 bytes fails
+  the byte cap only; one prose line at 101 fails the width rule only. Each safety row fails on a
+  one-word change in each of two sentences: `a-secret` on `.env.GITLAB_TOKEN`, on the
+  `apply --dry-run` clause and on "must print nothing"; `a-public`, `a-main-clean`, `a-real-run`
+  and `a-fragments-private` on two each. The file was restored byte for byte after each.
+- **Word for word.** `protected runs: 37  missing: 0` against `origin/main` (`c094edf`). With
+  "Every secret is a template" changed to "a file", the check reports `MISSING 9-18` and
+  exits 1.
+- **Triggers.** A Claude Code session and its `sp-*` subagents receive the root `AGENTS.md` as
+  project instructions at start; Codex loads it natively. So each of the four pointers
+  (herdr-app, the launcher, `./tests/run.sh --help`, a gated suite's header) is read before the
+  moment it names. `web-researcher` omits project instructions and holds only web tools, so it
+  can reach none of those moments.
+- **Render.** `command chezmoi --source <checkout> cat` against the main checkout's render
+  (`c094edf`): `~/.local/bin/codex` gains three comment lines, `~/.local/bin/codex-daemon` two,
+  `~/.config/herdr-app/AGENTS.local.md` the six Markdown lines of rows 3a–3c. No other path the
+  branch changes is deployed, and no non-comment line of a script changed.
+- **`change-facts origin/main...HEAD`.** code 5 lines (+5 −0), against an estimate of 20; test
+  119 (+118 −1, the 246-line check replaced); no dependency or CI workflow lines.
+- **Measured on the final text.** `AGENTS.md`: 218 lines, 16,866 bytes (main: 245, 20,808).
+- **Final review (`sp-architect`, on `cfadd7b`): changes, three fixed.** (1) The subject-map row
+  for `dot_config/herdr-app/AGENTS.local.md` said `prose` where `tests/subjects/herdr-app.tsv`
+  says `data`, and `.scripts/test-audit/audit.py` refuses two languages for one file: now
+  `data`. (2) The herdr-app pointer gained a moment, "when a `herdr-app` suite fails", since the
+  `patch-mod` clause that explains such a failure moved. (3) The merged unsandboxed row reads "each exits 2 rather than green":
+  `reconcile-agents` prints no `INCONCLUSIVE:` line.
+  Ruling: no code — the gated-suite pointer keeps `--changed` and `--changed=<ref>` — cost:
+  decision 1 added them because a heavy suite runs under `--changed`, and its header is where
+  a moved clause would be looked for.
+  Ruling: no code — the spec's Size line says "seven gated suites", three changed — style: an
+  estimate, kept as signed.

@@ -18,7 +18,7 @@ dot_claude/skills/queue/SKILL.md	prose	own
 dot_claude/skills/wt-line/SKILL.md	prose	own
 dot_codex/AGENTS.md.tmpl	data	own
 dot_config/agents/GLOBAL.md.tmpl	data	own
-dot_config/herdr-app/AGENTS.local.md	prose	-
+dot_config/herdr-app/AGENTS.local.md	data	-
 dot_config/zsh/functions	zsh	-
 dot_local/bin/executable_codex	sh	-
 dot_local/bin/executable_codex-daemon	sh	-

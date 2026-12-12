@@ -33,8 +33,8 @@ every agent: Claude Code and Codex both load it natively.
   (`.name`, `.email`, `.is_arm`) come from `.chezmoi.toml.tmpl`, which `chezmoi apply --init`
   re-renders — not plain `apply`; `.known_hostnames` comes from `.chezmoidata/machines.toml`.
 - chezmoi manages only Michael's files in `~/.config/herdr-app` (the allowlist). Before a `chezmoi
-  add` or `re-add` whose scope includes that folder, or a change under `dot_config/herdr-app/`, read
-  `dot_config/herdr-app/AGENTS.local.md`.
+  add` or `re-add` whose scope includes that folder, or a change under `dot_config/herdr-app/`, and
+  when a `herdr-app` suite fails, read `dot_config/herdr-app/AGENTS.local.md`.
 - The `chezmoi` wrapper (`dot_config/zsh/functions`): Michael's `apply`, `update` and previews
   (`diff`, `status`, `cat`, …) deploy or render a fresh clone of origin's main, and only from a
   clean main equal to it. `--dirty-ok` is for a deliberate local change. Every `init` is refused;
@@ -154,7 +154,7 @@ suite, which run beside it at no extra wall time):
 | Suite | Needs | Why |
 |---|---|---|
 | `xreview`, `git-forge-guard`, `wt-functions`, `test-audit` | `heavy`: 508 s, 142 s, 149 s, 103 s | Before every pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed against main, and runs it whenever it cannot tell. After a tool upgrade that could reach them (`brew upgrade`), run all four by name, since no diff shows that: `./tests/run.sh xreview git-forge-guard wt-functions test-audit` |
-| `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | unsandboxed | sandboxed, each exits 2 (INCONCLUSIVE) rather than green |
+| `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | unsandboxed | sandboxed, each exits 2 rather than green |
 | `live-codex-daemon` | unsandboxed + the Herdr app + clean daemon | drives the real Codex daemon and a scratch app tab; the canary for Codex protocol changes. Run from a terminal of the app after `chezmoi apply`, when no review is active |
 | `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | unsandboxed + model | spend model calls. Run after each Claude Code upgrade |
 | `live-agent-auth`, `live-agent-signing`, `live-credential-boundary`, `live-write-boundary` | **fresh session after `chezmoi apply`, and SANDBOXED** | they measure the sandbox |
