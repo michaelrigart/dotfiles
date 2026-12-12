@@ -20,8 +20,8 @@ no prose line over 100 bytes, and the word-for-word check of Task 3 finds all 37
 
 ## Review focus
 
-1. A pointer that names one entry point and misses another (`re-add`, `--all`, `--changed`,
-   direct execution): each pointer row's terms hold every moment (Task 2).
+1. A pointer that names one entry point and misses another (`re-add`, `--all`, `--changed` with or
+   without a changed subject, direct execution): each pointer row's terms hold every moment (Task 2).
 2. A protected text that loses a word in a rewrap: the word-for-word check (Task 3).
 3. A prose line escaping the width rule, or a table row tripping it: the revert check widens a
    prose line and pads a table row (Task 2).
@@ -97,8 +97,9 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
 12. Rows 183–185: "| `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | unsandboxed +
     model | spend model calls. Run after each Claude Code upgrade |".
 13. After the table, a new paragraph: "Before any command that runs a gated suite (its exact
-    name, `--all`, `--changed` or `--changed=<ref>` when its subject changed, or the file
-    itself), read the suite's header."
+    name, `--all`, `--changed` or `--changed=<ref>`, or the file itself), read the suite's
+    header." Under `--changed` that is every heavy suite, since the runner also runs one when
+    it cannot tell.
 14. The paragraph 220–226: "An `INCONCLUSIVE:` exit 2 from a cold external cache, from a CLI
     upgrade that changed what `xreview-guard-cli` pins, or from a missing CLI is not a
     regression: the line `run.sh` shows under the suite's `????` row names the cause and the
@@ -144,7 +145,8 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `h-run-integer` | same | `A value that is not a non-negative integer exits 2` | `exits 2` |
 | `h-run-nested` | same | `an invocation that sees it does not` | `RUN_SH_LOCKED=1` |
 | `h-run-jq` | same | `first jq on PATH that is not a mise shim` | `Suites get the first jq` |
-| `h-run-jq-floor` | same | `one older than 1.8.1` | `exits 2 before any suite` |
+| `h-run-jq-floor` | same | `one older than 1.8.1` | `With none` |
+| `h-run-jq-exit` | same | `exits 2 before any suite` | `prints one line on stderr` |
 | `h-run-subjects` | same | `files of tests/subjects/<suite>.tsv (one` | `in the working` |
 | `h-run-tree` | same | `the working tree against the merge base` | `merge base` |
 | `h-req-reconcile` | `tests/reconcile-agents.test.sh` | `sandboxed, mktemp is denied (exit 2)` | `writes temp dirs and an XDG config dir` |
@@ -194,7 +196,7 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 | `a-codex-pointer` | no | `read the headers of` | ``Before changing the launcher, `codex-daemon` or the `PATH` order in `zshenv` ``; `` `dot_local/bin/executable_codex` and `executable_codex-daemon` `` |
 | `a-help-pointer` | no | `` `./tests/run.sh --help` `` | ``Before setting a knob or marking a suite (`# test-serial`, `# test-slow`)`` |
 | `a-lock` | no | `**The runner locks itself:**` | `exits 75`; `runs no suite`; ``Never wrap it in `lockf` yourself`` |
-| `a-gated-header` | no | `read the suite's header` | `its exact name`; `` `--all` ``; `` `--changed` or `--changed=<ref>` when its subject changed``; `or the file itself` |
+| `a-gated-header` | no | `read the suite's header` | `its exact name`; `` `--all` ``; `` `--changed` or `--changed=<ref>`, or the file itself`` |
 | `a-inconclusive` | no | `is not a regression: the line` | `cold external cache`; `` `xreview-guard-cli` ``; `a missing CLI`; `names the cause and the next step` |
 | `a-caps` | no | `` `AGENTS.md` itself stays within`` | `220 lines and 17,200 bytes` |
 
