@@ -289,10 +289,12 @@ a condition under which a row is cleared, and none touches the mandate.
    readable, and 430 lines in one new file with its own suite is within what an increment
    aims for. To reverse, before the merge: take option (b). Increment 1 keeps
    `dot_local/bin/executable_queue-merge`, `tests/queue-merge.test.sh`,
-   `tests/subjects/queue-merge.tsv`, this spec and the plan, and merges first: the tool is on
-   `PATH` and nothing calls it. Increment 2, a line stacked on it, holds the three skills,
-   `rules.tsv` and `agent-instructions.test.sh`; from its merge the skills call the tool. The
-   tab in `Queue.base` is already there and lists nothing until then.
+   `tests/subjects/queue-merge.tsv`, this spec and a plan cut down to Task 1, and merges first:
+   the tool is on `PATH`, nothing calls it, and its line writes no merge row. Increment 2, a
+   line stacked on it with a plan of its own (Task 2 and the plan's last Finish step), holds
+   the three skills, `rules.tsv` and `agent-instructions.test.sh`; from its merge the skills
+   call the tool, and its line is the first to write a row. The tab in `Queue.base` is already
+   there and lists nothing until then.
 
 ## Actions performed
 

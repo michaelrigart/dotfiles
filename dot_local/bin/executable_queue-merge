@@ -65,12 +65,13 @@ def say(text):
 def call(cmd):
     try:
         done = subprocess.run(
-            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise ForgeError("%s: %s" % (cmd[0], type(err).__name__))
     if done.returncode:
-        raise ForgeError("%s exited %d" % (cmd[0], done.returncode))
+        why = printable(done.stderr.decode("utf-8", "replace").strip().split("\n")[0])[:200]
+        raise ForgeError("%s exited %d%s" % (cmd[0], done.returncode, ": " + why if why else ""))
     try:
         return json.loads(done.stdout)
     except ValueError:
@@ -163,17 +164,15 @@ class Raw(str):
 
 
 def decode(raw):
-    quoted = re.fullmatch(r'"((?:[^"\\]|\\.)*)"(?:\s+#.*)?', raw)
-    if quoted:
-        return re.sub(r'\\(["\\])', r"\1", quoted.group(1))
-    quoted = re.fullmatch(r"'((?:[^']|'')*)'(?:\s+#.*)?", raw)
-    if quoted:
-        return quoted.group(1).replace("''", "'")
-    return re.sub(r"(^|\s+)#.*$", "", raw)
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        return re.sub(r'\\(["\\])', r"\1", raw[1:-1])
+    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
+        return raw[1:-1].replace("''", "'")
+    return raw
 
 
 def neutral(line):
-    return not line.strip(" \t\r") or line.lstrip(" \t").startswith("#")
+    return not line.strip(" \t\r")
 
 
 def fmt(key, value):
@@ -266,14 +265,16 @@ def save(path, lines):
 
 
 def settle(path, seen, new, add):
-    """Write `new` into the keys it names if the note still holds `seen`; False when it changed."""
+    """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
+    already holds them, None when it changed."""
     note = Note(path)
-    if note.row() != seen:
-        return False
     lines = note.render(new, add)
-    if lines != note.lines:
-        save(path, lines)
-    return True
+    if lines == note.lines:
+        return "had"
+    if note.row() != seen:
+        return None
+    save(path, lines)
+    return "wrote"
 
 
 def inside(root, path):
@@ -324,7 +325,7 @@ def cmd_set(qdir, arg, url, head, line):
             else:
                 new, add = dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True
     if not settle(path, note.row(), new, add):
-        say("%s: changed while the forge was asked; left as it is, run it again" % arg)
+        say("%s: changed meanwhile; left as it is, run it again" % arg)
         return status or 1
     return status
 
@@ -341,11 +342,20 @@ def cmd_clear(qdir, arg):
 
 def apply(name, path, seen, new, what, add=False):
     """Write `new` and say `what` once it is written; False (said) when the note changed meanwhile."""
-    if settle(path, seen, new, add):
+    done = settle(path, seen, new, add)
+    if done == "wrote":
         say("%s: %s" % (name, what))
-        return True
-    say("%s: changed while the forge was asked; left as it is, run it again" % name)
-    return False
+    elif not done:
+        say("%s: changed meanwhile; left as it is, run it again" % name)
+    return bool(done)
+
+
+def keep(name, path, seen, why):
+    """A row sync cannot build a command for: it stays, its command is emptied, and it is named."""
+    if seen[3]:
+        apply(name, path, seen, {"MergeCommand": ""}, "command cleared")
+    say("%s: row kept: %s" % (name, why))
+    return None, False
 
 
 def sync_note(name, path):
@@ -356,15 +366,14 @@ def sync_note(name, path):
         return None, True
     merge, url, head, stored = (value or "" for value in seen)
     if any(isinstance(value, Raw) for value in seen[:3]):
-        if stored:
-            apply(name, path, seen, {"MergeCommand": ""}, "command cleared")
-        say("%s: row kept: a value over several lines cannot be read" % name)
-        return None, False
+        return keep(name, path, seen, "a value over several lines cannot be read")
+    if merge not in SAFE:
+        return None, apply(name, path, seen, CLEARED, "cleared: the merge state is not safe")
     forge = forge_for(url)
-    if merge not in SAFE or forge is None or not HEAD.fullmatch(head):
-        return None, apply(name, path, seen, CLEARED, "cleared: the state, the PR or the head is not valid")
+    if forge is None:
+        return keep(name, path, seen, "the PR is not a pull request of a known forge")
     head = head.lower()
-    built = forge.command(head, merge == SAFE[1])
+    built = forge.command(head, merge == SAFE[1]) if HEAD.fullmatch(head) else ""
     if (stored or "") != built:
         if not apply(name, path, seen, {"MergeCommand": built}, "command rebuilt", add=True):
             return None, False
@@ -378,7 +387,7 @@ def sync_note(name, path):
         why = "the PR is %s" % found if found != "open" else "the head moved to %s" % forge_head
         return None, apply(name, path, seen, CLEARED, "cleared: " + why)
     project = note.get("Project")
-    return (project if isinstance(project, str) and not isinstance(project, Raw) else "", url, head, built), True
+    return (project if isinstance(project, str) and not isinstance(project, Raw) and project else "(no project)", url, head, built), True
 
 
 def printable(text):
@@ -397,7 +406,7 @@ def cmd_sync(qdir):
                 raise OSError("not a regular note, not followed")
             row, checked = sync_note(name, path)
         except Exception as err:
-            say("%s: skipped: %s" % (name, err or type(err).__name__))
+            say("%s: skipped: %s" % (name, str(err) or type(err).__name__))
             status = 1
             continue
         status = status or int(not checked)
