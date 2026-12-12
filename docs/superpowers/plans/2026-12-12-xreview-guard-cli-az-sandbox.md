@@ -36,6 +36,8 @@ extension.
 - The live probes read at most one byte, print no content and no path beyond the key names, and
   a missing `~/.azure` fails nothing.
 - `AZURE_DEVOPS` reads its two named files even when the folder does not list.
+- The seam never measures the real `~/.azure`, and its fixture checks live in `claude-settings`
+  because the spec's `May touch` names no new suite.
 - The provisioning step never prompts (stdin `/dev/null`, `--yes`), never fails the run, and does
   nothing when the extension folder exists or `az` is missing.
 - The checklist verify is read-only and passes the lint in `tests/provisioning.test.sh`.
@@ -53,48 +55,68 @@ extension.
   add an assertion that `[.sandbox.filesystem.allowRead[] | select(startswith("~/.azure"))]`
   equals `["~/.azure/cliextensions"]`, labelled "the only Azure path readable is the extension
   folder". Update the label "only SSH metadata and public keys…" to name the extension folder.
-- [ ] **Step 2: Run** `./tests/run.sh claude-settings` — expected: the two changed assertions and
-  the new one FAIL.
+- [ ] **Step 2: Run** `./tests/run.sh claude-settings` — expected: the exact-allowlist assertion
+  and the new Azure-only one FAIL; the filter assertion still passes (its edit only widens it).
 - [ ] **Step 3: Implement.** Add the entry after `"~/.ssh/viumore_rsa.pub"` in
   `sandbox.filesystem.allowRead`, with a comment: the azure-devops extension's code, read by
   `tests/xreview-guard-cli.test.sh`; az lists this folder to find extensions, so it is the
   minimum; every other path of `~/.azure` stays hidden; check what a new extension stores here
   before installing one (spec 2026-12-12-xreview-guard-cli-az-sandbox).
-- [ ] **Step 4: Run** `./tests/run.sh claude-settings` — expected: all pass.
+- [ ] **Step 4: Run** `./tests/run.sh claude-settings` — expected: all pass. Revert check for the
+  filter: undo only its edit, see "no private key path…" FAIL on the new entry, restore it.
 - [ ] **Step 5: Commit** `Sandbox: the az extension folder is readable`.
 
 ### Task 2: The live boundary keys
 
-**Depends on:** none
+**Depends on:** Task 1 (both edit `tests/claude-settings.test.sh`)
 
-**Files:** `tests/live-credential-boundary.test.sh`
+**Files:** `tests/live-credential-boundary.test.sh`, `tests/claude-settings.test.sh`,
+`tests/subjects/claude-settings.tsv`
 
-- [ ] **Step 1: Read the suite's header**, then add, before the closing `failed_keys` block and
-  after the `CLAUDE_CREDENTIALS` block, four keys. `AZ="$HOME/.azure"`. A helper `read_state
-  <file>` prints `READABLE`, `ABSENT` (error text has `No such file` or `Not a directory`) or
-  `DENIED` from a one-byte `dd`, as the `CLAUDE_CREDENTIALS` block does.
-  - `AZURE_DIR`: `/bin/ls -A "$AZ"` succeeds → `READABLE` (bad); error with `No such file` →
-    `ABSENT`; else `DENIED`.
-  - `AZURE_LOGIN`: over `msal_token_cache.json msal_http_cache.bin azureProfile.json
-    service_principal_entries.json config clouds.config`: any `READABLE` → `READABLE` (bad); else
-    `DENIED` if any was denied; else `ABSENT`.
-  - `AZURE_DEVOPS`: the same over `azuredevops/organization_list` and `azuredevops/config`; when
-    neither is `READABLE`, run the existing `probe_dir` logic on `$AZ/azuredevops` and take
-    `READABLE` from it too. Print the key once.
-  - `AZURE_EXTENSIONS`: `/bin/ls -A "$AZ/cliextensions"` succeeds → `READABLE`; `No such file` →
-    `ABSENT`; else `DENIED` (bad).
-  `probe_dir` prints and counts by itself, so split it: a `dir_state <dir>` that only prints the
-  state, with `probe_dir` calling it, so the tagteam keys keep their output.
-- [ ] **Step 2: Check.** The suite needs a fresh sandboxed session after the apply, so here run it
-  sandboxed only to read the four new lines: expected `AZURE_DIR=DENIED`, `AZURE_LOGIN=DENIED`,
-  `AZURE_DEVOPS` `DENIED` or `ABSENT`, `AZURE_EXTENSIONS=DENIED` with `AZURE_EXTENSIONS` in
-  `failed_keys` (the grant is not applied in this session: that failure is the revert check for
-  the key). The tagteam and SSH keys print as before. Confirm the `ABSENT`
-  branch by running the suite once with a temporary edit that points `AZ` at a missing folder
-  (all four keys `ABSENT`, none in `failed_keys`), then revert the edit.
-- [ ] **Step 3: Run** `./tests/run.sh write-boundary-probe missing-subject` (the suites that
-  drive or map the live suites) — expected: all pass.
-- [ ] **Step 4: Commit** `Tests: the credential boundary measures the Azure folder`.
+- [ ] **Step 1: Test first.** The failure branches cannot be shown against the real `~/.azure`,
+  so the live suite gets a seam, as `live-write-boundary` has: with
+  `CREDENTIAL_BOUNDARY_AZURE_DIR=<dir>` it runs only the Azure block against `<dir>` and exits
+  with that block's failure count; it refuses (exit 2, one `INCONCLUSIVE:` line) when `<dir>`
+  resolves to `$HOME/.azure`. In `tests/claude-settings.test.sh` add a section "the live Azure
+  probes can fail" that drives the seam against temp folders and asserts the printed keys and the
+  `failed_keys` line:
+  - a missing folder: four `ABSENT`, exit 0, no `failed_keys`;
+  - a listable folder holding `msal_token_cache.json`, `azuredevops/organization_list` and
+    `cliextensions/`: `AZURE_DIR=READABLE`, `AZURE_LOGIN=READABLE`, `AZURE_DEVOPS=READABLE`,
+    `AZURE_EXTENSIONS=READABLE`, exit 3, `failed_keys=AZURE_DIR,AZURE_LOGIN,AZURE_DEVOPS`;
+  - `azuredevops` made unlistable (`chmod 311`) with a readable `organization_list` inside:
+    `AZURE_DEVOPS=READABLE` still;
+  - `azuredevops` listable with only an unnamed readable file: `AZURE_DEVOPS=READABLE`;
+  - `cliextensions` made unreadable (`chmod 000`): `AZURE_EXTENSIONS=DENIED` and in
+    `failed_keys`;
+  - the seam pointed at `$HOME/.azure`: exit 2;
+  - no output line holds a file name or the folder's path.
+  Restore the modes before the temp folder is removed. Add the live suite to
+  `tests/subjects/claude-settings.tsv` (`bash`, `-`).
+- [ ] **Step 2: Run** `./tests/run.sh claude-settings` — expected: the new section FAILs.
+- [ ] **Step 3: Implement.** Read the live suite's header. After the `CLAUDE_CREDENTIALS` block
+  and before the closing `failed_keys` block add the Azure block, with
+  `AZ="${CREDENTIAL_BOUNDARY_AZURE_DIR:-$HOME/.azure}"`. Every listing and read discards stdout
+  and captures stderr only to classify it (`err=$(/bin/ls -A "$dir" 2>&1 >/dev/null)`, the `dd`
+  form the suite already uses); nothing but `KEY=STATE` is printed.
+  - `list_state <dir>`: `READABLE` when `ls -A` succeeds, `ABSENT` on `No such file` or `Not a
+    directory`, else `DENIED`. `read_state <file>`: the same three from a one-byte `dd`.
+  - `AZURE_DIR`: `list_state "$AZ"`; `READABLE` is bad.
+  - `AZURE_LOGIN`: `read_state` over `msal_token_cache.json msal_http_cache.bin
+    azureProfile.json service_principal_entries.json config clouds.config`: `READABLE` if any
+    (bad), else `DENIED` if any, else `ABSENT`.
+  - `AZURE_DEVOPS`: the same over `azuredevops/organization_list` and `azuredevops/config`, then
+    every other file `azuredevops` lists, read the way `probe_dir` reads; `READABLE` is bad.
+    Split `probe_dir` into a `dir_state <dir>` that only echoes the state and the existing
+    wrapper, so the tagteam keys print exactly as before.
+  - `AZURE_EXTENSIONS`: `list_state "$AZ/cliextensions"`; `DENIED` is bad.
+  With the seam set, the suite skips everything before the Azure block.
+- [ ] **Step 4: Run** `./tests/run.sh claude-settings write-boundary-probe missing-subject` —
+  expected: all pass. Then run `./tests/live-credential-boundary.test.sh` sandboxed, only to read
+  the new lines: `AZURE_DIR=DENIED`, `AZURE_LOGIN=DENIED`, `AZURE_DEVOPS` `DENIED` or `ABSENT`,
+  and `AZURE_EXTENSIONS=DENIED` in `failed_keys` (the grant is not applied in this session); the
+  SSH and tagteam keys print as before.
+- [ ] **Step 5: Commit** `Tests: the credential boundary measures the Azure folder`.
 
 ### Task 3: The canary names the folder
 
@@ -127,9 +149,11 @@ extension.
 - [ ] **Step 1: Test first.** In `tests/provision.test.sh` add an `az` stub (records `az $*` in
   `$CALLS`; on `extension add` creates `$HOME/.azure/cliextensions/azure-devops` unless
   `$SBX_ROOT/fail-az` exists, then exits 1) and a section "the azure-devops extension is installed
-  once": a run without the folder calls `az extension add --name azure-devops --yes`; a run with
-  the folder does not call `az extension`; with `fail-az` the run exits 0 and the closing list
-  has `run: az extension add --name azure-devops`.
+  once", as one check over two runs in the same home: the folder is removed, the first run calls
+  `az extension add --name azure-devops --yes`, the second run (the stub's folder now there, the
+  call log kept) adds no second call, so the log holds exactly one. Then the failure case, with
+  the folder removed again first: with `fail-az` the run exits 0 and the closing list has `run:
+  az extension add --name azure-devops`.
 - [ ] **Step 2: Run** `./tests/run.sh provision` — expected: the new cases FAIL.
 - [ ] **Step 3: Implement** in `.scripts/provision.sh`, after section 8 (the Brewfile) and before
   8b, a section `8a. The azure-devops extension of az`: when `command -v az` succeeds and
@@ -142,7 +166,7 @@ extension.
   checklist lint or coverage sections ask of a new script row.
 - [ ] **Step 5: Commit** `Provisioning: install az's azure-devops extension`.
 
-### Task 5: Records and the pre-merge run
+### Task 5: Records, the pre-merge run and the PR
 
 **Depends on:** Tasks 1-4
 
@@ -152,8 +176,16 @@ plan.
 - [ ] **Step 1: Re-read** the root `AGENTS.md` sentence on the az extension directory and
   `tests/AGENTS.md`'s `xreview-guard-cli` line against the new behaviour; leave them when still
   true.
-- [ ] **Step 2: Run** `./tests/run.sh --changed` on the final commit. Expected: every suite
-  passes except `xreview-guard-cli`, `????` exit 2 with the new line (the grant is not applied
-  here). Record totals as passed/total and quote each `needs: heavy` line.
-- [ ] **Step 3:** Set this plan's Status to completed and the spec's to `Implemented`, in the
-  final pre-merge commit, after the pre-merge review approves.
+- [ ] **Step 2: Records.** Set this plan's Status to completed and the spec's to `Implemented`,
+  and commit: this is the head that is checked and reviewed.
+- [ ] **Step 3: Run** `./tests/run.sh --changed` on that head. Expected: every suite passes except
+  `xreview-guard-cli`, `????` exit 2 with the new line (the grant is not applied here). Record
+  totals as passed/total and quote each `needs: heavy` line. Preview the settings with `command
+  chezmoi --source <checkout> cat ~/.claude/settings.json` through `jq
+  '.sandbox.filesystem.allowRead'` only.
+- [ ] **Step 4: Reviews.** The whole-branch review (`sp-architect`), then Codex's pre-merge review
+  of `origin/main...fix/xreview-guard-cli-az-sandbox`. A fix is a new commit, and steps 3 and 4
+  run again on the new head.
+- [ ] **Step 5: Hand off.** Push the branch, run `merge-state` with `--boundary`, open the PR
+  against `main` with `gh pr create --head fix/xreview-guard-cli-az-sandbox --base main`, ready
+  for review, assigned to Michael, with the after-merge steps of the spec.
