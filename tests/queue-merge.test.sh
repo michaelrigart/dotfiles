@@ -821,7 +821,7 @@ check "set: the row goes after the blank line that ends a block-valued Item, rig
 rm -f "$Q"/*.md
 mkrow nb.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Merge: \"safe to merge\"\$/Merge: safe to merge$(printf '\302\240')/" "$Q/nb.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/nb.md"
 grep -c "^Merge: safe to merge$(printf '\302\240')\$" "$Q/nb.md" | grep -qx 1 || { echo "queue-merge.test: the no-break-space fixture is not as meant" >&2; exit 2; }
-gh_view OPEN $H 4
+gh_view OPEN $H 4; reset_calls
 qm sync
 check "sync: a plain Merge ending in a no-break space is not a safe state: the row is cleared, nothing printed, no forge call" test "$(cleared "$Q/nb.md" && echo y)" = y -a ! -s "$T/out" -a ! -s "$STUB/calls.log"
 reset_calls; clear_stubs
