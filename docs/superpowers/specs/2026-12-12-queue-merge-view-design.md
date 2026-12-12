@@ -245,4 +245,5 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 ## Actions performed
 
-- The pre-authorised edit of `Queue.base` (two Edit-tool insertions): started 2026-12-12 18:52.
+- The pre-authorised edit of `Queue.base` (two Edit-tool insertions): started 2026-12-12 18:52. Done 2026-12-12 18:52: the file is byte for byte
+  the expected result, the two blocks added and nothing else changed.
