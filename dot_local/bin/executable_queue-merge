@@ -10,10 +10,12 @@ default the vault's MSB/Queue), through a temporary file beside the note and os.
 
 set    <head> is the commit given to merge-state and <merge-line> its `**Merge:**` line. The row is
        written when that state is exactly `safe to merge` or `safe to merge once CI is green`, the
-       PR is open and the forge's head is <head>; otherwise all four become "" and stderr says why.
+       PR is open and the forge's head is <head>; otherwise a row that is there is cleared (all
+       four become "") and stderr says why.
        A forge that cannot be read clears the row too, and exits 2.
 clear  all four become "", with no forge call.
-sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
+sync   first drops the repeats of a key that occurs twice, in any note. Then, for each note whose
+       Merge is not empty: a state that is not safe clears the row. A PR that
        is not a known forge URL, or a value over several lines, keeps the row, empties its command
        and names it (exit 1). Otherwise the row's command is rebuilt from Merge, PR and Head and
        written when the stored one differs (`""` for a Head that is not 40 hex characters), then the
@@ -160,7 +162,7 @@ def forge_for(url):
 
 
 def idle(line):
-    """A blank line, or an indented comment-only line: neither ends a value, neither belongs to one that ends here."""
+    """A blank line, or an indented comment-only line: neither ends a value, neither belongs to a one-line value."""
     return not line.strip(" \t\r") or (line[0] in " \t" and line.lstrip(" \t").startswith("#"))
 
 
@@ -203,7 +205,7 @@ def decode(raw):
     if inside is not None and raw[0] == '"':
         try:
             return re.sub(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)", escape, inside, flags=re.S)
-        except ValueError:
+        except (ValueError, OverflowError):
             return Raw(raw)
     if inside is not None:
         return inside.replace("''", "'")
@@ -237,7 +239,9 @@ class Note:
                 j = i + 1
                 while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t"):
                     j += 1
-                while j > i + 1 and idle(self.lines[j - 1]):
+                raw = self.lines[i].partition(":")[2].strip(" \t\r")
+                whole = raw[:1] not in (">", "|") and (raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None)
+                while whole and j > i + 1 and idle(self.lines[j - 1]):
                     j -= 1
                 out.append((i, j))
         return out

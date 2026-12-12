@@ -697,6 +697,31 @@ qm sync
 check "sync: YAML escapes (a backslash-space, \\x20, \\u0020) in a double-quoted Merge read as their characters: rows kept byte for byte" test "$(same "$Q/esc1.md" "$T/esc1.orig" && same "$Q/esc2.md" "$T/esc2.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 2
 check "sync: an invalid escape (\\q) is not decodable: kept, command blanked, named, exit 1, not printed" test "$rc" = 1 -a "$(same "$Q/esc3.md" "$T/esc3.want" && echo y)" = y -a "$(grep -c 'esc3.md' "$T/err")" -gt 0
 reset_calls; clear_stubs
+rm -f "$Q"/*.md
+escrow esc4.md 'Merge: "safe to merge\U80000000"'; sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$Q/esc4.md" > "$T/esc4.want"
+gh_view OPEN $H 4
+qm sync
+check "sync: an escape past the last code point (\\U80000000) is not decodable: kept, command blanked, named, exit 1" test "$rc" = 1 -a "$(same "$Q/esc4.md" "$T/esc4.want" && echo y)" = y -a "$(grep -c 'esc4.md' "$T/err")" -gt 0 -a ! -s "$T/out"
+qm clear "$Q/esc4.md"
+check "clear on a row with such an escape empties all four, without a traceback" test "$rc" = 0 -a "$(cleared "$Q/esc4.md" && echo y)" = y -a "$(grep -c Traceback "$T/err")" = 0
+reset_calls
+rm -f "$Q"/*.md
+mkrow ml.md "safe to merge" $GH4 $H "$(ghb 4)"
+awk -v h="$H" '/^Head: / { print "Head: \"" h; print "  # x\""; next } { print }' "$Q/ml.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ml.md"
+sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$Q/ml.md" > "$T/ml.want"
+mkrow bl.md "safe to merge" $GH5 $H "$(ghb 5)"
+awk '/^Merge: / && !d { print "Merge: |"; print "  # x"; d = 1; next } { print }' "$Q/bl.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/bl.md"
+qm sync
+check "sync: a quoted value that ends on a second line starting with # is a value over several lines: kept, command blanked, no forge call" test "$rc" = 1 -a "$(same "$Q/ml.md" "$T/ml.want" && echo y)" = y -a "$(grep -c 'pull/4' "$STUB/calls.log")" = 0
+qm clear "$Q/bl.md"
+check "clear: a block value whose only line starts with # is replaced whole" test "$(cleared "$Q/bl.md" && echo y)" = y -a "$(grep -c '# x' "$Q/bl.md")" = 0
+reset_calls
+rm -f "$Q"/*.md
+note "$Q/rp.md"; printf 'PR: "%s"\nPR: "https://github.com/Org/repo/pull/99"\n' "$GH4" > "$ROWFILE"
+sed '/^Item: /r '"$ROWFILE" "$Q/rp.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/rp.md"; grep -v 'pull/99' "$Q/rp.md" > "$T/rp.want"
+qm sync
+check "sync: a repeated PR on a note without the other keys: the repeat is dropped and no key is added" test "$rc" = 0 -a "$(same "$Q/rp.md" "$T/rp.want" && echo y)" = y
+reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
 qm set "$Q/n1.md" $GH $H "$SAFE"
