@@ -597,9 +597,25 @@ qm sync
 check "sync: a whitespace-only line after a key is not part of its value" test "$rc" = 0 -a "$(same "$Q/w1.md" "$T/w1.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
 reset_calls
 rm -f "$Q"/*.md
-mkrow cm.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: safe to merge # note/' "$Q/cm.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/cm.md"
+mkrow c1.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: safe to merge # checked/' "$Q/c1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c1.md"
+mkrow c2.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: "safe to merge"$/Merge: "safe to merge" # note/' "$Q/c2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c2.md"
+mkrow c3.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^PR: "\(.*\)"$|PR: \1 # x|' "$Q/c3.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c3.md"
+mkrow c4.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's|^Project: .*|Project: "Org/repo #1" # c|' "$Q/c4.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/c4.md"
+for n in c1 c2 c3 c4; do cp "$Q/$n.md" "$T/$n.orig"; done
 qm sync
-check "sync: a plain value reads as its literal text, a trailing ' # note' included, so it is not a safe state and the row is cleared" cleared "$Q/cm.md"
+check "sync: a trailing comment on a plain Merge, a quoted Merge and a plain PR is not part of the value: the rows are kept byte for byte" test "$rc" = 0 -a "$(same "$Q/c1.md" "$T/c1.orig" && same "$Q/c2.md" "$T/c2.orig" && same "$Q/c3.md" "$T/c3.orig" && echo y)" = y
+check "sync prints all four rows, and a ' #' inside quotes stays in the value" test "$(grep -cxF "$GH4" "$T/out")|$(grep -c '^Org/repo #1$' "$T/out")" = "4|1"
+reset_calls
+rm -f "$Q"/*.md
+mkrow sp1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow sp2.md "safe to merge" $GH5 $H "$(ghb 5)"
+SP=$(printf ' %.0s' $(seq 50000))
+sed "s/^Project: .*/Project: a${SP}b/" "$Q/sp1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sp1.md"
+sed "s/^Project: .*/Project: \"a${SP}b\" x/" "$Q/sp2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sp2.md"
+gh_view OPEN $H 4; gh_view OPEN $H 5
+t0=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
+qm sync
+t1=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
+check "sync: a 50,000-space run inside a value is decoded in under a second" test "$rc" = 0 -a "$((t1 - t0))" -lt 1000
 reset_calls
 rm -f "$Q"/*.md
 mkrow np.md "safe to merge" $GH4 $H "$(ghb 4)"; grep -v '^Project: ' "$Q/np.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/np.md"
@@ -612,6 +628,13 @@ gh_view MERGED $H 1
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m2.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/m2.cleared" qm sync
 check "sync: a note that already holds what the tool was about to write is done: exit 0, no message" test "$rc" = 0 -a ! -s "$T/err" -a "$(same "$Q/m2.md" "$T/m2.cleared" && echo y)" = y
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow m3.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m3.md" "$Q/m3c.md"; qm clear "$Q/m3c.md"; mv "$Q/m3c.md" "$T/m3.cleared"
+gh_view OPEN $H 1
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m3.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/m3.cleared" qm sync
+check "sync: a row whose note changed during the forge call (cleared by its line) is not printed, exit 1, named" test "$rc" = 1 -a ! -s "$T/out" -a "$(grep -c 'm3.md' "$T/err")" -gt 0 -a "$(same "$Q/m3.md" "$T/m3.cleared" && echo y)" = y
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow v.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/v.md" "$T/v.orig"
