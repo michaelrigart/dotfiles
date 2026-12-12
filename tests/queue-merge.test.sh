@@ -716,7 +716,7 @@ awk '/^Merge: / && !d { print "Merge: |"; print "  # x"; d = 1; next } { print }
 qm sync
 check "sync: a quoted value that ends on a second line starting with # is a value over several lines: kept, command blanked, no forge call" test "$rc" = 1 -a "$(same "$Q/ml.md" "$T/ml.want" && echo y)" = y -a "$(grep -c 'pull/4' "$STUB/calls.log")" = 0
 qm clear "$Q/bl.md"
-check "clear: a block value whose only line starts with # is replaced whole" test "$(cleared "$Q/bl.md" && echo y)" = y -a "$(grep -c '# x' "$Q/bl.md")" = 0
+check "clear: a block value whose only line is a comment-only line is emptied and that line stays" test "$(cleared "$Q/bl.md" && once "$Q/bl.md" && echo y)" = y -a "$(grep -c '^  # x$' "$Q/bl.md")" = 1
 reset_calls
 rm -f "$Q"/*.md
 note "$Q/rp.md"; printf 'PR: "%s"\nPR: "https://github.com/Org/repo/pull/99"\n' "$GH4" > "$ROWFILE"
@@ -763,7 +763,12 @@ awk '/^MergeCommand: / && !d { print; print "  # after the value"; d = 1; next }
 awk '/^MergeCommand: / && !d { print "MergeCommand: >-"; print "  gh pr merge 4"; print "  # in the value"; d = 1; next } { print }' "$T/bk.clean" > "$Q/bd.md"
 qm sync
 check "sync: a comment indented less than a folded command lies after it and survives the rebuild" test "$(same "$Q/bc.md" "$T/bc.want" && echo y)" = y
-check "sync: a line starting with # at the folded command's own depth is part of it and is replaced" test "$(same "$Q/bd.md" "$T/bk.clean" && echo y)" = y
+awk '/^MergeCommand: / && !d { print; print "  # in the value"; d = 1; next } { print }' "$T/bk.clean" > "$T/bd.want"
+check "sync: a comment-only line at the folded command's own depth is not deleted either" test "$(same "$Q/bd.md" "$T/bd.want" && echo y)" = y
+rm -f "$Q"/*.md
+awk '/^MergeCommand: / && !d { print "MergeCommand: >-"; print ""; print "    gh pr merge 4"; print "  # after the value"; d = 1; next } { print }' "$T/bk.clean" > "$Q/be.md"
+qm sync
+check "sync: the same when the folded command starts with an empty line" test "$(same "$Q/be.md" "$T/bc.want" && echo y)" = y
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow in.md "safe to merge once CI is green" $GH4 $H "$(ghb 4)"

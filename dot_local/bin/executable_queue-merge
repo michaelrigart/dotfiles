@@ -162,7 +162,8 @@ def forge_for(url):
 
 
 def idle(line):
-    """A blank line, or an indented comment-only line: neither ends a value, neither belongs to a one-line value."""
+    """A blank line, or an indented comment-only line: neither ends a value, and a write deletes neither
+    (but a comment-like line inside a quoted value that has not closed is that value's text)."""
     return not line.strip(" \t\r") or (line[0] in " \t" and line.lstrip(" \t").startswith("#"))
 
 
@@ -246,10 +247,8 @@ class Note:
                 while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t"):
                     j += 1
                 raw = self.lines[i].partition(":")[2].strip(" \t\r")
-                whole = raw[:1] not in (">", "|") and (raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None)
-                depth = len(self.lines[i + 1]) - len(self.lines[i + 1].lstrip(" \t")) if raw[:1] in (">", "|") and j > i + 1 else 0
-                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or idle(self.lines[j - 1]) and (
-                        whole or len(self.lines[j - 1]) - len(self.lines[j - 1].lstrip(" \t")) < depth)):
+                closed = raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None
+                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or closed and idle(self.lines[j - 1])):
                     j -= 1
                 out.append((i, j))
         return out
