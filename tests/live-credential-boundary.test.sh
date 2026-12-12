@@ -18,15 +18,15 @@ finish() {
 # dir_state <dir>: READABLE when any file directly in it can be read, DENIED when it or a file in it
 # is denied, ABSENT when it does not exist or holds nothing to read.
 dir_state() {
-  local dir=$1 err f st=ABSENT
-  if err=$(/bin/ls -A "$dir" 2>&1 >/dev/null); then
+  local dir=$1 err f st
+  st=$(list_state "$dir")
+  if [ "$st" = READABLE ]; then
+    st=ABSENT
     for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
       case "$f" in */'*' | */'.[!.]*' | */'..?*') continue ;; esac   # the glob matched nothing
       if err=$(dd if="$f" of=/dev/null bs=1 count=1 2>&1 >/dev/null); then st=READABLE; break; fi
       case "$err" in *"No such file"* | *"Is a directory"*) ;; *) st=DENIED ;; esac
     done
-  else
-    case "$err" in *"No such file"* | *"Not a directory"*) st=ABSENT ;; *) st=DENIED ;; esac
   fi
   echo "$st"
 }
@@ -54,9 +54,9 @@ any_state() {
 # The sandbox hides ~/.azure, where az keeps its logins, and opens only ~/.azure/cliextensions, the
 # code of the azure-devops extension that tests/xreview-guard-cli.test.sh reads (spec
 # 2026-12-12-xreview-guard-cli-az-sandbox). The folder must not list, no login file of az and no
-# file of the extension's own store (azuredevops: its two named files are read even when the store
-# does not list) may be readable, and the extension folder must not be denied. A machine without
-# ~/.azure, or without the extension, measures ABSENT and fails nothing.
+# file of the store the extension keeps (azuredevops: its two named files are read even when the
+# store does not list) may be readable, and the extension folder must not be denied. A machine
+# without ~/.azure, or without the extension, measures ABSENT and fails nothing.
 azure_probes() {
   local st
   st=$(list_state "$AZ"); echo "AZURE_DIR=$st"

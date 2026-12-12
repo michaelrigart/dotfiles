@@ -6,7 +6,7 @@ set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 MOD="$SRC/dot_claude/modify_private_settings.json"
 # plugins.conf is read only by absence checks, which a missing file would pass.
-# Section Z runs the live credential suite against throwaway homes; without it that section is vacuous.
+# Section Z2 runs the live credential suite against throwaway homes; without it that section is vacuous.
 for f in "$MOD" "$SRC/dot_config/agents/plugins.conf" "$SRC/tests/live-credential-boundary.test.sh"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
@@ -1391,7 +1391,7 @@ for agent in "$SRC"/dot_claude/agents/*.md; do
   esac
 done
 
-echo "Z. the live Azure probes can fail"
+echo "Z2. the live Azure probes can fail"
 # live-credential-boundary measures the read grant on ~/.azure/cliextensions in a real sandbox,
 # where no login file can be made readable to show a probe failing. Here it runs against throwaway
 # homes, with no agent socket and an ssh-add stub, as tests/credential-boundary-probe.test.sh runs
@@ -1399,6 +1399,7 @@ echo "Z. the live Azure probes can fail"
 # meaningless, so only the AZURE_ keys and their part of failed_keys are judged
 # (spec 2026-12-12-xreview-guard-cli-az-sandbox).
 LIVE="$SRC/tests/live-credential-boundary.test.sh"
+AZ_EVERY=""
 AZT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-azure.XXXXXX")"
 # Without the folder the fake homes and the ssh-add stub would land at the filesystem root.
 [ -n "$AZT" ] && [ -d "$AZT" ] || { echo "INCONCLUSIVE: no temporary folder for the Azure fixtures" >&2; exit 2; }
@@ -1409,6 +1410,8 @@ mkdir -p "$AZT/bin"; printf '#!/bin/sh\nexit 0\n' > "$AZT/bin/ssh-add"; chmod 75
 az_run() {
   mkdir -p "$1"
   AZ_ALL=$(env -u SSH_AUTH_SOCK -u XDG_DATA_HOME HOME="$1" PATH="$AZT/bin:$PATH" "$LIVE" 2>&1)
+  AZ_EVERY="$AZ_EVERY
+$AZ_ALL"
   AZ_KEYS=$(printf '%s\n' "$AZ_ALL" | grep '^AZURE_')
   AZ_FAILED=$(printf '%s\n' "$AZ_ALL" | sed -n 's/^failed_keys=//p' | tr ',' '\n' | grep '^AZURE_' | paste -sd, -)
 }
@@ -1435,10 +1438,6 @@ AZURE_LOGIN=READABLE
 AZURE_DEVOPS=READABLE
 AZURE_EXTENSIONS=READABLE' "AZURE_DIR,AZURE_LOGIN,AZURE_DEVOPS" \
   "a listable folder, a readable login file and a readable store each fail; a readable extension folder does not"
-case "$AZ_ALL" in
-  *"$AZT"* | *msal* | *organization_list*) _fail "the probes print no path and no file name" "$AZ_ALL" ;;
-  *) _pass "the probes print no path and no file name" ;;
-esac
 
 for name in msal_token_cache.json msal_http_cache.bin azureProfile.json service_principal_entries.json config clouds.config; do
   mkdir -p "$AZT/login-$name/.azure"; echo x > "$AZT/login-$name/.azure/$name"
@@ -1475,6 +1474,14 @@ AZURE_LOGIN=DENIED
 AZURE_DEVOPS=DENIED
 AZURE_EXTENSIONS=DENIED' "AZURE_EXTENSIONS" "a folder that denies everything fails only the extension key"
 chmod 755 "$AZT/open/.azure"
+
+# Over every run above, so the missing and the denied reads are covered too: a probe that let an
+# error through would print the path it tried.
+case "$AZ_EVERY" in
+  *"$AZT"* | *.azure* | *msal* | *organization_list* | *cliextensions*)
+    _fail "no probe prints a path or a file name, readable, missing or denied" "$(printf '%s\n' "$AZ_EVERY" | grep -v '=' | head -n 3)" ;;
+  *) _pass "no probe prints a path or a file name, readable, missing or denied" ;;
+esac
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

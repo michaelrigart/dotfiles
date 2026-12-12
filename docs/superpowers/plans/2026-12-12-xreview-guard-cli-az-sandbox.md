@@ -206,7 +206,7 @@ plan.
 ## After the final review
 
 Task 2 was built differently from its steps. The `CREDENTIAL_BOUNDARY_AZURE_DIR` seam is gone: a
-shell that still exported it would have cut a real measurement down to four keys. Section Z of
+shell that still exported it would have cut a real measurement down to four keys. Section Z2 of
 `claude-settings` runs the live suite against throwaway homes instead, as
 `tests/credential-boundary-probe.test.sh` does, and the live suite is a `guard` subject of
 `claude-settings`. Task 4 also pins the install's `</dev/null` in the provision suite's stdin

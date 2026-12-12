@@ -461,6 +461,7 @@ run(){ local ans=$1; shift
     PROVISION_APPLICATIONS="${PROVISION_APPLICATIONS:-$T/apps}" PV_NETBIRD_KEY="${PV_NETBIRD_KEY:-}" PV_ST_USER="${PV_ST_USER:-}" \
     PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" TMPDIR="$T/caller-tmp" \
     PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN+"OP_SIGNIN=$EXPORT_OP_SIGNIN"} \
+    ${EXPORT_AZ_EXT_DIR+"AZURE_EXTENSION_DIR=$EXPORT_AZ_EXT_DIR"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
 echo "A. containment"
@@ -927,10 +928,10 @@ echo "N2. the azure-devops extension of az is installed once"
 # One check over two runs in the same home: the first installs, the second finds the folder the
 # first left and adds no call, so the log holds exactly one.
 AZ_EXT="$T/home/.azure/cliextensions/azure-devops"
-reset; rm -rf "$T/home/.azure"; run 'hercules\ny\n'
+reset; rm -rf "$T/home/.azure"; EXPORT_AZ_EXT_DIR="$T/elsewhere" run 'hercules\ny\n'
 rc_is 0 "a run without the azure-devops extension finishes"
 called "az extension add --name azure-devops --yes" "the missing extension is installed, without a prompt"
-called "az-extension-dir $T/home/.azure/cliextensions" "into the folder the checklist verifies, whatever the environment says"
+called "az-extension-dir $T/home/.azure/cliextensions" "into the folder the checklist verifies, though the environment names another"
 [ -d "$AZ_EXT" ] && _pass "the first run leaves the extension folder" || _fail "the first run leaves the extension folder"
 run 'hercules\ny\n'
 rc_is 0 "a second run finishes"
