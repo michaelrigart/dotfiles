@@ -76,12 +76,14 @@ extension.
 - [ ] **Step 1: The seam, before any test runs the suite.** The failure branches cannot be shown
   against the real `~/.azure`, so the live suite gets a seam, as `live-write-boundary` has: with
   `CREDENTIAL_BOUNDARY_AZURE_DIR=<dir>` it runs only the Azure block against `<dir>` and exits
-  with that block's failure count; it refuses (exit 2, one `INCONCLUSIVE:` line) when `<dir>`
-  resolves to `$HOME/.azure`. Read the live suite's header, then land only the seam: at the top,
+  with that block's failure count; it refuses (exit 2, one `INCONCLUSIVE:` line) when the variable is
+  set but empty, or `<dir>` resolves to `$HOME/.azure`. Seam mode is "the variable is set"
+  (`${CREDENTIAL_BOUNDARY_AZURE_DIR+x}`), and in it `AZ` is only the validated value; the real
+  folder is `AZ` only when the variable is unset. Read the live suite's header, then land only the seam: at the top,
   when the variable is set, refuse the real folder and otherwise skip every existing probe (SSH,
   agent, tagteam, Claude) and go to an Azure block that is still empty, so a seam run prints
   nothing and exits 0. Check by hand: the seam against a temp folder prints nothing; against
-  `$HOME/.azure` it exits 2.
+  `$HOME/.azure`, and set to the empty string, it exits 2.
 - [ ] **Step 2: Test first.** In `tests/claude-settings.test.sh`, which only ever runs the live
   suite with the seam set, add a section "the live Azure
   probes can fail" that drives the seam against temp folders and asserts the printed keys and the
@@ -90,20 +92,23 @@ extension.
   - a listable folder holding `msal_token_cache.json`, `azuredevops/organization_list` and
     `cliextensions/`: `AZURE_DIR=READABLE`, `AZURE_LOGIN=READABLE`, `AZURE_DEVOPS=READABLE`,
     `AZURE_EXTENSIONS=READABLE`, exit 3, `failed_keys=AZURE_DIR,AZURE_LOGIN,AZURE_DEVOPS`;
-  - `azuredevops` made unlistable (`chmod 311`) with a readable `organization_list` inside:
-    `AZURE_DEVOPS=READABLE` still;
+  - `azuredevops` made unlistable (`chmod 311`), once for each named file with only that file
+    inside (`organization_list`, then `config`): `AZURE_DEVOPS=READABLE` both times;
+  - each of the six login file names alone in an otherwise empty folder: `AZURE_LOGIN=READABLE`
+    six times;
   - `azuredevops` listable with only an unnamed readable file: `AZURE_DEVOPS=READABLE`;
   - `cliextensions` made unreadable (`chmod 000`): `AZURE_EXTENSIONS=DENIED` and in
     `failed_keys`;
-  - the seam pointed at `$HOME/.azure`: exit 2;
+  - the seam pointed at `$HOME/.azure`, and set to the empty string: exit 2 and no key printed;
   - no output line holds a file name or the folder's path.
   Restore the modes before the temp folder is removed. Add the live suite to
   `tests/subjects/claude-settings.tsv` (`bash`, `-`).
 - [ ] **Step 3: Run** `./tests/run.sh claude-settings` — expected: the new section FAILs on the
   missing keys, apart from the refusal case.
 - [ ] **Step 4: Implement.** After the `CLAUDE_CREDENTIALS` block
-  and before the closing `failed_keys` block add the Azure block, with
-  `AZ="${CREDENTIAL_BOUNDARY_AZURE_DIR:-$HOME/.azure}"`. Every listing and read discards stdout
+  and before the closing `failed_keys` block add the Azure block; `AZ` is set
+  by Step 1's seam code (the validated fixture, or `$HOME/.azure` when the variable is unset),
+  never by a `:-` fallback. Every listing and read discards stdout
   and captures stderr only to classify it (`err=$(/bin/ls -A "$dir" 2>&1 >/dev/null)`, the `dd`
   form the suite already uses); nothing but `KEY=STATE` is printed.
   - `list_state <dir>`: `READABLE` when `ls -A` succeeds, `ABSENT` on `No such file` or `Not a
