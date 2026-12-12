@@ -31,9 +31,9 @@ today. The grant works only after your `chezmoi apply`, in sessions started afte
   1. The rendered settings hold `~/.azure/cliextensions` in `sandbox.filesystem.allowRead`, and
      `claude-settings` pins that it is the only `~/.azure` entry and the only entry that is not SSH
      metadata or a public key.
-  2. `live-credential-boundary` reports `AZURE_DIR=DENIED`, `AZURE_LOGIN` not `READABLE` and
-     `AZURE_EXTENSIONS` not `DENIED`; a readable login file or directory listing, or a denied
-     extension folder, is a failure.
+  2. `live-credential-boundary` reports `AZURE_DIR=DENIED`, `AZURE_LOGIN` and `AZURE_DEVOPS` not
+     `READABLE`, and `AZURE_EXTENSIONS` not `DENIED`; a readable login file, credential store or
+     directory listing, or a denied extension folder, is a failure.
   3. When az lists no names and the extension directory cannot be read, the suite's
      `INCONCLUSIVE:` line names that directory and the two causes (a session older than the apply,
      or the extension not installed).
@@ -55,15 +55,12 @@ today. The grant works only after your `chezmoi apply`, in sessions started afte
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
 - **Decisions I expect to make without you.**
-  1. Codex asks for a narrower grant than the folder (the `azure-devops` subfolder only): I take
-     it, if the suite still passes against a copy shaped that way.
-  2. Codex asks for a wider grant, or for any other file of `~/.azure`: I refuse it; that would
-     change this mandate.
-  3. The provisioning step turns out to need more than about 30 lines or a prompt: I drop the
-     script step, keep the row as a `you` row with the command, and record it.
-  4. `AGENTS.md` wording: its sentence on the az extension directory stays true, so I leave it
+  1. A review asks for another grant, wider or narrower, or for any other file of `~/.azure`: I
+     refuse it. The folder is the minimum (Design, The grant) and anything else would change this
+     mandate.
+  2. `AGENTS.md` wording: its sentence on the az extension directory stays true, so I leave it
      unless a review shows it misleads; any edit stays inside the pinned size.
-  5. A check that needs the applied settings (done-when 2 live, the suite at 7/7) cannot run in
+  3. A check that needs the applied settings (done-when 2 live, the suite at 7/7) cannot run in
      this session: I list it under After merge and do not claim it.
 
 ## Design
@@ -75,6 +72,10 @@ and what the folder holds. Claude Code's credential preset denies `/Users/<user>
 `allowRead` opens a path inside a denied one, as it does for `~/.ssh/config` today (the running
 sandbox lists those under `allowWithinDeny`). Nothing else changes: no write grant, no network
 host, no change to the credentials list.
+
+The folder is the narrowest grant that works. az finds its extensions with
+`os.listdir(EXTENSIONS_DIR)` (`azure/cli/core/extension/__init__.py`, line 189 in az 2.94.1), so a
+grant on the `azure-devops` subfolder alone leaves the listing denied and `az repos` unknown.
 
 What becomes readable: the azure-devops extension's Python package (20 MB, installed 2026-10-01).
 az writes its token cache, profile and session files to the top of `~/.azure`, never under
@@ -99,16 +100,17 @@ code there for an unsandboxed az to load.
 assertion allows exactly that string beside the SSH ones; a new assertion says the entries
 starting with `~/.azure` equal `["~/.azure/cliextensions"]`.
 
-`tests/live-credential-boundary.test.sh` (kv, sandboxed, fresh session) gains three keys, built
+`tests/live-credential-boundary.test.sh` (kv, sandboxed, fresh session) gains four keys, built
 like its tagteam probes, reading at most one byte and printing no content:
 
 | Key | Probe | Fails when |
 |---|---|---|
 | `AZURE_DIR` | `ls -A ~/.azure` | it lists (`READABLE`) |
 | `AZURE_LOGIN` | one byte of `msal_token_cache.json`, `msal_http_cache.bin`, `azureProfile.json`, `service_principal_entries.json`, `config`, `clouds.config` | any is `READABLE` |
+| `AZURE_DEVOPS` | `probe_dir ~/.azure/azuredevops`, the extension's own store (its `config.py`: organisations, cache, a file-backed token where no keychain serves) | any file in it is `READABLE` |
 | `AZURE_EXTENSIONS` | `ls -A ~/.azure/cliextensions` | `DENIED`; `ABSENT` (no such folder) is not a failure |
 
-A missing `~/.azure` reads `ABSENT` for all three and fails nothing.
+A missing `~/.azure` reads `ABSENT` for all four and fails nothing.
 
 ### Provisioning
 
@@ -133,7 +135,10 @@ after-merge command for them.
 - **The grant does not open a folder inside a preset-denied one** (the `~/.ssh` precedents are
   files). Caught by `live-credential-boundary`'s `AZURE_EXTENSIONS` key and the suite after the
   apply; reversing is removing one line.
-- **The grant opens more than the folder.** Caught by `AZURE_DIR` and `AZURE_LOGIN`.
+- **The grant opens more than the folder.** Caught by `AZURE_DIR`, `AZURE_LOGIN` and
+  `AZURE_DEVOPS`.
+- **A second extension is installed later.** Its code becomes readable too, since az needs the
+  folder listed; code is not a login.
 - **A later extension stores a secret under `cliextensions`.** None does today; the comment in the
   settings says to check before adding an extension.
 
@@ -148,5 +153,6 @@ after-merge command for them.
 ## After merge
 
 1. Michael: `chezmoi apply`, then start a fresh session.
-2. That session, sandboxed: `./tests/run.sh xreview-guard-cli` (7/7) and
-   `./tests/live-credential-boundary.test.sh` (exit 0, the three Azure keys as in done-when 2).
+2. That session, sandboxed: `./tests/run.sh --changed`, whose `xreview-guard-cli` row must read
+   7/7, and `./tests/live-credential-boundary.test.sh` (exit 0, the four Azure keys as in
+   done-when 2).
