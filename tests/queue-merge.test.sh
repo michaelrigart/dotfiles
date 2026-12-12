@@ -286,6 +286,8 @@ refuse "set: an empty head is refused" set "$Q/g.md" $GH "" "$SAFE"
 refuse "set: an unknown host is refused" set "$Q/g.md" https://example.com/Org/repo/pull/12 $H "$SAFE"
 refuse "set: a GitHub URL in a GitLab shape is refused" set "$Q/g.md" https://github.com/Org/repo/-/merge_requests/12 $H "$SAFE"
 refuse "set: a GitLab URL in a GitHub shape is refused" set "$Q/g.md" https://gitlab.example.com/Org/repo/pull/12 $H "$SAFE"
+refuse "set: a URL with credentials is refused" set "$Q/g.md" "https://user:TOKEN123@github.com/Org/repo/pull/12?key=TOKEN456" $H "$SAFE"
+check "set: the refusal does not repeat the URL it was given" test "$(grep -c 'TOKEN' "$T/err")" = 0
 refuse "set: an http URL is refused" set "$Q/g.md" http://github.com/Org/repo/pull/12 $H "$SAFE"
 refuse "set: a PR number that is not digits is refused" set "$Q/g.md" https://github.com/Org/repo/pull/1x $H "$SAFE"
 for bad in 'Org/re;po/pull/12' 'Org/repo$(id)/pull/12' 'Org/re`id`po/pull/12' 'Org/repo/pull/12;id' 'Org/repo/pull/12?x=1' 'Org/repo/pull/12#a' 'Org/re po/pull/12' 'Org/repo|x/pull/12' 'Org/repo&x/pull/12' "Org/re'po/pull/12" 'Org/re"po/pull/12' 'Org/../pull/12' '../repo/pull/12' 'Org/repo/pull/12/' 'Org//pull/12'; do
@@ -781,6 +783,20 @@ qm set "$Q/in.md" $GH4 $H "$SAFE"
 check "set refuses such a note" test "$rc" = 2 -a "$(same "$Q/in.md" "$T/in.orig" && echo y)" = y
 qm clear "$Q/fl.md"
 check "clear refuses such a note" test "$rc" = 2 -a "$(same "$Q/fl.md" "$T/fl.orig" && echo y)" = y
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow sq.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/sq.md" "$T/sq.clean"
+awk '/^MergeCommand: / && !d { print "MergeCommand:"; print "- old command"; d = 1; next } { print }' "$T/sq.clean" > "$Q/sq.md"
+mkrow ne.md "safe to merge" $GH5 $H "$(ghb 5)"
+awk '/^Item: / && !d { print; print "Meta:"; print "  Merge: \"check first\""; print "  \"PR\": \"nested\""; d = 1; next } { print }' "$Q/ne.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ne.md"; cp "$Q/ne.md" "$T/ne.orig"
+mkrow sp.md "safe to merge" $GH4 $H "$(ghb 4)"; sed 's/^Merge: /Merge : /' "$Q/sp.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sp.md"; cp "$Q/sp.md" "$T/sp.orig"
+gh_view OPEN $H 4; gh_view OPEN $H 5
+qm sync
+check "sync: list items from the first column under MergeCommand are its value and go when it is rebuilt" test "$(same "$Q/sq.md" "$T/sq.clean" && echo y)" = y
+check "sync: properties nested under another key are not the four: the row is kept byte for byte and printed" test "$(same "$Q/ne.md" "$T/ne.orig" && echo y)" = y -a "$(grep -cxF "$GH5" "$T/out")" = 1
+check "sync: a plain key with a space before its colon is that key" test "$rc" = 0 -a "$(same "$Q/sp.md" "$T/sp.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 2
+qm clear "$Q/ne.md"
+check "clear leaves the nested lines alone" test "$(cleared "$Q/ne.md" && echo y)" = y -a "$(grep -c '^  Merge: "check first"$' "$Q/ne.md")$(grep -c '^  "PR": "nested"$' "$Q/ne.md")" = 11
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"

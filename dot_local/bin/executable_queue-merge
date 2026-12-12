@@ -244,7 +244,7 @@ class Note:
                 name = decode(name)
             if colon and name == key:
                 j = i + 1
-                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t"):
+                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t-"):
                     j += 1
                 raw = self.lines[i].partition(":")[2].strip(" \t\r")
                 closed = raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None
@@ -353,7 +353,7 @@ def cmd_set(qdir, arg, url, head, line):
         raise Refuse("the head must be 40 hexadecimal characters")
     forge = forge_for(url)
     if forge is None:
-        raise Refuse("%s is not a pull request of a known forge" % url)
+        raise Refuse("the URL is not a pull request of a known forge")
     head = head.lower()
     state = line[len(PREFIX):] if line.startswith(PREFIX) else None
     status, why = 0, None
