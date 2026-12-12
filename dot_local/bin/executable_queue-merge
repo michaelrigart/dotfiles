@@ -27,7 +27,8 @@ sync   for each note whose Merge is not empty. A state that is not safe clears t
 The note is read again after the forge is asked and written only if it still holds the values the
 forge was asked about. Clearing never adds a key. Every value in a generated command is checked: a
 PR number is digits, a repository, host and path match a strict pattern, a head is 40 hex characters.
-Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
+A block that is not `key: value` lines from the first column (all indented, a flow
+mapping) is not read: set and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
 import json
@@ -228,6 +229,9 @@ class Note:
                 if self.lines[i].rstrip("\r") == "---":
                     self.end = i
                     break
+        body = [line for line in self.lines[1:self.end or 1] if line.strip(" \t\r") and line.lstrip(" \t")[:1] != "#"]
+        # A block that is not `key: value` lines from the first column is not read at all.
+        self.odd = bool(body) and (body[0][0] in " \t" or any(line[0] in "{[?!&*|>%@`" for line in body))
 
     def spans(self, key):
         """(first line, line after the last) of each `key:` in the block, continuation lines included."""
@@ -262,8 +266,8 @@ class Note:
         return tuple(self.get(key) for key in KEYS)
 
     def need_line(self, name):
-        if self.end is None:
-            raise Refuse("%s has no frontmatter" % name)
+        if self.end is None or self.odd:
+            raise Refuse("%s has no frontmatter the tool can read" % name)
         if not self.get("Line"):
             raise Refuse("%s has no Line" % name)
 
@@ -309,7 +313,7 @@ def settle(path, seen, new, add, own=False):
     """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
     already holds them, None when it changed."""
     note = Note(path)
-    if note.end is None or (own and not note.get("Line")):
+    if note.end is None or note.odd or (own and not note.get("Line")):
         return None
     lines = note.render(new, add)
     if lines == note.lines:
@@ -397,6 +401,9 @@ def keep(name, path, seen, why):
 def sync_note(name, path):
     """(the row to print or None, whether the row was checked and written as it should be)."""
     note = Note(path)
+    if note.odd:
+        say("%s: not checked: its frontmatter is not plain `key: value` lines" % name)
+        return None, False
     seen = note.row()
     if note.end is None or not seen[0]:
         return None, True

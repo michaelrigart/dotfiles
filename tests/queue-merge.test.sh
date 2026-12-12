@@ -758,6 +758,18 @@ gh_view OPEN $H 4
 qm sync
 check "sync: a blank line after a folded MergeCommand is still there once the command is rebuilt" test "$rc" = 0 -a "$(same "$Q/bk.md" "$T/bk.want" && echo y)" = y
 reset_calls; clear_stubs
+rm -f "$Q"/*.md
+mkrow in.md "safe to merge once CI is green" $GH4 $H "$(ghb 4)"
+awk 'NR > 1 && !e { if ($0 == "---") e = 1; else $0 = "  " $0 } { print }' "$Q/in.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/in.md"; cp "$Q/in.md" "$T/in.orig"
+note "$Q/fl.md"; awk 'NR == 2 { print "{Merge: \"safe to merge\"}" } { print }' "$Q/fl.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/fl.md"; cp "$Q/fl.md" "$T/fl.orig"
+gh_view OPEN $H 4
+qm sync
+check "sync: a block whose properties are all indented, or that opens a flow mapping, is not one the tool reads: named, exit 1, untouched, no forge call" test "$rc" = 1 -a "$(grep -c 'in.md' "$T/err")$(grep -c 'fl.md' "$T/err")" = 11 -a "$(same "$Q/in.md" "$T/in.orig" && same "$Q/fl.md" "$T/fl.orig" && echo y)" = y -a ! -s "$T/out" -a ! -s "$STUB/calls.log"
+qm set "$Q/in.md" $GH4 $H "$SAFE"
+check "set refuses such a note" test "$rc" = 2 -a "$(same "$Q/in.md" "$T/in.orig" && echo y)" = y
+qm clear "$Q/fl.md"
+check "clear refuses such a note" test "$rc" = 2 -a "$(same "$Q/fl.md" "$T/fl.orig" && echo y)" = y
+reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
 qm set "$Q/n1.md" $GH $H "$SAFE"
