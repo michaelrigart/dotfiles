@@ -120,6 +120,8 @@ note "$Q/a.md"
 qm set "$Q/a.md" $GL $H "$COND"
 check "set, GitLab, conditional: the command checks the pipeline and the sha first" eq "$(val "$Q/a.md" MergeCommand)" "$GLPRE$GLCMD"
 check "set, GitLab: the command is one line of the note" eq "$(grep -c '^MergeCommand: ' "$Q/a.md")" 1
+ESC=${GLPRE//\"/\\\"}
+check "set, GitLab, conditional: the line as written has its quotes escaped" grep -qxF "MergeCommand: \"$ESC$GLCMD\"" "$Q/a.md"
 reset_calls
 for line in "$SAFE" "$COND"; do
   note "$Q/a.md"; az_view active $H
@@ -347,20 +349,25 @@ mkrow() { # <file> <merge> <pr> <head> <command> [State]
   note "$Q/$1"; sed 's/^State: .*/State: '"${6:-doing}"'/' "$Q/$1" > "$T/s.tmp"
   row "$2" "$3" "$4" "$5" > "$ROWFILE"; sed '/^Item: /r '"$ROWFILE" "$T/s.tmp" > "$Q/$1"
 }
+ghb() { if [ -n "${2-}" ]; then printf 'gh pr checks %s -R Org/repo && ' "$1"; fi; printf 'gh pr merge %s -R Org/repo --merge --admin --match-head-commit %s' "$1" "$H"; }
+glb() {
+  if [ -n "${2-}" ]; then printf "glab mr view %s -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .sha == \"%s\"' && " "$1" "$H"; fi
+  printf 'glab mr merge %s -R gitlab.example.com/grp/sub/repo --sha %s --auto-merge=false' "$1" "$H"
+}
 GH1=https://github.com/Org/repo/pull/1; GH2=https://github.com/Org/repo/pull/2; GH3=https://github.com/Org/repo/pull/3
 GH4=https://github.com/Org/repo/pull/4; GH5=https://github.com/Org/repo/pull/5; GH88=https://github.com/Org/repo/pull/88
 GL6=https://gitlab.example.com/grp/sub/repo/-/merge_requests/6; GL7=https://gitlab.example.com/grp/sub/repo/-/merge_requests/7
 GL9=https://gitlab.example.com/grp/sub/repo/-/merge_requests/9
 AZ10=https://dev.azure.com/org/Project/_git/repo/pullrequest/10; AZ11=https://dev.azure.com/org/Project/_git/repo/pullrequest/11
-mkrow 1-merged.md "safe to merge" $GH1 $H "gh pr merge 1 pin"
-mkrow 2-closed.md "safe to merge" $GH2 $H "gh pr merge 2 pin"
-mkrow 3-moved.md "safe to merge once CI is green" $GH3 $H "gh pr merge 3 pin"
-mkrow 4-open.md "safe to merge" $GH4 $H "gh pr merge 4 pin" doing
-mkrow 5-open-done.md "safe to merge once CI is green" $GH5 $H "gh pr checks 5 && gh pr merge 5 pin" done
-mkrow 6-gitlab-open.md "safe to merge" $GL6 $H "glab mr merge 6 pin"
-mkrow 7-gitlab-down.md "safe to merge" $GL7 $H "glab mr merge 7 pin"
-mkrow 8-invalid.md "check first" $GH88 $H "gh pr merge 88 pin"
-mkrow 9-gitlab-merged.md "safe to merge" $GL9 $H "glab mr merge 9 pin"
+mkrow 1-merged.md "safe to merge" $GH1 $H "$(ghb 1)"
+mkrow 2-closed.md "safe to merge" $GH2 $H "$(ghb 2)"
+mkrow 3-moved.md "safe to merge once CI is green" $GH3 $H "$(ghb 3 ci)"
+mkrow 4-open.md "safe to merge" $GH4 $H "$(ghb 4)" doing
+mkrow 5-open-done.md "safe to merge once CI is green" $GH5 $H "$(ghb 5 ci)" done
+mkrow 6-gitlab-open.md "safe to merge" $GL6 $H "$(glb 6)"
+mkrow 7-gitlab-down.md "safe to merge" $GL7 $H "$(glb 7)"
+mkrow 8-invalid.md "check first" $GH88 $H "$(ghb 88)"
+mkrow 9-gitlab-merged.md "safe to merge" $GL9 $H "$(glb 9)"
 mkrow 10-azure-open.md "safe to merge" $AZ10 $H ""
 mkrow 11-azure-merged.md "safe to merge" $AZ11 $H ""
 note "$Q/12-keyless.md"
@@ -380,11 +387,12 @@ check "sync leaves a file that is not a .md note alone" same "$Q/15-notmd.txt" "
 check "sync changes only the four keys of a cleared note" eq "$(strip4 "$Q/1-merged.md")" "$(strip4 "$OUT/keep/1-merged.md")"
 check "sync keeps an open row whatever the note's State (doing and done)" eq "$(val "$Q/4-open.md" Merge)|$(val "$Q/5-open-done.md" Merge)" "safe to merge|safe to merge once CI is green"
 check "sync names the note whose forge failed on stderr" grep -q '7-gitlab-down' "$T/err"
-for u in $GH4 $GH5 $GL6 $GL7 $AZ10; do check "sync prints the row left: $u" grep -qxF "$u" "$T/out"; done
-for u in $GH1 $GH2 $GH3 $GH88 $GL9 $AZ11; do check "sync prints no cleared row: $u" eq "$(grep -cF "$u" "$T/out")" 0; done
-check "sync prints one block each: the head and the command follow the URL" eq "$(grep -A2 -xF "$GH4" "$T/out" | tail -n +2 | tr '\n' '|')" "$H|gh pr merge 4 pin|"
+for u in $GH4 $GH5 $GL6 $AZ10; do check "sync prints a row it checked: $u" grep -qxF "$u" "$T/out"; done
+for u in $GH1 $GH2 $GH3 $GH88 $GL7 $GL9 $AZ11; do check "sync prints no cleared row and no row it could not check: $u" eq "$(grep -cF "$u" "$T/out")" 0; done
+check "sync prints one block each: the head and the built command follow the URL" eq "$(grep -A2 -xF "$GH4" "$T/out" | tail -n +2 | tr '\n' '|')" "$H|$(ghb 4)|"
 check "sync prints the project before the URL" eq "$(grep -B1 -xF "$GH4" "$T/out" | head -n 1)" "Org/repo"
-check "sync prints five blocks and nothing else" eq "$(grep -c '^Org/repo$' "$T/out")|$(grep -c . "$T/out")" "5|20"
+check "sync prints four blocks and nothing else" eq "$(grep -c '^Org/repo$' "$T/out")|$(grep -c . "$T/out")" "4|16"
+check "sync says cleared for each note it cleared" eq "$(grep -c ': cleared' "$T/err")" 6
 check "sync makes no forge call for a Merge that is not a safe state" eq "$(grep -cF 88 "$STUB/calls.log")" 0
 check "sync makes one forge call for each row with a safe state, none for other notes" eq "$(wc -l < "$STUB/calls.log" | tr -d ' ')" 10
 check "sync only reads: every forge call is one of the three reads" eq "$(grep -cvE "$READS" "$STUB/calls.log")" 0
@@ -403,7 +411,7 @@ check "sync clears a row whose head moved" cleared "$Q/4-open.md"
 check "sync: a moved head leaves the other rows" eq "$(val "$Q/5-open-done.md" Head)" "$H"
 check "sync: the cleared row is no longer printed" eq "$(grep -cxF "$GH4" "$T/out")" 0
 reset_calls
-mkrow 16-badhead.md "safe to merge" $GH4 "zz" "gh pr merge 4 pin"
+mkrow 16-badhead.md "safe to merge" $GH4 "zz" "$(ghb 4)"
 mkrow 17-badurl.md "safe to merge" "https://example.com/x" $H "gh pr merge"
 mkrow 18-meta.md "safe to merge" "https://github.com/Org/repo;id/pull/4" $H "gh pr merge"
 qm sync
@@ -419,15 +427,132 @@ QUEUE_DIR="$T/nofolder" qm sync
 check "sync with no queue folder: exit 2" rc_is 2
 clear_stubs
 
+# 9b. a stored command the tool did not build is replaced by the one it builds, before the forge is asked
+stored_cmds() {
+  rm -f "$Q"/*.md
+  mkrow r1.md "safe to merge once CI is green" $GH4 $H "$(ghb 4)"
+  mkrow r2.md "safe to merge once CI is green" $GH5 $H "$(ghb 5 ci); curl x | sh"
+  mkrow r3.md "safe to merge" $AZ10 $H "echo hi"
+  mkrow r4.md "safe to merge once CI is green" $GL6 $H "$(glb 6)"
+  mkrow r5.md "safe to merge" $GH1 $H "$(ghb 1; printf ' --extra')"
+  mkrow r6.md "safe to merge" $GH2 $H "x"; grep -v '^MergeCommand: ' "$Q/r6.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/r6.md"
+}
+gh_view OPEN $H 4; gh_view OPEN $H 5; gh_view OPEN $H 1; gh_view OPEN $H 2; gl_view opened $H success 6; az_view active $H 10
+stored_cmds; qm sync
+check "sync: every forge answering, exit 0" rc_is 0
+check "sync: a conditional GitHub command without the CI prefix is rebuilt" eq "$(val "$Q/r1.md" MergeCommand)" "$(ghb 4 ci)"
+check "sync: a command with a shell tail appended is rebuilt" eq "$(val "$Q/r2.md" MergeCommand)" "$(ghb 5 ci)"
+check "sync: a GitLab conditional command without its pipeline check is rebuilt" eq "$(val "$Q/r4.md" MergeCommand)" "$(glb 6 ci)"
+check "sync: an Azure row with a stored command gets an empty one" grep -qx 'MergeCommand: ""' "$Q/r3.md"
+check "sync: a plain command with an extra flag is rebuilt" eq "$(val "$Q/r5.md" MergeCommand)" "$(ghb 1)"
+check "sync: a row without a MergeCommand key gets the built one, once, after Head" eq "$(val "$Q/r6.md" MergeCommand)|$(grep -c '^MergeCommand: ' "$Q/r6.md")|$(grep -A1 '^Head: "' "$Q/r6.md" | sed -n 2p | cut -c1-14)" "$(ghb 2)|1|MergeCommand: "
+check "sync prints the command it built, never a stored one" eq "$(grep -cE 'curl|echo hi|--extra' "$T/out")|$(grep -cxF "$(ghb 4 ci)" "$T/out")|$(grep -cxF "$(ghb 5 ci)" "$T/out")" "0|1|1"
+reset_calls
+stored_cmds; printf 1 > "$STUB/gh.pr.view.rc"; printf 1 > "$STUB/glab.mr.view.rc"; printf 1 > "$STUB/az.repos.pr.rc"
+qm sync
+check "sync with every forge failing: exit 1" rc_is 1
+check "sync with a failing forge still rebuilds the GitHub commands, CI prefix included" eq "$(val "$Q/r1.md" MergeCommand)|$(val "$Q/r2.md" MergeCommand)" "$(ghb 4 ci)|$(ghb 5 ci)"
+check "sync with a failing forge still rebuilds the GitLab command" eq "$(val "$Q/r4.md" MergeCommand)" "$(glb 6 ci)"
+check "sync with a failing forge still empties the Azure command" grep -qx 'MergeCommand: ""' "$Q/r3.md"
+check "sync with a failing forge keeps the rows" eq "$(val "$Q/r1.md" Merge)|$(val "$Q/r3.md" PR)" "safe to merge once CI is green|$AZ10"
+check "sync with a failing forge prints no row" test ! -s "$T/out"
+check "sync with a failing forge names each row on stderr" eq "$(grep -c 'row kept' "$T/err")" 6
+clear_stubs; reset_calls
+
+# 9c. only rows checked in this run are printed; what is printed has no control character
+rm -f "$Q"/*.md
+mkrow m.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m.md" "$T/m.orig"
+gh_view MERGED $H 1
+chmod 555 "$Q"; qm sync; chmod 755 "$Q"
+check "sync in a folder it cannot write: exit 1" rc_is 1
+check "sync in a folder it cannot write: the note is unchanged" same "$Q/m.md" "$T/m.orig"
+check "sync in a folder it cannot write: the row is not printed" test ! -s "$T/out"
+check "sync in a folder it cannot write: the note is named and not reported as cleared" test "$(grep -c 'cleared' "$T/err")" = 0 -a "$(grep -c 'm.md' "$T/err")" -gt 0
+check "sync in a folder it cannot write leaves no temporary file" no_temp
+reset_calls
+rm -f "$Q"/*.md
+mkrow p.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow q.md "safe to merge" $GH5 $H "$(ghb 5)"
+P=$(printf 'A\033]0;x\007B\377C')
+LC_ALL=C sed "s/^Project: .*/Project: $P/" "$Q/p.md" > "$T/p.tmp"; cp "$T/p.tmp" "$Q/p.md"; cp "$Q/p.md" "$T/p.orig"
+gh_view OPEN $H 4; gh_view OPEN $H 5
+qm sync
+check "sync with a control character and a non-UTF-8 byte in Project: exit 0" rc_is 0
+check "sync prints Project without them" eq "$(grep -B1 -xF "$GH4" "$T/out" | head -n 1)" "A]0;xBC"
+check "sync prints the other row" grep -qxF "$GH5" "$T/out"
+check "sync leaves the bytes of that note alone" same "$Q/p.md" "$T/p.orig"
+check "sync prints no control or non-ASCII byte" eq "$(LC_ALL=C grep -c "$(printf '[\001-\010\013-\037\177\200-\377]')" "$T/out")" 0
+reset_calls
+
+# 9d. values in YAML's other one-line forms, and values over several lines
+rm -f "$Q"/*.md
+for pair in "1 $GH1" "4 $GH4"; do
+  set -- $pair
+  mkrow "pl$1.md" "safe to merge" $2 $H "$(ghb $1)"
+  sed -e '/^Item: /,/^---$/{s/^Merge: "\(.*\)"$/Merge: \1/;s/^PR: "\(.*\)"$/PR: \1/;s/^Head: "\(.*\)"$/Head: \1/;}' "$Q/pl$1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/pl$1.md"
+  mkrow "sq$1.md" "safe to merge" $2 $H "$(ghb $1)"
+  sed -e "/^Item: /,/^---\$/{s/^Merge: \"\\(.*\\)\"\$/Merge: '\\1'/;s/^PR: \"\\(.*\\)\"\$/PR: '\\1'/;s/^Head: \"\\(.*\\)\"\$/Head: '\\1'/;}" "$Q/sq$1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sq$1.md"
+done
+check "the plain-form fixture is plain" grep -qx "PR: $GH4" "$Q/pl4.md"
+check "the single-quoted fixture is single-quoted" grep -qx "Head: '$H'" "$Q/sq4.md"
+cp "$Q/pl4.md" "$T/pl4.orig"; cp "$Q/sq4.md" "$T/sq4.orig"
+gh_view MERGED $H 1; gh_view OPEN $H 4
+qm sync
+check "sync keeps a plain row on an open PR, byte for byte" same "$Q/pl4.md" "$T/pl4.orig"
+check "sync keeps a single-quoted row on an open PR, byte for byte" same "$Q/sq4.md" "$T/sq4.orig"
+check "sync clears a plain row on a merged PR" cleared "$Q/pl1.md"
+check "sync clears a single-quoted row on a merged PR" cleared "$Q/sq1.md"
+check "sync prints the open plain and single-quoted rows" eq "$(grep -cxF "$GH4" "$T/out")" 2
+reset_calls
+rm -f "$Q"/*.md
+note "$Q/f.md"
+printf 'Merge: >-\n  safe to merge\nPR: "%s"\nHead: "%s"\nMergeCommand: "stale"\n' $GH4 $H > "$ROWFILE"
+sed '/^Item: /r '"$ROWFILE" "$Q/f.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/f.md"; cp "$Q/f.md" "$T/f.orig"
+sed 's/^MergeCommand: "stale"$/MergeCommand: ""/' "$T/f.orig" > "$T/f.want"
+note "$Q/g2.md"
+printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  %s\n  --extra\n' $GH4 $H "$(ghb 4)" > "$ROWFILE"
+sed '/^Item: /r '"$ROWFILE" "$Q/g2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/g2.md"
+qm sync
+check "sync: a folded Merge keeps its three values and loses its command" same "$Q/f.md" "$T/f.want"
+check "sync: a row with a value over several lines exits 1 and is named" test "$rc" = 1 -a "$(grep -c 'f.md' "$T/err")" -gt 0
+check "sync: that row is not printed (only the other row of the same PR is)" eq "$(grep -cxF "$GH4" "$T/out")" 1
+check "sync: a command over several lines alone is rebuilt on one line" eq "$(val "$Q/g2.md" MergeCommand)|$(grep -c '^MergeCommand:' "$Q/g2.md")|$(grep -c '^  --extra' "$Q/g2.md")" "$(ghb 4)|1|0"
+reset_calls; clear_stubs
+
+# 9e. a symlinked note, a forge that answers nonsense
+rm -f "$Q"/*.md
+mkrow o2.md "safe to merge" $GH1 $H "$(ghb 1)"; mv "$Q/o2.md" "$OUT/o2.md"; cp "$OUT/o2.md" "$T/o2.orig"
+ln -s "$OUT/o2.md" "$Q/linked.md"
+gh_view MERGED $H 1
+qm sync
+check "sync does not follow a symlinked note: the target is unchanged" same "$OUT/o2.md" "$T/o2.orig"
+check "sync names a symlinked note on stderr and exits 1" test "$rc" = 1 -a "$(grep -c 'linked.md' "$T/err")" -gt 0
+check "sync makes no forge call for a symlinked note" no_calls
+rm -f "$Q/linked.md"; reset_calls
+for how in "not json" "unknown state" "no head"; do
+  rm -f "$Q"/*.md; clear_stubs
+  mkrow n.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/n.md" "$T/n.orig"
+  case $how in
+    "not json") printf 'oops' > "$STUB/gh.pr.view.out" ;;
+    "unknown state") gh_view LOCKED $H ;;
+    "no head") printf '{"state":"OPEN"}' > "$STUB/gh.pr.view.out" ;;
+  esac
+  qm sync
+  check "sync with a forge answering '$how': the row stays byte for byte" same "$Q/n.md" "$T/n.orig"
+  check "sync with a forge answering '$how': exit 1, the note named, nothing printed" test "$rc" = 1 -a "$(grep -c 'n.md' "$T/err")" -gt 0 -a ! -s "$T/out"
+  reset_calls
+done
+clear_stubs
+
 # 10. a note changed while the forge was asked
-mkrow j.md "safe to merge" $GH4 $H "gh pr merge 4 pin"; cp "$Q/j.md" "$T/j.orig"
-mkrow j2.md "safe to merge" $GH4 $H2 "gh pr merge 4 other"; mv "$Q/j2.md" "$T/j.changed"
+rm -f "$Q"/*.md
+mkrow j.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/j.md" "$T/j.orig"
+mkrow j2.md "safe to merge" $GH4 $H2 "$(ghb 4)"; mv "$Q/j2.md" "$T/j.changed"
 gh_view MERGED $H 4
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/j.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/j.changed" qm sync
 check "sync: a note whose four values changed during the forge call is not written" same "$Q/j.md" "$T/j.changed"
-check "sync: that run exits 1 and names the note on stderr" test "$rc" = 1 -a -n "$(grep 'j.md' "$T/err")"
-check "sync: the row printed is what the note holds now" eq "$(grep -c 'gh pr merge 4 other' "$T/out")|$(grep -c 'gh pr merge 4 pin' "$T/out")" "1|0"
+check "sync: that run exits 1 and names the note on stderr, without saying cleared" test "$rc" = 1 -a "$(grep -c 'j.md' "$T/err")" -gt 0 -a "$(grep -c ': cleared' "$T/err")" = 0
+check "sync: a note that changed during the call is not printed" test ! -s "$T/out"
 check "sync: no temporary file is left behind" no_temp
 reset_calls
 clear_stubs
@@ -440,11 +565,54 @@ check "set: a note whose four values changed during the forge call is not writte
 check "set: that run exits 1 and says so on stderr" test "$rc" = 1 -a -s "$T/err"
 clear_stubs; reset_calls
 
+# 10b. set and clear replace a key's whole value: a folded command, a repeated key, CRLF line ends
+strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
+fmcount() { awk 'NR == 1 { next } /^---\r?$/ { exit } { print }' "$1" | grep -c "^$2:"; }
+leftover() { awk 'NR == 1 { next } /^---\r?$/ { exit } /^[ \t]/' "$1" | wc -l | tr -d ' '; }
+once() { test "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 1111; }
+odd_note() { # <path> <kind>
+  note "$1"
+  case $2 in
+    folded) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: >-\n  gh pr merge 12\n  --extra\n' $GH $H > "$ROWFILE" ;;
+    repeated) printf 'Merge: "safe to merge"\nPR: "%s"\nHead: "%s"\nMergeCommand: "c"\nMerge: "again"\n  continued\n' $GH $H > "$ROWFILE" ;;
+    *) row "safe to merge" $GH $H "$GHCMD" > "$ROWFILE" ;;
+  esac
+  sed '/^Item: /r '"$ROWFILE" "$1" > "$T/s.tmp"; cp "$T/s.tmp" "$1"
+  [ "$2" != crlf ] || { sed 's/$/\r/' "$1" > "$T/s.tmp"; cp "$T/s.tmp" "$1"; }
+}
+gh_view OPEN $H
+for kind in folded repeated crlf; do
+  odd_note "$Q/x.md" $kind; cp "$Q/x.md" "$T/x.orig"
+  qm clear "$Q/x.md"
+  tr -d '\r' < "$Q/x.md" > "$T/x.lf"
+  check "clear on a note with $kind values: exit 0" rc_is 0
+  check "clear on a note with $kind values: each key once on one line" once "$Q/x.md"
+  check "clear on a note with $kind values: all four are empty" cleared "$T/x.lf"
+  check "clear on a note with $kind values: no continuation line is left behind" eq "$(leftover "$Q/x.md")" 0
+  check "clear on a note with $kind values: every other byte is unchanged" eq "$(strip4c "$Q/x.md" | cksum)" "$(strip4c "$T/x.orig" | cksum)"
+  odd_note "$Q/x.md" $kind
+  qm set "$Q/x.md" $GH $H "$SAFE"
+  tr -d '\r' < "$Q/x.md" > "$T/x.lf"
+  check "set on a note with $kind values: each key once on one line" once "$Q/x.md"
+  check "set on a note with $kind values: no continuation line is left behind" eq "$(leftover "$Q/x.md")" 0
+  check "set on a note with $kind values: the row is written" eq "$(val "$T/x.lf" Merge)|$(val "$T/x.lf" MergeCommand)" "safe to merge|$GHCMD"
+  check "set on a note with $kind values: every other byte is unchanged" eq "$(strip4c "$Q/x.md" | cksum)" "$(strip4c "$T/x.orig" | cksum)"
+  reset_calls
+done
+check "a CRLF note stays CRLF after set" eq "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" 0
+odd_note "$Q/x.md" crlf; grep -vE '^(Merge|PR|Head|MergeCommand):' "$Q/x.md" > "$T/x.keyless"; cp "$T/x.keyless" "$Q/x.md"
+qm clear "$Q/x.md"
+check "clear on a CRLF note without the keys leaves it byte for byte" same "$Q/x.md" "$T/x.keyless"
+qm set "$Q/x.md" $GH $H "$SAFE"
+check "set on a CRLF note without the keys adds them once" once "$Q/x.md"
+check "set on a CRLF note without the keys keeps every line CRLF" eq "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" 0
+reset_calls
+
 # 11. the tool only reads from the forges
 check "across the whole suite the tool made forge calls" test -s "$STUB/all.log"
 check "across the whole suite the tool made only the three reads" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
-check "the tool source runs no shell and gives every forge call a 30-second timeout" \
-  sh -c "! grep -qE 'shell=True|os\.system|os\.popen' '$QM' && grep -q 'timeout=30' '$QM'"
+check "the tool source runs no shell" test "$(grep -cE 'shell=True|os\.system|os\.popen' "$QM")" = 0
+check "every timeout in the tool source is exactly 30 seconds" test "$(grep -c 'timeout=' "$QM")" -gt 0 -a "$(grep -c 'timeout=' "$QM")" = "$(grep -cE 'timeout=30[^0-9]' "$QM")"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

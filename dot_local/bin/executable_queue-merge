@@ -154,13 +154,16 @@ def forge_for(url):
     return None
 
 
+class Raw(str):
+    """A value over several lines, kept as written: it is never decoded."""
+
+
 def decode(raw):
-    value = raw.strip(" \t\r")
-    if len(value) >= 2 and value[0] == value[-1] == '"':
-        return re.sub(r'\\(["\\])', r"\1", value[1:-1])
-    if len(value) >= 2 and value[0] == value[-1] == "'":
-        return value[1:-1].replace("''", "'")
-    return value
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        return re.sub(r'\\(["\\])', r"\1", raw[1:-1])
+    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
+        return raw[1:-1].replace("''", "'")
+    return raw
 
 
 def fmt(key, value):
@@ -174,22 +177,36 @@ class Note:
         with open(path, "rb") as source:
             self.lines = source.read().decode("utf-8", "surrogateescape").split("\n")
         self.end = None
-        if self.lines[0] == "---":
+        self.eol = "\r" if self.lines[0].endswith("\r") else ""
+        if self.lines[0].rstrip("\r") == "---":
             for i in range(1, len(self.lines)):
-                if self.lines[i] == "---":
+                if self.lines[i].rstrip("\r") == "---":
                     self.end = i
                     break
 
-    def find(self, key):
+    def spans(self, key):
+        """(first line, line after the last) of each `key:` in the block, continuation lines included."""
+        out = []
         for i in range(1, self.end or 1):
             name, colon, _ = self.lines[i].partition(":")
             if colon and name == key:
-                return i
-        return None
+                j = i + 1
+                while j < self.end and (not self.lines[j].strip("\r") or self.lines[j][0] in " \t"):
+                    j += 1
+                while j > i + 1 and not self.lines[j - 1].strip("\r"):
+                    j -= 1
+                out.append((i, j))
+        return out
 
     def get(self, key):
-        i = self.find(key)
-        return None if i is None else decode(self.lines[i].partition(":")[2])
+        spans = self.spans(key)
+        if not spans:
+            return None
+        i, j = spans[0]
+        raw = self.lines[i].partition(":")[2].strip(" \t\r")
+        if j - i > 1 or raw[:1] in (">", "|"):
+            return Raw("\n".join(self.lines[i:j]))
+        return decode(raw)
 
     def row(self):
         return tuple(self.get(key) for key in KEYS)
@@ -201,17 +218,24 @@ class Note:
             raise Refuse("%s has no Line" % name)
 
     def render(self, new, add):
-        lines = list(self.lines)
-        found = {key: self.find(key) for key in KEYS}
-        for key, i in found.items():
-            if i is not None and decode(lines[i].partition(":")[2]) != new[key]:
-                lines[i] = fmt(key, new[key])
-        missing = [key for key in KEYS if found[key] is None]
+        """The lines with each key of `new` holding its value: whole values replaced, repeats dropped."""
+        edits, missing = [], []
+        ends = [j for key in KEYS for _, j in self.spans(key)]
+        for key, value in new.items():
+            spans = self.spans(key)
+            got = self.get(key)
+            for n, (i, j) in enumerate(spans):
+                if n or isinstance(got, Raw) or got != value:
+                    edits.append((i, j, [] if n else [fmt(key, value) + self.eol]))
+            if not spans:
+                missing.append(fmt(key, value) + self.eol)
         if add and missing:
-            present = [i for i in found.values() if i is not None]
-            item = self.find("Item")
-            at = (max(present) if present else item if item is not None else self.end - 1) + 1
-            lines[at:at] = [fmt(key, new[key]) for key in missing]
+            item = self.spans("Item")
+            at = max(ends) if ends else item[0][1] if item else self.end
+            edits.append((at, at, missing))
+        lines = list(self.lines)
+        for i, j, repl in sorted(edits, key=lambda edit: -edit[0]):
+            lines[i:j] = repl
         return lines
 
 
@@ -232,7 +256,7 @@ def save(path, lines):
 
 
 def settle(path, seen, new, add):
-    """Write `new` into the four keys if the note still holds `seen`; False when it changed."""
+    """Write `new` into the keys it names if the note still holds `seen`; False when it changed."""
     note = Note(path)
     if note.row() != seen:
         return False
@@ -305,62 +329,72 @@ def cmd_clear(qdir, arg):
     return 0
 
 
-def judge(seen):
-    """None to keep the row, why it goes otherwise; ForgeError when the forge cannot say."""
-    merge, url, head, _ = seen
-    forge = forge_for(url or "")
-    if merge not in SAFE:
-        return "the merge state is not safe"
-    if forge is None or not HEAD.fullmatch(head or ""):
-        return "the PR or the head is not valid"
-    found, forge_head = forge.read()
-    if found != "open":
-        return "the PR is %s" % found
-    if forge_head != head.lower():
-        return "the head moved to %s" % forge_head
-    return None
+def apply(name, path, seen, new, what, add=False):
+    """Write `new` and say `what` once it is written; False (said) when the note changed meanwhile."""
+    if settle(path, seen, new, add):
+        say("%s: %s" % (name, what))
+        return True
+    say("%s: changed while the forge was asked; left as it is, run it again" % name)
+    return False
+
+
+def sync_note(name, path):
+    """(the row to print or None, whether the row was checked and written as it should be)."""
+    note = Note(path)
+    seen = note.row()
+    if note.end is None or not seen[0]:
+        return None, True
+    merge, url, head, stored = seen
+    if any(isinstance(value, Raw) for value in seen[:3]):
+        if stored:
+            apply(name, path, seen, {"MergeCommand": ""}, "command cleared")
+        say("%s: row kept: a value over several lines cannot be read" % name)
+        return None, False
+    forge = forge_for(url)
+    if merge not in SAFE or forge is None or not HEAD.fullmatch(head):
+        return None, apply(name, path, seen, CLEARED, "cleared: the state, the PR or the head is not valid")
+    head = head.lower()
+    built = forge.command(head, merge == SAFE[1])
+    if (stored or "") != built:
+        if not apply(name, path, seen, {"MergeCommand": built}, "command rebuilt", add=True):
+            return None, False
+        seen = seen[:3] + (built,)
+    try:
+        found, forge_head = forge.read()
+    except ForgeError as err:
+        say("%s: row kept: %s" % (name, err))
+        return None, False
+    if found != "open" or forge_head != head:
+        why = "the PR is %s" % found if found != "open" else "the head moved to %s" % forge_head
+        return None, apply(name, path, seen, CLEARED, "cleared: " + why)
+    project = note.get("Project")
+    return (project if isinstance(project, str) and not isinstance(project, Raw) else "", url, head, built), True
+
+
+def printable(text):
+    return "".join(char for char in text if char.isprintable())
 
 
 def cmd_sync(qdir):
     root = folder(qdir)
-    status, held = 0, []
+    status, rows = 0, []
     for name in sorted(os.listdir(root)):
         if not name.endswith(".md") or name.startswith("."):
             continue
-        path = inside(root, os.path.join(root, name))
+        path = os.path.join(root, name)
         try:
-            if path is None:
-                raise OSError("not a note directly inside the queue folder")
-            note = Note(path)
-            seen = note.row()
-            if note.end is None or not seen[0]:
-                continue
-            held.append(path)
-            try:
-                why = judge(seen)
-            except ForgeError as err:
-                say("%s: row kept: %s" % (name, err))
-                status = 1
-                continue
-            if why is not None:
-                say("%s: cleared: %s" % (name, why))
-                if not settle(path, seen, CLEARED, False):
-                    say("%s: changed while the forge was asked; left as it is, run it again" % name)
-                    status = 1
+            if os.path.islink(path) or not os.path.isfile(path):
+                raise OSError("not a regular note, not followed")
+            row, checked = sync_note(name, path)
         except OSError as err:
             say("%s: skipped: %s" % (name, err))
             status = 1
-    blocks = []
-    for path in held:
-        try:
-            note = Note(path)
-        except OSError:
             continue
-        merge, url, head, command = note.row()
-        if merge in SAFE:
-            blocks.append("\n".join((note.get("Project") or "", url or "", head or "", command or "(no command)")))
-    if blocks:
-        sys.stdout.write("\n\n".join(blocks) + "\n")
+        status = status or int(not checked)
+        if row:
+            rows.append(row)
+    if rows:
+        sys.stdout.write("\n\n".join("\n".join(printable(v) for v in row[:3] + (row[3] or "(no command)",)) for row in rows) + "\n")
     return status
 
 
