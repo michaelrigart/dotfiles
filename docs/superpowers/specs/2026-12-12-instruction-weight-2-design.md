@@ -223,6 +223,14 @@ repositories' `AGENTS.md`.
    - **To reverse.** Restore the 246-line check from main; the caps then hold only as text in
      the fragments bullet.
 
-3. **Row 15 keeps the az extension case** (2026-12-12, at plan review). The kept sentence
-   reads "from a missing CLI or az extension directory", as main does; "What the root keeps"
-   above shortened it to "a missing CLI". To reverse: nothing to reverse, main's clause stays.
+3. **Row 15 keeps the az extension case** (2026-12-12, at plan review).
+   - **What came up.** "What the root keeps" above shortens row 15's sentence to "a missing
+     CLI". Main says "when a CLI, or the az extension directory, is missing": `xreview-guard-cli`
+     also exits 2 with `az` installed and its extension directory gone.
+   - **Options.** (a) Follow the shorthand, on the reading that a missing extension is a
+     missing CLI. (b) Keep main's clause.
+   - **Taken: (b).** With `az` installed, a reader would not take "a missing CLI" to cover its
+     extension, and would read that exit 2 as a regression. The kept sentence reads "from a
+     missing CLI or az extension directory". It costs 26 bytes, inside done-when 1.
+   - **To reverse.** Drop "or az extension directory" from the sentence and from the
+     `a-inconclusive` row's term.
