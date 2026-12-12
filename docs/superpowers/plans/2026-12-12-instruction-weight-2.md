@@ -1,7 +1,7 @@
 # Plan: instruction weight 2
 
 **Spec:** `docs/superpowers/specs/2026-12-12-instruction-weight-2-design.md` (one increment), signed
-at `5374679`, with decisions 1 (rows 17–20) and 2 under "Decisions made without you".
+at `0f5fd9b` (`5374679` before the rebase on `origin/main`), with decisions 1 (rows 17–20) and 2 under "Decisions made without you".
 **Checkout:** `~/.local/share/chezmoi-chore-instruction-weight-2`, branch
 `chore/instruction-weight-2`.
 **Status:** In progress

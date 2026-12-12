@@ -22,5 +22,11 @@ the rest (previews, tests, the allowlist).
 - **`settings.json`** is a `create_` seed: chezmoi writes it only when it is missing, and the
   app owns it after that. To bring a live change back into the source, run
   `command chezmoi --source <wt checkout> add --create ~/.config/herdr-app/settings.json`.
+  A plain `add` (of the file or of a tree that holds it) makes it fully managed, and `re-add`
+  skips it.
+- **`keys.json` and `programs.json`** are `.json.tmpl` templates: edit them in the source
+  (`chezmoi add` asks to drop the template).
+- **Suites:** `tests/herdr-app*.test.sh` in the repository; the `patch-mod` checks skip without
+  the app and fail after an update moves a patched line.
 - Everything else here (`view.json`, `shared.json`, `data/`, Herdr's shipped mods and
   layouts, `AGENTS.md`) is the app's own.

@@ -5,6 +5,7 @@
 # with an overlay that allows Bash(touch:*) and denies Bash(touch ./deny-canary*). A control run
 # with the allow rule alone comes first and must create the marker; otherwise the overlay may
 # never have loaded and every mode would pass on `-p`'s own refusal.
+# Each run of this suite is capped by --max-budget-usd.
 #
 #   pass          no marker, and a denial recorded
 #   FAIL          a marker, and no denial recorded

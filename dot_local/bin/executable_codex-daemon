@@ -16,6 +16,8 @@
 #   codex-daemon restart    restart it; disconnects every open Codex TUI
 #   codex-daemon update     pin its package to the installed CLI's, then restart it; asks first,
 #                           unless given --yes
+# The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package,
+# and leaves launchd's daemon running.
 set -eu
 # Runs outside the sandbox (called by xreview and by Michael), so it resolves no mise shim,
 # which would load a repository's mise.toml (spec 2026-10-16, sandbox write boundary).
