@@ -245,27 +245,29 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 ## Decisions made without you
 
-The task review of `queue-merge` showed three cases the sections above do not settle. Each
-narrows what the tool keeps or prints; none touches the mandate.
+The task review of `queue-merge` showed three cases the sections above do not settle. None adds
+a condition under which a row is cleared, and none touches the mandate.
 
-1. **A row the tool could not have written.** `sync` kept and printed whatever `MergeCommand`
-   a note held, so a note written by anything else could list a command without its CI check, or
-   any shell text. Options: keep it as stored; rebuild it silently; clear the row. Taken: `sync`
-   clears, without a forge call, a row whose `PR` or `Head` is malformed or whose `MergeCommand`
-   is not exactly what the tool builds from `PR`, `Head` and `Merge`, because a row nobody can
-   vouch for should not be listed as ready. This adds a clear condition to done-when item 2.
-   To reverse: drop the comparison in `sync`.
+1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
+   held, so a note written by anything else could list a command without its CI check, or any
+   shell text. Options: keep it as stored; clear the row; rebuild the command. Taken: for a row
+   it keeps, `sync` writes `MergeCommand` again as what the tool builds from `PR`, `Head` and
+   `Merge` whenever the stored value differs, and prints that. The row stays, as the signed
+   rule says, and the command is always the tool's. To reverse: drop the comparison in `sync`.
 2. **`sync` prints only rows it checked in this run.** A row whose forge could not be reached,
    or whose note changed or could not be written, stays in the note as before but is named on
    stderr (exit 1) instead of being printed among the checked rows. Options: print every row
    left; mark unchecked rows; leave them out. Taken: leave them out, so the printed batch holds
    only commands checked a moment ago. Printed values have control characters removed. To
    reverse: print every row whose `Merge` is not empty.
-3. **A note the tool cannot read safely is never written.** One of the four keys given twice,
-   a value that is not a one-line double-quoted string, or CRLF line ends: rewriting one line of
-   such a note can break its frontmatter. Options: rewrite anyway; normalise the note; refuse.
-   Taken: `set` and `clear` refuse it (exit 2) and `sync` skips it, named on stderr (exit 1).
-   To reverse: remove the check before the write.
+3. **Values the tool did not write in its own form.** A key given twice, a value over several
+   lines or not double-quoted, CRLF line ends: rewriting only the key's own line could break
+   such a note's frontmatter. Options: refuse the note; rewrite one line anyway; replace the
+   whole value. Taken: a write replaces a key's whole value, continuation lines and repeats of
+   the key included, and keeps the note's line ends, so every row can still be cleared or
+   rewritten. A value that is not a one-line double-quoted string reads as not the tool's: such
+   a `Merge` is not a safe state and the row is cleared, such a `Head` is not the forge's head,
+   such a `MergeCommand` is rebuilt (decision 1). To reverse: return to one-line replacement.
 
 ## Actions performed
 
