@@ -419,9 +419,8 @@ emit '{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_API_KEY":"k","
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "live ANTHROPIC_* env keys never survive an apply"
 emit '{}'
 jq_is '[.env | keys[] | select(startswith("ANTHROPIC_"))] | length' 0 "the owned env carries no ANTHROPIC_* key"
-emit '{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0"}}'
+emit '{"env":{"CLAUDE_CODE_DISABLE_SHIP":"0","CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG":"0"}}'
 jq_is '.env.CLAUDE_CODE_DISABLE_SHIP' 1 "a live CLAUDE_CODE_DISABLE_SHIP of 0 is forced back to 1"
-emit '{"env":{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG":"0"}}'
 jq_is '.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG' 1 "a live CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG of 0 is forced back to 1"
 emit "$FIRST"
 if [ "$(printf '%s' "$OUT" | jq -S .)" = "$(printf '%s' "$FIRST" | jq -S .)" ]; then
