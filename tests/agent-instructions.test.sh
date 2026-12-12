@@ -133,7 +133,15 @@ lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
 too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/global.md" | head -3)
 [ -z "$too_wide" ] && _pass "global.md has no line wider than 100 columns" || _fail "global.md has no line wider than 100 columns" "$too_wide"
 lines=$(wc -l < "$SRC/AGENTS.md" | tr -d ' ')
-[ "$lines" -le 246 ] && _pass "AGENTS.md is at most 246 lines ($lines)" || _fail "AGENTS.md is at most 246 lines" "$lines"
+[ "$lines" -le 220 ] && _pass "AGENTS.md is at most 220 lines ($lines)" || _fail "AGENTS.md is at most 220 lines" "$lines"
+bytes=$(wc -c < "$SRC/AGENTS.md" | tr -d ' ')
+[ "$bytes" -le 17200 ] && _pass "AGENTS.md is at most 17200 bytes ($bytes)" || _fail "AGENTS.md is at most 17200 bytes" "$bytes"
+too_wide=$(awk '
+  { m = $0; sub(/^ ? ? ?/, "", m) }
+  !fence && match(m, /^(```+|~~~+)/) { fence = 1; fc = substr(m, 1, 1); fl = RLENGTH; next }
+  fence { sub(/[ \t]+$/, "", m); if (length(m) >= fl && m ~ ("^[" fc "]+$")) fence = 0; next }
+  !/^\|/ && length($0) > 100 { print FILENAME ":" NR }' "$SRC/AGENTS.md" | head -3)
+[ -z "$too_wide" ] && _pass "AGENTS.md has no prose line wider than 100 columns" || _fail "AGENTS.md has no prose line wider than 100 columns" "$too_wide"
 lines=$(wc -l < "$FRAG/claude-code.md" | tr -d ' ')
 [ "$lines" -le 50 ] && _pass "claude-code.md is at most 50 lines ($lines)" || _fail "claude-code.md is at most 50 lines" "$lines"
 lines=$(wc -l < "$FRAG/codex.md" 2>/dev/null | tr -d ' ')

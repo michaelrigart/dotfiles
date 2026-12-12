@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-requires: unsandboxed, model  # sandbox-exec cannot start inside the sandbox; spends two haiku calls
+# claude also writes session state under ~/.claude, which the sandbox denies.
 # Canary that the weekly research job's boundary holds on this machine, with the real
 # sandbox-exec, the real curl, python and claude. The default suites stub those; this one does not.
 # The checkout's wrapper and proxy are staged together in a scratch bin/, its network.sb and a

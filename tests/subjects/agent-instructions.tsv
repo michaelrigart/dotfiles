@@ -2,6 +2,7 @@
 .chezmoitemplates/agents/claude-code.md	prose	own
 .chezmoitemplates/agents/codex.md	prose	own
 .chezmoitemplates/agents/global.md	prose	own
+.scripts/install-claude-managed-settings.sh	bash	-
 AGENTS.md	prose	own,guard
 dot_agents/skills/design-records/SKILL.md	prose	own
 dot_agents/skills/second-brain/SKILL.md	prose	own
@@ -17,4 +18,15 @@ dot_claude/skills/queue/SKILL.md	prose	own
 dot_claude/skills/wt-line/SKILL.md	prose	own
 dot_codex/AGENTS.md.tmpl	data	own
 dot_config/agents/GLOBAL.md.tmpl	data	own
+dot_config/herdr-app/AGENTS.local.md	data	-
+dot_config/zsh/functions	zsh	-
+dot_local/bin/executable_codex	sh	-
+dot_local/bin/executable_codex-daemon	sh	-
 tests/AGENTS.md	prose	own,guard
+tests/live-deny-modes.test.sh	bash	-
+tests/live-rm-denies.test.sh	bash	-
+tests/live-weekly-research.test.sh	bash	-
+tests/reconcile-agents.test.sh	bash	-
+tests/run.sh	bash	-
+tests/ssh-credential-inventory.test.sh	bash	-
+tests/zshrc.test.sh	bash	-

@@ -55,6 +55,7 @@
 #
 # Run after each Claude Code upgrade; about 24 haiku runs when no retry is needed (the control
 # and eleven cases, each twice). Exit 1 on a FAIL, else 2 on an INCONCLUSIVE, else 0.
+# Each `claude -p` call of this suite is capped by its own --max-budget-usd.
 #
 #   ./tests/live-rm-denies.test.sh
 set -uo pipefail

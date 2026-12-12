@@ -10,6 +10,9 @@
 # started through launchd first, and a start that would silently leave it is refused.
 # `--no-daemon` is the one deliberate escape (operator decision, 2026-09-26).
 #
+# zshenv puts ~/.local/bin in front of Homebrew after `brew shellenv` (which prepends);
+# tests/zshenv.test.sh pins the order.
+#
 # Anything that needs the real binary resolves it with `codex-daemon real-bin`, never
 # `command -v codex`, which answers with this script.
 #
