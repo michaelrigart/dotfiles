@@ -253,8 +253,8 @@ a condition under which a row is cleared, and none touches the mandate.
    shell text. Options: keep it as stored; clear the row; rebuild the command. Taken: `sync`
    writes `MergeCommand` again as what the tool builds from `PR`, `Head` and `Merge` whenever
    the stored value differs, before it asks the forge and whether or not the forge answers, so
-   a wrong command does not outlast one `sync`; with a `PR` or `Head` it cannot build from, the
-   command becomes `""`. The row stays, as the signed rule says. To reverse: drop the comparison in `sync`.
+   a wrong command does not outlast one `sync`; with a `Merge`, `PR` or `Head` it cannot build
+   from, the command becomes `""`. The row stays, as the signed rule says. To reverse: drop the comparison in `sync`.
 2. **`sync` prints only rows it checked in this run.** A row whose forge could not be reached,
    or whose note changed or could not be written, stays in the note as before but is named on
    stderr (exit 1) instead of being printed among the checked rows. Options: print every row
@@ -269,9 +269,10 @@ a condition under which a row is cleared, and none touches the mandate.
    value, so reformatting a row clears nothing; it writes double-quoted. A write replaces a
    key's whole value, continuation lines and repeats of the key included, and keeps the note's
    line ends, so every row can be rewritten or cleared. A value over several lines is not
-   decoded: the tool has no YAML parser and takes no dependency for one. `sync` leaves a row
-   whose `Merge`, `PR` or `Head` is such a value as it is, names it on stderr (exit 1) and does
-   not print it (decision 2); `set` and `clear` on that note replace the values as always. A
+   decoded: the tool has no YAML parser and takes no dependency for one. For a row
+   whose `Merge`, `PR` or `Head` is such a value, `sync` keeps those three as they are, sets
+   `MergeCommand` to `""` because it cannot build one (decision 1), names the row on stderr
+   (exit 1) and does not print it (decision 2); `set` and `clear` on that note replace the values as always. A
    `MergeCommand` over several lines is rebuilt (decision 1). To
    reverse: return to one-line double-quoted reading and one-line replacement.
 
