@@ -74,7 +74,7 @@ def call(cmd):
         raise ForgeError("%s exited %d%s" % (cmd[0], done.returncode, ": " + why if why else ""))
     try:
         return json.loads(done.stdout)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ForgeError("%s printed no JSON" % cmd[0])
 
 
@@ -159,8 +159,9 @@ def forge_for(url):
     return None
 
 
-def blank(line):
-    return not line.strip(" \t\r")
+def idle(line):
+    """A blank line, or an indented comment-only line: neither ends a value, neither belongs to one that ends here."""
+    return not line.strip(" \t\r") or (line[0] in " \t" and line.lstrip(" \t").startswith("#"))
 
 
 class Raw(str):
@@ -182,10 +183,30 @@ def quoted(raw, quote):
     return None
 
 
+ESCAPES = {
+    "0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r",
+    "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029",
+}
+
+
+def escape(found):
+    code = found.group(1)
+    if code in ESCAPES:
+        return ESCAPES[code]
+    if len(code) > 1:
+        return chr(int(code[1:], 16))
+    raise ValueError(code)
+
+
 def decode(raw):
     inside = quoted(raw, raw[0]) if raw[:1] in ('"', "'") else None
+    if inside is not None and raw[0] == '"':
+        try:
+            return re.sub(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)", escape, inside, flags=re.S)
+        except ValueError:
+            return Raw(raw)
     if inside is not None:
-        return re.sub(r'\\(["\\])', r"\1", inside) if raw[0] == '"' else inside.replace("''", "'")
+        return inside.replace("''", "'")
     return "" if raw[:1] == "#" else raw.split(" #", 1)[0].rstrip()
 
 
@@ -214,9 +235,9 @@ class Note:
             name, colon, _ = self.lines[i].partition(":")
             if colon and name == key:
                 j = i + 1
-                while j < self.end and (blank(self.lines[j]) or self.lines[j][0] in " \t"):
+                while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t"):
                     j += 1
-                while j > i + 1 and blank(self.lines[j - 1]):
+                while j > i + 1 and idle(self.lines[j - 1]):
                     j -= 1
                 out.append((i, j))
         return out
@@ -248,9 +269,9 @@ class Note:
             spans = self.spans(key)
             got = self.get(key)
             for n, (i, j) in enumerate(spans):
-                if n or isinstance(got, Raw) or got != value:
+                if n or (value is not None and (isinstance(got, Raw) or got != value)):
                     edits.append((i, j, [] if n else [fmt(key, value) + self.eol]))
-            if not spans:
+            if not spans and value is not None:
                 missing.append(fmt(key, value) + self.eol)
         if add and missing:
             item = self.spans("Item")
@@ -322,23 +343,22 @@ def cmd_set(qdir, arg, url, head, line):
         raise Refuse("%s is not a pull request of a known forge" % url)
     head = head.lower()
     state = line[len(PREFIX):] if line.startswith(PREFIX) else None
-    status, new, add = 0, CLEARED, False
+    status, why = 0, None
     if state not in SAFE:
-        say("%s: cleared: the merge state is not safe" % arg)
+        why = "the merge state is not safe"
     else:
         try:
             found, forge_head = forge.read()
         except ForgeError as err:
-            status = 2
-            say("%s: cleared: %s" % (arg, err))
+            status, why = 2, "the PR cannot be read"
+            say("%s: %s" % (arg, err))
         else:
             if found != "open":
-                say("%s: cleared: the PR is %s" % (arg, found))
+                why = "the PR is %s" % found
             elif forge_head != head:
-                say("%s: cleared: the PR head is %s, not %s" % (arg, forge_head, head))
-            else:
-                new, add = dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True
-    return status if apply(arg, path, note.row(), new, "row written" if add else "row cleared", add) else status or 1
+                why = "the PR head is %s, not %s" % (forge_head, head)
+    new, add = (CLEARED, False) if why else (dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True)
+    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add) else status or 1
 
 
 def cmd_clear(qdir, arg):
@@ -370,6 +390,11 @@ def sync_note(name, path):
     """(the row to print or None, whether the row was checked and written as it should be)."""
     note = Note(path)
     seen = note.row()
+    if note.end is not None and any(len(note.spans(key)) > 1 for key in KEYS):
+        if not apply(name, path, seen, dict.fromkeys(KEYS), "repeated keys dropped"):
+            return None, False
+        note = Note(path)
+        seen = note.row()
     if note.end is None or not seen[0]:
         return None, True
     merge, url, head, stored = (value or "" for value in seen)

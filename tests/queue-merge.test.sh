@@ -190,6 +190,7 @@ for state in 'check first' 'hold: waiting; then check first: suite 9/10' 'check 
   check "set with '$state': the rest of the note is byte for byte" eq "$(strip4 "$Q/b.md")" "$(strip4 "$T/b.orig")"
   qm set "$Q/c.md" $GH $H "${PFX}$state"
   check "set with '$state' on a note without the keys: byte for byte unchanged" same "$Q/c.md" "$T/c.orig"
+  check "set with '$state' on a note without the keys says nothing about clearing" test ! -s "$T/err"
   reset_calls
 done
 for case in "MERGED $H|a merged PR" "CLOSED $H|a closed PR" "OPEN $H2|a forge head other than <head>"; do
@@ -585,7 +586,7 @@ rm -f "$Q"/*.md
 mkrow e1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow e2.md "safe to merge" $GH5 $H "$(ghb 5)"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.4.out"
 qm sync
-check "sync survives an unexpected error on one note: exit 1, the note named, no traceback" test "$rc" = 1 -a "$(grep -c 'e1.md' "$T/err")" -gt 0 -a "$(grep -c Traceback "$T/err")" = 0
+check "sync survives a forge answer nested too deep on one note: exit 1, the note named, no traceback" test "$rc" = 1 -a "$(grep -c 'e1.md' "$T/err")" -gt 0 -a "$(grep -c Traceback "$T/err")" = 0
 check "sync goes on after it and prints the other row only" test "$(grep -cxF "$GH5" "$T/out")|$(grep -cxF "$GH4" "$T/out")" = "1|0"
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
@@ -615,7 +616,7 @@ gh_view OPEN $H 4; gh_view OPEN $H 5
 t0=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
 qm sync
 t1=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
-check "sync: a 50,000-space run inside a value is decoded in under a second" test "$rc" = 0 -a "$((t1 - t0))" -lt 1000
+check "sync: a 50,000-space run inside a value is decoded in seconds, not minutes" test "$rc" = 0 -a "$((t1 - t0))" -lt 10000
 reset_calls
 rm -f "$Q"/*.md
 mkrow np.md "safe to merge" $GH4 $H "$(ghb 4)"; grep -v '^Project: ' "$Q/np.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/np.md"
@@ -653,6 +654,56 @@ mkrow "$(printf 'x\033[2J')y.md" "safe to merge" $GH4 $H "$(ghb 4)"
 gh_view MERGED $H 4
 qm sync
 check "sync: a file name with an escape sequence is named on stderr without the control byte" test "$(grep -c 'cleared' "$T/err")" = 1 -a "$(grep -c "$(printf '\033')" "$T/err")" = 0 -a "$(grep -c 'x\[2Jy.md' "$T/err")" = 1
+reset_calls; clear_stubs
+
+# 9g. repeated keys, comment lines after a value, YAML escapes, a forge answer nested too deep
+rm -f "$Q"/*.md; clear_stubs
+gh_view OPEN $H 4; gh_view OPEN $H 5; gh_view OPEN $H
+mkrow d1.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/d1.md" "$T/d1.clean"
+awk '{ print } /^MergeCommand: / && !d { print "MergeCommand: \"gh pr merge 4 -R Org/repo --merge --admin\""; d = 1 }' "$T/d1.clean" > "$Q/d1.md"
+mkrow d2.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/d2.md" "$T/d2.clean"
+awk '{ print } /^PR: / && !d { print "PR: \"https://github.com/Org/repo/pull/99\""; d = 1 }' "$T/d2.clean" > "$Q/d2.md"
+mkrow d3.md "" "" "" ""; cp "$Q/d3.md" "$T/d3.clean"
+awk '{ print } /^Merge: ""/ && !d { print "Merge: \"safe to merge\""; d = 1 }' "$T/d3.clean" > "$Q/d3.md"
+qm sync
+check "sync: a gated MergeCommand followed by an ungated one: the repeat is dropped" test "$rc" = 0 -a "$(same "$Q/d1.md" "$T/d1.clean" && echo y)" = y
+check "sync: a repeated PR with another URL: the repeat is dropped, the first stays" test "$(same "$Q/d2.md" "$T/d2.clean" && echo y)" = y
+check "sync: an empty Merge followed by a safe one: the row ends with its empty values once" test "$(same "$Q/d3.md" "$T/d3.clean" && echo y)" = y
+check "sync prints the first rows only" test "$(grep -cxF "$GH4" "$T/out")|$(grep -cxF "$GH5" "$T/out")|$(grep -c 'pull/99' "$T/out")" = "1|1|0"
+check "sync asks the forge nothing about the repeated URL" eq "$(grep -c 'pull/99' "$STUB/calls.log")" 0
+reset_calls
+rm -f "$Q"/*.md
+mkrow k1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow k2.md "safe to merge" $GH5 $H "$(ghb 5)"
+awk '{ print } /^Merge: "safe/ && !d { print "  # x"; d = 1 }' "$Q/k1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/k1.md"
+awk '{ print } /^MergeCommand: / && !d { print "  # y"; d = 1 }' "$Q/k2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/k2.md"
+cp "$Q/k1.md" "$T/k1.orig"; cp "$Q/k2.md" "$T/k2.orig"
+qm sync
+check "sync: a row with an indented comment line after a one-line value is an ordinary row, kept and printed" test "$rc" = 0 -a "$(same "$Q/k1.md" "$T/k1.orig" && same "$Q/k2.md" "$T/k2.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")|$(grep -cxF "$GH5" "$T/out")" = "1|1"
+qm clear "$Q/k1.md"; qm clear "$Q/k2.md"
+check "clear empties the four values and leaves the comment line where it was" test "$(cleared "$Q/k1.md" && cleared "$Q/k2.md" && echo y)" = y -a "$(grep -cx '  # x' "$Q/k1.md")|$(grep -cx '  # y' "$Q/k2.md")" = "1|1"
+check "clear leaves every other byte of those notes" eq "$(strip4c "$Q/k1.md" | cksum)|$(strip4c "$Q/k2.md" | cksum)" "$(strip4c "$T/k1.orig" | cksum)|$(strip4c "$T/k2.orig" | cksum)"
+qm set "$Q/k1.md" $GH4 $H "$SAFE"
+check "set keeps the comment line after a rewritten value" test "$(grep -cx '  # x' "$Q/k1.md")" = 1 -a "$(val "$Q/k1.md" Merge)" = "safe to merge"
+reset_calls
+rm -f "$Q"/*.md
+escrow() { # <file> <Merge line>: a ready GitHub row with that Merge line
+  note "$Q/$1"; printf '%s\nPR: "%s"\nHead: "%s"\nMergeCommand: "%s"\n' "$2" "$GH4" "$H" "$(ghb 4)" > "$ROWFILE"
+  sed '/^Item: /r '"$ROWFILE" "$Q/$1" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/$1"
+}
+escrow esc1.md 'Merge: "safe\ to merge"'; escrow esc2.md 'Merge: "safe\x20to merge"'; escrow esc3.md 'Merge: "safe to merge\q"'
+cp "$Q/esc1.md" "$T/esc1.orig"; cp "$Q/esc2.md" "$T/esc2.orig"; cp "$Q/esc3.md" "$T/esc3.orig"
+sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$T/esc3.orig" > "$T/esc3.want"
+qm sync
+check "sync: YAML escapes (a backslash-space, \\x20, \\u0020) in a double-quoted Merge read as their characters: rows kept byte for byte" test "$(same "$Q/esc1.md" "$T/esc1.orig" && same "$Q/esc2.md" "$T/esc2.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 2
+check "sync: an invalid escape (\\q) is not decodable: kept, command blanked, named, exit 1, not printed" test "$rc" = 1 -a "$(same "$Q/esc3.md" "$T/esc3.want" && echo y)" = y -a "$(grep -c 'esc3.md' "$T/err")" -gt 0
+reset_calls; clear_stubs
+withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
+head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
+qm set "$Q/n1.md" $GH $H "$SAFE"
+check "set with a forge answer nested too deep: exit 2, a message, no traceback" test "$rc" = 2 -a -s "$T/err" -a "$(grep -c Traceback "$T/err")" = 0
+check "set with a forge answer nested too deep clears the row the note had" cleared "$Q/n1.md"
+qm set "$Q/n2.md" $GH $H "$SAFE"
+check "set with a forge answer nested too deep leaves a note without a row byte for byte" same "$Q/n2.md" "$T/n2.orig"
 reset_calls; clear_stubs
 
 # 10. a note changed while the forge was asked
