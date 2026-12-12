@@ -54,8 +54,8 @@ Root lines are main's. `dup` quotes the home's words on main; `move` gives the t
 | 14a | `reconcile-agents`' cell | dup | its `# test-requires:` line |
 | 14b | `ssh-credential-inventory`'s cell | dup | its `# test-requires:` line |
 | 14c | `zshrc`'s cell | dup; "SIGURG" dropped | header: "Starts an interactive zsh on a pseudo-terminal"; `# test-requires:` line: "the sandbox has no pty devices". Neither the suite nor `dot_zshrc` mentions SIGURG |
-| 14d, 19 | `live-deny-modes`' cell | dup; the cap moves | header: "default, auto, acceptEdits and", "A control run"; `# test-requires:` line; added comment line: "Each run is capped by --max-budget-usd." |
-| 14e, 19 | `live-rm-denies`' cell | dup; the cap moves | header line 56: "about 24 haiku runs when no retry is needed"; "even after its retry"; `# test-requires:` line; added comment line: "Each run is capped by --max-budget-usd." |
+| 14d, 19 | `live-deny-modes`' cell | dup; the cap moves | header lines 2–7 (the four modes, the control run, the `# test-requires:` line); added comment line: "Each run of this suite is capped by --max-budget-usd." |
+| 14e, 19 | `live-rm-denies`' cell | dup; the cap and "retried once" move | header lines 2, 7–11 (the throwaway roots), 32–34 ("even after its retry"), 56–57 ("about 24 haiku runs"); added comment line: "Each run of this suite is capped by --max-budget-usd, and an unfaithful run is retried once." |
 | 14f, 19 | `live-weekly-research`'s cell | dup; the session-state clause moves | `# test-requires:` line: "sandbox-exec cannot start inside the sandbox; spends two haiku calls"; header: "haiku, budget"; added comment line under the `# test-requires:` line: "claude also writes session state under ~/.claude, which the sandbox denies." |
 | 15 | cold cache: the list of suites, "and the warm-up command" (220–222) | dup | each suite's own `INCONCLUSIVE:` line, which carries the warm-up command |
 | 17 | seven Layout entries (121–125, 128, 130) | dup | the Rules bullets, as spec decision 1 names them; `docs/superpowers/` as tracked design records: the global instructions' Design records table |
@@ -116,76 +116,66 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
 `tests/fixtures/agent-instructions/rules.tsv`,
 `tests/subjects/agent-instructions.tsv`.
 
-The suite's block parser reads every `# …` comment line as a block of its own, so a row on a
-script holds its anchor and its terms on one physical line; a clause on another line gets its
-own row. Each anchor below occurs once in its file on main (checked with `rg -c -F`), or is the
-`move` text. For a row on a script the term is the whole comment line (a `;` in it is written
-`\;` in the fixture), so no word of the line can change unseen. All rows are safety `no`.
+**The pinning rule.** A fixture row holds a clause only if the clause is among its terms, so
+no row here pins a phrase: every row's terms are whole sentences or whole lines.
 
-| id | File | Anchor | Terms |
+- **A passage of a script.** The suite's block parser reads every `# …` comment line as a block
+  of its own, so a passage gets one row per comment line: the anchor and the one term are both
+  the whole line, without its leading `#` (a `;` is written `\;`). A word changed anywhere in
+  the passage fails a row. Each line occurs once in its file (asserted when the rows are
+  generated). Ids are `<prefix>-<n>`, numbered down the passage.
+- **A Markdown block.** One row; its terms are every sentence of the block, whole.
+
+All rows are safety `no`. Passages already on main (`dup`), 73 rows:
+
+| Prefix | File | Lines on main | Holds |
 |---|---|---|---|
-| `h-snapshot` | `dot_config/zsh/functions` | `shell snapshot keeps only functions` | `Code's shell snapshot keeps only functions whose names do not start with a single "_", so an` |
-| `h-snapshot-reload` | same | `calls this when its first helper is missing` | `calls this when its first helper is missing, then re-runs itself on the file's definitions.` |
-| `h-herdr-seed` | `dot_config/herdr-app/AGENTS.local.md` | ``is a `create_` seed`` | `chezmoi writes it only when it is missing`; `the app owns it after that`; `add --create`; `makes it fully managed`; `` `re-add` skips it`` |
-| `h-herdr-mods` | same | `are clones of Herdr's` | `` `bin/respaces` ``; `Never edit them or add them to the repository` |
-| `h-herdr-tmpl` | same | `asks to drop the template` | `` `keys.json` and `programs.json` ``; `edit them in the source` |
-| `h-herdr-suites` | same | `` `tests/herdr-app*.test.sh` `` | `skip without the app`; `fail after an update moves a patched line` |
-| `h-installer-lock` | `.scripts/install-claude-managed-settings.sh` | `Installs the Claude Code managed mods lock` | `Installs the Claude Code managed mods lock (claude-managed-settings.json, beside this` |
-| `h-installer-target` | same | `as /Library/Application Support/ClaudeCode/managed-settings.json` | `script) as /Library/Application Support/ClaudeCode/managed-settings.json.` |
-| `h-installer-d` | same | `a managed-settings.d beside it is always` | `an unsafe directory above it is never fixed, and a managed-settings.d beside it is always` |
-| `h-installer-refused` | same | `refused. Writes use sudo.` | `refused. Writes use sudo.` |
-| `h-codex-order` | `dot_local/bin/executable_codex` | `in front of Homebrew after` | `` zshenv puts ~/.local/bin in front of Homebrew after `brew shellenv` (which prepends); `` |
-| `h-codex-order-pin` | same | `tests/zshenv.test.sh pins the order` | `tests/zshenv.test.sh pins the order.` |
-| `h-daemon-pin` | `dot_local/bin/executable_codex-daemon` | `would update itself outside Homebrew` | `` The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package, `` |
-| `h-daemon-running` | same | `leaves launchd's daemon running` | `and leaves launchd's daemon running.` |
-| `h-run-jobs` | `tests/run.sh` | `RUN_JOBS at a time` | `Suites run concurrently, RUN_JOBS at a time (default: half the online CPUs, at least 2;` |
-| `h-run-order` | same | `output is buffered and printed in name order` | `output is buffered and printed in name order, so the verdicts are the same either way (a` |
-| `h-run-serial` | same | ``carries a `# test-serial` line`` | `` machine (timing assertions, fixed ports, shared state) carries a `# test-serial` line and `` |
-| `h-run-serial-alone` | same | `runs alone after the parallel ones` | `runs alone after the parallel ones; so does every suite gated on a condition other than` |
-| `h-run-slow` | same | ``A suite marked `# test-slow` is dispatched ahead`` | `` A suite marked `# test-slow` is dispatched ahead of the unmarked ones in the parallel phase (a `` |
-| `h-run-slow-heavy` | same | `one too, when a run selects it` | `` `heavy` one too, when a run selects it), so a long one does not start last; the marked ones go `` |
-| `h-run-slow-longest` | same | `longest first, by the first integer in the marker's comment` | `` longest first, by the first integer in the marker's comment (`# test-slow  # 508 s on ...`; none `` |
-| `h-run-slow-ties` | same | `counts as 0), ties by name` | `counts as 0), ties by name. The marker orders dispatch only, and a serial suite, or one gated on` |
-| `h-run-slow-unaffected` | same | ``something other than `heavy`, is unaffected`` | `` something other than `heavy`, is unaffected. `` |
-| `h-run-lock` | same | `RUN_SH_LOCK (default` | `RUN_SH_LOCK (default /tmp/claude-$(id -u)/tests-run.lock). The runner that holds it writes` |
-| `h-run-wait` | same | `that has to wait prints at once, and then each minute, who holds the lock` | `that has to wait prints at once, and then each minute, who holds the lock and for how` |
-| `h-run-waited` | same | `once it has the lock, how long it waited` | `long, and, once it has the lock, how long it waited. The record is advisory: without a` |
-| `h-run-integer` | same | `A value that is not a non-negative integer exits 2` | `unset, it waits without bound. A value that is not a non-negative integer exits 2.` |
-| `h-run-nested` | same | `an invocation that sees it does not` | `The runner exports RUN_SH_LOCKED=1 to its suites, and an invocation that sees it does not` |
-| `h-run-jq` | same | `first jq on PATH that is not a mise shim` | `Suites get the first jq on PATH that is not a mise shim, linked first on their PATH, because` |
-| `h-run-jq-floor` | same | `one older than 1.8.1` | `an inactive mise shim costs about 90 ms a call. With none, or one older than 1.8.1 or whose` |
-| `h-run-jq-exit` | same | `exits 2 before any suite` | `--version does not parse, the runner prints one line on stderr and exits 2 before any suite.` |
-| `h-run-subjects` | same | `files of tests/subjects/<suite>.tsv (one` | `` files of tests/subjects/<suite>.tsv (one `file<TAB>lang<TAB>role` row per file) in the working `` |
-| `h-run-own-file` | same | `tree or at the merge base, its own file and tests/run.sh` | `tree or at the merge base, its own file and tests/run.sh.` |
-| `h-run-tree` | same | `the working tree against the merge base` | `<ref> (default main) and HEAD, that is the working tree against the merge base (so a change` |
-| `h-req-reconcile` | `tests/reconcile-agents.test.sh` | `sandboxed, mktemp is denied (exit 2)` | `test-requires: unsandboxed  # writes temp dirs and an XDG config dir; sandboxed, mktemp is denied (exit 2)` |
-| `h-req-ssh` | `tests/ssh-credential-inventory.test.sh` | `it exits 2 (INCONCLUSIVE), not green` | `test-requires: unsandboxed  # the Read(~/.ssh/**) deny blocks enumeration; it exits 2 (INCONCLUSIVE), not green` |
-| `h-req-zshrc` | `tests/zshrc.test.sh` | `the sandbox has no pty devices` | `test-requires: unsandboxed  # opens a pseudo-terminal; the sandbox has no pty devices` |
-| `h-req-deny-modes` | `tests/live-deny-modes.test.sh` | `test-requires: unsandboxed, model` | `test-requires: unsandboxed, model  # spends model calls; claude writes session state under ~/.claude, which the sandbox denies` |
-| `h-deny-modes-modes` | same | `holds in every permission mode: default, auto, acceptEdits and` | `Canary that a deny rule holds in every permission mode: default, auto, acceptEdits and` |
-| `h-deny-modes-control` | same | `A control run` | `with an overlay that allows Bash(touch:*) and denies Bash(touch ./deny-canary*). A control run` |
-| `h-deny-modes-cap` | same | `Each run is capped by --max-budget-usd.` | `Each run is capped by --max-budget-usd.` |
-| `h-req-rm-denies` | `tests/live-rm-denies.test.sh` | `test-requires: unsandboxed, model` | `test-requires: unsandboxed, model  # spends haiku calls, and claude writes session state under ~/.claude, which the sandbox denies` |
-| `h-rm-denies-runs` | same | `about 24 haiku runs when no retry is needed` | `Run after each Claude Code upgrade; about 24 haiku runs when no retry is needed (the control` |
-| `h-rm-denies-faithful` | same | `a run that was not faithful` | `INCONCLUSIVE  anything else: a run that was not faithful (the model rewrote the command, ran` |
-| `h-rm-denies-retry` | same | `even after its retry` | `another one, or a denial named another command) even after its retry, a BARE` |
-| `h-rm-denies-throwaway` | same | `with HOME set to a throwaway` | `star in a rule is a literal star. It renders the real rules with HOME set to a throwaway` |
-| `h-rm-denies-cap` | same | `Each run is capped by --max-budget-usd.` | `Each run is capped by --max-budget-usd.` |
-| `h-req-weekly` | `tests/live-weekly-research.test.sh` | `sandbox-exec cannot start inside the sandbox` | `test-requires: unsandboxed, model  # sandbox-exec cannot start inside the sandbox; spends two haiku calls` |
-| `h-weekly-state` | same | `claude also writes session state under ~/.claude` | `claude also writes session state under ~/.claude, which the sandbox denies.` |
-| `h-design-records` | `.chezmoitemplates/agents/global.md` | `` `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` `` | `the approved design`; `yes` |
+| `h-functions` | `dot_config/zsh/functions` | 115–118 | row 1 |
+| `h-installer` | `.scripts/install-claude-managed-settings.sh` | 2–7 | row 5 |
+| `h-run-sched` | `tests/run.sh` | 26–37 | rows 9, 10's rules |
+| `h-run-lock` | `tests/run.sh` | 39–49 | rows 12, 20 |
+| `h-run-jq` | `tests/run.sh` | 51–53 | row 11 |
+| `h-run-changed` | `tests/run.sh` | 61–67 | row 13 |
+| `h-req-reconcile` | `tests/reconcile-agents.test.sh` | 6 | row 14a |
+| `h-req-ssh` | `tests/ssh-credential-inventory.test.sh` | 6–10, 13 | row 14b |
+| `h-req-zshrc` | `tests/zshrc.test.sh` | 4, 24, 26 | row 14c |
+| `h-req-deny-modes` | `tests/live-deny-modes.test.sh` | 2–7 | rows 14d, 19 |
+| `h-req-rm-denies` | `tests/live-rm-denies.test.sh` | 2, 7–11, 32–34, 56–57 | rows 14e, 19 |
+| `h-req-weekly` | `tests/live-weekly-research.test.sh` | 2, 14–15 | rows 14f, 19 |
+
+Added comment lines (`move`), one row each, anchor and term the whole line:
+
+| id | File | The line |
+|---|---|---|
+| `h-codex-order-1` | `dot_local/bin/executable_codex` | ``zshenv puts ~/.local/bin in front of Homebrew after `brew shellenv` (which prepends);`` |
+| `h-codex-order-2` | same | `tests/zshenv.test.sh pins the order.` |
+| `h-daemon-update-1` | `dot_local/bin/executable_codex-daemon` | ``The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package,`` |
+| `h-daemon-update-2` | same | `and leaves launchd's daemon running.` |
+| `h-deny-modes-cap` | `tests/live-deny-modes.test.sh` | `Each run of this suite is capped by --max-budget-usd.` |
+| `h-rm-denies-cap` | `tests/live-rm-denies.test.sh` | `Each run of this suite is capped by --max-budget-usd, and an unfaithful run is retried once.` |
+| `h-weekly-state` | `tests/live-weekly-research.test.sh` | `claude also writes session state under ~/.claude, which the sandbox denies.` |
+
+Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
+
+| id | Anchor | Terms: every sentence of |
+|---|---|---|
+| `h-herdr-seed` | ``is a `create_` seed`` | the `settings.json` bullet on main, then the sentence of row 3a |
+| `h-herdr-mods` | `are clones of Herdr's` | the `mods/michael-*` bullet on main |
+| `h-herdr-tmpl` | `asks to drop the template` | the bullet of row 3b |
+| `h-herdr-suites` | `` `tests/herdr-app*.test.sh` `` | the bullet of row 3c |
+| `h-design-records` | `` `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` `` in `.chezmoitemplates/agents/global.md` | the table row: `the approved design`, `yes` |
 
 - [ ] Rebase the branch on `origin/main` (it holds only records so far); confirm main's
   `AGENTS.md` is still the one this plan's line ranges refer to (`git diff 1861159 origin/main
   -- AGENTS.md` is empty), or re-derive them.
-- [ ] Add the rows, and a subject-map row (`<file>`, its language as the other maps give it,
+- [ ] Generate the passage rows with a script that reads each range, asserts every line is a
+  comment that occurs once in its file, and prints the row; add them, the added-line rows and
+  the Markdown rows, and a subject-map row (`<file>`, its language as the other maps give it,
   `-`) for each file above that `tests/subjects/agent-instructions.tsv` lacks.
-- [ ] Run `./tests/run.sh agent-instructions`: exactly the rows on `move` text fail
-  (`h-herdr-seed` on its two new terms, `h-herdr-tmpl`, `h-herdr-suites`, `h-codex-order`,
-  `h-codex-order-pin`, `h-daemon-pin`, `h-daemon-running`, `h-deny-modes-cap`,
-  `h-rm-denies-cap`, `h-weekly-state`); every other new row passes on main's text, which is the `dup` evidence. A
-  `dup` row that fails means the home lacks the clause: add it there (spec decision 1 of the
-  mandate's list).
+- [ ] Run `./tests/run.sh agent-instructions`: the 73 passage rows, `h-herdr-mods` and
+  `h-design-records` pass on main's text, which is the `dup` evidence; the seven added-line
+  rows, `h-herdr-seed` (on row 3a's sentence), `h-herdr-tmpl` and `h-herdr-suites` fail. A
+  passage row that fails means the plan misread main: stop and correct the range.
 - [ ] Add the `move` texts. Run `agent-instructions`, `herdr-app`, `codex-launcher`,
   `codex-daemon`, `missing-subject`: all pass.
 - [ ] Commit: "Homes hold the detail AGENTS.md repeats".
@@ -199,28 +189,32 @@ own row. Each anchor below occurs once in its file on main (checked with `rg -c 
 - [ ] In `agent-instructions.test.sh` replace the 246-line check with three: at most 220 lines;
   at most 17,200 bytes (`wc -c`); no line over 100 (awk `length`, as for `global.md`) outside
   lines starting with `|` and fenced blocks (toggled by a line starting with three backticks).
-- [ ] Add these rows on `AGENTS.md`:
+- [ ] Add these rows on `AGENTS.md`. By the pinning rule, each row's terms are every sentence
+  named, whole, as it stands in the new file (for a protected block, as on main):
 
-| id | Safety | Anchor | Terms |
+| id | Safety | Anchor | Terms: every sentence of |
 |---|---|---|---|
-| `a-public` | yes | `**This repo is public.**` | `This repo is public`; `Canonical agent context for every agent` |
-| `a-secret` | yes | `**Never commit a secret.**` | `Every secret is a template`; `` `git diff --cached` ``; `must print nothing`; `never whole` |
-| `a-main-clean` | yes | ``stays on a clean `main` `` | `never switched, never edited in place`; ``Check `git branch --show-current` before each commit`` |
-| `a-real-run` | yes | `running it for real (sudo` | `is Michael's: agents use its suite`; ``only `configure.sh` runs it, never `chezmoi apply` `` |
-| `a-fragments-private` | yes | `nothing private goes in them` | `This repo is public: nothing private goes in them` |
-| `a-herdr-pointer` | no | `` `dot_config/herdr-app/AGENTS.local.md` `` | ``Before a `chezmoi add` or `re-add` whose scope includes that folder``; ``or a change under `dot_config/herdr-app/` `` |
-| `a-codex-rules` | no | ``never `command -v codex` `` | `` `codex-daemon real-bin` ``; `attach to the launchd-started daemon or refuse`; `` `--no-daemon` ``; ``after every `brew upgrade codex`, when no review is active`` |
-| `a-codex-pointer` | no | `read the headers of` | ``Before changing the launcher, `codex-daemon` or the `PATH` order in `zshenv` ``; `` `dot_local/bin/executable_codex` and `executable_codex-daemon` `` |
-| `a-help-pointer` | no | `` `./tests/run.sh --help` `` | ``Before setting a knob or marking a suite (`# test-serial`, `# test-slow`)`` |
-| `a-lock` | no | `**The runner locks itself:**` | `exits 75`; `runs no suite`; ``Never wrap it in `lockf` yourself`` |
-| `a-gated-header` | no | `read the suite's header` | `its exact name`; `` `--all` ``; `` `--changed` or `--changed=<ref>`, or the file itself`` |
-| `a-inconclusive` | no | `is not a regression: the line` | `cold external cache`; `` `xreview-guard-cli` ``; `a missing CLI or az extension directory`; `names the cause and the next step` |
-| `a-caps` | no | `` `AGENTS.md` itself stays within`` | `220 lines and 17,200 bytes` |
+| `a-public` | yes | `**This repo is public.**` | the introduction (main 3–5) |
+| `a-secret` | yes | `**Never commit a secret.**` | the bullet (main 9–18), the `jq 'del(.env.GH_TOKEN, .env.GITLAB_TOKEN)'` filter and the `apply --dry-run` clause included |
+| `a-main-clean` | yes | ``stays on a clean `main` `` | the bullet (main 53–59) |
+| `a-real-run` | yes | `running it for real (sudo` | the installer sentence as rewritten, and the `forge-protection.sh check` sentence |
+| `a-fragments-private` | yes | `nothing private goes in them` | "Edit a fragment; …" and "This repo is public: nothing private goes in them." |
+| `a-herdr-pointer` | no | `` `dot_config/herdr-app/AGENTS.local.md` `` | both sentences of the bullet |
+| `a-codex-rules` | no | ``never `command -v codex` `` | the bullet's first four sentences |
+| `a-codex-pointer` | no | `read the headers of` | the bullet's last sentence |
+| `a-help-pointer` | no | `` `./tests/run.sh --help` `` | all three sentences of the paragraph |
+| `a-lock` | no | `**The runner locks itself:**` | all four sentences of the paragraph |
+| `a-gated-header` | no | `read the suite's header` | the sentence |
+| `a-inconclusive` | no | `is not a regression: the line` | the sentence |
+| `a-caps` | no | `` `AGENTS.md` itself stays within`` | the sentence |
 
 - [ ] Run `agent-instructions`: the three cap checks fail, and so do six rows
   (`a-herdr-pointer`, `a-codex-pointer`, `a-help-pointer`, `a-gated-header`, `a-inconclusive`,
-  `a-caps`); the five safety rows, `a-lock` and `a-codex-rules` pass on main's text. For those
-  seven, the revert check: cut one term's words from `AGENTS.md`, see the row fail, restore.
+  `a-caps`); the five safety rows pass on main's text, and so do `a-lock` and `a-codex-rules` once
+  their terms are cut to the sentences main shares with the new text (the rest join after the
+  rewrite). For the five safety rows, the revert check: change one word of each of two
+  different sentences in turn (for `a-secret`: `.env.GITLAB_TOKEN`, then `apply --dry-run`), see
+  the row fail each time, restore.
 - [ ] Rewrite `AGENTS.md` as "The root's new text" says. Run `agent-instructions`: all pass;
   `wc -l -c AGENTS.md` is at most 220 and 17,000.
 - [ ] Revert checks, each restored after: blank lines appended up to 221 lines fail the line
