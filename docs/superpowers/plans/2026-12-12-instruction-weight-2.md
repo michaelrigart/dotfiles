@@ -136,7 +136,7 @@ All rows are safety `no`. Passages already on main (`dup`), 73 rows:
 | Prefix | File | Lines on main | Holds |
 |---|---|---|---|
 | `h-functions` | `dot_config/zsh/functions` | 115–118 | row 1 |
-| `h-installer` | `.scripts/install-claude-managed-settings.sh` | 2–7 | row 5 |
+| `h-installer` | `.scripts/install-claude-managed-settings.sh` | 2–3, 5–7 (4 is the usage line) | row 5 |
 | `h-run-sched` | `tests/run.sh` | 26–37 | rows 9, 10's rules |
 | `h-run-lock` | `tests/run.sh` | 39–49 | rows 12, 20 |
 | `h-run-jq` | `tests/run.sh` | 51–53 | row 11 |
@@ -156,8 +156,8 @@ Added comment lines (`move`), one row each, anchor and term the whole line:
 | `h-codex-order-2` | same | `tests/zshenv.test.sh pins the order.` |
 | `h-daemon-update-1` | `dot_local/bin/executable_codex-daemon` | ``The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package,`` |
 | `h-daemon-update-2` | same | `and leaves launchd's daemon running.` |
-| `h-deny-modes-cap` | `tests/live-deny-modes.test.sh` | `Each run of this suite is capped by --max-budget-usd.` |
-| `h-rm-denies-cap` | `tests/live-rm-denies.test.sh` | `Each run of this suite is capped by --max-budget-usd, and an unfaithful run is retried once.` |
+| `h-deny-modes-cap` | `tests/live-deny-modes.test.sh` | ``Each `claude -p` call of this suite is capped by its own --max-budget-usd.`` |
+| `h-rm-denies-cap-1`, `-2` | `tests/live-rm-denies.test.sh` | ``Each `claude -p` call of this suite is capped by its own --max-budget-usd, and an unfaithful run is`` / `retried once.` |
 | `h-weekly-state` | `tests/live-weekly-research.test.sh` | `claude also writes session state under ~/.claude, which the sandbox denies.` |
 
 Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
@@ -307,3 +307,7 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
   a moved clause would be looked for.
   Ruling: no code — the spec's Size line says "seven gated suites", three changed — style: an
   estimate, kept as signed.
+- **Codex pre-merge round 1 (`xr-1797099513-6e2ecafa`): three minor findings, all fixed.** The
+  width check tracks the opening fence's character and length (a `~~~` block is exempt, and a
+  three-backtick line inside a four-backtick block no longer ends it). The budget notes say the
+  cap is per `claude -p` call. The row on the installer's usage line is gone (72 passage rows).
