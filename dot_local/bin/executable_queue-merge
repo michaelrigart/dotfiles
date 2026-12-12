@@ -165,8 +165,7 @@ SEQ = re.compile(r"-([ \t\r]|$)")  # a list item from the first column, part of 
 
 
 def idle(line):
-    """A blank line, or a comment-only line: neither ends a value, and a write deletes neither after one
-    (but a comment-like line inside a quoted value that has not closed is that value's text)."""
+    """A blank line, or a comment-only line: neither ends a value, and a write deletes no comment-only line."""
     return not line.strip(" \t\r") or line.lstrip(" \t").startswith("#")
 
 
@@ -213,6 +212,8 @@ def decode(raw):
             return Raw(raw)
     if inside is not None:
         return inside.replace("''", "'")
+    if raw[:1] in ('"', "'"):
+        return Raw(raw)  # a quote that does not close on this line, or text after it
     return "" if raw[:1] == "#" else re.split(r"[ \t]#", raw, 1)[0].rstrip()
 
 
@@ -235,7 +236,7 @@ class Note:
                     break
         body = [line for line in self.lines[1:self.end or 1] if line.strip(" \t\r") and line.lstrip(" \t")[:1] != "#"]
         # A block that is not `key: value` lines from the first column is not read at all.
-        self.odd = bool(body) and (body[0][0] in " \t" or any(line[0] in "{[?!&*|>%@`" for line in body))
+        self.odd = bool(body) and (body[0][0] in " \t" or any(line[0] in "{[!&*|>%@`" or SEQ.match("-" + line[1:]) and line[0] == "?" for line in body))
 
     def spans(self, key):
         """(first line, line after the last) of each `key:` in the block, continuation lines included."""
@@ -249,9 +250,7 @@ class Note:
                 j = i + 1
                 while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t" or SEQ.match(self.lines[j])):
                     j += 1
-                raw = self.lines[i].partition(":")[2].strip(" \t\r")
-                closed = raw[:1] not in ('"', "'") or quoted(raw, raw[0]) is not None
-                while j > i + 1 and (not self.lines[j - 1].strip(" \t\r") or closed and idle(self.lines[j - 1])):
+                while j > i + 1 and idle(self.lines[j - 1]):
                     j -= 1
                 out.append((i, j))
         return out
@@ -276,7 +275,8 @@ class Note:
             raise Refuse("%s has no Line" % name)
 
     def render(self, new, add):
-        """The lines with each key of `new` holding its value: whole values replaced, repeats dropped."""
+        """The lines with each key of `new` holding its value: whole values replaced, repeats dropped,
+        every comment-only line kept."""
         edits, missing = [], []
         ends = [j for key in KEYS for _, j in self.spans(key)]
         for key, value in new.items():
@@ -284,12 +284,15 @@ class Note:
             got = self.get(key)
             for n, (i, j) in enumerate(spans):
                 if n or isinstance(got, Raw) or got != value:
-                    edits.append((i, j, [] if n else [fmt(key, value) + self.eol]))
+                    notes = [line for line in self.lines[i + 1:j] if line.lstrip(" \t").startswith("#")]
+                    edits.append((i, j, ([] if n else [fmt(key, value) + self.eol]) + notes))
             if not spans:
                 missing.append(fmt(key, value) + self.eol)
         if add and missing:
             item = self.spans("Item")
             at = max(ends) if ends else item[0][1] if item else self.end
+            while at < self.end and self.lines[at].lstrip(" \t").startswith("#"):
+                at += 1  # not between a value and the comment lines under it
             edits.append((at, at, missing))
         lines = list(self.lines)
         for i, j, repl in sorted(edits, key=lambda edit: -edit[0]):

@@ -794,13 +794,19 @@ gh_view OPEN $H 4; gh_view OPEN $H 5
 qm sync
 check "sync: list items from the first column under MergeCommand are its value and go when it is rebuilt" test "$(same "$Q/sq.md" "$T/sq.clean" && echo y)" = y
 awk '/^MergeCommand: / && !d { print "MergeCommand:"; print "- one"; print "# between"; print "- two"; print "# after"; print "-custom: keep"; d = 1; next } { print }' "$T/sq.clean" > "$Q/sq.md"
-awk '/^MergeCommand: / && !d { print; print "# after"; print "-custom: keep"; d = 1; next } { print }' "$T/sq.clean" > "$T/sq.want"
+awk '/^MergeCommand: / && !d { print; print "# between"; print "# after"; print "-custom: keep"; d = 1; next } { print }' "$T/sq.clean" > "$T/sq.want"
 qm sync
-check "sync: a list with a comment between its items goes whole; a comment after it and a key that starts with a hyphen stay" test "$(same "$Q/sq.md" "$T/sq.want" && echo y)" = y
+check "sync: a list with a comment between its items is replaced, both comments and a key that starts with a hyphen stay" test "$(same "$Q/sq.md" "$T/sq.want" && echo y)" = y
 check "sync: properties nested under another key are not the four: the row is kept byte for byte and printed" test "$(same "$Q/ne.md" "$T/ne.orig" && echo y)" = y -a "$(grep -cxF "$GH5" "$T/out")" = 1
 check "sync: a plain key with a space before its colon is that key" test "$rc" = 0 -a "$(same "$Q/sp.md" "$T/sp.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 2
 qm clear "$Q/ne.md"
 check "clear leaves the nested lines alone" test "$(cleared "$Q/ne.md" && echo y)" = y -a "$(grep -c '^  Merge: "check first"$' "$Q/ne.md")$(grep -c '^  "PR": "nested"$' "$Q/ne.md")" = 11
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+note "$Q/ib.md"; awk '/^Item: / && !d { print "Item: >-"; print "  first part"; print "  # second part"; print "?todo: y"; d = 1; next } { print }' "$Q/ib.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ib.md"
+gh_view OPEN $H 4
+qm set "$Q/ib.md" $GH4 $H "$SAFE"
+check "set on a note whose Item is a block value ending on a #-line, with a key that starts with ?: the row goes after the whole Item" test "$rc" = 0 -a "$(awk '/^  # second part$/ { getline; print; exit }' "$Q/ib.md")" = 'Merge: "safe to merge"' -a "$(grep -c '^?todo: y$' "$Q/ib.md")" = 1
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
