@@ -106,19 +106,18 @@ merge commands, so Task 1 gets the task review and the PR declares a safety boun
 **Files:** `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue/Queue.base` (the
 mandate's target, by this full path only) and the spec's `## Actions performed`.
 
-- [ ] **Check first.** Write the expected result to the scratchpad: a copy of the file as it is
-  now with the two blocks inserted at the mandate's anchors by a script. Before any edit:
-  neither block's first line (`  note.Merge:`, `    name: Ready to merge`) is in the file, and
-  each anchor is there exactly once. If an anchor is missing or doubled, park the edit with its
-  text (decision 2) and stop this task. The expected result is built only in this step, from
-  a file that holds neither block, and is never rebuilt. If a block is already there, the
-  action ran or half-ran: no Edit call is made. The action then counts as done only when each
-  block is in the file exactly once, the properties block directly after its anchor and the
-  view block directly before its anchor; that outcome is recorded. Anything else (one block
-  only, a block elsewhere or twice) is recorded and parked, not retried.
+- [ ] **Check first.** If `.superpowers/queue-base/expected` exists in this checkout, this is
+  a resume: make no Edit call, compare the live file with it byte for byte, record "done" when
+  they are equal, and record and park the action when they differ. Otherwise, neither block's
+  first line (`  note.Merge:`, `    name: Ready to merge`) may be in the file and each anchor
+  must be there exactly once: if not, park the edit with its text (decision 2) and stop this
+  task; a block present with no preserved expected file is parked the same way, never retried.
+  Then save the file as it is to `.superpowers/queue-base/before` and, built from it by a
+  script that inserts the two blocks at the anchors, `.superpowers/queue-base/expected`
+  (untracked execution state, kept until the run ends).
 - [ ] Commit a line under `## Actions performed` in the spec: the action, "started", the time.
 - [ ] Make the two Edit calls exactly as the mandate gives them.
-- [ ] The file is byte for byte the expected result; then commit the outcome under
+- [ ] The file is byte for byte `.superpowers/queue-base/expected`; then commit the outcome under
   `## Actions performed`. A difference is recorded as the outcome and parked.
 
 ## Finish
