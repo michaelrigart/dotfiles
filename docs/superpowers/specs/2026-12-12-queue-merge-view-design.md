@@ -247,7 +247,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 Decisions 1 to 3 settle cases the task review of `queue-merge` showed and the sections above
 do not; none adds a condition under which a row is cleared. Decision 4 is about the size of
-the increment. None changes May touch, Dependencies or the pre-authorised action.
+the increment, decision 5 tightens one generated command. None changes May touch, Dependencies or the pre-authorised action.
 
 1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
    held, so a note written by anything else could list a command without its CI check, or any
@@ -277,7 +277,8 @@ the increment. None changes May touch, Dependencies or the pre-authorised action
    `MergeCommand` over several lines is rebuilt (decision 1). Two more shapes are
    treated exactly like a value over several lines, because the tool cannot say which value a
    reader sees: a double-quoted value with an escape the tool cannot decode, and a key of the
-   four that occurs more than once in the block. So a repeated `Merge`, `PR` or `Head` keeps
+   four that occurs more than once in the block (a key in quotes or with a space before its
+   colon is the same key). So a repeated `Merge`, `PR` or `Head` keeps
    every occurrence, loses its command and is named; a repeated `MergeCommand` is rebuilt as
    one value; `set` and `clear` leave one occurrence of each key. `set` prints its clearing
    message only when it cleared a row; an error (a forge it cannot read, a refusal) is always
@@ -304,6 +305,17 @@ the increment. None changes May touch, Dependencies or the pre-authorised action
    call the tool. Its line is the first to write a row, for its own PR once that PR is safe to
    merge, so that row can show in the tab before increment 2 has merged; until that row the
    tab, which is already in `Queue.base`, lists nothing.
+
+5. **The GitLab CI test also names the pipeline's commit.** The signed GitLab prefix tests
+   `.head_pipeline.status == "success" and .sha == "<head>"`. GitLab can still report the
+   pipeline of an earlier commit as the head pipeline when none has started for the new head
+   (just after a push, or a push that skips CI), so that test could pass on another commit's
+   green pipeline. Options: keep the signed text; also test the pipeline's own commit. Taken:
+   the prefix is `glab mr view <n> -R <host>/<path> --output json | jq -e
+   '.head_pipeline.status == "success" and .head_pipeline.sha == "<head>" and .sha ==
+   "<head>"' && `. It is stricter than what was signed and changes nothing else; a row
+   written before this is rebuilt by the next `sync` (decision 1). To reverse: drop the middle
+   test.
 
 ## Actions performed
 
