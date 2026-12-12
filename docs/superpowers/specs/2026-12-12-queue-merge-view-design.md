@@ -89,7 +89,8 @@ PR's head at that moment, and the pin then refuses any head but the measured one
 
 - GitHub: `gh pr checks <n> -R <owner>/<repo> && ` (exit 0 only when every check passed)
 - GitLab: `glab mr view <n> -R <host>/<path> --output json | jq -e '.head_pipeline.status ==
-  "success" and .sha == "<head>"' && `
+  "success" and .sha == "<head>"' && ` (as signed; decision 5 below adds a test of the
+  pipeline's own commit, and its text is the one in force)
 
 On Azure Michael reads the PR's own checks; the row has no command.
 
@@ -247,7 +248,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 Decisions 1 to 3 settle cases the task review of `queue-merge` showed and the sections above
 do not; none adds a condition under which a row is cleared. Decision 4 is about the size of
-the increment, decision 5 tightens one generated command. None changes May touch, Dependencies or the pre-authorised action.
+the increment, decision 5 tightens one generated command, decision 6 keeps another. None changes May touch, Dependencies or the pre-authorised action.
 
 1. **A `MergeCommand` the tool did not build.** `sync` kept and printed whatever command a note
    held, so a note written by anything else could list a command without its CI check, or any
@@ -277,8 +278,11 @@ the increment, decision 5 tightens one generated command. None changes May touch
    `MergeCommand` over several lines is rebuilt (decision 1). Two more shapes are
    treated exactly like a value over several lines, because the tool cannot say which value a
    reader sees: a double-quoted value with an escape the tool cannot decode, and a key of the
-   four that occurs more than once in the block (a key in quotes or with a space before its
-   colon is the same key). So a repeated `Merge`, `PR` or `Head` keeps
+   four that occurs more than once in the block (a key in quotes, read with its escapes, or
+   with a space before its colon is the same key). The tool reads the block as the lines an
+   editor of properties writes, a key and its value; it does not follow YAML's other ways of
+   spelling a mapping (flow style, `?` keys, anchors, tags), which no writer of these notes
+   produces. So a repeated `Merge`, `PR` or `Head` keeps
    every occurrence, loses its command and is named; a repeated `MergeCommand` is rebuilt as
    one value; `set` and `clear` leave one occurrence of each key. `set` prints its clearing
    message only when it cleared a row; an error (a forge it cannot read, a refusal) is always
@@ -316,6 +320,17 @@ the increment, decision 5 tightens one generated command. None changes May touch
    "<head>"' && `. It is stricter than what was signed and changes nothing else; a row
    written before this is rebuilt by the next `sync` (decision 1). To reverse: drop the middle
    test.
+
+6. **The GitHub CI test stays on the PR.** The reviewer asked twice for the GitHub prefix to
+   test CI for the pinned commit, not for the PR's current head: the head could move to a
+   green commit, pass `gh pr checks`, and move back to the pinned one before `gh pr merge`
+   runs. Options: keep `gh pr checks <n> -R <owner>/<repo> &&`; replace it with a query of the
+   pinned commit's check runs and statuses through `gh api`. Taken: keep it. The case needs
+   two force-pushes of the PR's branch, the second in the moment between two chained
+   commands, by someone who can already push to that branch; the pin still merges only the
+   reviewed commit, and Risks accepts that window. The replacement would put a hand-built
+   reading of two APIs into every pasted command. The reviewer's position: bind the test to
+   the commit. To reverse: generate the prefix from the commit's check runs and statuses.
 
 ## Actions performed
 
