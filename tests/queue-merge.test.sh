@@ -15,10 +15,10 @@ pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/queue-merge.XXXXXX")"
+T="$(mktemp -d "${TMPDIR:-/tmp}/queue-merge.XXXXXX")" && [ -d "$T" ] || { echo "queue-merge.test: no temporary directory" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 BIN="$T/bin"; STUB="$T/stub"; Q="$T/queue"; OUT="$T/outside"
-mkdir "$BIN" "$STUB" "$Q" "$OUT"
+mkdir "$BIN" "$STUB" "$Q" "$OUT" || exit 2
 # One stub for gh, glab and az: it logs its arguments, runs hook.<name> when there is one, logs a
 # merge call to merge.log, and answers from <name>.<sub>.<sub>[.<id>].out and .rc (the id is the
 # PR number in the URL, the number argument or --id).
@@ -38,6 +38,9 @@ for f in "$d/$k.$id.rc" "$d/$k.rc"; do [ -f "$f" ] && exit "$(cat "$f")"; done
 exit 0
 EOF
 cp "$BIN/gh" "$BIN/glab"; cp "$BIN/gh" "$BIN/az"; chmod 755 "$BIN/gh" "$BIN/glab" "$BIN/az"
+for tool in gh glab az; do # no case may reach a real forge CLI
+  [ "$(PATH="$BIN:$PATH" command -v "$tool")" = "$BIN/$tool" ] || { echo "queue-merge.test: $tool is not the stub" >&2; exit 2; }
+done
 export STUB QUEUE_DIR="$Q"
 : > "$STUB/calls.log"; : > "$STUB/all.log"; : > "$STUB/merge.log"
 
@@ -52,7 +55,7 @@ COND="${PFX}safe to merge once CI is green"
 GHCMD="gh pr merge 12 -R Org/repo --merge --admin --match-head-commit $H"
 GLCMD="glab mr merge 34 -R gitlab.example.com/grp/sub/repo --sha $H --auto-merge=false"
 GHPRE="gh pr checks 12 -R Org/repo && "
-GLPRE="glab mr view 34 -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .sha == \"$H\"' && "
+GLPRE="glab mr view 34 -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .head_pipeline.sha == \"$H\" and .sha == \"$H\"' && "
 READS='^(gh pr view https://github.com/Org/repo/pull/[0-9]+ --json state,headRefOid|glab mr view [0-9]+ -R gitlab.example.com/grp/sub/repo --output json|az repos pr show --id [0-9]+ --org https://dev.azure.com/org --output json)$'
 ROWFILE="$T/rowlines"
 
@@ -60,7 +63,7 @@ rc=0
 # qm <args>: run the tool against the stubs; $T/out, $T/err and rc
 qm() { PATH="$BIN:$PATH" "$QM" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
 gh_view() { printf '{"state":"%s","headRefOid":"%s"}' "$1" "$2" > "$STUB/gh.pr.view${3:+.$3}.out"; }
-gl_view() { printf '{"state":"%s","sha":"%s","title":"t","head_pipeline":{"status":"%s"}}' "$1" "$2" "${3:-success}" > "$STUB/glab.mr.view${4:+.$4}.out"; }
+gl_view() { printf '{"state":"%s","sha":"%s","title":"t","head_pipeline":{"status":"%s","sha":"%s"}}' "$1" "$2" "${3:-success}" "${5:-$2}" > "$STUB/glab.mr.view${4:+.$4}.out"; }
 az_view() { printf '{"status":"%s","lastMergeSourceCommit":{"commitId":"%s"}}' "$1" "$2" > "$STUB/az.repos.pr${3:+.$3}.out"; }
 clear_stubs() { rm -f "$STUB"/*.out "$STUB"/*.rc "$STUB"/hook.*; }
 reset_calls() { cat "$STUB/calls.log" >> "$STUB/all.log"; : > "$STUB/calls.log"; }
@@ -160,8 +163,8 @@ gh_cond 0 "CI green" 1
 check "conditional GitHub command: the CI test ran for this PR" grep -qx 'gh pr checks 12 -R Org/repo' "$STUB/calls.log"
 run_cmd "$GHP"
 check "plain GitHub command: one merge call with the head pin" eq "$(cat "$STUB/merge.log")" "$GHCMD"
-gl_cond() { # <state> <sha> <pipeline status> <label> <merge calls expected: 0 or 1>
-  gl_view "$1" "$2" "$3"
+gl_cond() { # <state> <sha> <pipeline status> <label> <merge calls expected: 0 or 1> [pipeline sha]
+  gl_view "$1" "$2" "$3" "" "${6-}"
   run_cmd "$GLC"
   if [ "$5" = 0 ]; then check "conditional GitLab command, $4: the merge stub is never called" no_merge
   else check "conditional GitLab command, $4: the merge stub is called once, with the head pin" eq "$(cat "$STUB/merge.log")" "$GLCMD"; fi
@@ -169,6 +172,7 @@ gl_cond() { # <state> <sha> <pipeline status> <label> <merge calls expected: 0 o
 gl_cond opened $H pending "pipeline pending" 0
 gl_cond opened $H failed "pipeline failed" 0
 gl_cond opened $H2 success "green pipeline reported for another sha" 0
+gl_cond opened $H success "the head is the pinned one but the green pipeline ran on another commit" 0 $H2
 gl_cond opened $H success "pipeline green for the head" 1
 rm -f "$STUB/glab.mr.view.out"; printf 1 > "$STUB/glab.mr.view.rc"
 run_cmd "$GLC"
@@ -361,7 +365,7 @@ mkrow() { # <file> <merge> <pr> <head> <command> [State]
 }
 ghb() { if [ -n "${2-}" ]; then printf 'gh pr checks %s -R Org/repo && ' "$1"; fi; printf 'gh pr merge %s -R Org/repo --merge --admin --match-head-commit %s' "$1" "$H"; }
 glb() {
-  if [ -n "${2-}" ]; then printf "glab mr view %s -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .sha == \"%s\"' && " "$1" "$H"; fi
+  if [ -n "${2-}" ]; then printf "glab mr view %s -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .head_pipeline.sha == \"%s\" and .sha == \"%s\"' && " "$1" "$H" "$H"; fi
   printf 'glab mr merge %s -R gitlab.example.com/grp/sub/repo --sha %s --auto-merge=false' "$1" "$H"
 }
 GH1=https://github.com/Org/repo/pull/1; GH2=https://github.com/Org/repo/pull/2; GH3=https://github.com/Org/repo/pull/3
@@ -641,13 +645,10 @@ rm -f "$Q"/*.md
 mkrow v.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/v.md" "$T/v.orig"
 printf 'SECRET-OUT' > "$STUB/gh.pr.view.out"; printf 'ERROR: x\033[2J\nsecond line\n' > "$STUB/gh.pr.view.err"; printf 1 > "$STUB/gh.pr.view.rc"
 qm sync
-check "sync with a CLI that fails: its first stderr line is in the tool's message, without the control byte" test "$rc" = 1 -a "$(grep -cF 'ERROR: x[2J' "$T/err")" = 1 -a "$(grep -c "$(printf '\033')" "$T/err")" = 0
-check "sync with a CLI that fails: neither its second line nor its stdout is shown" test "$(grep -c 'second line' "$T/err")" = 0 -a "$(grep -c SECRET-OUT "$T/err" "$T/out" | tr -d '\n')" = "$T/err:0$T/out:0"
-printf 'y%.0s' $(seq 400) > "$STUB/gh.pr.view.err"
-qm sync
-check "sync with a CLI that fails: the first line is cut to 200 characters" test "$(grep -c 'y\{201\}' "$T/err")" = 0 -a "$(grep -c 'y\{150\}' "$T/err")" = 1
+check "sync with a CLI that fails names the CLI and its exit status" test "$rc" = 1 -a "$(grep -c 'gh exited 1' "$T/err")" = 1
+check "sync with a CLI that fails shows nothing the CLI printed, on stderr or stdout" test "$(cat "$T/err" "$T/out" | grep -cE 'ERROR|second line|SECRET-OUT')" = 0
 qm set "$Q/v.md" $GH $H "$SAFE"
-check "set with a CLI that fails: exit 2 and the same reason on stderr" test "$rc" = 2 -a "$(grep -c 'y\{150\}' "$T/err")" = 1
+check "set with a CLI that fails: exit 2, the CLI and its exit status, nothing it printed" test "$rc" = 2 -a "$(grep -c 'gh exited 1' "$T/err")" = 1 -a "$(grep -cE 'ERROR|second line|SECRET-OUT' "$T/err")" = 0
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow "$(printf 'x\033[2J')y.md" "safe to merge" $GH4 $H "$(ghb 4)"
@@ -731,6 +732,22 @@ STUB_CHANGED="$T/dq.changed" qm sync
 check "sync: an ungated MergeCommand added under the gated one during the forge call: the row is not printed, exit 1" test "$rc" = 1 -a ! -s "$T/out"
 rm -f "$STUB/hook.gh"; qm sync
 check "sync: the next run leaves only the gated command and prints the row" test "$rc" = 0 -a "$(same "$Q/dq.md" "$T/dq.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
+reset_calls; clear_stubs
+rm -f "$Q"/*.md
+gh_view OPEN $H 4; gh_view OPEN $H 5
+mkrow tc.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Merge: \"safe to merge\"\$/Merge: safe to merge$(printf '\t')# checked/" "$Q/tc.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/tc.md"; cp "$Q/tc.md" "$T/tc.orig"
+mkrow qk.md "safe to merge once CI is green" $GH5 $H "$(ghb 5 ci)"; cp "$Q/qk.md" "$T/qk.clean"
+awk -v c="$(ghb 5)" '{ print } /^MergeCommand: / && !d { print "\"MergeCommand\": \"" c "\""; d = 1 }' "$T/qk.clean" > "$Q/qk.md"
+qm sync
+check "sync: a comment after a tab is not part of a plain value: the row is kept byte for byte and printed" test "$(same "$Q/tc.md" "$T/tc.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
+check "sync: an ungated command under a quoted \"MergeCommand\" key is a repeat: only the gated command remains" test "$rc" = 0 -a "$(same "$Q/qk.md" "$T/qk.clean" && echo y)" = y
+reset_calls
+rm -f "$Q"/*.md
+mkrow qh.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Head: /'Head' : /; s/^Merge: /\"Merge\": /" "$Q/qh.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/qh.md"; cp "$Q/qh.md" "$T/qh.orig"
+qm sync
+check "sync: quoted keys and a space before the colon name the same properties: the row is kept and printed" test "$rc" = 0 -a "$(same "$Q/qh.md" "$T/qh.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
+qm clear "$Q/qh.md"
+check "clear on such a note leaves each of the four once, empty, under its plain key" test "$(cleared "$Q/qh.md" && once "$Q/qh.md" && echo y)" = y -a "$(fmcount "$Q/qh.md" '"Merge"')$(fmcount "$Q/qh.md" "'Head' ")" = 00
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
