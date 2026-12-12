@@ -293,8 +293,9 @@ a condition under which a row is cleared, and none touches the mandate.
    the tool is on `PATH`, nothing calls it, and its line writes no merge row. Increment 2, a
    line stacked on it with a plan of its own (Task 2 and the plan's last Finish step), holds
    the three skills, `rules.tsv` and `agent-instructions.test.sh`; from its merge the skills
-   call the tool, and its line is the first to write a row. The tab in `Queue.base` is already
-   there and lists nothing until then.
+   call the tool. Its line is the first to write a row, for its own PR once that PR is safe to
+   merge, so that row can show in the tab before increment 2 has merged; until that row the
+   tab, which is already in `Queue.base`, lists nothing.
 
 ## Actions performed
 

@@ -13,11 +13,12 @@ set    <head> is the commit given to merge-state and <merge-line> its `**Merge:*
        PR is open and the forge's head is <head>; otherwise all four become "" and stderr says why.
        A forge that cannot be read clears the row too, and exits 2.
 clear  all four become "", with no forge call.
-sync   for each note whose Merge is not empty: a state that is not safe, or a PR or Head that is
-       not valid, clears the row; so does a PR that merged or closed or a head that moved. Before
-       the forge is asked it rebuilds the row's command from Merge, PR and Head and writes it when
-       the stored one differs (`""` when it cannot build one). A forge that cannot be read, a row
-       it cannot read, a note that changed or cannot be written, and an unexpected error on a note
+sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
+       is not a known forge URL, or a value over several lines, keeps the row, empties its command
+       and names it (exit 1). Otherwise the row's command is rebuilt from Merge, PR and Head and
+       written when the stored one differs (`""` for a Head that is not 40 hex characters), then the
+       forge is asked: a PR that merged or closed or a head that moved clears the row. A forge that
+       cannot be read, a note that changed or cannot be written, and an unexpected error on a note
        keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
        checked in this run (open at the same head), with the command it built.
 
