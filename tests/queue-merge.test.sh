@@ -803,7 +803,7 @@ qm clear "$Q/ne.md"
 check "clear leaves the nested lines alone" test "$(cleared "$Q/ne.md" && echo y)" = y -a "$(grep -c '^  Merge: "check first"$' "$Q/ne.md")$(grep -c '^  "PR": "nested"$' "$Q/ne.md")" = 11
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
-note "$Q/ib.md"; awk '/^Item: / && !d { print "Item: >-"; print "  first part"; print "  # second part"; print "?todo: y"; d = 1; next } { print }' "$Q/ib.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ib.md"
+note "$Q/ib.md"; awk '/^Item: / && !d { print "Item: >-"; print "  first part"; print ""; print "  # middle"; print ""; print "  # second part"; print "?todo: y"; d = 1; next } { print }' "$Q/ib.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ib.md"
 gh_view OPEN $H 4
 qm set "$Q/ib.md" $GH4 $H "$SAFE"
 check "set on a note whose Item is a block value ending on a #-line, with a key that starts with ?: the row goes after the whole Item" test "$rc" = 0 -a "$(awk '/^  # second part$/ { getline; print; exit }' "$Q/ib.md")" = 'Merge: "safe to merge"' -a "$(grep -c '^?todo: y$' "$Q/ib.md")" = 1

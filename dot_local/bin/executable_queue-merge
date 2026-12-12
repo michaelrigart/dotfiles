@@ -291,8 +291,11 @@ class Note:
         if add and missing:
             item = self.spans("Item")
             at = max(ends) if ends else item[0][1] if item else self.end
-            while at < self.end and self.lines[at].lstrip(" \t").startswith("#"):
-                at += 1  # not between a value and the comment lines under it
+            last = at
+            while last < self.end and idle(self.lines[last]):
+                last += 1
+                if self.lines[last - 1].strip(" \t\r"):
+                    at = last  # after the comment lines under that value, never between them
             edits.append((at, at, missing))
         lines = list(self.lines)
         for i, j, repl in sorted(edits, key=lambda edit: -edit[0]):
