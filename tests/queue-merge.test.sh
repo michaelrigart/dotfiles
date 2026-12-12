@@ -609,14 +609,14 @@ check "sync prints all four rows, and a ' #' inside quotes stays in the value" t
 reset_calls
 rm -f "$Q"/*.md
 mkrow sp1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow sp2.md "safe to merge" $GH5 $H "$(ghb 5)"
-SP=$(printf ' %.0s' $(seq 50000))
+SP=$(printf ' %.0s' $(seq 200000))
 sed "s/^Project: .*/Project: a${SP}b/" "$Q/sp1.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sp1.md"
 sed "s/^Project: .*/Project: \"a${SP}b\" x/" "$Q/sp2.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/sp2.md"
 gh_view OPEN $H 4; gh_view OPEN $H 5
 t0=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
 qm sync
 t1=$(/usr/bin/python3 -I -c 'import time; print(int(time.time() * 1000))')
-check "sync: a 50,000-space run inside a value is decoded in seconds, not minutes" test "$rc" = 0 -a "$((t1 - t0))" -lt 10000
+check "sync: a 200,000-space run inside a value is decoded in under three seconds" test "$rc" = 0 -a "$((t1 - t0))" -lt 3000
 reset_calls
 rm -f "$Q"/*.md
 mkrow np.md "safe to merge" $GH4 $H "$(ghb 4)"; grep -v '^Project: ' "$Q/np.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/np.md"
@@ -659,14 +659,14 @@ reset_calls; clear_stubs
 # 9g. repeated keys, comment lines after a value, YAML escapes, a forge answer nested too deep
 rm -f "$Q"/*.md; clear_stubs
 gh_view OPEN $H 4; gh_view OPEN $H 5; gh_view OPEN $H
-mkrow d1.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/d1.md" "$T/d1.clean"
-awk '{ print } /^MergeCommand: / && !d { print "MergeCommand: \"gh pr merge 4 -R Org/repo --merge --admin\""; d = 1 }' "$T/d1.clean" > "$Q/d1.md"
+mkrow d1.md "safe to merge once CI is green" $GH4 $H "$(ghb 4 ci)"; cp "$Q/d1.md" "$T/d1.clean"
+awk -v c="$(ghb 4)" '{ print } /^MergeCommand: / && !d { print "MergeCommand: \"" c "\""; d = 1 }' "$T/d1.clean" > "$Q/d1.md"
 mkrow d2.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/d2.md" "$T/d2.clean"
 awk '{ print } /^PR: / && !d { print "PR: \"https://github.com/Org/repo/pull/99\""; d = 1 }' "$T/d2.clean" > "$Q/d2.md"
 mkrow d3.md "" "" "" ""; cp "$Q/d3.md" "$T/d3.clean"
 awk '{ print } /^Merge: ""/ && !d { print "Merge: \"safe to merge\""; d = 1 }' "$T/d3.clean" > "$Q/d3.md"
 qm sync
-check "sync: a gated MergeCommand followed by an ungated one: the repeat is dropped" test "$rc" = 0 -a "$(same "$Q/d1.md" "$T/d1.clean" && echo y)" = y
+check "sync: a conditional row's gated MergeCommand followed by an ungated one: only the gated one remains" test "$rc" = 0 -a "$(same "$Q/d1.md" "$T/d1.clean" && echo y)" = y -a "$(grep -c '^MergeCommand: "gh pr checks 4 ' "$Q/d1.md")|$(fmcount "$Q/d1.md" MergeCommand)" = "1|1"
 check "sync: a repeated PR with another URL: the repeat is dropped, the first stays" test "$(same "$Q/d2.md" "$T/d2.clean" && echo y)" = y
 check "sync: an empty Merge followed by a safe one: the row ends with its empty values once" test "$(same "$Q/d3.md" "$T/d3.clean" && echo y)" = y
 check "sync prints the first rows only" test "$(grep -cxF "$GH4" "$T/out")|$(grep -cxF "$GH5" "$T/out")|$(grep -c 'pull/99' "$T/out")" = "1|1|0"
@@ -726,6 +726,19 @@ printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/k.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/k.changed" qm set "$Q/k.md" $GH $H "$SAFE"
 check "set: a note whose four values changed during the forge call is not written" same "$Q/k.md" "$T/k.changed"
 check "set: that run exits 1 and says so on stderr" test "$rc" = 1 -a -s "$T/err"
+clear_stubs; reset_calls
+note "$Q/k.md"
+printf '# Body only\ntext\n' > "$T/k.changed"
+gh_view OPEN $H 12
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/k.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/k.changed" qm set "$Q/k.md" $GH $H "$SAFE"
+check "set: a note that lost its frontmatter during the forge call keeps its body and gets no row" test "$rc" = 1 -a "$(same "$Q/k.md" "$T/k.changed" && echo y)" = y -a "$(grep -c 'Traceback' "$T/err")" = 0 -a "$(grep -c 'changed meanwhile' "$T/err")" = 1
+clear_stubs; reset_calls
+note "$Q/k.md"; grep -v '^Line: ' "$Q/k.md" > "$T/k.changed"
+gh_view OPEN $H 12
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/k.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/k.changed" qm set "$Q/k.md" $GH $H "$SAFE"
+check "set: a note that lost its Line during the forge call gets no row" test "$rc" = 1 -a "$(same "$Q/k.md" "$T/k.changed" && echo y)" = y -a "$(grep -c 'Traceback' "$T/err")" = 0 -a "$(grep -c 'changed meanwhile' "$T/err")" = 1
 clear_stubs; reset_calls
 
 # 10b. set and clear replace a key's whole value: a folded command, a repeated key, CRLF line ends

@@ -303,6 +303,8 @@ def settle(path, seen, new, add):
     """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
     already holds them, None when it changed."""
     note = Note(path)
+    if note.end is None or (add and not note.get("Line")):
+        return None
     lines = note.render(new, add)
     if lines == note.lines:
         return "had"
