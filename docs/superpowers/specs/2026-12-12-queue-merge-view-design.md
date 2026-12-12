@@ -296,7 +296,7 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
 
 4. **The tool outgrew its estimate, and I did not split the increment: this departs from
    expected decision 5.** The Size line put the tool at 230 lines; with decisions 1 to 3 it is
-   about 470, past the 345 at which decision 5 said I would split it out as a second increment
+   about 490, past the 345 at which decision 5 said I would split it out as a second increment
    after the text. It is the change's only non-test code (`change-facts` counts the skill text
    as documentation); the whole increment was estimated at 330 and the ceiling is 2,000.
    Options: (a) split as signed, text first: `main` would then tell every line to run a tool
@@ -304,7 +304,7 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    the price of a second line, a second pre-merge review and a second PR waiting on Michael's
    merge; (c) keep one increment. Taken: (c). The
    mandate's goal is fewer things waiting on his merge, a split exists to keep a review
-   readable, and 470 lines in one new file with its own suite is within what an increment
+   readable, and 490 lines in one new file with its own suite is within what an increment
    aims for. To reverse, before the merge: take option (b). Increment 1 keeps
    `dot_local/bin/executable_queue-merge`, `tests/queue-merge.test.sh`,
    `tests/subjects/queue-merge.tsv`, this spec and a plan cut down to Task 1, and merges first:
