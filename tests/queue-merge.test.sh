@@ -665,12 +665,13 @@ mkrow d2.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/d2.md" "$T/d2.clean"
 awk '{ print } /^PR: / && !d { print "PR: \"https://github.com/Org/repo/pull/99\""; d = 1 }' "$T/d2.clean" > "$Q/d2.md"
 mkrow d3.md "" "" "" ""; cp "$Q/d3.md" "$T/d3.clean"
 awk '{ print } /^Merge: ""/ && !d { print "Merge: \"safe to merge\""; d = 1 }' "$T/d3.clean" > "$Q/d3.md"
+sed 's/^MergeCommand: ".*"$/MergeCommand: ""/' "$Q/d2.md" > "$T/d2.want"; cp "$Q/d3.md" "$T/d3.want"
 qm sync
-check "sync: a conditional row's gated MergeCommand followed by an ungated one: only the gated one remains" test "$rc" = 0 -a "$(same "$Q/d1.md" "$T/d1.clean" && echo y)" = y -a "$(grep -c '^MergeCommand: "gh pr checks 4 ' "$Q/d1.md")|$(fmcount "$Q/d1.md" MergeCommand)" = "1|1"
-check "sync: a repeated PR with another URL: the repeat is dropped, the first stays" test "$(same "$Q/d2.md" "$T/d2.clean" && echo y)" = y
-check "sync: an empty Merge followed by a safe one: the row ends with its empty values once" test "$(same "$Q/d3.md" "$T/d3.clean" && echo y)" = y
-check "sync prints the first rows only" test "$(grep -cxF "$GH4" "$T/out")|$(grep -cxF "$GH5" "$T/out")|$(grep -c 'pull/99' "$T/out")" = "1|1|0"
-check "sync asks the forge nothing about the repeated URL" eq "$(grep -c 'pull/99' "$STUB/calls.log")" 0
+check "sync: a conditional row's gated MergeCommand followed by an ungated one: only the gated one remains" test "$rc" = 1 -a "$(same "$Q/d1.md" "$T/d1.clean" && echo y)" = y -a "$(grep -c '^MergeCommand: "gh pr checks 4 ' "$Q/d1.md")|$(fmcount "$Q/d1.md" MergeCommand)" = "1|1"
+check "sync: a repeated PR with another URL cannot be read: both stay, the command is emptied, the note is named" test "$(same "$Q/d2.md" "$T/d2.want" && echo y)" = y -a "$(grep -c 'd2.md' "$T/err")" -gt 0
+check "sync: an empty Merge followed by a safe one cannot be read: the note stays byte for byte and is named" test "$(same "$Q/d3.md" "$T/d3.want" && echo y)" = y -a "$(grep -c 'd3.md' "$T/err")" -gt 0
+check "sync prints only the row it could read" test "$(grep -cxF "$GH4" "$T/out")|$(grep -c 'pull/5' "$T/out")|$(grep -c 'pull/99' "$T/out")" = "1|0|0"
+check "sync asks the forge nothing about a row with a repeated PR" eq "$(grep -cE 'pull/(5|99)' "$STUB/calls.log")" 0
 reset_calls
 rm -f "$Q"/*.md
 mkrow k1.md "safe to merge" $GH4 $H "$(ghb 4)"; mkrow k2.md "safe to merge" $GH5 $H "$(ghb 5)"
@@ -718,9 +719,18 @@ check "clear: a block value whose only line starts with # is replaced whole" tes
 reset_calls
 rm -f "$Q"/*.md
 note "$Q/rp.md"; printf 'PR: "%s"\nPR: "https://github.com/Org/repo/pull/99"\n' "$GH4" > "$ROWFILE"
-sed '/^Item: /r '"$ROWFILE" "$Q/rp.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/rp.md"; grep -v 'pull/99' "$Q/rp.md" > "$T/rp.want"
+sed '/^Item: /r '"$ROWFILE" "$Q/rp.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/rp.md"; cp "$Q/rp.md" "$T/rp.want"
 qm sync
-check "sync: a repeated PR on a note without the other keys: the repeat is dropped and no key is added" test "$rc" = 0 -a "$(same "$Q/rp.md" "$T/rp.want" && echo y)" = y
+check "sync: a repeated PR on a note without a Merge is not a row: the note stays byte for byte" test "$rc" = 0 -a "$(same "$Q/rp.md" "$T/rp.want" && echo y)" = y
+rm -f "$Q"/*.md
+mkrow dq.md "safe to merge once CI is green" $GH4 $H "$(ghb 4 ci)"; cp "$Q/dq.md" "$T/dq.orig"
+awk -v c="$(ghb 4)" '{ print } /^MergeCommand: / && !d { print "MergeCommand: \"" c "\""; d = 1 }' "$T/dq.orig" > "$T/dq.changed"
+gh_view OPEN $H 4
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/dq.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/dq.changed" qm sync
+check "sync: an ungated MergeCommand added under the gated one during the forge call: the row is not printed, exit 1" test "$rc" = 1 -a ! -s "$T/out"
+rm -f "$STUB/hook.gh"; qm sync
+check "sync: the next run leaves only the gated command and prints the row" test "$rc" = 0 -a "$(same "$Q/dq.md" "$T/dq.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"

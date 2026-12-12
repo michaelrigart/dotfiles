@@ -14,9 +14,9 @@ set    <head> is the commit given to merge-state and <merge-line> its `**Merge:*
        four become "") and stderr says why.
        A forge that cannot be read clears the row too, and exits 2.
 clear  all four become "", with no forge call.
-sync   first drops the repeats of a key that occurs twice, in any note. Then, for each note whose
-       Merge is not empty: a state that is not safe clears the row. A PR that
-       is not a known forge URL, or a value over several lines, keeps the row, empties its command
+sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
+       is not a known forge URL, or a Merge, PR or Head the tool cannot read (over several lines,
+       a key given twice, an unknown escape), keeps the row, empties its command
        and names it (exit 1). Otherwise the row's command is rebuilt from Merge, PR and Head and
        written when the stored one differs (`""` for a Head that is not 40 hex characters), then the
        forge is asked: a PR that merged or closed or a head that moved clears the row. A forge that
@@ -167,7 +167,7 @@ def idle(line):
 
 
 class Raw(str):
-    """A value over several lines, kept as written: it is never decoded."""
+    """A value the tool cannot read (over several lines, a repeated key, an unknown escape), kept as written."""
 
 
 def quoted(raw, quote):
@@ -252,8 +252,8 @@ class Note:
             return None
         i, j = spans[0]
         raw = self.lines[i].partition(":")[2].strip(" \t\r")
-        if j - i > 1 or raw[:1] in (">", "|"):
-            return Raw("\n".join(self.lines[i:j]))
+        if len(spans) > 1 or j - i > 1 or raw[:1] in (">", "|"):
+            return Raw("\n".join(line for a, b in spans for line in self.lines[a:b]))
         return decode(raw)
 
     def row(self):
@@ -273,9 +273,9 @@ class Note:
             spans = self.spans(key)
             got = self.get(key)
             for n, (i, j) in enumerate(spans):
-                if n or (value is not None and (isinstance(got, Raw) or got != value)):
+                if n or isinstance(got, Raw) or got != value:
                     edits.append((i, j, [] if n else [fmt(key, value) + self.eol]))
-            if not spans and value is not None:
+            if not spans:
                 missing.append(fmt(key, value) + self.eol)
         if add and missing:
             item = self.spans("Item")
@@ -396,16 +396,11 @@ def sync_note(name, path):
     """(the row to print or None, whether the row was checked and written as it should be)."""
     note = Note(path)
     seen = note.row()
-    if note.end is not None and any(len(note.spans(key)) > 1 for key in KEYS):
-        if not apply(name, path, seen, dict.fromkeys(KEYS), "repeated keys dropped"):
-            return None, False
-        note = Note(path)
-        seen = note.row()
     if note.end is None or not seen[0]:
         return None, True
     merge, url, head, stored = (value or "" for value in seen)
     if any(isinstance(value, Raw) for value in seen[:3]):
-        return keep(name, path, seen, "a value over several lines cannot be read")
+        return keep(name, path, seen, "a value over several lines, of a repeated key or with an unknown escape cannot be read")
     if merge not in SAFE:
         return None, apply(name, path, seen, CLEARED, "cleared: the merge state is not safe")
     forge = forge_for(url)
