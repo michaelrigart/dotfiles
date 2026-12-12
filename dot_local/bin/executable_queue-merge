@@ -291,11 +291,8 @@ class Note:
         if add and missing:
             item = self.spans("Item")
             at = max(ends) if ends else item[0][1] if item else self.end
-            last = at
-            while last < self.end and idle(self.lines[last]):
-                last += 1
-                if self.lines[last - 1].strip(" \t\r"):
-                    at = last  # after the comment lines under that value, never between them
+            while at < self.end and idle(self.lines[at]):
+                at += 1  # right before the next key: never inside the value above or its comments
             edits.append((at, at, missing))
         lines = list(self.lines)
         for i, j, repl in sorted(edits, key=lambda edit: -edit[0]):
@@ -439,7 +436,8 @@ def sync_note(name, path):
     if found != "open" or forge_head != head:
         why = "the PR is %s" % found if found != "open" else "the head moved to %s" % forge_head
         return None, apply(name, path, seen, CLEARED, "cleared: " + why)
-    if Note(path).row() != seen:
+    fresh = Note(path)
+    if fresh.odd or fresh.row() != seen:
         say("%s: changed meanwhile; not printed, run it again" % name)
         return None, False
     project = note.get("Project")

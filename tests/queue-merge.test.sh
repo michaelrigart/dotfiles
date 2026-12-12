@@ -734,6 +734,14 @@ STUB_CHANGED="$T/dq.changed" qm sync
 check "sync: an ungated MergeCommand added under the gated one during the forge call: the row is not printed, exit 1" test "$rc" = 1 -a ! -s "$T/out"
 rm -f "$STUB/hook.gh"; qm sync
 check "sync: the next run leaves only the gated command and prints the row" test "$rc" = 0 -a "$(same "$Q/dq.md" "$T/dq.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
+rm -f "$Q"/*.md
+mkrow an.md "safe to merge" $GH5 $H "$(ghb 5)"; cp "$Q/an.md" "$T/an.orig"
+awk 'NR == 2 { print "&anchor" } { print }' "$T/an.orig" > "$T/an.changed"
+gh_view OPEN $H 5
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/an.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/an.changed" qm sync
+check "sync: a block that stopped being plain key: value lines during the forge call is not printed, exit 1" test "$rc" = 1 -a "$(grep -c 'pull/5' "$T/out")" = 0 -a "$(grep -c 'an.md' "$T/err")" -gt 0
+rm -f "$STUB/hook.gh"
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 gh_view OPEN $H 4; gh_view OPEN $H 5
@@ -807,6 +815,9 @@ note "$Q/ib.md"; awk '/^Item: / && !d { print "Item: >-"; print "  first part"; 
 gh_view OPEN $H 4
 qm set "$Q/ib.md" $GH4 $H "$SAFE"
 check "set on a note whose Item is a block value ending on a #-line, with a key that starts with ?: the row goes after the whole Item" test "$rc" = 0 -a "$(awk '/^  # second part$/ { getline; print; exit }' "$Q/ib.md")" = 'Merge: "safe to merge"' -a "$(grep -c '^?todo: y$' "$Q/ib.md")" = 1
+note "$Q/ik.md"; awk '/^Item: / && !d { print "Item: |+"; print "  text"; print ""; print "Zed: 1"; d = 1; next } { print }' "$Q/ik.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/ik.md"
+qm set "$Q/ik.md" $GH4 $H "$SAFE"
+check "set: the row goes after the blank line that ends a block-valued Item, right before the next key" test "$rc" = 0 -a "$(awk '/^  text$/ { getline; a = $0; getline; print a "|" $0; exit }' "$Q/ik.md")" = '|Merge: "safe to merge"' -a "$(awk '/^MergeCommand: / { getline; print; exit }' "$Q/ik.md")" = "Zed: 1"
 reset_calls; clear_stubs
 withrow "$Q/n1.md"; cp "$Q/n1.md" "$T/n1.orig"; note "$Q/n2.md"; cp "$Q/n2.md" "$T/n2.orig"
 head -c 200000 /dev/zero | tr '\0' '[' > "$STUB/gh.pr.view.out"
