@@ -15,7 +15,7 @@
   `safe to merge once CI is green`, with project, link, head and a paste-ready merge command. It
   replaces the rule that merge-ready PRs are not copied into the queue.
 - The data is four properties on the line's own note, written only by a new tool, `queue-merge`.
-  `queue-merge sync` asks the forges and clears rows that merged, closed, moved or failed CI.
+  `queue-merge sync` asks the forges and clears rows that merged, closed or moved.
 - A line keeps one note: its interview, goal and sign-off requests set that note to
   `waiting-on-michael` instead of adding notes. Parked steps stay notes of their own.
 - Your choices: ready rows stay out of Now; `check first` and `hold` PRs are not listed; an Azure
@@ -29,12 +29,12 @@
 - **Done when.**
   1. `Queue.base` has a "Ready to merge" tab whose rows are the notes with a safe merge state,
      showing project, link, head and merge command (one look, after a line has finished).
-  2. `queue-merge sync` clears a row whose PR merged or closed, whose head moved, whose CI failed
-     or whose `Merge` is not a safe state; it keeps an open row with the same head, and a forge it
-     cannot reach clears nothing (`tests/queue-merge.test.sh`).
+  2. `queue-merge sync` clears a row whose `Merge` is not a safe state, whose note is not `done`,
+     whose PR merged or closed, or whose head moved; it keeps every row none of these holds for,
+     and clears nothing on a forge it cannot reach (`tests/queue-merge.test.sh`).
   3. `queue-merge set` writes a row only for a safe state, a note in state `done` and a forge
-     head equal to the head `merge-state` measured, and clears the row otherwise; a row has a
-     command only once its CI condition holds (same suite).
+     head equal to the head `merge-state` measured, and clears the row otherwise; a conditional
+     row's command checks CI itself before it merges (same suite).
   4. The `queue` skill has a line write one note from its start to its PR, and an interview, goal
      or sign-off request set that note to `waiting-on-michael` with `Owner: michael`
      (`tests/agent-instructions.test.sh`).
@@ -56,7 +56,7 @@
   `  - type: table\n    name: Waiting on me\n` with the view block under "The tab" followed by
   itself. Nothing else in the file changes.
 - **Decisions I expect to make without you.**
-  1. A forge CLI names a field differently than assumed (state, head, CI): I adapt the tool.
+  1. A forge CLI names a field differently than assumed (state, head): I adapt the tool.
   2. An anchor of the action is not in `Queue.base` exactly once: I park the edit with its text.
   3. A reviewer wants a lock between writers of a note: I keep the re-read before the replace
      and no lock, because the other writer is an editor tool that would take no lock.
@@ -74,7 +74,7 @@ to merge. Only `queue-merge` writes them. A note without them reads as not ready
 | `Merge` | `safe to merge` or `safe to merge once CI is green`, else `""` |
 | `PR` | the PR/MR's URL |
 | `Head` | the 40-character head `merge-state` measured, which the forge confirmed |
-| `MergeCommand` | the command Michael pastes; `""` on Azure and while CI is not green |
+| `MergeCommand` | the command Michael pastes; `""` on Azure |
 
 The command, by the host in the URL:
 
@@ -83,40 +83,42 @@ The command, by the host in the URL:
   --auto-merge=false`
 - `dev.azure.com`: none; the row carries the link and the head.
 
-**The CI condition.** With `safe to merge` the command is written at once. With `safe to merge
-once CI is green` the tool reads the forge's CI for that head: green writes the command, pending
-leaves `MergeCommand` `""` (the row shows, without a command), failed clears the row. `Merge`
-keeps the value `merge-state` printed; the tool never upgrades it.
+**The CI condition is checked when the command is pasted,** never by the tool. With `safe to
+merge once CI is green` the command above is prefixed, so it merges only if CI is green for the
+PR's head at that moment, and the pin then refuses any head but the measured one:
+
+- GitHub: `gh pr checks <n> -R <owner>/<repo> && ` (exit 0 only when every check passed)
+- GitLab: `glab mr view <n> -R <host>/<path> --output json | jq -e '.head_pipeline.status ==
+  "success" and .sha == "<head>"' && `
+
+On Azure Michael reads the PR's own checks; the row has no command.
 
 ## `queue-merge`
 
 `dot_local/bin/executable_queue-merge`, Python on `/usr/bin/python3 -I` like `merge-state`. The
 queue folder is `QUEUE_DIR`, defaulting to the vault's `MSB/Queue` as in `mandate`. It merges
 nothing and changes only the four keys of a note's first frontmatter block. It never reads a
-PR's title, body or comments: only its state, head and CI state.
+PR's title, body or comments: only its state and head.
 
 - **`queue-merge set <note> <pr-url> <head> <merge-line>`.** `<head>` is the commit given to
   `merge-state` and `<merge-line>` the `**Merge:**` line of its stdout, as printed. The tool asks
   the forge for the PR. It writes the row when the state after `**Merge:**` is exactly a safe
-  state, the PR is open, the forge's head equals `<head>`, and the note's `State` is `done`,
-  with the command as the CI condition says. In every other case it sets all four to `""` and
+  state, the PR is open, the forge's head equals `<head>`, and the note's `State` is `done`. In every other case it sets all four to `""` and
   says why on stderr. It refuses (exit 2, nothing written) a note outside the queue folder, a
   note with no frontmatter or no `Line`, a `<head>` that is not 40 hex characters, a URL of no
   known forge, and a forge it cannot reach.
 - **`queue-merge sync`.** For each note in the folder whose `Merge` is not empty: a `Merge` that
-  is not a safe state clears the row without a forge call. Otherwise it asks the forge for the PR
-  in `PR`. Merged, closed, a head other than `Head`, or failed CI on a conditional row: all four
-  become `""`. Open with the same head: the row stays, and a conditional row gets its command
-  once CI is green. A forge it cannot reach, or an answer it cannot read: the row stays as it
+  is not a safe state, or a note whose `State` is not `done`, clears the row without a forge
+  call. Otherwise it asks the forge for the PR in `PR`. Merged, closed, or a head other than
+  `Head`: all four become `""`. Open with the same head: the row stays. A forge it cannot reach, or an answer it cannot read: the row stays as it
   is, a line on stderr names it, and the exit status is 1. It then prints the rows left, one
   block each: project, URL, head, command. Exit 0 when every row was checked.
 - **Writing a note.** The forge is asked first. The tool then reads the note again, and writes
   only if its four values are still the ones the forge was asked about (`sync`); it changes
   those four lines in what it just read, writes a temporary file beside the note and renames it.
   A note that changed in between is left for the next run.
-- **Forge reads.** `gh pr view <url> --json state,headRefOid` and `gh pr checks <url> --json
-  bucket`; `glab mr view <n> -R <host>/<path> --output json` (`state`, `sha`,
-  `head_pipeline.status`); `az repos pr show --id <n> --org https://dev.azure.com/<org>`
+- **Forge reads.** `gh pr view <url> --json state,headRefOid`; `glab mr view <n> -R
+  <host>/<path> --output json` (`state`, `sha`); `az repos pr show --id <n> --org https://dev.azure.com/<org>`
   (`status`, `lastMergeSourceCommit.commitId`). Each runs with a 30-second timeout.
 
 ## The tab
@@ -140,9 +142,11 @@ Added under `views`, between `Running` and `Waiting on me`:
   - type: table
     name: Ready to merge
     filters:
-      or:
-        - Merge == "safe to merge"
-        - Merge == "safe to merge once CI is green"
+      and:
+        - State == "done"
+        - or:
+            - Merge == "safe to merge"
+            - Merge == "safe to merge once CI is green"
     order:
       - file.name
       - Project
@@ -158,8 +162,8 @@ Added under `views`, between `Running` and `Waiting on me`:
 ```
 
 The filter names the two values, so a note without the property (every existing note) is not
-listed. A row is written only on a `done` note, and Now filters on `State != "done"`, so a ready
-row never shows in Now.
+listed. The tab lists only `done` notes and Now only notes that are not `done`, so no note shows
+in both, whatever happens to it after its row was written.
 
 ## One note per line
 
@@ -181,7 +185,8 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 - **Finishing.** A line whose `merge-state` printed a safe state sets its note to `done`, then
   runs `queue-merge set` with the note, the PR's URL, the head and the Merge line, and again
   after every later `merge-state`; then `queue-merge sync`. Any other line finishes as today,
-  and runs `set` too when it had a row, which clears it.
+  and runs `set` too when it had a row, which clears it. A finished line that takes up work
+  again sets its note back to `doing`, which takes it out of the tab; `sync` then clears the row.
 - **Merge-ready PRs** are listed in the Ready to merge tab from those properties; nothing else
   about a PR is copied into the queue. No agent merges: the command is Michael's to paste.
 - **Saying what waits on Michael** starts with `queue-merge sync`.
@@ -192,19 +197,19 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 - `tests/queue-merge.test.sh` (new, with `tests/subjects/queue-merge.tsv`), with `gh`, `glab` and
   `az` stubbed on `PATH` and a temporary `QUEUE_DIR`:
   - `set` with each safe state writes the row for GitHub and GitLab, and an empty command for
-    Azure; a conditional row has a command with green CI, none with pending CI, and is cleared
-    with failed CI.
+    Azure; a conditional row's command carries the forge's CI prefix, a plain row's does not.
   - `set` with `check first`, `hold: …; then check first`, a merged PR, a forge head other than
     `<head>`, a note in `doing` or `waiting-on-michael`: all four `""`.
   - `set` keeps every other line of the note byte for byte, body included, and a `Next` holding
     `: ` and `\"`.
   - `set` refuses a note outside the folder, one without `Line`, a short head, an unknown host, a
     failing stub; the note is unchanged.
-  - `sync` clears merged, closed, moved-head, failed-CI and invalid-state rows, keeps an open
-    one, fills a conditional row's command once CI is green, and prints only the rows left.
+  - `sync` clears merged, closed, moved-head and invalid-state rows and a row on a note that is
+    not `done`, keeps an open one, and prints only the rows left.
   - `sync` leaves notes without the properties byte for byte, and with one failing forge keeps
     that row, clears the others and exits 1.
-  - A note changed between the forge call and the write (the stub edits it) is not written.
+  - A note whose four values changed during the forge call (the stub edits them) is not
+    written; an edit after the re-read is the risk named below, and has no test.
 - `tests/fixtures/agent-instructions/rules.tsv`: the rows for one note, asking, the line's note
   and merge-ready PRs change; four property rows and a `queue-merge` row are added; the old
   wording ("one per open question", "not copied into the queue") is pinned absent.
@@ -213,7 +218,7 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
 
 - Reading the merge state from PR bodies; clearing rows from `wt-rm`; a LaunchAgent timer; a
   `Waiting` property; folding parked steps; listing `check first` rows; a backfill; keeping a
-  separate question note for every line question.
+  separate question note for every line question; the tool reading CI.
 
 ## Risks
 
