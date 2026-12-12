@@ -15,7 +15,7 @@ lines change in any script, and no executable line.
 added to that home, never dropped; every text under the spec's "Stays word for word" survives as
 one unbroken run; no existing `rules.tsv` row changes; nothing outside the spec's "May touch".
 
-**Measured.** The root text below was built by script from main's file: 218 lines, 16,844 bytes,
+**Measured.** The root text below was built by script from main's file: 218 lines, 16,819 bytes,
 no prose line over 100 bytes, and the word-for-word check of Task 3 finds all 37 protected runs.
 
 ## Review focus
