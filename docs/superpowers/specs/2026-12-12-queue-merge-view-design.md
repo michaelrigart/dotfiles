@@ -1,8 +1,9 @@
 # Queue: a "Ready to merge" tab, and one note per line
 
-**Status:** Approved
+**Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-12, in the line's own pane: "go", to this spec as presented at
+`b754210`. Codex approved it in round 7 (xr-1797095721-12f7eada).
 
 **Size:** about 330 lines of non-test code, in one increment: the `queue-merge` tool 230, the
 `queue`, `wt-line` and `autonomous-run` skills 80, `rules.tsv` and a subject map 20.
