@@ -2,7 +2,7 @@
 
 **Status:** In progress
 **Date:** 2026-12-12
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-12 ("go", in the line's pane, on the spec at a2403d2). Codex approved round 4 (xr-1797095637-dd93de3f).
 **Branch:** `chore/instruction-weight-2`, checkout `~/.local/share/chezmoi-chore-instruction-weight-2`
 **Source:** Michael, 2026-12-12 ("see what you can do to improve. Keep our research and findings in
 mind"); follows `2026-11-13-instruction-weight-design.md` (item 41 of the 2026-11-11 setup review).
