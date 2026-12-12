@@ -2,7 +2,9 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-12, in the line's own pane: "I follow your recommendations", to
+this spec as presented at `74e2032`, after the spec review approved it in its third round
+(`xr-1797110639-f1d4dcc1`).
 
 **Size:** about 20 lines of non-test code: `dot_claude/modify_private_settings.json` 4,
 `.scripts/provision.sh` 12, `.scripts/machine-checklist.tsv` one row, the suite's message 3. One
