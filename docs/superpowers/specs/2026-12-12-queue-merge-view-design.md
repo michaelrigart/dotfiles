@@ -345,7 +345,11 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    rules for each form, which is the parser decision 3 declined; never delete a comment-only
    line. Taken: never delete one. A line of a block or quoted value that starts with `#` then
    stays behind as a comment when that value is replaced; the value was being replaced
-   anyway and the note stays valid. To reverse: delete every line of a replaced value.
+   anyway and the note stays valid. A comment on the key's own line (`Merge: x # why`) is
+   different: the tool writes that line, and the comment goes with it. The reviewer's
+   position: keep such a comment or leave the note alone. Not taken: the comment explains a
+   value that is no longer there, and the four keys are the tool's to write. To reverse:
+   delete every line of a replaced value; or carry a trailing comment over to the new line.
 
 ## Actions performed
 
