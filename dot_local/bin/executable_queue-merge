@@ -299,11 +299,11 @@ def save(path, lines):
         raise
 
 
-def settle(path, seen, new, add):
+def settle(path, seen, new, add, own=False):
     """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
     already holds them, None when it changed."""
     note = Note(path)
-    if note.end is None or (add and not note.get("Line")):
+    if note.end is None or (own and not note.get("Line")):
         return None
     lines = note.render(new, add)
     if lines == note.lines:
@@ -360,7 +360,7 @@ def cmd_set(qdir, arg, url, head, line):
             elif forge_head != head:
                 why = "the PR head is %s, not %s" % (forge_head, head)
     new, add = (CLEARED, False) if why else (dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True)
-    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add) else status or 1
+    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add, own=True) else status or 1
 
 
 def cmd_clear(qdir, arg):
@@ -370,9 +370,9 @@ def cmd_clear(qdir, arg):
     return 0 if apply(arg, path, note.row(), CLEARED, "row cleared") else 1
 
 
-def apply(name, path, seen, new, what, add=False):
+def apply(name, path, seen, new, what, add=False, own=False):
     """Write `new` and say `what` once it is written; False (said) when the note changed meanwhile."""
-    done = settle(path, seen, new, add)
+    done = settle(path, seen, new, add, own)
     if done == "wrote":
         say("%s: %s" % (name, what))
     elif not done:

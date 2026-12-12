@@ -706,6 +706,13 @@ qm set "$Q/n2.md" $GH $H "$SAFE"
 check "set with a forge answer nested too deep leaves a note without a row byte for byte" same "$Q/n2.md" "$T/n2.orig"
 reset_calls; clear_stubs
 
+rm -f "$Q"/*.md; clear_stubs
+mkrow nl.md "safe to merge once CI is green" $GH4 $H "$(ghb 4)"; grep -v '^Line: ' "$Q/nl.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/nl.md"
+gh_view OPEN $H 4
+qm sync
+check "sync: an ungated command on a conditional row is rebuilt also when the note has no Line" test "$rc" = 0 -a "$(val "$Q/nl.md" MergeCommand)" = "$(ghb 4 ci)" -a "$(grep -c '^Line: ' "$Q/nl.md")" = 0
+reset_calls; clear_stubs
+
 # 10. a note changed while the forge was asked
 rm -f "$Q"/*.md
 mkrow j.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/j.md" "$T/j.orig"
