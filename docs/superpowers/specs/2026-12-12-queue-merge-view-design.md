@@ -107,7 +107,7 @@ PR's title, body or comments: only its state and head.
   note with no frontmatter or no `Line`, a `<head>` that is not 40 hex characters and a URL of
   no known forge. A forge it cannot reach also exits 2, after clearing any row the note had.
 - **`queue-merge clear <note>`.** Sets all four to `""`, with no forge call and the same
-  refusals for the note. A note that has none of the four keys is not written.
+  refusals for the note.
 - **`queue-merge sync`.** For each note in the folder whose `Merge` is not empty: a `Merge` that
   is not a safe state clears the row without a forge call. Otherwise it asks the forge for the PR in `PR`. Merged, closed, or a head other than
   `Head`: all four become `""`. Open with the same head: the row stays. A forge it cannot reach, or an answer it cannot read: the row stays as it
@@ -116,7 +116,8 @@ PR's title, body or comments: only its state and head.
 - **Writing a note.** The forge is asked first. The tool then reads the note again, and writes
   only if its four values are still the ones the forge was asked about (`sync`); it changes
   those four lines in what it just read, writes a temporary file beside the note and renames it.
-  A note that changed in between is left for the next run.
+  A note that changed in between is left for the next run. Only a row that `set` writes adds
+  the keys: clearing, in `set`, `clear` or `sync`, never writes a note that has none of them.
 - **Forge reads.** `gh pr view <url> --json state,headRefOid`; `glab mr view <n> -R
   <host>/<path> --output json` (`state`, `sha`); `az repos pr show --id <n> --org https://dev.azure.com/<org>`
   (`status`, `lastMergeSourceCommit.commitId`). Each runs with a 30-second timeout.
@@ -203,7 +204,8 @@ The `queue` skill changes as follows; `wt-line` and `autonomous-run` follow wher
   - `set` with a failing forge stub clears a row the note had and exits 2; `clear` empties a
     row, calls no forge, and leaves a note without the four keys byte for byte.
   - `set` with `check first`, `hold: …; then check first`, a merged PR, a forge head other than
-    `<head>`: all four `""`.
+    `<head>`: all four `""` on a note that had a row, and a note without the keys left byte for
+    byte.
   - `set` keeps every other line of the note byte for byte, body included, and a `Next` holding
     `: ` and `\"`.
   - `set` refuses a note outside the folder, one without `Line`, a short head, an unknown host;
