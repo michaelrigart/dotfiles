@@ -284,8 +284,9 @@ the increment, decision 5 tightens one generated command, decision 6 keeps anoth
    spelling a mapping, which no writer of these notes produces. A block that is not such
    lines from the first column (every property indented, a flow mapping, a `?` key, a tag or
    an anchor at the start of a line) is not read at all: `set` and `clear` refuse the note,
-   `sync` names it (exit 1) and leaves it. An indented comment line directly under a value
-   over several lines counts as part of that value. So a repeated `Merge`, `PR` or `Head` keeps
+   `sync` names it (exit 1) and leaves it. A comment line under a block value (`|`,
+   `>`) belongs to it only when indented as deep as the value's first line; under a quoted
+   value that has not closed, every line belongs to it. So a repeated `Merge`, `PR` or `Head` keeps
    every occurrence, loses its command and is named; a repeated `MergeCommand` is rebuilt as
    one value; `set` and `clear` leave one occurrence of each key. `set` prints its clearing
    message only when it cleared a row; an error (a forge it cannot read, a refusal) is always
