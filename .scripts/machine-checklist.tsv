@@ -6,6 +6,7 @@
 # under /usr/bin/timeout -k 5 30 /bin/zsh -f -c, with the working directory $HOME and stdin /dev/null. tests/provisioning.test.sh lints this file.
 identity	all	script	ComputerName and HostName are the machine's name (the preflight sets them)	[ "$(scutil --get ComputerName)" = "$MACHINE" ] && [ "$(scutil --get HostName)" = "$MACHINE" ]
 brewfile	all	script	Everything in the Brewfile is installed	HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_API_AUTO_UPDATE_SECS=31536000 brew bundle check --no-upgrade --file "$HOME/.config/homebrew/Brewfile"
+azure-devops-extension	all	script	az has its azure-devops extension, which provides az repos	[ -d "$HOME/.azure/cliextensions/azure-devops" ]
 agent-plugins	all	script	Every marketplace and plugin in ~/.config/agents/plugins.conf is installed (re-run dotfiles-run reconcile-agents when not)	"$DOTFILES/.scripts/reconcile-agents.sh" --check
 login-shell	all	script	Homebrew zsh is the login shell	[ "$(dscl . -read "/Users/$USER" UserShell | awk '{print $2}')" = /opt/homebrew/bin/zsh ]
 oh-my-zsh	all	script	Oh My Zsh is in the XDG data folder	[ -f "$XDG_DATA_HOME/oh-my-zsh/oh-my-zsh.sh" ]

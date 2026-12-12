@@ -482,6 +482,22 @@ else
 fi
 
 # ============================================================================
+# 8a. The azure-devops extension of az
+# ============================================================================
+# The cask installs az; `az repos` comes from this extension, which az keeps in
+# ~/.azure/cliextensions. It needs no login. Skipped when the folder is there. The install names
+# that folder, so an AZURE_EXTENSION_DIR in the environment cannot send it elsewhere.
+if command -v az >/dev/null 2>&1; then
+  if [ -d "$HOME/.azure/cliextensions/azure-devops" ]; then
+    log_info "✓ az's azure-devops extension already installed"
+  else
+    log_info "Installing az's azure-devops extension..."
+    AZURE_CORE_COLLECT_TELEMETRY=false AZURE_EXTENSION_DIR="$HOME/.azure/cliextensions" az extension add --name azure-devops --yes </dev/null >/dev/null 2>&1 \
+      || warn "az's azure-devops extension not installed — run: az extension add --name azure-devops"
+  fi
+fi
+
+# ============================================================================
 # 8b. NetBird's daemon
 # ============================================================================
 # The cask installs the binary; the system daemon is a separate step. Skipped when launchd

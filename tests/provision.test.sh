@@ -243,6 +243,19 @@ G
 # after the first status call, $T/netbird-status-later when it exists (the preflight reads the first,
 # step 8c the later ones): its line k answers the k-th later call, its last line every call after, and
 # an empty line is a status that cannot be read. `up` writes its stdin to $T/netbird-up-stdin;
+# az installs its azure-devops extension by creating the folder; fail-az fails it and creates nothing,
+# and read-stdin-az makes the install read one line of stdin and fail on EOF.
+cat > "$T/bin/az" <<'AZ'
+#!/usr/bin/env bash
+echo "az $*" >> "$CALLS"
+if [ "$1 $2" = "extension add" ]; then
+  [ -e "$SBX_ROOT/fail-az" ] && exit 1
+  [ -e "$SBX_ROOT/read-stdin-az" ] && { read -r _ || exit 1; }
+  echo "az-extension-dir ${AZURE_EXTENSION_DIR:-unset}" >> "$CALLS"
+  mkdir -p "$HOME/.azure/cliextensions/azure-devops"
+fi
+exit 0
+AZ
 # fail-netbird-up fails only `up`.
 cat > "$T/bin/netbird" <<'NB'
 #!/usr/bin/env bash
@@ -448,6 +461,7 @@ run(){ local ans=$1; shift
     PROVISION_APPLICATIONS="${PROVISION_APPLICATIONS:-$T/apps}" PV_NETBIRD_KEY="${PV_NETBIRD_KEY:-}" PV_ST_USER="${PV_ST_USER:-}" \
     PV_ST_PASSWORD="${PV_ST_PASSWORD:-}" PV_VORTA_EXPORT="${PV_VORTA_EXPORT:-}" TMPDIR="$T/caller-tmp" \
     PROVISION_SRC_OVERRIDE="$SBX_SRC" PROVISION_BREW_BIN="$SBX_BREW" ${EXPORT_OP_SIGNIN+"OP_SIGNIN=$EXPORT_OP_SIGNIN"} \
+    ${EXPORT_AZ_EXT_DIR+"AZURE_EXTENSION_DIR=$EXPORT_AZ_EXT_DIR"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
 echo "A. containment"
@@ -910,6 +924,25 @@ rm -f "$T/fail-netbird"
 rc_is 0 "a failing NetBird install does not end the run"
 has "sudo netbird service install && sudo netbird service start" "and the warning names the two commands"
 
+echo "N2. the azure-devops extension of az is installed once"
+# One check over two runs in the same home: the first installs, the second finds the folder the
+# first left and adds no call, so the log holds exactly one.
+AZ_EXT="$T/home/.azure/cliextensions/azure-devops"
+reset; rm -rf "$T/home/.azure"; EXPORT_AZ_EXT_DIR="$T/elsewhere" run 'hercules\ny\n'
+rc_is 0 "a run without the azure-devops extension finishes"
+called "az extension add --name azure-devops --yes" "the missing extension is installed, without a prompt"
+called "az-extension-dir $T/home/.azure/cliextensions" "into the folder the checklist verifies, though the environment names another"
+[ -d "$AZ_EXT" ] && _pass "the first run leaves the extension folder" || _fail "the first run leaves the extension folder"
+run 'hercules\ny\n'
+rc_is 0 "a second run finishes"
+n=$(grep -cF -- "az extension add" "$CALLS")
+[ "$n" -eq 1 ] && _pass "and does not install it again" || _fail "and does not install it again (calls: $n)"
+reset; rm -rf "$T/home/.azure"; : > "$T/fail-az"; run 'hercules\ny\n'
+rm -f "$T/fail-az"
+rc_is 0 "a failing extension install does not end the run"
+has "run: az extension add --name azure-devops" "and the warning names the command"
+rm -rf "$T/home/.azure"
+
 echo "O. Neovim plugins"
 reset; run 'hercules\ny\n'
 called "nvim --headless +Lazy! install +luafile $T/home/.cache/dotfiles-run/provision." "Neovim installs its plugins headless (on this provisioned machine, the script from a fresh clone)"
@@ -1015,16 +1048,17 @@ echo "T. no new step can hang the unattended run on stdin"
 # Each stub below reads a line of stdin and fails on EOF; the run is fed spare lines, so a step
 # that left stdin open would read one and succeed, and its warning would be missing.
 SPARE='hercules\ny\nx\nx\nx\nx\nx\nx\n'
-rm -rf "$T/home/.codex"
-for t in netbird nvim codex machine-check; do : > "$T/read-stdin-$t"; done
+rm -rf "$T/home/.codex" "$T/home/.azure"
+for t in netbird nvim codex machine-check az; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
+has "azure-devops extension not installed" "az extension add reads /dev/null"
 has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
 has "codex daemon not pinned — run: codex-daemon update" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
-for t in netbird nvim codex machine-check; do rm -f "$T/read-stdin-$t"; done
-rm -rf "$T/home/.codex"
+for t in netbird nvim codex machine-check az; do rm -f "$T/read-stdin-$t"; done
+rm -rf "$T/home/.codex" "$T/home/.azure"
 for t in codex-daemon netbird; do : > "$T/read-stdin-$t"; done
 echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"
 reset; run "$SPARE"
