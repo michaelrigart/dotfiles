@@ -196,7 +196,8 @@ partway is reported `INCONSISTENT` instead of folded into a total.
 
 An `INCONCLUSIVE:` exit 2 from a cold external cache, from a CLI upgrade that changed what
 `xreview-guard-cli` pins, or from a missing CLI or az extension directory is not a regression: the
-line `run.sh` shows under the suite's `????` row names the cause and the next step.
+line `run.sh` shows under the suite's `????` row names the cause, and for a cold cache the warm-up
+command.
 
 **Reading a run.** A `????` row is not a verdict: the suite asserted nothing, or its exit status
 contradicts its assertions (`INCONSISTENT`). Read the exit status the row prints and the line

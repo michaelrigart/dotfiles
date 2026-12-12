@@ -105,8 +105,8 @@ headings are left alone), which covers main's wide lines 16, 20, 23, 93, 147, 16
     it cannot tell.
 14. The paragraph 220–226: "An `INCONCLUSIVE:` exit 2 from a cold external cache, from a CLI
     upgrade that changed what `xreview-guard-cli` pins, or from a missing CLI or az extension
-    directory is not a regression: the line `run.sh` shows under the suite's `????` row names the cause and the
-    next step."
+    directory is not a regression: the line `run.sh` shows under the suite's `????` row names the cause,
+    and for a cold cache the warm-up command."
 15. Layout lines 121–125, 128 and 130 are deleted.
 
 ## Task 1: the homes hold every clause
@@ -157,7 +157,8 @@ Added comment lines (`move`), one row each, anchor and term the whole line:
 | `h-daemon-update-1` | `dot_local/bin/executable_codex-daemon` | ``The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package,`` |
 | `h-daemon-update-2` | same | `and leaves launchd's daemon running.` |
 | `h-deny-modes-cap` | `tests/live-deny-modes.test.sh` | ``Each `claude -p` call of this suite is capped by its own --max-budget-usd.`` |
-| `h-rm-denies-cap-1`, `-2` | `tests/live-rm-denies.test.sh` | ``Each `claude -p` call of this suite is capped by its own --max-budget-usd, and an unfaithful run is`` / `retried once.` |
+| `h-rm-denies-cap` | `tests/live-rm-denies.test.sh` | ``Each `claude -p` call of this suite is capped by its own --max-budget-usd.`` |
+| `h-rm-denies-retry` | same (on main, line 48) | `A run that is not faithful is rebuilt over a fresh tree and run once more (haiku sometimes` |
 | `h-weekly-state` | `tests/live-weekly-research.test.sh` | `claude also writes session state under ~/.claude, which the sandbox denies.` |
 
 Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
@@ -293,8 +294,9 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
   (`c094edf`): `~/.local/bin/codex` gains three comment lines, `~/.local/bin/codex-daemon` two,
   `~/.config/herdr-app/AGENTS.local.md` the six Markdown lines of rows 3a–3c. No other path the
   branch changes is deployed, and no non-comment line of a script changed.
-- **`change-facts origin/main...HEAD`.** code 5 lines (+5 −0), against an estimate of 20; test
-  119 (+118 −1, the 246-line check replaced); no dependency or CI workflow lines.
+- **`change-facts origin/main...HEAD`** on the final head: code 5 lines (+5 −0), against an
+  estimate of 20; test 123 (+122 −1, the 246-line check replaced); no dependency or CI workflow
+  lines.
 - **Measured on the final text.** `AGENTS.md`: 218 lines, 16,866 bytes (main: 245, 20,808).
 - **Final review (`sp-architect`, on `cfadd7b`): changes, three fixed.** (1) The subject-map row
   for `dot_config/herdr-app/AGENTS.local.md` said `prose` where `tests/subjects/herdr-app.tsv`
@@ -313,3 +315,10 @@ Markdown blocks, in `dot_config/herdr-app/AGENTS.local.md` unless named:
   cap is per `claude -p` call. The row on the installer's usage line is gone (72 passage rows).
 - **Codex pre-merge round 2 (`xr-1797099865-b858dce5`): one minor finding, fixed.** A fence
   marker may be indented by up to three spaces, opening or closing, as CommonMark allows.
+- **Claude whole-range review on `3c85e06` (`sp-architect`): changes, fixed.** The merged
+  INCONCLUSIVE sentence promised "the next step" for a missing CLI or az extension, where main
+  promised only the warm-up command for a cold cache: it now reads "names the cause, and for a
+  cold cache the warm-up command". The retry note added to `live-rm-denies` repeated its header
+  (line 48 on main), so it is gone and a row pins the header's line.
+  Ruling: no code — the spec's sentence table, row 4, still names Layout as a home of the helper
+  inventory — style: decision 1 records that Layout's `.scripts/` entry left.
