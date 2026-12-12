@@ -196,9 +196,9 @@ repositories' `AGENTS.md`.
 
      | # | Root text (lines on main) | Verdict | Home |
      |---|---|---|---|
-     | 17 | Layout entries `.chezmoiignore`, `.chezmoiexternal.toml`, `.chezmoitemplates/agents/`, `.scripts/`, `tests/`, `private_dot_ssh/`, `docs/superpowers/` (121–125, 128, 130) | dup | the Rules bullets on the allowlist and the ignored paths, the skills, the fragments, `.scripts/`, `tests/` and secrets. "(never deployed)" is dropped: chezmoi never deploys `.chezmoitemplates`. The other five entries stay |
+     | 17 | Layout entries `.chezmoiignore`, `.chezmoiexternal.toml`, `.chezmoitemplates/agents/`, `.scripts/`, `tests/`, `private_dot_ssh/`, `docs/superpowers/` (121–125, 128, 130) | dup | the Rules bullets on the allowlist and the ignored paths, the skills, the fragments, `.scripts/`, `tests/` and secrets; that `docs/superpowers/` holds tracked design records is in the global instructions' Design records table, which every agent loads. "(never deployed)" is dropped: chezmoi never deploys `.chezmoitemplates`. The other five entries stay |
      | 18 | heavy row: "skipped by default for their length", "An exact name or `--all` runs one regardless" (178) | dup | the gating paragraph above the table and the command block |
-     | 19 | model row: "each capped by `--max-budget-usd`", "`claude` writes session state under `~/.claude`, which the sandbox denies" (183–185) | dup, the cap moves | the three suites' headers (row 14) |
+     | 19 | model row: "each capped by `--max-budget-usd`", "`claude` writes session state under `~/.claude`, which the sandbox denies" (183–185) | dup; the cap moves to `live-deny-modes` and `live-rm-denies`, the session-state clause to `live-weekly-research`, whose header lacks it | the three suites' headers (row 14) |
      | 20 | lock: "again each minute" (158) | dup | `tests/run.sh` header |
 
      Each pointer names its path and its moments and no summary of the home. The gated-suite
