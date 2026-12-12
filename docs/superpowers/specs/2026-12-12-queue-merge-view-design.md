@@ -274,12 +274,14 @@ the increment. None changes May touch, Dependencies or the pre-authorised action
    whose `Merge`, `PR` or `Head` is such a value, `sync` keeps those three as they are, sets
    `MergeCommand` to `""` because it cannot build one (decision 1), names the row on stderr
    (exit 1) and does not print it (decision 2); `set` and `clear` on that note replace the values as always. A
-   `MergeCommand` over several lines is rebuilt (decision 1). A double-quoted value with an
-   escape the tool cannot decode is treated like a value over several lines. A key of the four
-   that occurs more than once could show a reader another value than the one the tool checked,
-   so `sync` first rewrites any note of the folder that has such a repeat to the first
-   occurrence of each key, also when its `Merge` is empty; it adds no key and asks no forge
-   for that. `set` says why on stderr when it clears a row, and nothing when there was none. To
+   `MergeCommand` over several lines is rebuilt (decision 1). Two more shapes are
+   treated exactly like a value over several lines, because the tool cannot say which value a
+   reader sees: a double-quoted value with an escape the tool cannot decode, and a key of the
+   four that occurs more than once in the block. So a repeated `Merge`, `PR` or `Head` keeps
+   every occurrence, loses its command and is named; a repeated `MergeCommand` is rebuilt as
+   one value; `set` and `clear` leave one occurrence of each key. `set` prints its clearing
+   message only when it cleared a row; an error (a forge it cannot read, a refusal) is always
+   reported. To
    reverse: return to one-line double-quoted reading and one-line replacement.
 
 4. **The tool outgrew its estimate, and I did not split the increment: this departs from

@@ -129,7 +129,8 @@ The spec's `## Actions performed` is the only record of where the action stands,
 - [x] Run the tool as its user will, against a scratch `QUEUE_DIR` with a copy of this line's
   note and stubbed forges: `set`, `sync`, `clear`. Record what it showed.
 - [x] `change-facts origin/main...feat/queue-merge-view`; over 495 lines of code, split
-  (decision 5).
+  (decision 5). Measured: about 470 lines of code, all of it the tool, which passed its own
+  estimate by half. Nothing was split: the change stays one increment (the spec's decision 4).
 - [x] Final whole-branch review (`sp-architect`); fix what gets code.
 - [x] Spec to `Implemented`, plan to `Complete`, in one commit: the last commit of the branch.
   If Task 3 parked the tab edit, the spec stays `In progress` and says the tab is parked, the
