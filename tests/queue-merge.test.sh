@@ -737,10 +737,11 @@ rm -f "$Q"/*.md
 gh_view OPEN $H 4; gh_view OPEN $H 5
 mkrow tc.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Merge: \"safe to merge\"\$/Merge: safe to merge$(printf '\t')# checked/" "$Q/tc.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/tc.md"; cp "$Q/tc.md" "$T/tc.orig"
 mkrow qk.md "safe to merge once CI is green" $GH5 $H "$(ghb 5 ci)"; cp "$Q/qk.md" "$T/qk.clean"
-awk -v c="$(ghb 5)" '{ print } /^MergeCommand: / && !d { print "\"MergeCommand\": \"" c "\""; d = 1 }' "$T/qk.clean" > "$Q/qk.md"
+awk -v c="$(ghb 5)" '{ print } /^MergeCommand: / && !d { print "\"MergeCommand\": \"" c "\""; print "\"Merge\\x43ommand\": \"" c "\""; d = 1 }' "$T/qk.clean" > "$Q/qk.md"
+grep -c '^"Merge\\x43ommand": ' "$Q/qk.md" | grep -qx 1 || { echo "queue-merge.test: the escaped-key fixture is not as meant" >&2; exit 2; }
 qm sync
 check "sync: a comment after a tab is not part of a plain value: the row is kept byte for byte and printed" test "$(same "$Q/tc.md" "$T/tc.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
-check "sync: an ungated command under a quoted \"MergeCommand\" key is a repeat: only the gated command remains" test "$rc" = 0 -a "$(same "$Q/qk.md" "$T/qk.clean" && echo y)" = y
+check "sync: ungated commands under a quoted and an escaped spelling of the MergeCommand key are repeats: only the gated command remains" test "$rc" = 0 -a "$(same "$Q/qk.md" "$T/qk.clean" && echo y)" = y
 reset_calls
 rm -f "$Q"/*.md
 mkrow qh.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Head: /'Head' : /; s/^Merge: /\"Merge\": /" "$Q/qh.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/qh.md"; cp "$Q/qh.md" "$T/qh.orig"

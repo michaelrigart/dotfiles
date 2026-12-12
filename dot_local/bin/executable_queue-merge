@@ -235,8 +235,8 @@ class Note:
         for i in range(1, self.end or 1):
             name, colon, _ = self.lines[i].partition(":")
             name = name.rstrip(" \t")
-            if name[:1] in ('"', "'") and name[-1:] == name[:1]:
-                name = name[1:-1]
+            if name[:1] in ('"', "'"):
+                name = decode(name)
             if colon and name == key:
                 j = i + 1
                 while j < self.end and (idle(self.lines[j]) or self.lines[j][0] in " \t"):
