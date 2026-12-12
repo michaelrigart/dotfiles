@@ -560,7 +560,13 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
             "~/.ssh/huginn.pub",
             "~/.ssh/michael.pub",
             "~/.ssh/michael_rsa.pub",
-            "~/.ssh/viumore_rsa.pub"
+            "~/.ssh/viumore_rsa.pub",
+            # The code of the azure-devops extension of az, which tests/xreview-guard-cli.test.sh
+            # reads through az repos pr --help. az lists this folder to find its extensions,
+            # so the folder is the least that works; every other path of ~/.azure stays hidden.
+            # Before installing another az extension, check that it stores nothing here
+            # (spec 2026-12-12-xreview-guard-cli-az-sandbox).
+            "~/.azure/cliextensions"
           ],
           # Ordinary work only: source trees, the chezmoi source, documents and the vault. A
           # dotfiles wt checkout is a sibling, ~/.local/share/chezmoi-<branch>, and is written

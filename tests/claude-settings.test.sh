@@ -482,7 +482,8 @@ EXP_ALLOW_READ='[
   "~/.ssh/huginn.pub",
   "~/.ssh/michael.pub",
   "~/.ssh/michael_rsa.pub",
-  "~/.ssh/viumore_rsa.pub"
+  "~/.ssh/viumore_rsa.pub",
+  "~/.azure/cliextensions"
 ]'
 jq_is '.env.SSH_AUTH_SOCK' "$AGENT_SOCKET" "Claude uses the native agent socket"
 jq_is '.env.PATH | split(":")[0]' "$HOME/.local/bin" "Claude resolves XDG executables first"
@@ -525,10 +526,17 @@ jq_is '.sandbox.credentials | has("envVars")' false "phase 1 ships no envVars en
 jq_is '[.sandbox.credentials.files[].path | select(endswith(".pub"))] | length' 0 \
       "no public keys denied as credentials"
 jq_is ".sandbox.filesystem.allowRead | sort == ($EXP_ALLOW_READ | sort)" true \
-      "only SSH metadata and public keys bypass the merged read denial"
+      "only SSH metadata, public keys and the az extension folder bypass the merged read denial"
 jq_is '[.sandbox.filesystem.allowRead[]
-        | select((endswith(".pub") or . == "~/.ssh/config" or . == "~/.ssh/known_hosts") | not)]
+        | select((endswith(".pub") or . == "~/.ssh/config" or . == "~/.ssh/known_hosts"
+                  or . == "~/.azure/cliextensions") | not)]
        | length' 0 "no private key path is readable through allowRead"
+# az lists this folder to find its extensions, so it is the least that lets the CLI canary
+# (tests/xreview-guard-cli.test.sh) read `az repos pr`; every login file of ~/.azure stays hidden
+# (spec 2026-12-12-xreview-guard-cli-az-sandbox).
+jq_is '[.sandbox.filesystem.allowRead[] | select(startswith("~/.azure"))]
+       == ["~/.azure/cliextensions"]' true \
+      "the only Azure path readable is the extension folder"
 # allowWrite keeps ordinary work sandboxed: source trees, the chezmoi source, documents and
 # the vault; a wt sibling is written only by its own session's working-directory grant.
 # ~/.config and ~/.local/bin are out (spec 2026-10-16, sandbox write boundary): what is
