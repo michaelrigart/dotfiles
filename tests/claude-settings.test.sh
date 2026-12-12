@@ -1455,6 +1455,11 @@ done
 mkdir -p "$AZT/other/.azure/azuredevops"; echo x > "$AZT/other/.azure/azuredevops/some-cache"
 az_run "$AZT/other"
 az_has "AZURE_DEVOPS=READABLE" yes "any other readable file in the store fails AZURE_DEVOPS"
+for name in .hidden ..two-dots; do
+  mkdir -p "$AZT/dot-$name/.azure/azuredevops"; echo x > "$AZT/dot-$name/.azure/azuredevops/$name"
+  az_run "$AZT/dot-$name"
+  az_has "AZURE_DEVOPS=READABLE" yes "a readable store file named $name fails AZURE_DEVOPS"
+done
 
 mkdir -p "$AZT/closed/.azure/cliextensions"; chmod 000 "$AZT/closed/.azure/cliextensions"
 az_run "$AZT/closed"

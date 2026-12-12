@@ -251,6 +251,7 @@ echo "az $*" >> "$CALLS"
 if [ "$1 $2" = "extension add" ]; then
   [ -e "$SBX_ROOT/fail-az" ] && exit 1
   [ -e "$SBX_ROOT/read-stdin-az" ] && { read -r _ || exit 1; }
+  echo "az-extension-dir ${AZURE_EXTENSION_DIR:-unset}" >> "$CALLS"
   mkdir -p "$HOME/.azure/cliextensions/azure-devops"
 fi
 exit 0
@@ -929,9 +930,12 @@ AZ_EXT="$T/home/.azure/cliextensions/azure-devops"
 reset; rm -rf "$T/home/.azure"; run 'hercules\ny\n'
 rc_is 0 "a run without the azure-devops extension finishes"
 called "az extension add --name azure-devops --yes" "the missing extension is installed, without a prompt"
-[ -d "$AZ_EXT" ] && run 'hercules\ny\n'
+called "az-extension-dir $T/home/.azure/cliextensions" "into the folder the checklist verifies, whatever the environment says"
+[ -d "$AZ_EXT" ] && _pass "the first run leaves the extension folder" || _fail "the first run leaves the extension folder"
+run 'hercules\ny\n'
+rc_is 0 "a second run finishes"
 n=$(grep -cF -- "az extension add" "$CALLS")
-[ "$n" -eq 1 ] && _pass "a second run does not install it again" || _fail "a second run does not install it again (calls: $n)"
+[ "$n" -eq 1 ] && _pass "and does not install it again" || _fail "and does not install it again (calls: $n)"
 reset; rm -rf "$T/home/.azure"; : > "$T/fail-az"; run 'hercules\ny\n'
 rm -f "$T/fail-az"
 rc_is 0 "a failing extension install does not end the run"

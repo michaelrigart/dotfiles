@@ -20,8 +20,8 @@ finish() {
 dir_state() {
   local dir=$1 err f st=ABSENT
   if err=$(/bin/ls -A "$dir" 2>&1 >/dev/null); then
-    for f in "$dir"/* "$dir"/.[!.]*; do
-      case "$f" in */'*' | */'.[!.]*') continue ;; esac   # the glob matched nothing
+    for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+      case "$f" in */'*' | */'.[!.]*' | */'..?*') continue ;; esac   # the glob matched nothing
       if err=$(dd if="$f" of=/dev/null bs=1 count=1 2>&1 >/dev/null); then st=READABLE; break; fi
       case "$err" in *"No such file"* | *"Is a directory"*) ;; *) st=DENIED ;; esac
     done
