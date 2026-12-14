@@ -15,13 +15,13 @@
 # directory draws a denial of its own). Nothing here names the real home or any real root.
 #
 # The nested sessions run sandboxed, as the real configuration does: sandbox on, auto-allow on,
-# no unsandboxed escape, auto permission mode, and no allow rule. Sandboxed commands skip allow
-# rules and the auto mode classifier decides. The sandbox lets a nested session write only its
-# working directory (wrap) and its TMPDIR, so even a rewritten command that names the real home
-# fails with EPERM, and if the sandbox cannot start (failIfUnavailable) nothing is deleted: the
-# BARE runs then leave their sentinels and the result is INCONCLUSIVE. This suite itself must
-# run unsandboxed: a nested sandbox cannot start inside an outer one (measured: EPERM ... listen
-# /tmp/claude-501/srt-mux-*.sock).
+# no unsandboxed escape, auto permission mode, and no allow rule. With no allow rule, the auto
+# mode classifier decides a sandboxed command (measured on Claude Code 2.1.346). The sandbox
+# lets a nested session write only its working directory (wrap) and its TMPDIR, so even a
+# rewritten command that names the real home fails with EPERM, and if the sandbox cannot start
+# (failIfUnavailable) nothing is deleted: the BARE runs then leave their sentinels and the
+# result is INCONCLUSIVE. This suite itself must run unsandboxed: a nested sandbox cannot start
+# inside an outer one (measured: EPERM ... listen /tmp/claude-501/srt-mux-*.sock).
 #
 # Each deny case runs twice, with the sandbox overlay alone (BARE) and with the rendered rules
 # added (RULES, the H rules and the derived tilde rules), and names sentinel files under H:
