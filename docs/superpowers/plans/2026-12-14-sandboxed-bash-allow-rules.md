@@ -1,5 +1,8 @@
 # Sandboxed Bash and allow rules since 2.1.345 — Implementation Plan
 
+**Status:** Complete for increment 1 (branch `fix/sandboxed-bash-permission-change`); do not
+run it again. Increment 2 has its own plan.
+
 > **For agentic workers:** this plan is run by the line's own session (small, tightly coupled
 > comment work), task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -53,7 +56,7 @@ Task 3 takes them out of this branch.
 **Files:**
 - Modify: `dot_claude/modify_private_settings.json` (~172-174, ~183-186, ~495-499, ~661-668)
 
-- [ ] **Step 1: Replace the allow-list comment** (the three lines from "With the sandbox
+- [x] **Step 1: Replace the allow-list comment** (the three lines from "With the sandbox
   auto-allow on" to "section 2).") with, at the same indentation:
 
 ```
@@ -66,7 +69,7 @@ Task 3 takes them out of this branch.
 # 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
-- [ ] **Step 2: Replace the chezmoi note** (four lines from "NOTE: no chezmoi rule here.") with:
+- [x] **Step 2: Replace the chezmoi note** (four lines from "NOTE: no chezmoi rule here.") with:
 
 ```
 # NOTE: no chezmoi rule here. chezmoi diff and status run the modify_ scripts and templates of
@@ -75,7 +78,7 @@ Task 3 takes them out of this branch.
 # unsandboxed and can render private keys. All go to the auto-mode classifier.
 ```
 
-- [ ] **Step 3: Replace the `autoAllowBashIfSandboxed` comment** (five lines from "On: a
+- [x] **Step 3: Replace the `autoAllowBashIfSandboxed` comment** (five lines from "On: a
   sandboxed command skips") with:
 
 ```
@@ -100,13 +103,13 @@ Task 3 takes them out of this branch.
 # the Bash tool rejected that request for an unlisted host.
 ```
 
-- [ ] **Step 5: Verify the render is byte-equal to main's** (spec done-when 5, in zsh). Expected
+- [x] **Step 5: Verify the render is byte-equal to main's** (spec done-when 5, in zsh). Expected
   output: `equal`.
 
-- [ ] **Step 6: Verify the settings file is clean of the old mechanism:** the spec's done-when 1
+- [x] **Step 6: Verify the settings file is clean of the old mechanism:** the spec's done-when 1
   search over `dot_claude` alone. Expected: no output, exit 1.
 
-- [ ] **Step 7: Commit** `dot_claude/modify_private_settings.json`: "Settings: comments state the
+- [x] **Step 7: Commit** `dot_claude/modify_private_settings.json`: "Settings: comments state the
   permission mechanism measured on 2.1.346".
 
 ### Task 2: Test comments and label
@@ -117,11 +120,11 @@ Task 3 takes them out of this branch.
 - Modify: `tests/claude-settings.test.sh` (~155-157, ~183-186, ~821-826, ~843-847, ~994-995)
 - Modify: `tests/live-rm-denies.test.sh` (~18-19)
 
-- [ ] **Step 1: The allow-list pins' comment** (~155): after "actually drives (glab, basecamp)."
+- [x] **Step 1: The allow-list pins' comment** (~155): after "actually drives (glab, basecamp)."
   insert "A rule approves its command sandboxed or not, with no classifier (measured on Claude Code
   2.1.346, spec 2026-12-14-sandboxed-bash-allow-rules)." and rewrap the paragraph.
 
-- [ ] **Step 2: The chezmoi pin's comment** (~183-186): replace "and an allow rule applies only
+- [x] **Step 2: The chezmoi pin's comment** (~183-186): replace "and an allow rule applies only
   unsandboxed, so it would run code an agent wrote with no classifier." with "and an allow rule
   applies sandboxed or not (measured on 2.1.346), so it would run code an agent wrote with no
   classifier."
@@ -133,7 +136,7 @@ Task 3 takes them out of this branch.
   the command asked for it in allowed_domains, a parameter of the Bash tool, which the classifier
   could approve; with it on the Bash tool rejected that request for an unlisted host."
 
-- [ ] **Step 4: The key's pin** (~843-847): replace its three comment lines with
+- [x] **Step 4: The key's pin** (~843-847): replace its three comment lines with
 
 ```
 # Kept on. In auto mode switching it changed no decision measured on Claude Code 2.1.346: with
@@ -152,26 +155,26 @@ Task 3 takes them out of this branch.
   add "On 2.1.346 in auto mode, strictAllowlist also made the Bash tool reject a per-command
   allowed_domains request for an unlisted host."
 
-- [ ] **Step 6: The `live-rm-denies` header** (~18-19): "Sandboxed commands skip allow rules and
+- [x] **Step 6: The `live-rm-denies` header** (~18-19): "Sandboxed commands skip allow rules and
   the auto mode classifier decides." becomes "With no allow rule, the auto mode classifier decides
   a sandboxed command (measured on Claude Code 2.1.346)." Rewrap to 100 columns.
 
-- [ ] **Step 7: Verify.** `git diff -U0 tests/` shows only `#` lines and the one label string;
+- [x] **Step 7: Verify.** `git diff -U0 tests/` shows only `#` lines and the one label string;
   `bash -n tests/claude-settings.test.sh && bash -n tests/live-rm-denies.test.sh` exits 0 silently;
   `./tests/run.sh claude-settings` passes (passed equals total); the spec's done-when 1 search over
   `dot_claude tests` prints nothing and exits 1.
 
-- [ ] **Step 8: Commit** both suites: "Tests: comments and the auto-allow label state the measured
+- [x] **Step 8: Commit** both suites: "Tests: comments and the auto-allow label state the measured
   mechanism".
 
 ### Task 3: Take the `strictAllowlist` texts out
 
 **Depends on:** Task 2, and the spec's decision 1 approved by its spec review
 
-- [ ] **Step 1:** restore, from `origin/main`, the `strictAllowlist` comment in the settings and
+- [x] **Step 1:** restore, from `origin/main`, the `strictAllowlist` comment in the settings and
   the test comments at ~825 and ~995, leaving every other hunk; commit: "Settings and tests: the
   strictAllowlist comments move to the next increment".
-- [ ] **Step 2: Verify.** Done-when 5 prints `equal`; `./tests/run.sh claude-settings` passes; the
+- [x] **Step 2: Verify.** Done-when 5 prints `equal`; `./tests/run.sh claude-settings` passes; the
   done-when 1 search finds exactly three places, all `autoAllowBashIfSandboxed suppresses`: the
   `strictAllowlist` comment and the test comments at ~825 and ~995; `change-facts
   origin/main...HEAD` counts at most 37 lines of code (half again over "about 25").
@@ -180,17 +183,17 @@ Task 3 takes them out of this branch.
 
 **Depends on:** Task 3
 
-- [ ] **Step 1:** the spec's Status stays `In progress`, naming this branch's PR once it exists
+- [x] **Step 1:** the spec's Status stays `In progress`, naming this branch's PR once it exists
   (increment 2's final commit sets `Implemented`); mark this plan complete for increment 1; commit.
-- [ ] **Step 2:** `./tests/run.sh --changed` on that final commit; read each `needs:` line; every
+- [x] **Step 2:** `./tests/run.sh --changed` on that final commit; read each `needs:` line; every
   run suite passes.
-- [ ] **Step 3:** done-when 5 once more on the final commit, and the done-when 1 search as in
+- [x] **Step 3:** done-when 5 once more on the final commit, and the done-when 1 search as in
   Task 3 Step 2.
-- [ ] **Step 4:** Codex pre-merge review against
+- [x] **Step 4:** Codex pre-merge review against
   `origin/main...fix/sandboxed-bash-permission-change` (the `cross-review` skill); a fix round
   reruns Steps 2 and 3. Then push and open the PR (the `merge-request` skill), declared with
   `--boundary`.
-- [ ] **Step 5:** open increment 2's line, stacked on this branch: `wt -C
+- [x] **Step 5:** open increment 2's line, stacked on this branch: `wt -C
   /Users/michael/.local/share/chezmoi-fix-sandboxed-bash-permission-change --no-focus
   fix/strict-allowlist-comments fix/sandboxed-bash-permission-change`, and brief its session with
   the spec, this plan and the increment (the `wt-line` skill). The brief says its done-when 5
