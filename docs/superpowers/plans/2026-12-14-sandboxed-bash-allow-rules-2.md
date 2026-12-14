@@ -34,9 +34,10 @@ key state the spec's Measurements give it, and no more.
   (key not named); with it on (auto mode), the tool refused the declaration and the plain command
   got 403 (key not named). A comment names the key only where the Measurements do.
 - The 2026-08-24 statements are that date's record, commit `fdddcda` ("there is no prompt:
-  autoAllowBashIfSandboxed suppresses it, so sandboxed curl to any host returned 200"). Done-when
-  4 keeps them, in the past tense. Lines this increment does not rewrite (the earlier loss of the
-  setting, the 2026-08-24 retest) stay as they are.
+  autoAllowBashIfSandboxed suppresses it, so sandboxed curl to any host returned 200"), measured
+  on Claude Code 2.1.241 (commit `4a98a25`: "Re-measured on 2.1.241"). Done-when 4 keeps them, in
+  the past tense, and done-when 1 has each rewritten one name 2.1.241. Lines this increment does
+  not rewrite (the earlier loss of the setting, the 2026-08-24 retest) stay as they are.
 - No apostrophe in a settings comment: the jq program sits in a single-quoted bash string, so a
   `'` ends it. No backslash either.
 - Comment lines stay within 100 columns, at the surrounding indentation. Nothing private: the
@@ -67,9 +68,9 @@ key state the spec's Measurements give it, and no more.
 ```
 # strictAllowlist: until 2026-08-24 it was off, non-listed hosts were merely prompted,
 # and autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was
-# decorative (verified then: sandboxed `curl https://example.com` returned 200). On
-# Claude Code 2.1.346 in auto mode with it off, a command to an unlisted host was refused
-# with the sandbox auto-allow on and off, and one that asked for the host in
+# decorative (verified then on Claude Code 2.1.241: sandboxed `curl https://example.com`
+# returned 200). On 2.1.346 in auto mode with it off, a command to an unlisted host was
+# refused with the sandbox auto-allow on and off, and one that asked for the host in
 # allowed_domains, a parameter of the Bash tool, went to the classifier, which let it
 # connect. With it on, the Bash tool rejected that request and the plain command was
 # refused. It was reportedly enabled once before and lost, because this block is
@@ -100,12 +101,13 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   note kept it off" to "silently-allow-anything vs block." with:
 
 ```
-# The 2026-08-03 note kept it off to "be prompted rather than blocked". There was no prompt:
-# autoAllowBashIfSandboxed suppressed it, so sandboxed curl to a non-allowlisted host just
-# returned 200. The real choice was silently-allow-anything vs block. On Claude Code 2.1.346 in
-# auto mode with it off, a command to an unlisted host was refused with the sandbox auto-allow
-# on and off, and one that asked for the host in allowed_domains, a parameter of the Bash tool,
-# went to the classifier, which let it connect. With it on, the Bash tool rejected that request.
+# The 2026-08-03 note kept it off to "be prompted rather than blocked". There was no prompt
+# on Claude Code 2.1.241: autoAllowBashIfSandboxed suppressed it, so sandboxed curl to a
+# non-allowlisted host just returned 200. The real choice was silently-allow-anything vs block.
+# On 2.1.346 in auto mode with it off, a command to an unlisted host was refused with the
+# sandbox auto-allow on and off, and one that asked for the host in allowed_domains, a
+# parameter of the Bash tool, went to the classifier, which let it connect. With it on, the Bash
+# tool rejected that request.
 ```
 
 - [x] **Step 2: Section P's comment** (~997): replace the three lines from "Until 2026-08-24 this
@@ -114,8 +116,9 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 ```
 # Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host was
 # merely prompted, and autoAllowBashIfSandboxed suppressed the prompt, so sandboxed
-# `curl https://example.com` returned 200. On Claude Code 2.1.346 in auto mode, strictAllowlist
-# made the Bash tool reject a per-command allowed_domains request for an unlisted host.
+# `curl https://example.com` returned 200 on Claude Code 2.1.241. On 2.1.346 in auto mode,
+# strictAllowlist made the Bash tool reject a per-command allowed_domains request for an
+# unlisted host.
 # It had reportedly been enabled once and was
 ```
 

@@ -668,9 +668,9 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         },
         # strictAllowlist: until 2026-08-24 it was off, non-listed hosts were merely prompted,
         # and autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was
-        # decorative (verified then: sandboxed `curl https://example.com` returned 200). On
-        # Claude Code 2.1.346 in auto mode with it off, a command to an unlisted host was refused
-        # with the sandbox auto-allow on and off, and one that asked for the host in
+        # decorative (verified then on Claude Code 2.1.241: sandboxed `curl https://example.com`
+        # returned 200). On 2.1.346 in auto mode with it off, a command to an unlisted host was
+        # refused with the sandbox auto-allow on and off, and one that asked for the host in
         # allowed_domains, a parameter of the Bash tool, went to the classifier, which let it
         # connect. With it on, the Bash tool rejected that request and the plain command was
         # refused. It was reportedly enabled once before and lost, because this block is
