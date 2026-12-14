@@ -144,9 +144,10 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 ### Edits
 
 - **Settings, the allow list** (~172): an allow rule approves a command it covers whole, sandboxed
-  or not, with no classifier (measured on 2.1.346; until 2.1.345 a sandboxed command skipped the
-  allow rules), so every rule here must be safe classifier-free; a redirect, a pipe, a compound or
-  an environment prefix left a command to the classifier.
+  or not, with no classifier (measured on 2.1.346; with the key on, a sandboxed command skipped the
+  allow rules up to 2.1.341, the last version observed), so every rule here must be safe
+  classifier-free; a redirect, a pipe, a compound or an environment prefix left a command to the
+  classifier.
 - **Settings, the chezmoi note** (~183): drop "unsandboxed, where an allow rule applies"; the reason
   stands, now for sandboxed runs as well.
 - **Settings, `autoAllowBashIfSandboxed`** (~495): in auto mode the same commands were decided the
@@ -160,9 +161,10 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
   (~844) gets the new reason in its comment and the label "sandbox.autoAllowBashIfSandboxed is
   on"; ~825 and ~995 state the 2026-08-24 finding in the past tense and, as the
   settings comment does, what `strictAllowlist` does on 2.1.346.
-- **Tests, `live-rm-denies` header** (~17): "Sandboxed commands skip allow rules" becomes "with no
-  allow rule, the auto mode classifier decides a sandboxed command (measured on 2.1.346)". Its
-  logic and overlay stay: the suite has no allow rule, so its premise holds.
+- **Tests, `live-rm-denies` header** (~17): "Sandboxed commands skip allow rules" becomes "a
+  sandboxed command that no rule matches goes to the auto mode classifier (measured on 2.1.346)",
+  with a matching deny rule refusing it first in the RULES runs. Its logic and overlay stay: the
+  suite has no allow rule, so its premise holds.
 
 ### Other 2.1.345 and 2.1.347 entries
 

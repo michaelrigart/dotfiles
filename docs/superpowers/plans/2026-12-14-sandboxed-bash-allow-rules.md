@@ -60,12 +60,12 @@ Task 3 takes them out of this branch.
   auto-allow on" to "section 2).") with, at the same indentation:
 
 ```
-# An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks
-# no classifier (measured on Claude Code 2.1.346; until 2.1.345, with the sandbox auto-allow on,
-# a sandboxed command skipped the allow rules). So every rule here must be safe to run
-# classifier-free. Observed then: under an
-# exact rule a redirect, and under Bash(touch *) a redirect, `touch … | head`, `touch …; rm …`
-# and a BROWSER= prefix each left the command to the classifier (spec
+# An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks no
+# classifier (measured on Claude Code 2.1.346). With the sandbox auto-allow on, a sandboxed command
+# skipped the allow rules up to 2.1.341, the last version observed; the 2.1.345 changelog records
+# the change. So every rule here must be safe to run classifier-free. Observed then: under an exact
+# rule a redirect, and under Bash(touch *) a redirect, `touch … | head`, `touch …; rm …` and a
+# BROWSER= prefix each left the command to the classifier (spec
 # 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
@@ -84,8 +84,9 @@ Task 3 takes them out of this branch.
 ```
 # In auto mode switching this changed no decision measured on Claude Code 2.1.346: with it on
 # or off a matching allow rule decided a sandboxed command, and the classifier decided an unruled
-# one, rm and writes in the working directories included (until 2.1.345, with it on, a
-# sandboxed command skipped the allow rules). In default mode an unruled sandboxed command ran
+# one, rm and writes in the working directories included (with it on, a sandboxed command
+# skipped the allow rules up to 2.1.341, the last version observed; the 2.1.345 changelog records
+# the change). In default mode an unruled sandboxed command ran
 # with no prompt, and with it off claude -p refused it. Kept on so default mode adds no prompt
 # (spec 2026-12-14-sandboxed-bash-allow-rules).
 ```
@@ -156,8 +157,9 @@ Task 3 takes them out of this branch.
   allowed_domains request for an unlisted host."
 
 - [x] **Step 6: The `live-rm-denies` header** (~18-19): "Sandboxed commands skip allow rules and
-  the auto mode classifier decides." becomes "With no allow rule, the auto mode classifier decides
-  a sandboxed command (measured on Claude Code 2.1.346)." Rewrap to 100 columns.
+  the auto mode classifier decides." becomes "A sandboxed command that no rule
+  matches goes to the auto mode classifier (measured on Claude Code 2.1.346), as in the BARE
+  runs; in the RULES runs a matching deny rule refuses it first." Rewrap to 100 columns.
 
 - [x] **Step 7: Verify.** `git diff -U0 tests/` shows only `#` lines and the one label string;
   `bash -n tests/claude-settings.test.sh && bash -n tests/live-rm-denies.test.sh` exits 0 silently;

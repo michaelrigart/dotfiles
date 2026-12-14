@@ -170,9 +170,10 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
       "attribution": { "commit": "", "pr": "", "sessionUrl": false },
       "permissions": {
         # An allow rule approves a command it covers whole, sandboxed or not, and auto mode then
-        # asks no classifier (measured on Claude Code 2.1.346; until 2.1.345, with the sandbox
-        # auto-allow on, a sandboxed command skipped the allow rules). So every rule here must be
-        # safe to run classifier-free.
+        # asks no classifier (measured on Claude Code 2.1.346). With the sandbox auto-allow on, a
+        # sandboxed command skipped the allow rules up to 2.1.341, the last version observed; the
+        # 2.1.345 changelog records the change. So every rule here must be safe to run
+        # classifier-free.
         # Observed then: under an exact rule a redirect, and under Bash(touch *) a redirect,
         # `touch ./f | head`, `touch ./f; rm ./g` and a BROWSER= prefix each left the command to
         # the classifier (spec 2026-12-14-sandboxed-bash-allow-rules).
@@ -499,10 +500,11 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         "failIfUnavailable": true,
         # In auto mode switching this changed no decision measured on Claude Code 2.1.346: with
         # it on or off a matching allow rule decided a sandboxed command, and the classifier
-        # decided an unruled one, rm and writes in the working directories included (until
-        # 2.1.345, with it on, a sandboxed command skipped the allow rules). In default mode an
-        # unruled sandboxed command ran with no prompt, and with it off claude -p refused it. Kept
-        # on so default mode adds no prompt (spec 2026-12-14-sandboxed-bash-allow-rules).
+        # decided an unruled one, rm and writes in the working directories included (with it on,
+        # a sandboxed command skipped the allow rules up to 2.1.341, the last version observed;
+        # the 2.1.345 changelog records the change). In default mode an unruled sandboxed command
+        # ran with no prompt, and with it off claude -p refused it. Kept on so default mode adds
+        # no prompt (spec 2026-12-14-sandboxed-bash-allow-rules).
         "autoAllowBashIfSandboxed": true,
         "allowUnsandboxedCommands": true,
         "credentials": {
