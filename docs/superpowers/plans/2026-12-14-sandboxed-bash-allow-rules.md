@@ -63,10 +63,10 @@ Task 3 takes them out of this branch.
 # An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks no
 # classifier (measured on Claude Code 2.1.346). With the sandbox auto-allow on, a sandboxed command
 # skipped the allow rules up to 2.1.341, the last version observed; the 2.1.345 changelog records
-# the change. So every rule here must be safe to run classifier-free. Observed then: under an exact
-# rule a redirect, and under Bash(touch *) a redirect, `touch … | head`, `touch …; rm …` and a
-# BROWSER= prefix each left the command to the classifier (spec
-# 2026-12-14-sandboxed-bash-allow-rules).
+# the change. So every rule here must be safe to run classifier-free. Observed on 2.1.346 in auto
+# mode with the sandbox auto-allow on: under an exact rule a redirect, and under Bash(touch *) a
+# redirect, `touch ./f | head`, `touch ./f; rm ./g` and a BROWSER= prefix each left the command
+# to the classifier (spec 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
 - [x] **Step 2: Replace the chezmoi note** (four lines from "NOTE: no chezmoi rule here.") with:

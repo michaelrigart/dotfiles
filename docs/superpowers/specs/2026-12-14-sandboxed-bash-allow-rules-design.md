@@ -146,8 +146,8 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 - **Settings, the allow list** (~172): an allow rule approves a command it covers whole, sandboxed
   or not, with no classifier (measured on 2.1.346; with the key on, a sandboxed command skipped the
   allow rules up to 2.1.341, the last version observed), so every rule here must be safe
-  classifier-free; a redirect, a pipe, a compound or an environment prefix left a command to the
-  classifier.
+  classifier-free; on 2.1.346 in auto mode with the key on, a redirect, a pipe, a compound or an
+  environment prefix left a command to the classifier.
 - **Settings, the chezmoi note** (~183): drop "unsandboxed, where an allow rule applies"; the reason
   stands, now for sandboxed runs as well.
 - **Settings, `autoAllowBashIfSandboxed`** (~495): in auto mode the same commands were decided the

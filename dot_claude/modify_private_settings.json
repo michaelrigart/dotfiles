@@ -173,10 +173,10 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # asks no classifier (measured on Claude Code 2.1.346). With the sandbox auto-allow on, a
         # sandboxed command skipped the allow rules up to 2.1.341, the last version observed; the
         # 2.1.345 changelog records the change. So every rule here must be safe to run
-        # classifier-free.
-        # Observed then: under an exact rule a redirect, and under Bash(touch *) a redirect,
-        # `touch ./f | head`, `touch ./f; rm ./g` and a BROWSER= prefix each left the command to
-        # the classifier (spec 2026-12-14-sandboxed-bash-allow-rules).
+        # classifier-free. Observed on 2.1.346 in auto mode with the sandbox auto-allow on: under
+        # an exact rule a redirect, and under Bash(touch *) a redirect, `touch ./f | head`,
+        # `touch ./f; rm ./g` and a BROWSER= prefix each left the command to the classifier (spec
+        # 2026-12-14-sandboxed-bash-allow-rules).
         "allow": [
           "Bash(glab ci list *)",     "Bash(glab ci get *)",
           "Bash(glab mr view *)",     "Bash(glab issue view *)",
