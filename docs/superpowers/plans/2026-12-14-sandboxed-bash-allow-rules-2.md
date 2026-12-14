@@ -134,7 +134,7 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   19 lines of non-test code. More is a split, recorded as a decision under the spec.
 - [ ] **Step 2:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: the
   pull request of branch `fix/strict-allowlist-comments`, whose number does not exist yet; Task 4
-  Step 3 puts it in); mark this plan complete; commit.
+  Step 3 puts it in); commit. This plan stays `In progress` until Task 4 Step 3.
 - [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
   suite passes. `xreview-guard-cli` reading INCONCLUSIVE (exit 2, glab 1.139.0 installed against
   the pinned 1.138.0) is not this change.
@@ -151,16 +151,18 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 **Depends on:** Task 3
 
 - [ ] **Step 1:** poll PR #106's state field only, on a background timer, for at most 24 hours.
-- [ ] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase origin/main` (done-when
-  5 renders the branch rebased onto main; a branch already on its tip is left as it is), which
-  drops increment 1's commits now in `main`; `git log origin/main..HEAD` then lists only this
-  increment's commits.
+- [ ] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase --onto origin/main
+  f1beb3d8a1082b9f9078443c91426d3654b8376f` (the lower tip this branch was stacked on, so only
+  this increment's commits replay, however #106 was merged); `git log origin/main..HEAD` then
+  lists only this increment's commits.
 - [ ] **Step 3:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
-  #<this PR's number>); commit.
-- [ ] **Step 4:** rerun Task 3 Steps 3 and 4. For done-when 5 the main side is
-  `~/.local/share/chezmoi` only if `git -C ~/.local/share/chezmoi rev-parse HEAD` equals
-  `origin/main`; otherwise render `origin/main` extracted with `git archive origin/main` into the
-  scratchpad, and record which side was used.
+  #<this PR's number>); mark this plan complete; commit.
+- [ ] **Step 4:** rerun Task 3 Steps 3 and 4. Done-when 5 counts only when the main checkout is on
+  `main` (`git -C ~/.local/share/chezmoi branch --show-current`), clean (`git -C
+  ~/.local/share/chezmoi status --porcelain` prints nothing) and at `origin/main` (`rev-parse
+  HEAD`). If it is clean on `main` but behind, run done-when 5 as written and also with the main
+  side rendered from `git archive origin/main` extracted into the scratchpad; both print `equal`.
+  If it is dirty or off `main`, done-when 5 is not met: report it and leave the hold.
 - [ ] **Step 5:** a fresh full-range Codex pre-merge round against
   `origin/main...fix/strict-allowlist-comments`; a fix round reruns Step 4.
 - [ ] **Step 6:** after its approval: push the reviewed head (`git push --force-with-lease origin
