@@ -50,7 +50,7 @@ key state the spec's Measurements give it, and no more.
 2. A claim widened past the Measurements (a key state, mode or version they do not name, a
    present-tense rule): the texts below are scoped; the reviews check them against the spec.
 3. A stale phrase left behind: the spec's done-when 1 search (Tasks 1 and 2).
-4. An edit outside a comment: Task 2 Step 2 diffs for `#` lines only.
+4. An edit outside a comment: Task 1 Step 3 and Task 2 Step 3 diff for `#` lines only.
 
 ---
 
@@ -72,7 +72,7 @@ key state the spec's Measurements give it, and no more.
 # returned 200). On 2.1.346 in auto mode with it off, a command to an unlisted host was
 # refused with the sandbox auto-allow on and off, and one that asked for the host in
 # allowed_domains, a parameter of the Bash tool, went to the classifier, which let it
-# connect. With it on, the Bash tool rejected that request and the plain command was
+# connect. With strictAllowlist on, the tool rejected that request and the plain command was
 # refused. It was reportedly enabled once before and lost, because this block is
 ```
 
@@ -104,10 +104,10 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 # The 2026-08-03 note kept it off to "be prompted rather than blocked". There was no prompt
 # on Claude Code 2.1.241: autoAllowBashIfSandboxed suppressed it, so sandboxed curl to a
 # non-allowlisted host just returned 200. The real choice was silently-allow-anything vs block.
-# On 2.1.346 in auto mode with it off, a command to an unlisted host was refused with the
-# sandbox auto-allow on and off, and one that asked for the host in allowed_domains, a
-# parameter of the Bash tool, went to the classifier, which let it connect. With it on, the Bash
-# tool rejected that request.
+# On 2.1.346 in auto mode with strictAllowlist off, a command to an unlisted host was refused
+# with the sandbox auto-allow on and off, and one that asked for the host in allowed_domains, a
+# parameter of the Bash tool, went to the classifier, which let it connect. With strictAllowlist
+# on, the Bash tool rejected that request.
 ```
 
 - [x] **Step 2: Section P's comment** (~997): replace the three lines from "Until 2026-08-24 this
@@ -117,7 +117,7 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 # Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host was
 # merely prompted, and autoAllowBashIfSandboxed suppressed the prompt, so sandboxed
 # `curl https://example.com` returned 200 on Claude Code 2.1.241. On 2.1.346 in auto mode,
-# strictAllowlist made the Bash tool reject a per-command allowed_domains request for an
+# with strictAllowlist on, the Bash tool rejected a per-command allowed_domains request for an
 # unlisted host.
 # It had reportedly been enabled once and was
 ```
