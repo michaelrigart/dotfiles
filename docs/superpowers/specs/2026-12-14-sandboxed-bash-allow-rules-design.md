@@ -7,8 +7,8 @@
 
 **Size:** about 25 lines of non-test code, all comments in `dot_claude/modify_private_settings.json`
 (measured: 40, added plus deleted; split into two increments, Decisions made without you, 1);
-about 25 lines of test comments and one label. Two increments since decision 1. Safety boundary: permissions and the
-sandbox, though the rendered settings do not change.
+about 25 lines of test comments and one label. Two increments since decision 1. Safety boundary:
+permissions and the sandbox, though the rendered settings do not change.
 
 **Provisioning:** none — comments and a test label only; the rendered settings stay byte-equal
 
