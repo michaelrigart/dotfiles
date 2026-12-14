@@ -5,7 +5,8 @@
 **Sign-off:** Michael, 2026-12-14, in the line's own pane: "go", to this spec as presented at
 `4b3955d`, after the spec review approved it in its fourth round (`xr-1797284136-af2802bb`).
 
-**Size:** about 25 lines of non-test code, all comments in `dot_claude/modify_private_settings.json`;
+**Size:** about 25 lines of non-test code, all comments in `dot_claude/modify_private_settings.json`
+(measured: 40, added plus deleted; see Decisions made without you, 1);
 about 25 lines of test comments and one label. One increment. Safety boundary: permissions and the
 sandbox, though the rendered settings do not change.
 
@@ -212,10 +213,19 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 ## Decisions made without you
 
 1. **The size estimate was passed by more than half; no split** (2026-12-14, after Task 2).
-   `change-facts origin/main...fix/sandboxed-bash-permission-change` counts 40 lines of non-test
-   code (+24 -16) against the Size line's "about 25", which counted the new comment lines and not
-   the replaced ones. The rule for an overrun is to split the increment. Options: split the
-   settings comments into two increments, or keep one increment and correct the estimate. Taken:
-   keep one. All 40 lines are comments in one file, the rendered settings stay byte-equal, and the
-   whole change is far below an increment's size; a split would add a second PR and review round
-   for no reviewable gain. To reverse: split the settings commit into its own PR.
+   - *What came up.* `change-facts origin/main...fix/sandboxed-bash-permission-change` counts 40
+     lines of non-test code (+24 -16) against the Size line's "about 25". The rule for an
+     overrun is to split the increment.
+   - *Why it overran.* The estimate counted only the new comment lines (24 were added), not the
+     16 replaced ones that Size also counts. The work did not grow past what was signed: the same
+     four comments, in the one file, with the render byte-equal to main's.
+   - *Options.* Split now into two increments, or keep one and correct the estimate to 40.
+   - *Taken: keep one, Size corrected to 40.* The split rule exists so that work which has grown
+     is split before its code exists, and aims at increments of a few hundred lines; here the
+     code exists, is 40 comment lines, and did not grow. A split would add a second line, PR,
+     review and merge for no reviewable gain, against "size the process to the change, never the
+     quality bar". The quality checks all still run on the whole change.
+   - *To reverse.* Split into increment A: the allow-list, chezmoi and `autoAllowBashIfSandboxed`
+     comments in the settings, with the test comments at ~155, ~185 and ~844 and the
+     `live-rm-denies` header; and increment B, stacked on A: the `strictAllowlist` comment with the
+     test comments at ~825 and ~995. Done-when 1 and 4 then hold only once B has merged.
