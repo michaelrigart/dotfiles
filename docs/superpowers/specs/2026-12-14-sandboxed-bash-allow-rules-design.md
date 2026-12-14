@@ -14,8 +14,8 @@ sandbox, though the rendered settings do not change.
 
 Claude Code 2.1.345 changed how auto mode decides a sandboxed Bash command. Measured on 2.1.346:
 an allow rule that covers the whole command now approves it with no classifier, sandboxed or not,
-and `autoAllowBashIfSandboxed` changed nothing in auto mode; in default mode it still runs sandboxed
-commands without a prompt. The settings and tests still describe the 2.1.312 mechanism.
+and `autoAllowBashIfSandboxed` changed nothing in auto mode; in default mode it still ran an unruled
+sandboxed command without a prompt. The settings and tests still describe the 2.1.312 mechanism.
 
 You sign: the key stays `true`; every allow rule stays (glab reads and `sdd-clean` are safe to run
 classifier-free); no new deny rule and no live canary. Only comments and one test label change,
@@ -35,18 +35,19 @@ so `~/.claude/settings.json` renders byte-equal to main's.
      ```
   2. The comment on `sandbox.autoAllowBashIfSandboxed` and the comment and label of its pin in
      `tests/claude-settings.test.sh` state only its measured effect: no change in auto mode; in
-     default mode a sandboxed command runs with no prompt.
+     default mode an unruled sandboxed command ran with no prompt (D1).
   3. The allow-list comment says a rule approves a command sandboxed or not, with no classifier;
      the existing pins (no interpreter, no mutating verb, `sdd-clean` the one deleter) stay green.
   4. The network-allowlist comments (settings ~662, tests ~825 and ~995) state the 2026-08-24
      measurement in the past tense and what `strictAllowlist` does on 2.1.346.
   5. The rendered settings are byte-equal to main's (the main checkout on `main`, the branch
-     rebased onto it). In zsh, this prints only `equal`; no render is printed or written to disk:
+     rebased onto it). In zsh, this prints `equal`: one render per checkout, held in memory with a
+     sentinel that only a successful render appends, both JSON objects, compared whole:
 
      ```
-     setopt pipefail; c=~/.local/share/chezmoi-fix-sandboxed-bash-permission-change
-     for s in ~/.local/share/chezmoi $c; do command chezmoi --source $s cat ~/.claude/settings.json | jq -e 'type == "object"' >/dev/null || echo "render failed: $s"; done
-     cmp -s <(command chezmoi --source ~/.local/share/chezmoi cat ~/.claude/settings.json) <(command chezmoi --source $c cat ~/.claude/settings.json) && echo equal
+     r() { command chezmoi --source $1 cat ~/.claude/settings.json && print -n .; }
+     m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-sandboxed-bash-permission-change)
+     [[ $m == *. && $b == *. ]] && print -rn -- ${m%.} | jq -e 'type == "object"' >/dev/null && print -rn -- ${b%.} | jq -e 'type == "object"' >/dev/null && [[ $m == $b ]] && echo equal
      ```
   6. `./tests/run.sh --changed` passes; Codex's pre-merge review approves; a PR is open against
      `main`, assigned to Michael, declared with `--boundary`, with the live suites under After
@@ -97,11 +98,13 @@ accepts up to 2.1.341: 130,480 `classifier`, 21 `mode`, none `rule` or `subcomma
 single sandboxed commands an allow rule covers whole (`sdd-clean`, `glab mr view`, …) were all
 `classifier`. On 2.1.345 and 2.1.346: 3,359 `classifier` and one `subcommandResults`, a real
 `glab mr view 118 --output json --jq '{…}'`, approved by its rule. There, 23 sandboxed glab reads
-with a pipe, a chain or a redirect: 21 `classifier`, one decided by a hook, one with no reason.
+had a pipe, a chain or a redirect: 21 were decided by the classifier, one by a hook, and one
+recorded no reason.
 
 **glab `--web`** (this session, sandboxed): `glab issue view 1 -R gitlab-org/cli --web` failed at
-macOS `open` (error -600). glab's `browser` setting is empty in its global config, and `BROWSER`
-and `GLAB_BROWSER` are unset.
+macOS `open` (error -600). That is glab's default launcher: its global `browser` setting is empty,
+`BROWSER` and `GLAB_BROWSER` are unset, and no repository under `~/Code` or `~/.local/share` has a
+`.git/glab-cli/config.yml`, the per-repository file that can name another browser.
 
 **Network.** With `strictAllowlist` off (nested, auto mode): a command that does not declare
 `example.com` was refused (CONNECT 403) with the key on and off; one that declared it through the
@@ -110,13 +113,14 @@ Bash tool's per-command `allowed_domains` was reviewed by the classifier and its
 by the tool and the plain command gets 403.
 
 **What follows.**
-- An allow rule is now the whole gate for a command it covers, sandboxed or not. With an exact and
-  with a wildcard rule, a redirect (into the working directory or outside it), a pipe into `head`,
-  a compound with `rm` and an environment prefix each left the command to the classifier.
+- An allow rule is now the whole gate for a command it covers, sandboxed or not. Observed: under an
+  exact rule a redirect (X1, X2), and under a wildcard rule a redirect, a pipe into `head`, a
+  compound with `rm` and an environment prefix (Y1–Y4, Z1, Z2), each left the command to the
+  classifier.
 - In auto mode the key changed nothing measured. The 2026-10-29 reason for keeping it on (off sent
   `rm` and writes in the working directories to `mode`, past the classifier) no longer holds: R2,
   R3 and W2 went to the classifier.
-- In default mode the key still runs a sandboxed command with no prompt (D1); off, `-p` refused it
+- In default mode the key still ran an unruled sandboxed command with no prompt (D1); off, `-p` refused it
   (D0). acceptEdits and plan mode were not measured.
 - `strictAllowlist` still matters: without it the classifier can open a host for one command.
 
@@ -126,7 +130,7 @@ by the tool and the plain command gets 403.
 
 | Rule | Side effects | Verdict |
 |---|---|---|
-| `glab ci list *`, `glab ci get *`, `glab mr view *`, `glab issue view *`, `glab auth status` | none: API reads. `--web` runs glab's browser, which is unset, so macOS `open`, which the sandbox refuses (measured). What could name another browser is out of an agent's reach: `~/.config/glab-cli` and `.git/glab-cli/config.yml` are not writable in the sandbox, and a `BROWSER=` prefix leaves the command to the classifier (Z1, Z2). `glab auth status` is exact, so `--show-token` stays out | keep |
+| `glab ci list *`, `glab ci get *`, `glab mr view *`, `glab issue view *`, `glab auth status` | API reads; `glab auth status` is exact, so `--show-token` stays out. One side effect: `--web` starts glab's browser. With the default launcher that is macOS `open`, which the sandbox refuses (measured). A browser named in a repository's `.git/glab-cli/config.yml` would run classifier-free, sandboxed; none exists today, the sandbox denies writing one (as it does `~/.config/glab-cli`), and a `BROWSER=` prefix leaves the command to the classifier (Z1, Z2) | keep |
 | `sdd-clean *` | deletes a git-ignored, untracked `.superpowers/sdd/<plan>` workspace and refuses anything else (`tests/sdd-clean.test.sh`) | keep: meant to need no prompt, and already approved by this rule unsandboxed since it was added |
 | basecamp reads | excluded command, so unsandboxed: approved by the rule before and after | unchanged |
 
@@ -143,14 +147,15 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
   stands, now for sandboxed runs as well.
 - **Settings, `autoAllowBashIfSandboxed`** (~495): in auto mode the same commands were decided the
   same way with the key on or off (measured on 2.1.346, `rm` and writes in the working directories
-  included); in default mode it runs a sandboxed command with no prompt, and off `-p` refused it.
+  included); in default mode an unruled sandboxed command ran with no prompt, and off `-p` refused it.
   Kept on so default mode adds no prompt. Names this spec; the 2026-10-28 reason is not repeated.
 - **Settings, `strictAllowlist`** (~661): the 2026-08-24 finding in the past tense; on 2.1.346 it
   stops the per-command `allowed_domains` request, which the classifier could otherwise approve.
 - **Tests, `claude-settings`:** the comment above the allow-list pins (~155) adds that a rule runs
   classifier-free; the chezmoi pin's comment (~185) drops "applies only unsandboxed"; the key's pin
   (~844) gets the new reason and label "sandbox auto-allow is on, so a sandboxed command needs no
-  prompt in default mode"; ~825 and ~995 in the past tense.
+  prompt in default mode"; ~825 and ~995 state the 2026-08-24 finding in the past tense and, as the
+  settings comment does, what `strictAllowlist` does on 2.1.346.
 - **Tests, `live-rm-denies` header** (~17): "Sandboxed commands skip allow rules" becomes "with no
   allow rule, the auto mode classifier decides a sandboxed command (measured on 2.1.346)". Its
   logic and overlay stay: the suite has no allow rule, so its premise holds.
@@ -168,9 +173,9 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 
 ## Rejected
 
-- **Key off:** nothing gained in auto mode (A1/A2, R1/R2); a prompt for each sandboxed command in
-  default mode (D0), and, as measured on 2.1.312, Bash reads under Read() deny rules become
-  denials (2026-10-28 spec, section 2).
+- **Key off:** nothing gained in auto mode (A1/A2, R1/R2); in default mode `-p` refused an unruled
+  sandboxed `touch` that ran with the key on (D0, D1); and, as measured on 2.1.312, Bash reads under
+  Read() deny rules become denials (2026-10-28 spec, section 2).
 - **Drop `sdd-clean *`:** every plan cleanup back to the classifier, slower and able to block a
   delete its own checks already verify.
 - **Deny `glab ci get *--with-variables*`:** a read that already ran on its rule unsandboxed.
