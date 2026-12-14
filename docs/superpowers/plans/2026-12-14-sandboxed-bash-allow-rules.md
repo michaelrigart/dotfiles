@@ -25,6 +25,8 @@ suites.
   the spec's Measurements do not hold (acceptEdits and plan mode were not measured).
 - Comment lines stay within 100 columns, matching the surrounding indentation.
 - Nothing private: the repository is public.
+- No apostrophe in a settings comment: the jq program sits in a single-quoted bash string, so a
+  `'` ends it (found in Task 1; the render check failed until the word was changed).
 
 ## Review Focus
 
@@ -87,9 +89,9 @@ suites.
 # strictAllowlist: until 2026-08-24 it was off, non-listed hosts were merely prompted, and
 # autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was decorative
 # (verified then: sandboxed `curl https://example.com` returned 200). On Claude Code 2.1.346 in
-# auto mode, with it off an unlisted host was refused unless the command asked for it in the
-# Bash tool's allowed_domains, which the classifier could approve; with it on the Bash tool
-# rejected that request for an unlisted host.
+# auto mode, with it off an unlisted host was refused unless the command asked for it in
+# allowed_domains, a parameter of the Bash tool, which the classifier could approve; with it on
+# the Bash tool rejected that request for an unlisted host.
 ```
 
 - [ ] **Step 5: Verify the render is byte-equal to main's** (spec done-when 5, in zsh). Expected
