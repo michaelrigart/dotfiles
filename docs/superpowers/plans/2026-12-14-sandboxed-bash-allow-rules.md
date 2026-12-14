@@ -193,4 +193,6 @@ Task 3 takes them out of this branch.
 - [ ] **Step 5:** open increment 2's line, stacked on this branch: `wt -C
   /Users/michael/.local/share/chezmoi-fix-sandboxed-bash-permission-change --no-focus
   fix/strict-allowlist-comments fix/sandboxed-bash-permission-change`, and brief its session with
-  the spec, this plan and the increment (the `wt-line` skill).
+  the spec, this plan and the increment (the `wt-line` skill). The brief says its done-when 5
+  renders its own checkout, `~/.local/share/chezmoi-fix-strict-allowlist-comments`, as the branch,
+  and its done-when 6 holds only once this branch has merged and its PR's base is `main`.

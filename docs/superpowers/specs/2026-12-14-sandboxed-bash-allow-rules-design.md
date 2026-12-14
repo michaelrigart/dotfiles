@@ -229,8 +229,10 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
      - *Increment 2*, branch `fix/strict-allowlist-comments`, stacked on increment 1: the
        `strictAllowlist` comment (13 lines; estimate about 13) with the test comments at ~825 and
        ~995, in the texts increment 1's plan gives for them. Done-when 1 and 4 hold once it has
-       merged; done-when 5 and 6 hold for it in its own checkout, its PR stacked until increment 1
-       merges.
+       merged. Done-when 5 holds for it with its own checkout as the branch render
+       (`~/.local/share/chezmoi-fix-strict-allowlist-comments` in place of this one's). Done-when 6
+       holds for it only once increment 1 has merged and its PR's base is verified as `main`;
+       until then its PR targets this branch.
      - Each merges alone: both change only comments, so the render stays byte-equal to main's.
      - The spec stays `In progress` until increment 2's final commit sets `Implemented`.
    - *To reverse.* Before increment 1 merges: revert, on this branch, the commit that moves the
