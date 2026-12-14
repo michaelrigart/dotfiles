@@ -33,9 +33,10 @@ so `~/.claude/settings.json` renders byte-equal to main's.
      ```
      rg -n -i -U 'skips?[\s#]+(the[\s#]+)?allow|applies[\s#]+only[\s#]+unsandboxed|allow[\s#]+rule[\s#]+applies[\s#]+only|keeps[\s#]+the[\s#]+classifier|where[\s#]+an[\s#]+allow[\s#]+rule[\s#]+applies|autoAllowBashIfSandboxed[\s#]+suppresses' dot_claude tests
      ```
-  2. The comment on `sandbox.autoAllowBashIfSandboxed` and the comment and label of its pin in
-     `tests/claude-settings.test.sh` state only its measured effect: no change in auto mode; in
-     default mode an unruled sandboxed command ran with no prompt (D1).
+  2. The comment on `sandbox.autoAllowBashIfSandboxed` and the comment on its pin in
+     `tests/claude-settings.test.sh` state only its measured effect, with the version: no change in
+     auto mode; in default mode an unruled sandboxed command ran with no prompt (D1). The pin's
+     label names only the setting it checks.
   3. The allow-list comment says a rule approves a command sandboxed or not, with no classifier;
      the existing pins (no interpreter, no mutating verb, `sdd-clean` the one deleter) stay green.
   4. The network-allowlist comments (settings ~662, tests ~825 and ~995) state the 2026-08-24
@@ -153,8 +154,8 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
   stops the per-command `allowed_domains` request, which the classifier could otherwise approve.
 - **Tests, `claude-settings`:** the comment above the allow-list pins (~155) adds that a rule runs
   classifier-free; the chezmoi pin's comment (~185) drops "applies only unsandboxed"; the key's pin
-  (~844) gets the new reason and label "sandbox auto-allow is on, so a sandboxed command needs no
-  prompt in default mode"; ~825 and ~995 state the 2026-08-24 finding in the past tense and, as the
+  (~844) gets the new reason in its comment and the label "sandbox.autoAllowBashIfSandboxed is
+  on"; ~825 and ~995 state the 2026-08-24 finding in the past tense and, as the
   settings comment does, what `strictAllowlist` does on 2.1.346.
 - **Tests, `live-rm-denies` header** (~17): "Sandboxed commands skip allow rules" becomes "with no
   allow rule, the auto mode classifier decides a sandboxed command (measured on 2.1.346)". Its
@@ -165,11 +166,11 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 - **Hook approvals of skills, commands and agents are ignored in auto mode (2.1.345).** No skill,
   agent or command here, deployed or in the source, has `hooks:` frontmatter, and no settings hook
   here approves: the guards deny, ask or stay silent. Nothing changes.
-- **`xargs` (2.1.347, not installed).** An allow rule no longer covers a command run through
-  `xargs`: it asks, or `claude -p` refuses it. `review` runs `claude -p --permission-mode auto`
-  under the user settings; only an `xargs`-fed glab read, `sdd-clean` or basecamp read would change,
-  from approved to refused, and its prompt asks for none. In practice unaffected. The guards already
-  treat `xargs` as a wrapper.
+- **`xargs` (2.1.347, not installed).** Per the changelog an allow rule no longer covers a
+  command run through `xargs`: it asks, or `claude -p` refuses it. Whether auto mode then hands it
+  to the classifier is not measured. `review` runs `claude -p --permission-mode auto` under the user
+  settings, so only an `xargs`-fed glab read, `sdd-clean` or basecamp read loses its rule; its
+  prompt asks for none. The guards already treat `xargs` as a wrapper.
 
 ## Rejected
 
