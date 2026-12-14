@@ -346,9 +346,10 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # --- the vault probe: both folders must take a new file before the model costs anything ----------
 # takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
 # creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
-# create, but not a new file. The name is set before the file exists, so the cleanup removes it after a signal.
+# create, but not a new file. The name is set before the file exists, so the cleanup removes it after a signal;
+# its random part keeps it from naming a probe an earlier run left behind.
 takes_new_file() {
-  probe=$1/.weekly-research-probe.$today.$$
+  probe=$1/.weekly-research-probe.$today.$$.$RANDOM$RANDOM
   ( set -o noclobber; : > "$probe" ) 2>/dev/null || { probe=""; return 1; }
   rm -f "$probe" && probe=""
 }
