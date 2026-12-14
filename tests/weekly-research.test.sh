@@ -532,6 +532,7 @@ ok "no failure record from a good run" absent "$ST/failures/$TODAY.txt"
 ok "last-run: started by hand, without the flag" is "$(lr started)" hand
 ok "the vault probe leaves nothing in the inbox but the note" is "$(ls -A "$INBOX" | tr '\n' ' ')" "$TODAY-weekly-research.md "
 ok "and had removed its file before claude started" is "$(cat "$SD/claude.inbox")" ""
+ok "the Queue folder holds only the run's item" is "$(ls -A "$QUEUE" | tr '\n' ' ')" "$TODAY Weekly research.md "
 ok "the body holds a proposal, so the inbox gets the note whole" cmp -s "$NOTE" "$INBOX/$TODAY-weekly-research.md"
 ok "the note is private" is "$(stat -f %Lp "$NOTE" 2>/dev/null || stat -c %a "$NOTE")" 600
 
@@ -761,6 +762,24 @@ stub_reset; run
 ok "an inbox whose existing files refuse writes still takes the run" is "$(lr result)/$(lr vault)" ok/writable
 ok "and the old probe file is left as it was" is "$(cat "$INBOX/.weekly-research-last-run")" old
 rm -f "$INBOX/.weekly-research-last-run"
+chmod 555 "$QUEUE"; run; chmod 755 "$QUEUE"
+failed "a Queue folder that takes no new file"
+ok "a Queue folder that takes no new file: vault=not writable" is "$(lr vault)" "not writable"
+ok "a Queue folder that takes no new file: the reason names it" has "$ST/failures/$TODAY.txt" "Queue folder is not writable"
+ok "a Queue folder that takes no new file: claude never started" absent "$SD/claude.argv"
+# An rm that refuses the probe's file once: the run fails, and its exit still removes the file.
+mkdir -p "$T/rmstub"
+cat > "$T/rmstub/rm" <<EOF
+#!/usr/bin/env bash
+for a; do case \$a in *.weekly-research-probe.*) [ -e "$T/rm.refused" ] || { : > "$T/rm.refused"; exit 1; } ;; esac; done
+exec /bin/rm "\$@"
+EOF
+chmod 755 "$T/rmstub/rm"; rm -f "$T/rm.refused"
+PATHW="$T/rmstub:$PATHV" run
+failed "a probe file that cannot be removed at once"
+ok "the rm stub refused the probe's file" test -e "$T/rm.refused"
+ok "and the run's exit removed it" is "$(ls -A "$INBOX" | grep -c weekly-research-probe)" 0
+PATHW=$PATHV
 stub_reset; PATHW=$PATH_NOCLAUDE run
 ok "osascript is not called for a failure that is not the vault" absent "$SD/osascript.args"
 PATHW=$PATHV

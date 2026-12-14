@@ -59,7 +59,7 @@ jsonl=$state/logs/$today.jsonl
 proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
-run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
+run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""; probe=""
 vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
 fetched=0; nrows=0
 
@@ -275,6 +275,7 @@ cleanup() {
   if [ -n "$timer" ]; then kill "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; fi
   if [ -n "$wdog" ]; then kill "$wdog" 2>/dev/null; wait "$wdog" 2>/dev/null; fi
   stop_proxy
+  [ -z "$probe" ] || rm -f "$probe"
   if [ -n "$run" ]; then
     local f
     for f in prompt stream port port.tmp timedout claude.err proxy.err rows ids body seen seen.raw seen.head \
@@ -342,12 +343,19 @@ trap cleanup EXIT
 trap 'fail_run "interrupted by a signal"' INT TERM HUP
 mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot create the folders under $state"
 
-# --- the vault probe: the inbox must take a new file before the model costs anything ----------
-# A file of its own, removed at once: the run only ever creates vault files, and macOS (27.2) refuses a
-# job launchd started an overwrite of a vault file it did not create, but not a new file.
-if probe=$(mktemp "$inbox/.weekly-research-probe.XXXXXX" 2>/dev/null) && rm -f "$probe"; then vault_state=writable
-else vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; fi
+# --- the vault probe: both folders must take a new file before the model costs anything ----------
+# takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
+# creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
+# create, but not a new file. The name is set before the file exists, so the cleanup removes it after a signal.
+takes_new_file() {
+  probe=$1/.weekly-research-probe.$today.$$
+  ( set -o noclobber; : > "$probe" ) 2>/dev/null || { probe=""; return 1; }
+  rm -f "$probe" && probe=""
+}
+takes_new_file "$inbox" || { vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
+takes_new_file "$queue" || { vault_state="not writable"; fail_run "the vault's Queue folder is not writable: $queue"; }
+vault_state=writable
 
 # --- what the run needs -------------------------------------------------------------------
 claude_bin=$(command -v claude) || fail_run "claude not found on PATH"
