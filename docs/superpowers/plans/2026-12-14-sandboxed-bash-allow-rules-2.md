@@ -60,7 +60,7 @@ key state the spec's Measurements give it, and no more.
 **Files:**
 - Modify: `dot_claude/modify_private_settings.json` (~668-672)
 
-- [ ] **Step 1: Replace the comment's first five lines** (from "strictAllowlist is what makes" to
+- [x] **Step 1: Replace the comment's first five lines** (from "strictAllowlist is what makes" to
   the line ending "It was reportedly enabled once before and lost, because this block is") with,
   at the same indentation (eight spaces), keeping the lines after them:
 
@@ -75,7 +75,7 @@ key state the spec's Measurements give it, and no more.
 # refused. It was reportedly enabled once before and lost, because this block is
 ```
 
-- [ ] **Step 2: Verify the render is byte-equal to main's** (spec done-when 5, in zsh, with this
+- [x] **Step 2: Verify the render is byte-equal to main's** (spec done-when 5, in zsh, with this
   checkout as the branch). Expected output: `equal`.
 
 ```
@@ -84,9 +84,9 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 [[ $m == *. && $b == *. ]] && print -rn -- ${m%.} | jq -e 'type == "object"' >/dev/null && print -rn -- ${b%.} | jq -e 'type == "object"' >/dev/null && [[ $m == $b ]] && echo equal
 ```
 
-- [ ] **Step 3: Verify:** the spec's done-when 1 search over `dot_claude` alone prints nothing and
+- [x] **Step 3: Verify:** the spec's done-when 1 search over `dot_claude` alone prints nothing and
   exits 1; `git diff -U0 dot_claude/` shows only `#` lines; no line over 100 columns.
-- [ ] **Step 4: Commit** `dot_claude/modify_private_settings.json`: "Settings: the strictAllowlist
+- [x] **Step 4: Commit** `dot_claude/modify_private_settings.json`: "Settings: the strictAllowlist
   comment states its 2026-08-24 finding and 2.1.346".
 
 ### Task 2: The network test comments
@@ -96,7 +96,7 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 **Files:**
 - Modify: `tests/claude-settings.test.sh` (~825-827, ~997-999)
 
-- [ ] **Step 1: The strictAllowlist note** (~825): replace the three lines from "The 2026-08-03
+- [x] **Step 1: The strictAllowlist note** (~825): replace the three lines from "The 2026-08-03
   note kept it off" to "silently-allow-anything vs block." with:
 
 ```
@@ -108,7 +108,7 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 # went to the classifier, which let it connect. With it on, the Bash tool rejected that request.
 ```
 
-- [ ] **Step 2: Section P's comment** (~997): replace the three lines from "Until 2026-08-24 this
+- [x] **Step 2: Section P's comment** (~997): replace the three lines from "Until 2026-08-24 this
   list was decorative" to "It had reportedly been enabled once and was" with:
 
 ```
@@ -119,20 +119,20 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 # It had reportedly been enabled once and was
 ```
 
-- [ ] **Step 3: Verify.** `git diff -U0 tests/` shows only `#` lines; `bash -n
+- [x] **Step 3: Verify.** `git diff -U0 tests/` shows only `#` lines; `bash -n
   tests/claude-settings.test.sh` exits 0 silently; `./tests/run.sh claude-settings` passes
   (passed equals total); the spec's done-when 1 search over `dot_claude tests` prints nothing and
   exits 1; no line over 100 columns.
-- [ ] **Step 4: Commit** the suite: "Tests: the network comments state the 2026-08-24 finding and
+- [x] **Step 4: Commit** the suite: "Tests: the network comments state the 2026-08-24 finding and
   2.1.346".
 
 ### Task 3: Final checks, review and pull request
 
 **Depends on:** Task 2
 
-- [ ] **Step 1:** `change-facts origin/fix/sandboxed-bash-permission-change...HEAD` counts at most
+- [x] **Step 1:** `change-facts origin/fix/sandboxed-bash-permission-change...HEAD` counts at most
   19 lines of non-test code. More is a split, recorded as a decision under the spec.
-- [ ] **Step 2:** set the spec's Status to `In progress (increment 1: PR #106; increment 2: the
+- [x] **Step 2:** set the spec's Status to `In progress (increment 1: PR #106; increment 2: the
   pull request of branch fix/strict-allowlist-comments)`; commit. The spec becomes `Implemented`,
   and this plan complete, only in the final commit (Task 4 Step 4).
 - [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
