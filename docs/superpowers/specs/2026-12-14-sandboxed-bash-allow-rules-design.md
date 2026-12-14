@@ -111,7 +111,7 @@ macOS `open` (error -600). That is glab's default launcher: its global `browser`
 **Network.** With `strictAllowlist` off (nested, auto mode): a command that does not declare
 `example.com` was refused (CONNECT 403) with the key on and off; one that declared it through the
 Bash tool's per-command `allowed_domains` was reviewed by the classifier and its connection opened
-(curl then failed TLS, exit 60). With it on (this session): the per-command declaration is refused
+(curl then failed TLS, exit 60). With it on (this session, auto mode): the per-command declaration is refused
 by the tool and the plain command gets 403.
 
 **What follows.**
@@ -208,3 +208,14 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 2. On 2.1.346, an agent session's Bash tool, unsandboxed as their headers require (they spend
    haiku calls): `./tests/run.sh live-deny-modes live-rm-denies`. Expected: both pass, as nothing
    they rest on changed; they are due after each upgrade anyway.
+
+## Decisions made without you
+
+1. **The size estimate was passed by more than half; no split** (2026-12-14, after Task 2).
+   `change-facts origin/main...fix/sandboxed-bash-permission-change` counts 40 lines of non-test
+   code (+24 -16) against the Size line's "about 25", which counted the new comment lines and not
+   the replaced ones. The rule for an overrun is to split the increment. Options: split the
+   settings comments into two increments, or keep one increment and correct the estimate. Taken:
+   keep one. All 40 lines are comments in one file, the rendered settings stay byte-equal, and the
+   whole change is far below an increment's size; a split would add a second PR and review round
+   for no reviewable gain. To reverse: split the settings commit into its own PR.
