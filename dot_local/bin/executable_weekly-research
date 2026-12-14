@@ -346,11 +346,11 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # --- the vault probe: both folders must take a new file before the model costs anything ----------
 # takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
 # creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
-# create, but not a new file. The name is set before the file exists, so the cleanup removes it after a signal;
-# its random part keeps it from naming a probe an earlier run left behind.
+# create, but not a new file. mktemp makes the file under a name no file had, and this one assignment records it:
+# bash runs a trapped signal's handler only once the command it waits on has completed, so the cleanup removes
+# the file after a signal too, and never removes a file this run did not make.
 takes_new_file() {
-  probe=$1/.weekly-research-probe.$today.$$.$RANDOM$RANDOM
-  ( set -o noclobber; : > "$probe" ) 2>/dev/null || { probe=""; return 1; }
+  probe=$(mktemp "$1/.weekly-research-probe.XXXXXX" 2>/dev/null) || { probe=""; return 1; }
   rm -f "$probe" && probe=""
 }
 takes_new_file "$inbox" || { vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; }

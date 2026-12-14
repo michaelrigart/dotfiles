@@ -767,29 +767,47 @@ failed "a Queue folder that takes no new file"
 ok "a Queue folder that takes no new file: vault=not writable" is "$(lr vault)" "not writable"
 ok "a Queue folder that takes no new file: the reason names it" has "$ST/failures/$TODAY.txt" "Queue folder is not writable"
 ok "a Queue folder that takes no new file: claude never started" absent "$SD/claude.argv"
-# An rm that, the first time it is given the probe's file, leaves it there and fails, after a TERM to the
-# wrapper when rm.mode says term (a signal between the probe's create and its removal): the run fails, and
-# its exit still removes the file.
+# Stubs for a probe that does not end at once: an rm that, the first time it is given the probe's file, leaves
+# it there and fails (rm.mode refuse), after a TERM to the wrapper (term: a signal between the probe's create and
+# its removal); and a mktemp that makes the probe's file and sends the wrapper a TERM before it returns the name
+# (mkterm: a signal while the probe is made). The wrapper runs in the background, so its own pid is known.
 mkdir -p "$T/rmstub"
 cat > "$T/rmstub/rm" <<EOF
 #!/usr/bin/env bash
+case \$(cat "$T/rm.mode") in refuse|term) ;; *) exec /bin/rm "\$@" ;; esac
 for a; do case \$a in *.weekly-research-probe.*)
   [ -e "$T/rm.refused" ] && continue
   : > "$T/rm.refused"; ls -A "\${a%/*}" > "$T/rm.dir"
-  [ "\$(cat "$T/rm.mode")" != term ] || { kill -TERM "\$PPID"; /bin/sleep 0.5; }
+  [ "\$(cat "$T/rm.mode")" != term ] || { kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; }
   exit 1 ;; esac; done
 exec /bin/rm "\$@"
 EOF
-chmod 755 "$T/rmstub/rm"
-for mode in refuse term; do
+cat > "$T/rmstub/mktemp" <<EOF
+#!/usr/bin/env bash
+case "\$*:\$(cat "$T/rm.mode")" in
+  *.weekly-research-probe.*:mkterm)
+    f=\$(/usr/bin/mktemp "\$@") || exit 1
+    ls -A "\${f%/*}" > "$T/rm.dir"; kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; printf '%s\n' "\$f" ;;
+  *) exec /usr/bin/mktemp "\$@" ;;
+esac
+EOF
+chmod 755 "$T/rmstub/rm" "$T/rmstub/mktemp"
+for mode in refuse term mkterm; do
   printf '%s\n' "$mode" > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir"
-  PATHW="$T/rmstub:$PATHV" run
-  failed "rm $mode: a probe file left by its first removal"
-  ok "rm $mode: the file was there when rm was called" test "$(grep -c '^\.weekly-research-probe\.' "$T/rm.dir")" = 1
-  ok "rm $mode: and the run's exit removed it" is "$(ls -A "$INBOX" | grep -c weekly-research-probe)" 0
+  fresh; clear_records; PATHW="$T/rmstub:$PATHV"; wrenv
+  # env runs the wrapper in its own process, so $! is the wrapper's pid; written before the probe can need it.
+  env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" >"$T/out" 2>"$T/err" </dev/null & echo "$!" > "$T/wrapper.pid"
+  wait "$!"; rc=$?
+  failed "$mode: a probe file the run did not remove at once"
+  ok "$mode: the file was there when the stub ran" test "$(grep -c '^\.weekly-research-probe\.' "$T/rm.dir")" = 1
+  ok "$mode: and the run's exit removed it" is "$(ls -A "$INBOX" | grep -c weekly-research-probe)" 0
+  [ "$mode" = refuse ] || ok "$mode: the run records the signal" is "$(lr reason)" "interrupted by a signal"
 done
-ok "rm term: the run records the signal" is "$(lr reason)" "interrupted by a signal"
 PATHW=$PATHV
+# The cleanup removes only the run's own file: a probe an earlier run left behind stays.
+: > "$INBOX/.weekly-research-probe.earlier"; stub_reset; run
+ok "a good run leaves an earlier run's probe file alone" is "$(lr result):$(ls -A "$INBOX" | grep -c weekly-research-probe)" ok:1
+rm -f "$INBOX/.weekly-research-probe.earlier"
 stub_reset; PATHW=$PATH_NOCLAUDE run
 ok "osascript is not called for a failure that is not the vault" absent "$SD/osascript.args"
 PATHW=$PATHV
