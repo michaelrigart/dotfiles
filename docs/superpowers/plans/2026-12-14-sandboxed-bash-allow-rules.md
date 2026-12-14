@@ -54,8 +54,9 @@ suites.
 
 ```
 # An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks
-# no classifier (measured on Claude Code 2.1.346; until 2.1.345 a sandboxed command skipped the
-# allow rules). So every rule here must be safe to run classifier-free. Observed then: under an
+# no classifier (measured on Claude Code 2.1.346; until 2.1.345, with the sandbox auto-allow on,
+# a sandboxed command skipped the allow rules). So every rule here must be safe to run
+# classifier-free. Observed then: under an
 # exact rule a redirect, and under Bash(touch *) a redirect, `touch … | head`, `touch …; rm …`
 # and a BROWSER= prefix each left the command to the classifier (spec
 # 2026-12-14-sandboxed-bash-allow-rules).
@@ -76,10 +77,10 @@ suites.
 ```
 # In auto mode switching this changed no decision measured on Claude Code 2.1.346: with it on
 # or off a matching allow rule decided a sandboxed command, and the classifier decided an unruled
-# one, rm and writes in the working directories included (until 2.1.345 a sandboxed command
-# skipped the allow rules). In default mode an unruled sandboxed command ran with no prompt, and
-# with it off claude -p refused it. Kept on so default mode adds no prompt (spec
-# 2026-12-14-sandboxed-bash-allow-rules).
+# one, rm and writes in the working directories included (until 2.1.345, with it on, a
+# sandboxed command skipped the allow rules). In default mode an unruled sandboxed command ran
+# with no prompt, and with it off claude -p refused it. Kept on so default mode adds no prompt
+# (spec 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
 - [ ] **Step 4: Replace the first three sentences of the `strictAllowlist` comment** (from
