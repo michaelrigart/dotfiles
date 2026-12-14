@@ -16,6 +16,10 @@ suites.
 **Spec:** `docs/superpowers/specs/2026-12-14-sandboxed-bash-allow-rules-design.md` (signed at
 `0e45051`).
 
+**Increment:** 1 of 2 since the spec's decision 1. Task 1 Step 4 and Task 2 Steps 3 and 5 moved to
+increment 2 (branch `fix/strict-allowlist-comments`), whose line plans them from the texts here:
+Task 3 takes them out of this branch.
+
 ## Global Constraints
 
 - May touch only: comments in `dot_claude/modify_private_settings.json` (no setting, rule or
@@ -83,7 +87,8 @@ suites.
 # (spec 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
-- [ ] **Step 4: Replace the first three sentences of the `strictAllowlist` comment** (from
+- [x] **Step 4 (moved to increment 2): Replace the first three sentences of the
+  `strictAllowlist` comment** (from
   "strictAllowlist is what makes" to "no prompt.") with, keeping the lines after them:
 
 ```
@@ -121,12 +126,12 @@ suites.
   applies sandboxed or not (measured on 2.1.346), so it would run code an agent wrote with no
   classifier."
 
-- [ ] **Step 3: The strictAllowlist note** (~822-824): "There is no prompt: autoAllowBashIfSandboxed
-  suppresses it" becomes "There was no prompt: autoAllowBashIfSandboxed suppressed it"; after "The
-  real choice was silently-allow-anything vs block." add "On Claude Code 2.1.346 in auto mode, with
-  it off an unlisted host was refused unless the command asked for it in the Bash tool's
-  allowed_domains, which the classifier could approve; with it on the Bash tool rejected that
-  request for an unlisted host."
+- [x] **Step 3 (moved to increment 2): The strictAllowlist note** (~822-824): "There is no
+  prompt: autoAllowBashIfSandboxed suppresses it" becomes "There was no prompt:
+  autoAllowBashIfSandboxed suppressed it"; after "The real choice was silently-allow-anything vs
+  block." add "On Claude Code 2.1.346 in auto mode, with it off an unlisted host was refused unless
+  the command asked for it in allowed_domains, a parameter of the Bash tool, which the classifier
+  could approve; with it on the Bash tool rejected that request for an unlisted host."
 
 - [ ] **Step 4: The key's pin** (~843-847): replace its three comment lines with
 
@@ -140,7 +145,8 @@ suites.
   and its label with `"sandbox.autoAllowBashIfSandboxed is on"`. The jq expression and expected
   value stay.
 
-- [ ] **Step 5: Section P's comment** (~994-995): "a non-listed host is merely prompted, and
+- [x] **Step 5 (moved to increment 2): Section P's comment**
+  (~994-995): "a non-listed host is merely prompted, and
   autoAllowBashIfSandboxed suppresses the prompt" becomes "a non-listed host was merely prompted,
   and autoAllowBashIfSandboxed suppressed the prompt"; after the sentence ending "returned 200."
   add "On 2.1.346 in auto mode, strictAllowlist also made the Bash tool reject a per-command
@@ -158,15 +164,33 @@ suites.
 - [ ] **Step 8: Commit** both suites: "Tests: comments and the auto-allow label state the measured
   mechanism".
 
-### Task 3: Final checks
+### Task 3: Take the `strictAllowlist` texts out
 
-**Depends on:** Task 2
+**Depends on:** Task 2, and the spec's decision 1 approved by its spec review
 
-- [ ] **Step 1:** set the spec's Status to `Implemented (the pull request of branch
-  fix/sandboxed-bash-permission-change)` and mark this plan complete; commit.
+- [ ] **Step 1:** restore, from `origin/main`, the `strictAllowlist` comment in the settings and
+  the test comments at ~825 and ~995, leaving every other hunk; commit: "Settings and tests: the
+  strictAllowlist comments move to the next increment".
+- [ ] **Step 2: Verify.** Done-when 5 prints `equal`; `./tests/run.sh claude-settings` passes; the
+  done-when 1 search finds exactly three places, all `autoAllowBashIfSandboxed suppresses`: the
+  `strictAllowlist` comment and the test comments at ~825 and ~995; `change-facts
+  origin/main...HEAD` counts at most 37 lines of code (half again over "about 25").
+
+### Task 4: Final checks
+
+**Depends on:** Task 3
+
+- [ ] **Step 1:** the spec's Status stays `In progress`, naming this branch's PR once it exists
+  (increment 2's final commit sets `Implemented`); mark this plan complete for increment 1; commit.
 - [ ] **Step 2:** `./tests/run.sh --changed` on that final commit; read each `needs:` line; every
   run suite passes.
-- [ ] **Step 3:** done-when 1 and 5 once more on the final commit.
-- [ ] **Step 4:** Codex pre-merge review against `origin/main...fix/sandboxed-bash-permission-change`
-  (the `cross-review` skill); a fix round reruns Steps 2 and 3. Then push and open the PR (the
-  `merge-request` skill), declared with `--boundary`.
+- [ ] **Step 3:** done-when 5 once more on the final commit, and the done-when 1 search as in
+  Task 3 Step 2.
+- [ ] **Step 4:** Codex pre-merge review against
+  `origin/main...fix/sandboxed-bash-permission-change` (the `cross-review` skill); a fix round
+  reruns Steps 2 and 3. Then push and open the PR (the `merge-request` skill), declared with
+  `--boundary`.
+- [ ] **Step 5:** open increment 2's line, stacked on this branch: `wt -C
+  /Users/michael/.local/share/chezmoi-fix-sandboxed-bash-permission-change --no-focus
+  fix/strict-allowlist-comments fix/sandboxed-bash-permission-change`, and brief its session with
+  the spec, this plan and the increment (the `wt-line` skill).

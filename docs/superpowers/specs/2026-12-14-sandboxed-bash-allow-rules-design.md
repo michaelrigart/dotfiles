@@ -6,8 +6,8 @@
 `4b3955d`, after the spec review approved it in its fourth round (`xr-1797284136-af2802bb`).
 
 **Size:** about 25 lines of non-test code, all comments in `dot_claude/modify_private_settings.json`
-(measured: 40, added plus deleted; see Decisions made without you, 1);
-about 25 lines of test comments and one label. One increment. Safety boundary: permissions and the
+(measured: 40, added plus deleted; split into two increments, Decisions made without you, 1);
+about 25 lines of test comments and one label. Two increments since decision 1. Safety boundary: permissions and the
 sandbox, though the rendered settings do not change.
 
 **Provisioning:** none — comments and a test label only; the rendered settings stay byte-equal
@@ -212,25 +212,26 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
 
 ## Decisions made without you
 
-1. **The size estimate was passed by more than half; no split** (2026-12-14, after Task 2).
-   - *What came up.* `change-facts origin/main...fix/sandboxed-bash-permission-change` counts 40
-     lines of non-test code (+24 -16) against the Size line's "about 25". The rule for an
-     overrun is to split the increment.
-   - *Why it overran.* The estimate counted only the new comment lines (24 were added), not the
-     16 replaced ones that Size also counts. The work did not grow past what was signed: the same
-     four comments, in the one file, with the render byte-equal to main's.
-   - *Options.* Split now into two increments, or keep one and correct the estimate to 40.
-   - *Taken: keep one, Size corrected to 40.* The split rule exists so that work which has grown
-     is split before its code exists, and aims at increments of a few hundred lines; here the
-     code exists, is 40 comment lines, and did not grow. A split would add a second line, PR,
-     review and merge for no reviewable gain, against "size the process to the change, never the
-     quality bar". The quality checks all still run on the whole change.
-   - *To reverse.* Split into increment A: the allow-list, chezmoi and `autoAllowBashIfSandboxed`
-     comments in the settings, with the test comments at ~155, ~185 and ~844 and the
-     `live-rm-denies` header; and increment B, stacked on A: the `strictAllowlist` comment with the
-     test comments at ~825 and ~995. Done-when 1 and 4 then hold only once B has merged.
-   - *Disagreement, left to you.* Codex's spec review rejected this twice (`xr-1797285381-bb8c13a2`,
-     `xr-1797285452-2b89ea9a`): the rule applies to measured size even when scope stays fixed, so
-     carry out the split or get your waiver. Mine: the autonomous-run rules list "a size overrun
-     that needs a split" among the decisions a line makes, and this one does not need one. Not
-     dispatched a third time; you overrule at merge by asking for the split above.
+1. **The size estimate was passed by more than half: split into two increments** (2026-12-14,
+   after Task 2).
+   - *What came up.* `change-facts origin/main...fix/sandboxed-bash-permission-change` counted 40
+     lines of non-test code (+24 -16) against the Size line's "about 25", which counted only the
+     added comment lines, not the replaced ones that Size also counts. The scope did not grow. The
+     rule for an overrun of half is a split.
+   - *Options.* Keep one increment and correct the estimate, or split.
+   - *Taken: split.* Keeping one was recorded first; the spec review rejected it in two rounds
+     (`xr-1797285381-bb8c13a2`, `xr-1797285452-2b89ea9a`) because the rule holds whether or not
+     the scope grew. The rule is followed.
+     - *Increment 1*, this branch: the spec, the plan, and the allow-list, chezmoi and
+       `autoAllowBashIfSandboxed` comments in the settings (28 lines, within the signed "about 25"
+       by less than half), with the test comments at ~155, ~185 and ~844, the label, and the
+       `live-rm-denies` header. Done-when 2, 3, 5 and 6 hold for it.
+     - *Increment 2*, branch `fix/strict-allowlist-comments`, stacked on increment 1: the
+       `strictAllowlist` comment (13 lines; estimate about 13) with the test comments at ~825 and
+       ~995, in the texts increment 1's plan gives for them. Done-when 1 and 4 hold once it has
+       merged; done-when 5 and 6 hold for it in its own checkout, its PR stacked until increment 1
+       merges.
+     - Each merges alone: both change only comments, so the render stays byte-equal to main's.
+     - The spec stays `In progress` until increment 2's final commit sets `Implemented`.
+   - *To reverse.* Before increment 1 merges: revert, on this branch, the commit that moves the
+     `strictAllowlist` texts out, and close increment 2's PR.
