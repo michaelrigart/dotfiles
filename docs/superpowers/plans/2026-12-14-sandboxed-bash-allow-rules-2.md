@@ -134,7 +134,7 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   19 lines of non-test code. More is a split, recorded as a decision under the spec.
 - [ ] **Step 2:** set the spec's Status to `In progress (increment 1: PR #106; increment 2: the
   pull request of branch fix/strict-allowlist-comments)`; commit. The spec becomes `Implemented`,
-  and this plan complete, only in the final commit (Task 4 Step 3).
+  and this plan complete, only in the final commit (Task 4 Step 4).
 - [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
   suite passes. `xreview-guard-cli` reading INCONCLUSIVE (exit 2, glab 1.139.0 installed against
   the pinned 1.138.0) is not this change.
@@ -155,16 +155,18 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   f1beb3d8a1082b9f9078443c91426d3654b8376f` (the lower tip this branch was stacked on, so only
   this increment's commits replay, however #106 was merged); `git log origin/main..HEAD` then
   lists only this increment's commits.
-- [ ] **Step 3:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
-  #<this PR's number>); mark this plan complete; commit.
-- [ ] **Step 4:** rerun Task 3 Steps 3 and 4. Done-when 5 counts only when the main checkout is on
-  `main` (`git -C ~/.local/share/chezmoi branch --show-current`), clean (`git -C
-  ~/.local/share/chezmoi status --porcelain` prints nothing) and at `origin/main` (`rev-parse
-  HEAD`). Until it is (Michael pulls it after merging #106), keep checking on the Step 1 timer;
-  if the 24 hours end first, the hold stays and the final report says what is missing.
-- [ ] **Step 5:** a fresh full-range Codex pre-merge round against
-  `origin/main...fix/strict-allowlist-comments`; a fix round reruns Step 4.
-- [ ] **Step 6:** after its approval: push the reviewed head (`git push --force-with-lease origin
+- [ ] **Step 3:** wait, on the Step 1 timer, until the main checkout is on `main` (`git -C
+  ~/.local/share/chezmoi branch --show-current`), clean (`git -C ~/.local/share/chezmoi status
+  --porcelain` prints nothing) and at `origin/main` (`rev-parse HEAD`); Michael pulls it after
+  merging #106. If the 24 hours end first, stop here: nothing below is committed, the hold stays,
+  and the final report says what is missing.
+- [ ] **Step 4:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
+  #<this PR's number>); mark this plan complete; commit. This is the final commit.
+- [ ] **Step 5:** rerun Task 3 Steps 3 and 4 on it, done-when 5 against the main checkout as
+  Step 3 left it.
+- [ ] **Step 6:** a fresh full-range Codex pre-merge round against
+  `origin/main...fix/strict-allowlist-comments`; a fix round reruns Step 5.
+- [ ] **Step 7:** after its approval: push the reviewed head (`git push --force-with-lease origin
   fix/strict-allowlist-comments` if the rebase moved it, else a plain push); retarget the PR to
   `main` (`gh pr edit <n> --base main`); confirm with `gh pr view <n> --json
   headRefOid,baseRefName` that the head is the reviewed commit and the base is `main`; then run
