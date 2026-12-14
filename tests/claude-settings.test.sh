@@ -822,12 +822,9 @@ jq_is ".sandbox.network.allowedDomains == $EXP_DOMAINS" true \
 jq_is '[.sandbox.network.allowedDomains[] | select(test("^\\*") or . == "*")] | length' 0 \
       "no wildcard domain widens the allowlist"
 # strictAllowlist ON since 2026-08-24, after the question was finally settled by measurement.
-# The 2026-08-03 note kept it off to "be prompted rather than blocked". There was no prompt:
-# autoAllowBashIfSandboxed suppressed it, so sandboxed curl to a non-allowlisted host just
-# returned 200. The real choice was silently-allow-anything vs block. On Claude Code 2.1.346 in
-# auto mode, with it off an unlisted host was refused unless the command asked for it in
-# allowed_domains, a parameter of the Bash tool, which the classifier could approve; with it on
-# the Bash tool rejected that request for an unlisted host.
+# The 2026-08-03 note kept it off to "be prompted rather than blocked". There is no prompt:
+# autoAllowBashIfSandboxed suppresses it, so sandboxed curl to a non-allowlisted host just
+# returned 200. The real choice was silently-allow-anything vs block.
 #
 # It was flipped on earlier the same day and reverted because `git ls-remote` failed. That
 # was a MISDIAGNOSIS — the cause was the 1Password agent refusing to sign. Retested properly
@@ -996,11 +993,9 @@ jq_is '[.permissions.allow[] | select(startswith("Bash(basecamp"))
 
 echo "P. the network allowlist actually enforces"
 emit '{}'
-# Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host was
-# merely prompted, and autoAllowBashIfSandboxed suppressed the prompt, so sandboxed
-# `curl https://example.com` returned 200. On 2.1.346 in auto mode, strictAllowlist also made
-# the Bash tool reject a per-command allowed_domains request for an unlisted host.
-# It had reportedly been enabled once and was
+# Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host is
+# merely prompted, and autoAllowBashIfSandboxed suppresses the prompt, so sandboxed
+# `curl https://example.com` returned 200. It had reportedly been enabled once and was
 # lost, because this block is declaratively owned and runtime-set keys inside it are
 # erased on the next apply. This assertion is the thing that makes the loss loud.
 # Spot-check the hosts whose absence breaks real work, not the whole list: forge, the
