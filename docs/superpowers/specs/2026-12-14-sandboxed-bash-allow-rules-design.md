@@ -229,3 +229,8 @@ already ran on this rule unsandboxed, so no deny rule (your answer, 2026-12-14).
      comments in the settings, with the test comments at ~155, ~185 and ~844 and the
      `live-rm-denies` header; and increment B, stacked on A: the `strictAllowlist` comment with the
      test comments at ~825 and ~995. Done-when 1 and 4 then hold only once B has merged.
+   - *Disagreement, left to you.* Codex's spec review rejected this twice (`xr-1797285381-bb8c13a2`,
+     `xr-1797285452-2b89ea9a`): the rule applies to measured size even when scope stays fixed, so
+     carry out the split or get your waiver. Mine: the autonomous-run rules list "a size overrun
+     that needs a split" among the decisions a line makes, and this one does not need one. Not
+     dispatched a third time; you overrule at merge by asking for the split above.
