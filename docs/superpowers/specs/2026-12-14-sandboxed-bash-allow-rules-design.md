@@ -2,7 +2,8 @@
 
 **Status:** In progress (branch `fix/sandboxed-bash-permission-change`)
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-14, in the line's own pane: "go", to this spec as presented at
+`4b3955d`, after the spec review approved it in its fourth round (`xr-1797284136-af2802bb`).
 
 **Size:** about 25 lines of non-test code, all comments in `dot_claude/modify_private_settings.json`;
 about 25 lines of test comments and one label. One increment. Safety boundary: permissions and the
