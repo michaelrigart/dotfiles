@@ -1,0 +1,165 @@
+# Sandboxed Bash and allow rules since 2.1.345 — Implementation Plan
+
+> **For agentic workers:** this plan is run by the line's own session (small, tightly coupled
+> comment work), task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** the settings, their tests and comments describe the permission mechanism measured on
+Claude Code 2.1.346, with no setting, rule or value changed.
+
+**Architecture:** comment-only edits in the jq modify script, so the rendered
+`~/.claude/settings.json` stays byte-equal to main's; comment and one label edit in the settings
+suite; one header sentence in `live-rm-denies`.
+
+**Tech Stack:** jq program with `#` comments (`dot_claude/modify_private_settings.json`), bash
+suites.
+
+**Spec:** `docs/superpowers/specs/2026-12-14-sandboxed-bash-allow-rules-design.md` (signed at
+`0e45051`).
+
+## Global Constraints
+
+- May touch only: comments in `dot_claude/modify_private_settings.json` (no setting, rule or
+  value), `tests/claude-settings.test.sh`, the header comment of `tests/live-rm-denies.test.sh`,
+  this plan and the spec's Status.
+- Every rewritten statement names the version or date it was measured on; nothing claims a case
+  the spec's Measurements do not hold (acceptEdits and plan mode were not measured).
+- Comment lines stay within 100 columns, matching the surrounding indentation.
+- Nothing private: the repository is public.
+
+## Review Focus
+
+1. A comment edit that breaks the jq program (an unclosed string, a `#` inside a string): caught
+   by the render check in Task 1.
+2. A rewritten comment that still matches the spec's stale-phrase search: caught by the search in
+   Tasks 1 and 2.
+3. A label change that also changes an assertion's logic: Task 2 diffs only comment and label
+   lines.
+4. A claim widened past the measurements (all modes, every redirect): the texts below are scoped;
+   the pre-merge review checks them against the spec.
+5. Gated suites: `live-rm-denies` is not run (unsandboxed, model); its logic does not change.
+
+---
+
+### Task 1: Settings comments
+
+**Depends on:** none
+
+**Files:**
+- Modify: `dot_claude/modify_private_settings.json` (~172-174, ~183-186, ~495-499, ~661-668)
+
+- [ ] **Step 1: Replace the allow-list comment** (the three lines from "With the sandbox
+  auto-allow on" to "section 2).") with, at the same indentation:
+
+```
+# An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks
+# no classifier (measured on Claude Code 2.1.346; until 2.1.345 a sandboxed command skipped the
+# allow rules). So every rule here must be safe to run classifier-free. A redirect, a pipe, a
+# compound or an environment prefix left a command to the classifier (spec
+# 2026-12-14-sandboxed-bash-allow-rules).
+```
+
+- [ ] **Step 2: Replace the chezmoi note** (four lines from "NOTE: no chezmoi rule here.") with:
+
+```
+# NOTE: no chezmoi rule here. chezmoi diff and status run the modify_ scripts and templates of
+# the writable source, so a rule, which applies sandboxed or not, would run code an agent wrote
+# with no classifier. chezmoi cat also runs op unsandboxed and can render private keys. All go
+# to the auto-mode classifier.
+```
+
+- [ ] **Step 3: Replace the `autoAllowBashIfSandboxed` comment** (five lines from "On: a
+  sandboxed command skips") with:
+
+```
+# In auto mode this changed nothing measured: with it on or off a sandboxed command went through
+# the rules and then the classifier, rm and writes in the working directories included (Claude
+# Code 2.1.346; until 2.1.345 a sandboxed command skipped the allow rules). In default mode an
+# unruled sandboxed command ran with no prompt, and with it off claude -p refused it. Kept on so
+# default mode adds no prompt (spec 2026-12-14-sandboxed-bash-allow-rules).
+```
+
+- [ ] **Step 4: Replace the first three sentences of the `strictAllowlist` comment** (from
+  "strictAllowlist is what makes" to "no prompt.") with, keeping the lines after them:
+
+```
+# strictAllowlist: until 2026-08-24 it was off, non-listed hosts were merely prompted, and
+# autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was decorative
+# (verified then: sandboxed `curl https://example.com` returned 200). On Claude Code 2.1.346 in
+# auto mode, with it off an unlisted host was refused unless the command asked for it in the
+# Bash tool's allowed_domains, which the classifier could approve; with it on that request was
+# refused too.
+```
+
+- [ ] **Step 5: Verify the render is byte-equal to main's** (spec done-when 5, in zsh). Expected
+  output: `equal`.
+
+- [ ] **Step 6: Verify the settings file is clean of the old mechanism:** the spec's done-when 1
+  search over `dot_claude` alone. Expected: no output, exit 1.
+
+- [ ] **Step 7: Commit** `dot_claude/modify_private_settings.json`: "Settings: comments state the
+  permission mechanism measured on 2.1.346".
+
+### Task 2: Test comments and label
+
+**Depends on:** Task 1 (the comments cite the same measurements)
+
+**Files:**
+- Modify: `tests/claude-settings.test.sh` (~155-157, ~183-186, ~821-826, ~843-847, ~994-995)
+- Modify: `tests/live-rm-denies.test.sh` (~18-19)
+
+- [ ] **Step 1: The allow-list pins' comment** (~155): after "actually drives (glab, basecamp)."
+  insert "A rule approves its command sandboxed or not, with no classifier (measured on Claude Code
+  2.1.346, spec 2026-12-14-sandboxed-bash-allow-rules)." and rewrap the paragraph.
+
+- [ ] **Step 2: The chezmoi pin's comment** (~183-186): replace "and an allow rule applies only
+  unsandboxed, so it would run code an agent wrote with no classifier." with "and an allow rule
+  applies sandboxed or not (measured on 2.1.346), so it would run code an agent wrote with no
+  classifier."
+
+- [ ] **Step 3: The strictAllowlist note** (~822-824): "There is no prompt: autoAllowBashIfSandboxed
+  suppresses it" becomes "There was no prompt: autoAllowBashIfSandboxed suppressed it"; after "The
+  real choice was silently-allow-anything vs block." add "On Claude Code 2.1.346 in auto mode, with
+  it off an unlisted host was refused unless the command asked for it in the Bash tool's
+  allowed_domains, which the classifier could approve; with it on that request was refused too."
+
+- [ ] **Step 4: The key's pin** (~843-847): replace its three comment lines with
+
+```
+# Kept on. In auto mode it changed nothing measured on Claude Code 2.1.346: with it on or off a
+# sandboxed command went through the rules and then the classifier. In default mode an unruled
+# sandboxed command ran with no prompt, and with it off claude -p refused it (spec
+# 2026-12-14-sandboxed-bash-allow-rules).
+```
+
+  and its label with `"sandbox.autoAllowBashIfSandboxed is on"`. The jq expression and expected
+  value stay.
+
+- [ ] **Step 5: Section P's comment** (~994-995): "a non-listed host is merely prompted, and
+  autoAllowBashIfSandboxed suppresses the prompt" becomes "a non-listed host was merely prompted,
+  and autoAllowBashIfSandboxed suppressed the prompt"; after the sentence ending "returned 200."
+  add "On 2.1.346 strictAllowlist also refuses a host a command asks for in allowed_domains."
+
+- [ ] **Step 6: The `live-rm-denies` header** (~18-19): "Sandboxed commands skip allow rules and
+  the auto mode classifier decides." becomes "With no allow rule, the auto mode classifier decides
+  a sandboxed command (measured on Claude Code 2.1.346)." Rewrap to 100 columns.
+
+- [ ] **Step 7: Verify.** `git diff -U0 tests/` shows only `#` lines and the one label string;
+  `bash -n tests/claude-settings.test.sh tests/live-rm-denies.test.sh` is silent;
+  `./tests/run.sh claude-settings` passes (passed equals total); the spec's done-when 1 search over
+  `dot_claude tests` prints nothing and exits 1.
+
+- [ ] **Step 8: Commit** both suites: "Tests: comments and the auto-allow label state the measured
+  mechanism".
+
+### Task 3: Final checks
+
+**Depends on:** Task 2
+
+- [ ] **Step 1:** set the spec's Status to `Implemented (the pull request of branch
+  fix/sandboxed-bash-permission-change)` and mark this plan complete; commit.
+- [ ] **Step 2:** `./tests/run.sh --changed` on that final commit; read each `needs:` line; every
+  run suite passes.
+- [ ] **Step 3:** done-when 1 and 5 once more on the final commit.
+- [ ] **Step 4:** Codex pre-merge review against `origin/main...fix/sandboxed-bash-permission-change`
+  (the `cross-review` skill); a fix round reruns Steps 2 and 3. Then push and open the PR (the
+  `merge-request` skill), declared with `--boundary`.
