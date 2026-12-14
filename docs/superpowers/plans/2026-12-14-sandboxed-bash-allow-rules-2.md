@@ -28,11 +28,15 @@ key state the spec's Measurements give it, and no more.
 - May touch only: the `strictAllowlist` comment in `dot_claude/modify_private_settings.json`, the
   comments at ~825 and ~997 in `tests/claude-settings.test.sh`, this plan, and the spec's Status
   and decision records. No setting, rule, value, label or assertion.
-- The spec's Measurements are the only evidence a comment cites. They scope the network cases so:
+- Every 2.1.346 statement cites only the spec's Measurements. They scope the network cases so:
   with `strictAllowlist` off (auto mode), a command not declaring the host was refused with the
   key on and off, and one declaring it in `allowed_domains` went to the classifier and connected
   (key not named); with it on (auto mode), the tool refused the declaration and the plain command
   got 403 (key not named). A comment names the key only where the Measurements do.
+- The 2026-08-24 statements are that date's record, commit `fdddcda` ("there is no prompt:
+  autoAllowBashIfSandboxed suppresses it, so sandboxed curl to any host returned 200"). Done-when
+  4 keeps them, in the past tense. Lines this increment does not rewrite (the earlier loss of the
+  setting, the 2026-08-24 retest) stay as they are.
 - No apostrophe in a settings comment: the jq program sits in a single-quoted bash string, so a
   `'` ends it. No backslash either.
 - Comment lines stay within 100 columns, at the surrounding indentation. Nothing private: the
@@ -129,7 +133,8 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 - [ ] **Step 1:** `change-facts origin/fix/sandboxed-bash-permission-change...HEAD` counts at most
   19 lines of non-test code. More is a split, recorded as a decision under the spec.
 - [ ] **Step 2:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: the
-  pull request of branch `fix/strict-allowlist-comments`); mark this plan complete; commit.
+  pull request of branch `fix/strict-allowlist-comments`, whose number does not exist yet; Task 4
+  Step 3 puts it in); mark this plan complete; commit.
 - [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
   suite passes. `xreview-guard-cli` reading INCONCLUSIVE (exit 2, glab 1.139.0 installed against
   the pinned 1.138.0) is not this change.
@@ -146,7 +151,20 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 **Depends on:** Task 3
 
 - [ ] **Step 1:** poll PR #106's state field only, on a background timer, for at most 24 hours.
-- [ ] **Step 2:** once it reads `merged`: rebase onto `origin/main` if needed; rerun Task 3 Steps 3
-  and 4; a fresh full-range Codex pre-merge round against
-  `origin/main...fix/strict-allowlist-comments`; only after its approval, retarget the PR to
-  `main` and run `merge-state --boundary` again without `--hold`. Done-when 6 then holds.
+- [ ] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase origin/main` (done-when
+  5 renders the branch rebased onto main; a branch already on its tip is left as it is), which
+  drops increment 1's commits now in `main`; `git log origin/main..HEAD` then lists only this
+  increment's commits.
+- [ ] **Step 3:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
+  #<this PR's number>); commit.
+- [ ] **Step 4:** rerun Task 3 Steps 3 and 4. For done-when 5 the main side is
+  `~/.local/share/chezmoi` only if `git -C ~/.local/share/chezmoi rev-parse HEAD` equals
+  `origin/main`; otherwise render `origin/main` extracted with `git archive origin/main` into the
+  scratchpad, and record which side was used.
+- [ ] **Step 5:** a fresh full-range Codex pre-merge round against
+  `origin/main...fix/strict-allowlist-comments`; a fix round reruns Step 4.
+- [ ] **Step 6:** after its approval: push the reviewed head (`git push --force-with-lease origin
+  fix/strict-allowlist-comments` if the rebase moved it, else a plain push); retarget the PR to
+  `main` (`gh pr edit <n> --base main`); confirm with `gh pr view <n> --json
+  headRefOid,baseRefName` that the head is the reviewed commit and the base is `main`; then run
+  `merge-state --boundary` again without `--hold`. Done-when 6 then holds.
