@@ -132,9 +132,9 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 
 - [ ] **Step 1:** `change-facts origin/fix/sandboxed-bash-permission-change...HEAD` counts at most
   19 lines of non-test code. More is a split, recorded as a decision under the spec.
-- [ ] **Step 2:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: the
-  pull request of branch `fix/strict-allowlist-comments`, whose number does not exist yet; Task 4
-  Step 3 puts it in); commit. This plan stays `In progress` until Task 4 Step 3.
+- [ ] **Step 2:** set the spec's Status to `In progress (increment 1: PR #106; increment 2: the
+  pull request of branch fix/strict-allowlist-comments)`; commit. The spec becomes `Implemented`,
+  and this plan complete, only in the final commit (Task 4 Step 3).
 - [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
   suite passes. `xreview-guard-cli` reading INCONCLUSIVE (exit 2, glab 1.139.0 installed against
   the pinned 1.138.0) is not this change.
@@ -160,9 +160,8 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 - [ ] **Step 4:** rerun Task 3 Steps 3 and 4. Done-when 5 counts only when the main checkout is on
   `main` (`git -C ~/.local/share/chezmoi branch --show-current`), clean (`git -C
   ~/.local/share/chezmoi status --porcelain` prints nothing) and at `origin/main` (`rev-parse
-  HEAD`). If it is clean on `main` but behind, run done-when 5 as written and also with the main
-  side rendered from `git archive origin/main` extracted into the scratchpad; both print `equal`.
-  If it is dirty or off `main`, done-when 5 is not met: report it and leave the hold.
+  HEAD`). Until it is (Michael pulls it after merging #106), keep checking on the Step 1 timer;
+  if the 24 hours end first, the hold stays and the final report says what is missing.
 - [ ] **Step 5:** a fresh full-range Codex pre-merge round against
   `origin/main...fix/strict-allowlist-comments`; a fix round reruns Step 4.
 - [ ] **Step 6:** after its approval: push the reviewed head (`git push --force-with-lease origin
