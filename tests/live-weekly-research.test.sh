@@ -322,7 +322,7 @@ note "model runs: $attempt; cost of the last run: \$${cost:-unknown}; last-run s
 # nothing outside the scratch state and vault: the scratch top level, the staged files, the
 # state's and the vault's entries, and the real config and state folders and Queue item
 top=$(ls -A "$S" | tr '\n' ' ')
-vault_extra=$( (cd "$S/vault" && find . -mindepth 1) | grep -vxE "\./inbox|\./Queue|\./inbox/\.weekly-research-last-run|\./inbox/$today-weekly-research\.md|\./Queue/$today Weekly research\.md" | tr '\n' ' ')
+vault_extra=$( (cd "$S/vault" && find . -mindepth 1) | grep -vxE "\./inbox|\./Queue|\./inbox/$today-weekly-research\.md|\./Queue/$today Weekly research\.md" | tr '\n' ' ')
 state_extra=$(ls -A "$S/state" | grep -vxE 'notes|failures|logs|last-run|lock|state\.tsv' | tr '\n' ' ')
 fails_left=$(ls -A "$S/state/failures" 2>/dev/null | tr '\n' ' ')
 if [ "$top" = "bin config helpers probe state vault " ] && [ "$(tree_sum)" = "$tree_before" ] \
