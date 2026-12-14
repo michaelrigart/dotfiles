@@ -138,10 +138,13 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 - [x] **Step 2:** set the spec's Status to `In progress (increment 1: PR #106; increment 2: the
   pull request of branch fix/strict-allowlist-comments)`; commit. The spec becomes `Implemented`,
   and this plan complete, only in the final commit (Task 4 Step 4).
-- [ ] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
+- [x] **Step 3:** `./tests/run.sh --changed` on that commit; read each `needs:` line; every run
   suite passes. `xreview-guard-cli` reading INCONCLUSIVE (exit 2, glab 1.139.0 installed against
-  the pinned 1.138.0) is not this change.
-- [ ] **Step 4:** done-when 5 (Task 1 Step 2) and the done-when 1 search once more on that commit.
+  the pinned 1.138.0) is not this change. Run on `371dade` (the comments as reviewed): 79 suites
+  run, 78 ok, `xreview-guard-cli` INCONCLUSIVE as above; `xreview`, `git-forge-guard`,
+  `wt-functions` and `test-audit` skipped with "needs: heavy (no subject changed since cc4f186)".
+- [x] **Step 4:** done-when 5 (Task 1 Step 2) and the done-when 1 search once more on that commit.
+  On `371dade`: done-when 5 printed `equal`; the search printed nothing and exited 1.
 - [ ] **Step 5:** Codex pre-merge review against
   `origin/fix/sandboxed-bash-permission-change...fix/strict-allowlist-comments` (the
   `cross-review` skill); a fix round reruns Steps 3 and 4. Then push and open the PR against
