@@ -53,8 +53,9 @@ suites.
 ```
 # An allow rule approves a command it covers whole, sandboxed or not, and auto mode then asks
 # no classifier (measured on Claude Code 2.1.346; until 2.1.345 a sandboxed command skipped the
-# allow rules). So every rule here must be safe to run classifier-free. A redirect, a pipe, a
-# compound or an environment prefix left a command to the classifier (spec
+# allow rules). So every rule here must be safe to run classifier-free. Observed then: under an
+# exact rule a redirect, and under Bash(touch *) a redirect, `touch … | head`, `touch …; rm …`
+# and a BROWSER= prefix each left the command to the classifier (spec
 # 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
@@ -62,20 +63,21 @@ suites.
 
 ```
 # NOTE: no chezmoi rule here. chezmoi diff and status run the modify_ scripts and templates of
-# the writable source, so a rule, which applies sandboxed or not, would run code an agent wrote
-# with no classifier. chezmoi cat also runs op unsandboxed and can render private keys. All go
-# to the auto-mode classifier.
+# the writable source, so a rule, which applies sandboxed or not (measured on Claude Code
+# 2.1.346), would run code an agent wrote with no classifier. chezmoi cat also runs op
+# unsandboxed and can render private keys. All go to the auto-mode classifier.
 ```
 
 - [ ] **Step 3: Replace the `autoAllowBashIfSandboxed` comment** (five lines from "On: a
   sandboxed command skips") with:
 
 ```
-# In auto mode this changed nothing measured: with it on or off a sandboxed command went through
-# the rules and then the classifier, rm and writes in the working directories included (Claude
-# Code 2.1.346; until 2.1.345 a sandboxed command skipped the allow rules). In default mode an
-# unruled sandboxed command ran with no prompt, and with it off claude -p refused it. Kept on so
-# default mode adds no prompt (spec 2026-12-14-sandboxed-bash-allow-rules).
+# In auto mode switching this changed no decision measured on Claude Code 2.1.346: with it on
+# or off a matching allow rule decided a sandboxed command, and the classifier decided an unruled
+# one, rm and writes in the working directories included (until 2.1.345 a sandboxed command
+# skipped the allow rules). In default mode an unruled sandboxed command ran with no prompt, and
+# with it off claude -p refused it. Kept on so default mode adds no prompt (spec
+# 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
 - [ ] **Step 4: Replace the first three sentences of the `strictAllowlist` comment** (from
@@ -86,8 +88,8 @@ suites.
 # autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was decorative
 # (verified then: sandboxed `curl https://example.com` returned 200). On Claude Code 2.1.346 in
 # auto mode, with it off an unlisted host was refused unless the command asked for it in the
-# Bash tool's allowed_domains, which the classifier could approve; with it on that request was
-# refused too.
+# Bash tool's allowed_domains, which the classifier could approve; with it on the Bash tool
+# rejected that request for an unlisted host.
 ```
 
 - [ ] **Step 5: Verify the render is byte-equal to main's** (spec done-when 5, in zsh). Expected
@@ -120,15 +122,16 @@ suites.
   suppresses it" becomes "There was no prompt: autoAllowBashIfSandboxed suppressed it"; after "The
   real choice was silently-allow-anything vs block." add "On Claude Code 2.1.346 in auto mode, with
   it off an unlisted host was refused unless the command asked for it in the Bash tool's
-  allowed_domains, which the classifier could approve; with it on that request was refused too."
+  allowed_domains, which the classifier could approve; with it on the Bash tool rejected that
+  request for an unlisted host."
 
 - [ ] **Step 4: The key's pin** (~843-847): replace its three comment lines with
 
 ```
-# Kept on. In auto mode it changed nothing measured on Claude Code 2.1.346: with it on or off a
-# sandboxed command went through the rules and then the classifier. In default mode an unruled
-# sandboxed command ran with no prompt, and with it off claude -p refused it (spec
-# 2026-12-14-sandboxed-bash-allow-rules).
+# Kept on. In auto mode switching it changed no decision measured on Claude Code 2.1.346: with
+# it on or off a matching allow rule decided a sandboxed command and the classifier decided an
+# unruled one. In default mode an unruled sandboxed command ran with no prompt, and with it off
+# claude -p refused it (spec 2026-12-14-sandboxed-bash-allow-rules).
 ```
 
   and its label with `"sandbox.autoAllowBashIfSandboxed is on"`. The jq expression and expected
@@ -137,14 +140,15 @@ suites.
 - [ ] **Step 5: Section P's comment** (~994-995): "a non-listed host is merely prompted, and
   autoAllowBashIfSandboxed suppresses the prompt" becomes "a non-listed host was merely prompted,
   and autoAllowBashIfSandboxed suppressed the prompt"; after the sentence ending "returned 200."
-  add "On 2.1.346 strictAllowlist also refuses a host a command asks for in allowed_domains."
+  add "On 2.1.346 in auto mode, strictAllowlist also made the Bash tool reject a per-command
+  allowed_domains request for an unlisted host."
 
 - [ ] **Step 6: The `live-rm-denies` header** (~18-19): "Sandboxed commands skip allow rules and
   the auto mode classifier decides." becomes "With no allow rule, the auto mode classifier decides
   a sandboxed command (measured on Claude Code 2.1.346)." Rewrap to 100 columns.
 
 - [ ] **Step 7: Verify.** `git diff -U0 tests/` shows only `#` lines and the one label string;
-  `bash -n tests/claude-settings.test.sh tests/live-rm-denies.test.sh` is silent;
+  `bash -n tests/claude-settings.test.sh && bash -n tests/live-rm-denies.test.sh` exits 0 silently;
   `./tests/run.sh claude-settings` passes (passed equals total); the spec's done-when 1 search over
   `dot_claude tests` prints nothing and exits 1.
 
