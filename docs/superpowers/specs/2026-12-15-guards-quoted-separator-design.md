@@ -5,9 +5,9 @@
 **Sign-off:** Michael, 2026-12-15, asked whether he signs the spec as it stands, the query-string
 item included: "go"
 
-**Size:** about 340 lines of non-test code, added plus deleted, over five files; the estimate rests
-on a working prototype of every part. One increment. Safety boundary: the pre-merge gate and the
-forge guard.
+**Size:** signed at about 340 lines of non-test code, added plus deleted, over five files, in one
+increment; with every part written it is about 680, in two increments (Increments, decision 4).
+Safety boundary: the pre-merge gate and the forge guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
 
@@ -253,6 +253,17 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   `chezmoi apply` restores it; nothing passes unseen.
 - **The deployed guards keep the holes until the apply,** on both machines.
 
+## Increments
+
+1. **The pre-merge gate,** about 270 lines: the splitter, and the gate reading quoted separators,
+   options' values and the query string (Tests A, D to F for the gate, G for `shell_words.py`).
+   `main` works with it alone: the forge guard loads none of it and stays as it is.
+2. **The forge guard,** about 410 lines: rule 3 through the gate's file, rule 4 on the splitter
+   (Tests B, C, D for rule 3, the rest of G). It builds on increment 1 and sets this spec
+   `Implemented`.
+
+Until the second merges, rules 3 and 4 keep the misses under What was measured, as `main` has them.
+
 ## Decisions made without you
 
 1. **A quoted separator is read both as an argument and as the end of a command** (2026-12-15, the
@@ -336,3 +347,14 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
      change.
    - *To reverse it.* Drop the check in `judge`, and read `tokens` instead of `word_lists(tokens)`
      in `could_push`.
+4. **Two increments instead of one** (2026-12-15, the third task measured before its commit).
+   - *What came up.* The signed estimate was 340 lines in one increment. With every part written the
+     change is 680, over the half again at which a line splits. About 290 of the 680 are deletions,
+     110 of them rule 3's inline classifier, and decisions 1 to 3 added code.
+   - *Options.* Cut between the gate and the forge guard, or after rule 3 (510 and 170), or keep one
+     pull request over its size.
+   - *Taken.* The first. Each pull request then holds one guard, the parts are 270 and 410 lines,
+     and the first is written. The goal, the done-when and the files stay as signed: each increment
+     meets the done-when for its own guard, and both together meet all of it.
+   - *Cost.* Two merges and two applies, and rule 3's and rule 4's misses stay until the second.
+   - *To reverse it.* Merge the second pull request into the first one's branch before merging that.
