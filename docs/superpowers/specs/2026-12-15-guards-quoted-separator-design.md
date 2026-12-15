@@ -1,12 +1,14 @@
 # Guards: a quoted separator is a word, and an option's value is not an option
 
-**Status:** In progress (branch `fix/guards-quoted-separator`)
+**Status:** Implemented — pull request #110 (increment 1) and the pull request from branch
+`fix/forge-guard-quoted-separator` (increment 2)
 
 **Sign-off:** Michael, 2026-12-15, asked whether he signs the spec as it stands, the query-string
 item included: "go"
 
 **Size:** signed at about 340 lines of non-test code, added plus deleted, over five files, in one
-increment; with every part written it is about 680, in two increments (Increments, decision 4).
+increment; with every part written it was about 680, in two increments (Increments, decision 4),
+and as merged it is about 940, decision 6 and what the reviews added included.
 Safety boundary: the pre-merge gate and the forge guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -287,12 +289,13 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 
 ## Increments
 
-1. **The pre-merge gate,** about 270 lines: the splitter, and the gate reading quoted separators,
-   options' values and the query string (Tests A, D to F for the gate, G for `shell_words.py`).
-   `main` works with it alone: the forge guard loads none of it and stays as it is.
-2. **The forge guard,** about 410 lines: rule 3 through the gate's file, rule 4 on the splitter
-   (Tests B, C, D for rule 3, the rest of G). It builds on increment 1 and sets this spec
-   `Implemented`.
+1. **The pre-merge gate,** about 270 lines, 327 as built: the splitter, and the gate reading quoted
+   separators, options' values and the query string (Tests A, D to F for the gate, G for
+   `shell_words.py`). `main` works with it alone: the forge guard loads none of it and stays as it
+   is.
+2. **The forge guard,** about 410 lines and 135 for decision 6, 610 as built: rule 3 through the
+   gate's file, rule 4 on the splitter (Tests B, C, D for rule 3, the rest of G). It builds on
+   increment 1 and sets this spec `Implemented`.
 
 Until the second merges, rules 3 and 4 keep the misses under What was measured, as `main` has them.
 

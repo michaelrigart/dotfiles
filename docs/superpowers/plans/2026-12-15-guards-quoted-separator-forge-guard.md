@@ -1,6 +1,6 @@
 # Guards: a quoted separator is a word, the forge guard — Implementation Plan
 
-**Status:** In progress (branch `fix/forge-guard-quoted-separator`)
+**Status:** Completed (increment 2; the review and the pull request are Steps 5 and 6 of Task 3)
 
 > **For agentic workers:** this plan is run by its line's own session, task by task, each with its
 > own commit and a task review on `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -283,7 +283,9 @@ every reading of the gate's `scan`.
   Task 1's first rows. Expected: the suite's verdicts.
 - [x] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
   estimate (410, and 135 for decision 6; at most 615).
-- [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
+- [x] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`. One `????` stays:
+  `xreview-guard-cli` pins glab 1.139.0, and 1.140.0 was installed on 2026-12-15 (its pin is not in
+  May touch).
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
   review of the full range against the branch the PR will target, until it approves the head. A
   commit after the approval gets a new round.
