@@ -440,16 +440,17 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      arguments of inert commands from them as it does from its own (`printf`), and searches them
      beside its own. What it looks for there is git's subcommand, found past git's own options, as
      the plain grammar does: after `log`, `remote` or another whose arguments are never a push no
-     word counts, `git` itself or a whole command included, unless git runs that argument (`rebase
-     -x`, `bisect run`, `submodule foreach`, `--upload-pack`). A push alias that `-c` or `git
-     config` defines counts. After a word that is no subcommand git brings (`subtree`, `lfs`, a
-     variable) each later one counts, as the text search has it. This only adds a search, so no deny
-     is lost. When the gate's file cannot be loaded, or the walk fails or takes longer than rule 4's
-     30 s, the command is refused. So is one whose quotes do not pair, or that runs a string naming
-     git whose quotes do not: `bash -c` runs the lines before such a quote.
+     word counts, `git` itself or a whole command included, unless git runs that argument, apart or
+     attached to its option (`rebase -x`, `--exec=…`, `bisect run`, `submodule foreach`,
+     `--upload-pack`). A push alias that `-c` or `git config` defines counts. After a word that is
+     no subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as the text
+     search has it. This only adds a search, so no deny is lost. When the gate's file cannot be
+     loaded, or the walk fails or takes longer than rule 4's 30 s, the command is refused. So is one
+     whose quotes do not pair, or that runs a string naming git whose quotes do not: `bash -c` runs
+     the lines before such a quote.
    - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
-     not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 1.5 s for
-     200 KB.
+     not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 3 s for 200
+     KB.
    - *Cost.* About 135 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
      for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
      push alias of another repository beside an apostrophe in a comment is now denied as well (`#
