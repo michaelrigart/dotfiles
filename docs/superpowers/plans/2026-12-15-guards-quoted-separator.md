@@ -103,8 +103,8 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
     `shell_words.py` is moved away and the reason holds `could not run`; then it is moved back.
   - F22 `fallback` denies a `git --namespace 'a⏎b' merge topic` (a real newline in the quotes) and
     `$'\x67it' merge topic`; F23 it denies `git merge side` followed by a 200 KB comment; F24 it
-    denies `git merge side` with a stub in front on `PINNED_PATH` that makes `grep`, then `tr`, then
-    `awk` exit 3.
+    denies `git mer\⏎ge side`, a verb only the joined reading holds, with a stub in front on
+    `PINNED_PATH` that makes `grep`, then `tr`, then `awk` exit 3.
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AB1 to AB3, AB4's first row, AB5,
   AB6 and F21 to F24 fail (AB5 and AB6 on the missing module), everything else passes.
 - [ ] **Step 3: Implement `shell_words.py`.** A single pass over the text with the state (word so
@@ -299,8 +299,8 @@ the raw text must be read; `names_push(tokens, words, depth=0)`.
   allowed between the characters.
 - [ ] **Step 5: Run** `./tests/run.sh git-forge-guard`. Expected: no `FAIL`, "commands that cannot
   push never run the helper" included. Mutate, one at a time: `names_push` returns False (the rows
-  with a quoted `&` or `;` fail); the front's old selector test (the `'-C'`, `-'C'`, `'cd'` and
-  `g'it'` rows fail); the text comparisons of `parse_plain` (the quoted `'|'` and `'>&'` rows fail)
+  with a quoted `&` or `;` fail); the front's old selector test (the `'-C'`, `-'C'` and `'cd'` rows
+  fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the quoted `'|'` and `'>&'` rows fail)
   and of `inert_text` (the `rg '|'` row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
