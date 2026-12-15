@@ -12,7 +12,9 @@
 #   glab api, gh api flags    the flag names of `glab __complete api -` and `gh __complete api -`
 #
 # Apart from the api flags it reads command names only: the gated verbs' flags are not pinned (a new
-# flag on one is denied by name), but the gate reads an unknown api flag as a boolean.
+# flag on one is denied by name), but the gate's parse reads an unknown api flag as a boolean, and
+# its net refuses a possible write near one. With a new pin, a new api flag goes into GH_API_VALUE,
+# GLAB_API_VALUE or API_BOOLEANS in xreview-guard.py.
 # It never runs a gated verb, with or without --help.
 #
 # Equal to the pin: PASS per group. Different, or a CLI missing or failing: INCONCLUSIVE and exit 2,
@@ -232,8 +234,8 @@ cobra_names() { # cobra_names <cli> [<group>]
   "$cli" __complete "$@" '' 2>/dev/null | awk -F'\t' '$1 != "" && $1 !~ /^:/ && $1 != "help" && $1 != "completion" { print $1 }'
 }
 
-# The flags `api` completes for `-`, as printed (--x and -x both): the gate reads an unknown api flag
-# as a boolean, which is how --placeholder got past it.
+# The flags `api` completes for `-`, as printed (--x and -x both): the gate's parse reads an unknown
+# api flag as a boolean, which is how --placeholder got past it.
 api_flags() { # api_flags <cli>
   "$1" __complete api - 2>/dev/null | awk -F'\t' '$1 ~ /^-/ { print $1 }'
 }

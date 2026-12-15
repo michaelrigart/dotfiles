@@ -1057,6 +1057,7 @@ def may_write(args, tool):
                     method = a[j + 1:].lstrip("=") or after
                 if "-" + letter in takes_value or a[j + 1:j + 2] == "=":
                     break
+                doubt = doubt or "-" + letter not in API_BOOLEANS     # -zXGET: XGET may be -z's
         if method is not None and not (doubt and method.upper() in READ_METHODS):
             methods.append(method)
     if methods:

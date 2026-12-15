@@ -94,11 +94,11 @@ fi
 # regard to case. A $'...' string can spell any word and is not decoded here, so a command holding
 # one is refused, and so is every command when a text tool fails: that is no miss. Anything else is
 # allowed.
-cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=$payload
+refuse=0
+cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || { cmd=$payload; refuse=1; }
 case "$cmd" in *XREVIEW_GUARD=off*) exit 0 ;; esac
 crude='\b(glab|gh)\b.*\b(mr|pr|api)\b|\bgit\b.*\bmerge\b'
 crude_az='\baz\b.*\brepos\b.*\bpr\b'
-refuse=0
 case "$cmd" in *"\$'"*) refuse=1 ;; esac
 joined=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr '\n' ' ') || refuse=1
 written=$(printf '%s\n' "$cmd" | tr '\n' ' ') || refuse=1

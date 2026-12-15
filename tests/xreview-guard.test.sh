@@ -714,14 +714,14 @@ is "F23b and so it is where SIGPIPE is ignored" \
    "$(trap '' PIPE; fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
 # A text tool that fails has found nothing, which is no miss. Each stub fails one of them.
 SEEN=''
-for TOOL in grep tr awk; do
+for TOOL in grep tr awk jq; do
   mkdir -p "$ROOT/broken-$TOOL"; printf '#!/bin/sh\nexit 3\n' > "$ROOT/broken-$TOOL/$TOOL"
   chmod 755 "$ROOT/broken-$TOOL/$TOOL"
   SEEN="$SEEN $(payload "$W" 'git mer\
 ge side' | PINNED_PATH="$ROOT/broken-$TOOL:$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null \
     | jq -r .hookSpecificOutput.permissionDecision)"
 done
-is "F24 and a continued merge whose text a failing grep, tr or awk could not check" "$SEEN" " deny deny deny"
+is "F24 and a continued merge whose text a failing grep, tr, awk or jq could not check" "$SEEN" " deny deny deny deny"
 # The hook gives up at its time limit and then lets the command through, so the front must be
 # linear in the payload's size under the oldest bash a client may run, macOS's /bin/bash 3.2.
 # timed <payload-file>: the front's decision under /bin/bash and its wall time in ms; a run past
@@ -1430,7 +1430,7 @@ read -r verdict ms < <(timed "$ROOT/separators.json")
 is "AB8c a read with 32 quoted separators passes, one with 33 is refused, one with 10,000 within seconds" \
    "$(decision "$W" "$(jqs 32)") $(decision "$W" "$(jqs 33)") $verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" \
    "allow deny deny fast"
-is "AB8d a limit reached while the last resort reads the text ends it too, so it is no miss" \
+is "AB8d the time limit reached while the last resort reads the text ends it too, so it is no miss" \
    "$(/usr/bin/python3 -I - "$HELPER" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("g", sys.argv[1])
@@ -1439,7 +1439,7 @@ spec.loader.exec_module(g)
 
 
 def stopped(text):
-    raise g.Unfinished("limit")
+    g.on_alarm(0, None)
 
 
 g.lex = stopped
@@ -1496,8 +1496,8 @@ is "AC2 a write elsewhere whose option value names a gated path is allowed" \
    "$SEEN $(decision "$W" "glab api projects/acme%2Fapp/issues -f title=t --jq '\"/merge_requests/\"'") $(decision "$W" "gh api repos/acme/app/issues -iXPOST --jq '\"/pulls/\"'")" \
    " allow allow allow allow allow allow allow"
 is "AC3 the same expression does not free a merge, nor does an option newer than the gate, alone, in a bundle or before a GET that may be its value" \
-   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f sha=x --new -XGET" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT --new --method=GET" "$SPELL gh") $(denies "$W" "gh api $GHM --old --jq --jq --new --jq --method=PUT" "$SPELL gh")" \
-   "1 1 1 1 1 1"
+   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f sha=x --new -XGET" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT --new --method=GET" "$SPELL gh") $(denies "$W" "gh api $GHM --old --jq --jq --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT -zXGET" "$SPELL gh")" \
+   "1 1 1 1 1 1 1"
 # Every call of up to four of these words, through a model of how pflag reads gh's options that also
 # knows two options the gate does not (--new V and -z V, as after an upgrade of the CLI): each POST,
 # PUT or PATCH it sends to the merge endpoint must be one the gate stops.
