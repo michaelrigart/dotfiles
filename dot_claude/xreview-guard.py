@@ -961,12 +961,9 @@ def parse_api(args, tool):
 def endpoint_parts(endpoint):
     """(path, query string) of an api endpoint, a scheme and host and an api/v3 or api/v4 prefix
     dropped, and the #fragment, which neither CLI sends: gh api 'repos/o/r/pulls#x' posts to pulls."""
-    endpoint = endpoint.partition("#")[0]
-    if "://" in endpoint:
-        parts = urlsplit(endpoint)
-        path, query = parts.path, parts.query
-    else:
-        path, _, query = endpoint.partition("?")
+    path, _, query = endpoint.partition("#")[0].partition("?")
+    if "://" in path:
+        path = urlsplit(path).path
     path = re.sub(r"^api/v[34]/", "", path.strip("/"))
     return path, query
 
@@ -991,8 +988,8 @@ def api_gated(call):
 
 def names_gated_path(word):
     """Does a word name an MR/PR, merges or graphql path, percent-escapes decoded? A key=value
-    word (a field) does not, unless the = stands in a query string."""
-    if word.startswith("-") or re.match(r"[^/?]*=", word):
+    word (a field) does not, unless the = stands in a query string or a fragment."""
+    if word.startswith("-") or re.match(r"[^/?#]*=", word):
         return False
     path = unquote(endpoint_parts(word)[0])
     return bool(NAMES_MR_PATH.search(path)) or path.split("/")[-1] == "graphql"
@@ -2513,7 +2510,7 @@ def judge_api(shape, ledger):
         raise Deny(LITERAL.format("the api endpoint", endpoint))
     if call["body"]:
         raise Deny(UNRESOLVED_API.format(tool))
-    if tool == "gh" and "?" in endpoint:
+    if tool == "gh" and "?" in endpoint.partition("#")[0]:
         raise Deny(QUERY_STRING.format(endpoint))
     host = check_api_host(shape["cwd"], tool, call)
     path, query = endpoint_parts(endpoint)

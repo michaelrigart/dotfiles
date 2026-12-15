@@ -281,3 +281,9 @@ Added by the pre-merge review, under the mandate's first expected decision.
 - [x] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: no cut (O15, O16); the query string
   taken from the whole endpoint (O16).
 - [x] **Step 5: Commit** "Pre-merge gate: an endpoint's fragment hides no path and is no query".
+- [x] **Step 6: The next review round.** Q23b: an approved, pinned `gh api` merge whose endpoint
+  ends in `#?note=x` is allowed, and a `sha` that stands only in the fragment pins nothing. O15
+  gains `gh api --new v 'graphql#a=b'` with a gated mutation in a field. `judge_api` looks for the
+  `?` before the fragment, `names_gated_path` takes no `=` after a `#` for a field's, and
+  `endpoint_parts` splits relative and absolute endpoints the same way. Commit "Pre-merge gate: a ?
+  in a fragment starts no query string".

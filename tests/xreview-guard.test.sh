@@ -1202,10 +1202,10 @@ is "O14 a query there is allowed, and so is a mutation that is not gated" \
 SEEN=''
 for c in "gh api 'repos/acme/app/pulls#x' -f title=t" "gh api 'repos/acme/app/merges#x' -f base=main" \
          "gh api 'graphql#x' -f query='$GQM'" "gh api 'graphql?query=$GQE#x' -X POST" \
-         "glab api 'projects/1/merge_requests#x' -f title=t"; do
+         "glab api 'projects/1/merge_requests#x' -f title=t" "gh api --new v 'graphql#a=b' -f query='$GQM'"; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
-is "O15 a write whose endpoint ends in a fragment is denied" "$SEEN" " deny deny deny deny deny"
+is "O15 a write whose endpoint ends in a fragment is denied" "$SEEN" " deny deny deny deny deny deny"
 is "O16 while a fragment that only names a mutation or a path is allowed" \
    "$(decision "$W" "glab api 'https://forge.example/api/graphql?query=%7Bviewer%7Blogin%7D%7D#mergeRequestAccept'") $(decision "$W" "gh api 'graphql#?query=$GQE' -X POST") $(decision "$W" "gh api 'repos/acme/app/issues#/pulls/' -f title=t")" "allow allow allow"
 
@@ -1343,6 +1343,8 @@ is "Q22 a gh write's pin in the query string is denied" \
    "$(denies "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge?sha=$REBASED'" 'carries a query string')" 1
 is "Q23 so is any query string on a gh write, beside a pin in the body" \
    "$(denies "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge?merge_method=squash' -f sha=$REBASED" 'carries a query string')" 1
+is "Q23b while a ? in a fragment, which is never sent, changes nothing, and a pin there is none" \
+   "$(decision "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge#?note=x' -f sha=$REBASED") $(denies "$W" "glab api -X PUT 'projects/acme%2Fapp/merge_requests/7/merge#?sha=$REBASED'" 'a forge merge must pin the head it merges')" "allow 1"
 is "Q24 GitLab reads the query string, so a glab pin there is read" \
    "$(decision "$W" "glab api -X PUT 'projects/acme%2Fapp/merge_requests/7/merge?sha=$REBASED'")" allow
 is "Q25 glab mr for is denied: the forge makes its branch" \

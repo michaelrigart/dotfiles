@@ -154,7 +154,8 @@ for a tool and its verb instead, which misses spellings; it now refuses all it w
   repeats).
 - An endpoint's `#fragment` is dropped before its path and query string are read, since neither CLI
   sends it (checked against a local stub). `gh api 'repos/o/r/pulls#x' -f …`, `…/merges#x` and
-  `graphql#x` hid a write, on main too, and a fragment that names a mutation refused a query. Found
+  `graphql#x` hid a write, on main too; a fragment that names a mutation refused a query, and a
+  `?` in one refused an approved, pinned merge. Found
   by the pre-merge review and fixed here as the mandate's first expected decision says.
 
 **Why the net is not weaker.** Measured over every call of up to six words from 16 (the endpoints,
@@ -321,7 +322,7 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      `-XPOST`, `-i=false`), or unknown. After an unknown one the next word is in doubt: if it is an
      option it skips nothing, a GET or HEAD it gives does not make the call a read, and if it would
      take the next word, that one is in doubt too. So is the rest of a bundle after an unknown
-     letter (`-zXGET`). A word is a field only when its `=` stands before any `?`.
+     letter (`-zXGET`). A word is a field only when its `=` stands before any `?` or `#`.
    - *Measured.* With `-XGET` and `-fa=b` added to the 16 words, up to six words: of 421,773 gated
      writes main misses 6,328, the form this replaces 5,724 (332 of which main stops), this form
      none. Over the recorded commands no verdict changes. Of 1.2 million random calls the two CLIs
@@ -329,7 +330,9 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
    - *Cost.* A read with fields, an unknown option and then its GET is refused: `gh api …/pulls -f
      state=open --new -XGET`. Not covered: a mutation in the query string behind an unknown option
      that holds the endpoint's place, with no write option (it reaches the server as a GET; main
-     stops a few of these by accident), and an option's value that the shell or a wrapper splits
+     stops a few of these by accident), a REST write behind an unknown option whose value is
+     `graphql` (main misses it too, and stops it by accident when that value ends in a fragment),
+     and an option's value that the shell or a wrapper splits
      again (braces, `watch gh api --jq '. <endpoint>' -X PUT`).
    - *To reverse it.* Restore `net_words` from the commit before, and its rows under AC and O13.
 3. **Rule 4: a separator as an argument of a push is refused, and a command string is read for
