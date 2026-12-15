@@ -103,9 +103,9 @@ case "$cmd" in *"\$'"*) refuse=1 ;; esac
 joined=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr '\n' ' ') || refuse=1
 written=$(printf '%s\n' "$cmd" | tr '\n' ' ') || refuse=1
 text=$(printf '%s\n' "$joined" "$written" | tr -d "'\"\\\\") || refuse=1
-# Only grep's 1 means no match. Any other status is a find: a failure, and the SIGPIPE an early
-# match gives printf.
-finds() { printf '%s\n' "$text" | grep -q "$@"; [ $? -ne 1 ]; }
+# Only grep's 1 means no match; any other status is a failure, which counts as a find. grep reads all
+# its input (no -q): an early match would end printf with SIGPIPE or, where that is ignored, with a 1.
+finds() { printf '%s\n' "$text" | grep "$@" >/dev/null; [ $? -ne 1 ]; }
 if [ "$refuse" = 1 ] || finds -E "$crude" || finds -Ei "$crude_az"; then
   reason="Pre-merge gate: the gate's check could not run ($helper exited $rc), so this command, which may propose or merge a change, is refused. Restore the helper (chezmoi apply)."
   printf '%s' "$reason" | jq -Rs \

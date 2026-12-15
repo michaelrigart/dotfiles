@@ -2550,7 +2550,9 @@ def crude(text):
         return re.sub(r"[\\'\"]", "", t)
     try:
         lexed = lex(text)[0]
-    except Exception:                                  # crude is the fallback; it never fails
+    except Unfinished:
+        raise
+    except Exception:                                  # crude is the fallback; only a limit ends it
         lexed = ""
     return any(CRUDE.search(flat(t)) for t in (text.replace("\\\n", ""), text, lexed))
 

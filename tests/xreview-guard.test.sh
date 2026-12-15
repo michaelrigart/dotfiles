@@ -710,6 +710,8 @@ b' merge topic") $(fallback "\$'\\x67it' merge topic")" "deny deny"
 is "F22b while the words in the other order stay allowed" "$(fallback 'echo merge; git status')" allow
 is "F23 and a merge before 200 KB of text" \
    "$(fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
+is "F23b and so it is where SIGPIPE is ignored" \
+   "$(trap '' PIPE; fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
 # A text tool that fails has found nothing, which is no miss. Each stub fails one of them.
 SEEN=''
 for TOOL in grep tr awk; do
@@ -1428,6 +1430,25 @@ read -r verdict ms < <(timed "$ROOT/separators.json")
 is "AB8c a read with 32 quoted separators passes, one with 33 is refused, one with 10,000 within seconds" \
    "$(decision "$W" "$(jqs 32)") $(decision "$W" "$(jqs 33)") $verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" \
    "allow deny deny fast"
+is "AB8d a limit reached while the last resort reads the text ends it too, so it is no miss" \
+   "$(/usr/bin/python3 -I - "$HELPER" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("g", sys.argv[1])
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+
+
+def stopped(text):
+    raise g.Unfinished("limit")
+
+
+g.lex = stopped
+try:
+    print(g.crude("ls"))
+except g.Unfinished:
+    print("unfinished")
+PY
+)" unfinished
 # The splitter's words are shlex's, for every string of up to four of these characters, and only an
 # unquoted separator is an operator.
 cat > "$ROOT/words.py" <<'PY'
