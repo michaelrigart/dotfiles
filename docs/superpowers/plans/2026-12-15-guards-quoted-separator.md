@@ -260,3 +260,24 @@ to F24. Task 3's steps run again on its commit.
   allowed (F3, F8), the raw bypass back in the malformed branch (D11b). Replay the recorded commands
   against the commit before this task. Expected: no verdict differs.
 - [x] **Step 5: Commit** "Pre-merge gate: with its check unrunnable, refuse all it would have read".
+
+### Task 5: A fragment is never sent
+
+Added by the pre-merge review, under the mandate's first expected decision.
+
+**Files:** `dot_claude/xreview-guard.py`, `tests/xreview-guard.test.sh`, and one comment in
+`dot_claude/executable_xreview-guard.sh` (a lone `az` costs a deny while the helper cannot run).
+
+**Depends on:** Task 2.
+
+- [x] **Step 1: Write the failing tests.** O15 denied: `gh api` to `…/pulls#x` and `…/merges#x` with
+  a field, to `graphql#x` with a gated mutation in a field, to `graphql?query=…#x` (*control*), and
+  `glab api 'projects/1/merge_requests#x'` with a field. O16 allowed: a query in an absolute URL
+  whose fragment names `mergeRequestAccept`, `graphql#?query=…`, and `…/issues#/pulls/` with a
+  field.
+- [x] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: O15 and O16 fail.
+- [x] **Step 3: Implement.** `endpoint_parts` cuts the endpoint at its first `#` and returns the
+  query string as written; `api_gated` searches that string, and `judge_api` parses it.
+- [x] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: no cut (O15, O16); the query string
+  taken from the whole endpoint (O16).
+- [x] **Step 5: Commit** "Pre-merge gate: an endpoint's fragment hides no path and is no query".

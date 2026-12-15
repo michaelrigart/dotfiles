@@ -152,6 +152,10 @@ for a tool and its verb instead, which misses spellings; it now refuses all it w
   the mutations it searches the fields for, whatever the method or the parameter's name. The fields
   are read that way today, and naming one parameter would need a model of each server's parser (`;`,
   repeats).
+- An endpoint's `#fragment` is dropped before its path and query string are read, since neither CLI
+  sends it (checked against a local stub). `gh api 'repos/o/r/pulls#x' -f …`, `…/merges#x` and
+  `graphql#x` hid a write, on main too, and a fragment that names a mutation refused a query. Found
+  by the pre-merge review and fixed here as the mandate's first expected decision says.
 
 **Why the net is not weaker.** Measured over every call of up to six words from 16 (the endpoints,
 `-X`, `--method=`, `-f`, `--jq`, `-q`, `-iq`, values, a boolean, and two value-taking options the
@@ -210,7 +214,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 - **E, the net:** the enumeration for calls of up to four words, unknown options and bundles
   included, with the model of the CLIs' reading.
 - **F, the query string:** a gated mutation there is denied for gh and glab, plain and
-  percent-encoded; a query and an ungated mutation pass the gate.
+  percent-encoded; a query and an ungated mutation pass the gate. A write whose endpoint ends in a
+  fragment is denied, and a fragment that only names a mutation or a path refuses nothing.
 - **G, deployment:** `shell_words.py` is managed, and each guard denies its candidates without it,
   one with a quoted newline between tool and verb and one spelled in `$'…'` included.
 
