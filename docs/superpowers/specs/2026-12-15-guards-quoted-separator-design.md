@@ -244,9 +244,10 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   only named the guard's own file.
 - Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
   command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
-  after a subcommand git does not bring (`git subtree add --prefix push …`), or where git's name is
-  an argument of a program it does not know. Main does the same on the text (`git -C . log -- push
-  && ls`). Of the recorded commands only the three under Rule 4 are newly refused.
+  after a subcommand git does not bring (`git subtree add --prefix push …`), where git's name is an
+  argument of a program it does not know, or where the output of `printf` or `echo` goes to one,
+  which may be a shell. Main does the same on the text (`git -C . log -- push && ls`, `printf '%s'
+  git push | sed -n 1p`). Of the recorded commands only the three under Rule 4 are newly refused.
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
@@ -420,7 +421,9 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
    - *Options.* Name them under What stays, though the first done-when covers them. Patch rule 4's
      splitter and search, or take the gate's lexer alone, or match `push` as any word after git
      (earlier forms of this decision, each with a gap its review found). Walk every push with the
-     gate's `scan`. Or only the commands rule 4 already calls unsplittable.
+     gate's `scan`. Take `git` only where a command starts, which would miss `timeout 5 git …` and
+     `sudo -u x git …`; main's text search sees those. Or only the commands rule 4 already calls
+     unsplittable.
    - *Taken.* The last: a command with a here-document, a substitution, a `$'…'` or a comment, or
      whose quotes do not pair. Rule 4 searches such a command's raw text today, since it does not
      trust its own words. When that finds no push, it now also walks the command with the gate's
