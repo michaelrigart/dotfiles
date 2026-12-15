@@ -427,6 +427,9 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
    - *Cost.* About 50 lines, and rule 4 needs the gate's file for such a command, as rule 3 does for
      each of its own. One nested past the gate's eight levels is refused, as the gate does. A push
      alias of another repository beside an apostrophe in a comment is now denied as well (`# it's ⏎
-     git -C <repository> <alias>`), which main misses. A here-document fed to a shell stays a
-     script, as under What stays, when its body has an odd quote.
+     git -C <repository> <alias>`), which main misses. Where the text shows `push` elsewhere, an
+     escaped spelling of it counts too: below a comment that names `push`, `git -C . log --
+     $'pu\x73h'` is denied. Rule 4 denies on doubt, and main already denies `git -C . log -- push &&
+     ls`. A here-document fed to a shell stays a script, as under What stays, when its body has an
+     odd quote.
    - *To reverse it.* Drop `gate_tokens` and its call in `could_push`.

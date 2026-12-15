@@ -174,7 +174,8 @@ tokens of every reading of the gate's `scan`.
     deny and want the plain-command reason.
   - a staged directory with the front, the push guard and `shell_words.py`: `git push origin feat`
     passes, though the gate's file is missing, and `git -C $'/x/it\'s R&D' push origin main` is
-    denied (`could not run`); without `shell_words.py` the first is too.
+    denied (`could not run`), as it is with the gate's file there and `PUSH_GUARD_BUDGET=0.001`;
+    without `shell_words.py` the first is too.
 - [ ] **Step 2: Run** the suite. Expected: the rows above fail but for the control.
 - [ ] **Step 3: The helper.** Import as the gate does, and name this file in the header of
   `shell_words.py`; `tokenize` is `split_words(cmd.replace("\\\n", " "))`. Every comparison with an
@@ -190,9 +191,10 @@ tokens of every reading of the gate's `scan`.
   the text search found no match and `git` is in the text, `could_push` adds `gate_tokens` to the
   tokens: it loads the gate's file, runs `scan` with a `Sought` that never finds and keeps each
   token list it is shown, and puts an operator before each. `ValueError` adds nothing; any other
-  exception ends the helper with exit 1, and `signal.alarm(BUDGET)`, with no handler, ends it too.
-  Every name `names_push` is given must be in `cmd` as written. `judge` raises `Deny(PLAIN)` for a
-  push with an argument made only of `PUNCT`.
+  exception ends the helper with exit 1, and `signal.setitimer(signal.ITIMER_REAL, BUDGET)`, with no
+  handler, ends it too (the budget may be a fraction, which `signal.alarm` refuses). Every name
+  `names_push` is given must be in `cmd` as written. `judge` raises `Deny(PLAIN)` for a push with an
+  argument made only of `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -205,7 +207,8 @@ tokens of every reading of the gate's `scan`.
   never called (the decision 6 rows fail), keeping only the command's own reading (the substitution
   and here-document rows fail), or called only when quotes do not pair (the two-comments row fails);
   names not asked to be in the text (the `$'pu\x73h'` control fails, and the suite's row of an
-  ANSI-C git word); a gate that does not load read as no words (the missing-gate row fails).
+  ANSI-C git word); a gate that does not load read as no words (the missing-gate row fails); no
+  timer (the short-budget row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
