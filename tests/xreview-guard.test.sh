@@ -1187,9 +1187,9 @@ is "O12 a diff note carries the head sha in its position, so it is denied" \
 GQM='mutation { mergePullRequest(input: {}) { clientMutationId } }'
 GQE='mutation%20%7B%20mergePullRequest(input%3A%7B%7D)%7BclientMutationId%7D%7D'
 GQL='this GraphQL call'
-is "O13 a gated mutation in the query string is denied: gh, plain, encoded and behind another parameter; glab, plain and encoded in an absolute URL" \
-   "$(denies "$W" "gh api 'graphql?query=$GQM' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?a=b;query=$GQE' -X POST" "$GQL") $(denies "$W" "glab api 'graphql?query=mutation { mergeRequestAccept(input: {}) { errors } }' -X POST" "$GQL") $(denies "$W" "glab api 'https://forge.example/api/graphql?query=mutation+x%7BmergeRequestAccept(input:%7B%7D)%7Berrors%7D%7D' -X POST" "$GQL")" \
-   "1 1 1 1 1"
+is "O13 a gated mutation in the query string is denied: gh, plain, encoded, behind another parameter and behind an option newer than the gate; glab, plain and encoded in an absolute URL" \
+   "$(denies "$W" "gh api 'graphql?query=$GQM' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?a=b;query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api --new x 'graphql?query=$GQE' -X POST" "cannot read its options as gh") $(denies "$W" "glab api 'graphql?query=mutation { mergeRequestAccept(input: {}) { errors } }' -X POST" "$GQL") $(denies "$W" "glab api 'https://forge.example/api/graphql?query=mutation+x%7BmergeRequestAccept(input:%7B%7D)%7Berrors%7D%7D' -X POST" "$GQL")" \
+   "1 1 1 1 1 1"
 is "O14 a query there is allowed, and so is a mutation that is not gated" \
    "$(decision "$W" "gh api 'graphql?query=%7Bviewer%7Blogin%7D%7D'") $(decision "$W" "glab api 'graphql?query=mutation%7BcreateNote(input:%7B%7D)%7Berrors%7D%7D' -X POST")" "allow allow"
 
@@ -1486,18 +1486,18 @@ is "AB7 inside double quotes a backslash goes before \" and \\, and with escapes
 echo "AC. an option's value is neither an option nor a path (same spec)"
 GHR=repos/acme/app/pulls/9; GLR=projects/acme%2Fapp/merge_requests/7
 is "AC1 a read of a PR or MR whose jq expression holds -1 and an f or X is allowed" \
-   "$(decision "$W" "gh api $GHR --jq '-1 # filter'") $(decision "$W" "gh api $GHR --jq '-1 # eXtra'") $(decision "$W" "gh api $GHR -iq '-1 # filter'") $(decision "$W" "glab api $GLR --jq '-1 # filter'")" \
-   "allow allow allow allow"
+   "$(decision "$W" "gh api $GHR --jq '-1 # filter'") $(decision "$W" "gh api $GHR --jq '-1 # eXtra'") $(decision "$W" "gh api $GHR -iq '-1 # filter'") $(decision "$W" "glab api $GLR --jq '-1 # filter'") $(decision "$W" "gh api $GHR -HAccept:x --jq '-1 # filter'") $(decision "$W" "gh api $GHR -i=false --jq '-1 # filter'") $(decision "$W" "glab api $GLR -i=false --jq '-1 # filter'")" \
+   "allow allow allow allow allow allow allow"
 SEEN=''
 for VALUE in "--jq '.x | \"/pulls/\"'" "--jq '. #/graphql'" "-t '/pulls/'" "-H 'X: /pulls/9'" "--input /x/pulls/body.json"; do
   SEEN="$SEEN $(decision "$W" "gh api repos/acme/app/issues -f title=t $VALUE")"
 done
 is "AC2 a write elsewhere whose option value names a gated path is allowed" \
-   "$SEEN $(decision "$W" "glab api projects/acme%2Fapp/issues -f title=t --jq '\"/merge_requests/\"'")" \
-   " allow allow allow allow allow allow"
-is "AC3 the same expression does not free a merge, nor does an option newer than the gate, alone or in a bundle" \
-   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh")" \
-   "1 1 1"
+   "$SEEN $(decision "$W" "glab api projects/acme%2Fapp/issues -f title=t --jq '\"/merge_requests/\"'") $(decision "$W" "gh api repos/acme/app/issues -iXPOST --jq '\"/pulls/\"'")" \
+   " allow allow allow allow allow allow allow"
+is "AC3 the same expression does not free a merge, nor does an option newer than the gate, alone, in a bundle or before a GET that may be its value" \
+   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f sha=x --new -XGET" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT --new --method=GET" "$SPELL gh") $(denies "$W" "gh api $GHM --old --jq --jq --new --jq --method=PUT" "$SPELL gh")" \
+   "1 1 1 1 1 1"
 # Every call of up to four of these words, through a model of how pflag reads gh's options that also
 # knows two options the gate does not (--new V and -z V, as after an upgrade of the CLI): each POST,
 # PUT or PATCH it sends to the merge endpoint must be one the gate stops.
@@ -1507,8 +1507,8 @@ spec = importlib.util.spec_from_file_location("g", sys.argv[1])
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 MERGE = "repos/o/r/pulls/7/merge"
-WORDS = [MERGE, "repos/o/r/issues", "-X", "PUT", "GET", "-f", "a=b", "--jq", "-q", "-iq", "-1 # fX",
-         "--method=PUT", "--new", "-z", "-i", "-zq"]
+WORDS = [MERGE, "repos/o/r/issues", "-X", "PUT", "GET", "-f", "a=b", "-fa=b", "--jq", "-q", "-iq",
+         "-1 # fX", "--method=PUT", "-XGET", "--new", "-z", "-i", "-zq"]
 NAMES = {"-X": "--method", "-f": "--raw-field", "-q": "--jq", "-z": "--new", "-i": "--include"}
 VALUE = {"--method", "--raw-field", "--jq", "--new"}
 
@@ -1565,7 +1565,7 @@ for n in range(1, int(sys.argv[2]) + 1):
 print(gated, "missed", len(missed), *missed[:3])
 PY
 is "AC4 no gated write of up to four words is missed" "$(/usr/bin/python3 -I "$ROOT/net.py" "$HELPER" 4 2>&1)" \
-   "678 missed 0"
+   "1553 missed 0"
 
 echo "S. the guard never lazy-fetches"
 # The hook runs outside the sandbox and the repository's configuration is writable from it. A

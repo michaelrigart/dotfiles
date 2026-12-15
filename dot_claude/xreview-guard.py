@@ -991,28 +991,44 @@ def api_gated(call):
 
 def names_gated_path(word):
     """Does a word name an MR/PR, merges or graphql path, percent-escapes decoded? A key=value
-    word (a field) does not."""
-    if word.startswith("-") or re.match(r"[^/]*=", word):
+    word (a field) does not, unless the = stands in a query string."""
+    if word.startswith("-") or re.match(r"[^/?]*=", word):
         return False
     path = unquote(endpoint_parts(word)[0])
     return bool(NAMES_MR_PATH.search(path)) or path.split("/")[-1] == "graphql"
 
 
+def takes_next(word, takes_value):
+    """Is the word after this one its value? None for an option the gate does not know, which may be
+    newer than the gate and take one."""
+    if word.startswith("--"):
+        return word in takes_value or (False if "=" in word or word in API_BOOLEANS else None)
+    if word.startswith("-"):
+        for k, letter in enumerate(word[1:], 2):
+            if "-" + letter in takes_value:
+                return k == len(word)                  # -iq, and not -iqX, -XPUT or -X=PUT
+            if word[k:k + 1] == "=":
+                return False                           # -i=false
+            if "-" + letter not in API_BOOLEANS:
+                return None
+    return False
+
+
 def net_words(args, tool):
-    """[(word, the word after it)] of an api call's words, without those that are an option's
-    value: the word after an option that takes one, alone or ending a bundle of known booleans
-    (-iq). An option the gate does not know may be newer than the gate and take a value itself, the
-    option after it say (--new --jq --method=PUT), so after one the next option skips nothing."""
+    """[(word, the word after it, doubt)] of an api call's words, without those that are an
+    option's value. doubt: the word may be the value of an unknown option before it (--new --jq
+    --method=PUT), so if it is an option it skips nothing, and an option that would take the next
+    word leaves that one in doubt too."""
     takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
-    out, value, unknown = [], False, False
+    out, value, doubt = [], False, False
     for k, a in enumerate(args):
         if value:
-            value = unknown = False
+            value = False
             continue
-        out.append((a, args[k + 1] if k + 1 < len(args) else ""))
-        bundle = re.match(r"-[A-Za-z]{2,}$", a) and all("-" + c in API_BOOLEANS for c in a[1:-1])
-        value = not unknown and ("-" + a[-1] if bundle else a) in takes_value
-        unknown = a.startswith("-") and a not in API_BOOLEANS and "=" not in a
+        out.append((a, args[k + 1] if k + 1 < len(args) else "", doubt))
+        takes = takes_next(a, takes_value)
+        value = bool(takes) and not doubt
+        doubt = takes is None or bool(takes) and doubt
     return out
 
 
@@ -1020,15 +1036,17 @@ def may_write(args, tool):
     """Could the call write, read from its words alone (net_words), whatever the order of its
     options: a method word other than GET or HEAD in any spelling (-X, a short bundle holding X,
     --method), or, with no method word, a field or input flag, which makes the CLIs default to
-    POST. A short bundle is read as pflag reads it: its letters are flags until a value-taking
-    one, whose value is the rest of the word (-HX-Api-Version:1 is a header)."""
+    POST. A GET or HEAD that may be another option's value (doubt) is no method word. A short
+    bundle is read as pflag reads it: its letters are flags until a value-taking one, whose value
+    is the rest of the word (-HX-Api-Version:1 is a header), or an =, which starts a value."""
     takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
     methods, fields = [], False
-    for a, after in net_words(args, tool):
+    for a, after, doubt in net_words(args, tool):
+        method = None
         if a.startswith("--"):
             name, eq, value = a.partition("=")
             if name == "--method":
-                methods.append(value if eq else after)
+                method = value if eq else after
             elif name in API_WRITE_FIELDS:
                 fields = True
         elif a.startswith("-") and len(a) > 1:
@@ -1036,26 +1054,21 @@ def may_write(args, tool):
                 if letter in "fF":
                     fields = True
                 elif letter == "X":
-                    methods.append(a[j + 1:].lstrip("=") or after)
-                if "-" + letter in takes_value:
+                    method = a[j + 1:].lstrip("=") or after
+                if "-" + letter in takes_value or a[j + 1:j + 2] == "=":
                     break
+        if method is not None and not (doubt and method.upper() in READ_METHODS):
+            methods.append(method)
     if methods:
         return any(m.upper() not in READ_METHODS for m in methods)
     return fields
-
-
-def could_write(args, tool):
-    """Could an api call write? No only when both readings take it for a read: the parse
-    (parse_api, as the CLI reads it) and the words alone (may_write), since a method word inside a
-    field's value (-f --method=GET) fools the second."""
-    return parse_api(args, tool)["method"] not in READ_METHODS or may_write(args, tool)
 
 
 def api_unplaced(args, tool):
     """A net beside the parse: the words name a gated path and may write to it, but the parse
     does not read the call as a gated write (api_gated), so it cannot be checked. A call the
     parse reads as GraphQL is left to its mutations."""
-    if not (any(names_gated_path(a) for a, _ in net_words(args, tool)) and may_write(args, tool)):
+    if not (any(names_gated_path(a) for a, _, _ in net_words(args, tool)) and may_write(args, tool)):
         return False
     call = parse_api(args, tool)
     return not is_graphql(call["endpoint"] or "") and not api_gated(call)
@@ -1066,7 +1079,7 @@ def api_placeholder(args, tool):
     the endpoint, so the path the gate reads need not name the path glab reaches. Whatever the
     path says, wherever the option stands, in either spelling (--placeholder x=y,
     --placeholder=x=y)."""
-    if tool != "glab" or not could_write(args, tool):
+    if tool != "glab" or not may_write(args, tool):
         return False
     return any(name == "--placeholder" for name, _ in api_options(args, GLAB_API_VALUE)[0])
 
