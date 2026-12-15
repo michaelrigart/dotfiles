@@ -614,9 +614,10 @@ with it the interview.
 
 ### Result (2026-12-15)
 
-Measured from 2026-12-01 00:00 to 2026-12-15 18:30 on both Macs; the report, its scripts and what
-differs from the 2026-11-30 run are in `~/Code/.metrics/2026-12-15-interruptions`. **Done-when 5 is
-not met: both targets are missed.**
+Measured from 2026-12-01 00:00 to 2026-12-15 18:30 on both Macs, over the main-session transcripts of
+Claude Code, as on 2026-11-30: what he typed to Codex, in a replay or to a subagent is not in them.
+The report, its scripts and what differs from the 2026-11-30 run are in
+`~/Code/.metrics/2026-12-15-interruptions`. **Done-when 5 is not met: both targets are missed.**
 
 | Measure | Before | Result | Target |
 |---|---|---|---|
