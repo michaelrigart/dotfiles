@@ -444,6 +444,127 @@ lacks_reason() {
   esac
 }
 
+echo "== rule 3: a call is read as the pre-merge gate reads it =="
+# The spec of 2026-12-15 (guards, a quoted separator). Each write runs wherever it stands and
+# however its words and options are spelled.
+D3="-X DELETE projects/1/labels/3"
+while IFS='~' read -r label cmd; do
+  expect ask "write: $label" "$BARE" "$(printf '%b' "$cmd")"
+done <<EOF
+-X joined to its value~glab api -XDELETE projects/1/labels/3
+-X=, joined by an equals sign~glab api -X=DELETE projects/1/labels/3
+-X in a bundle~glab api -iXPUT projects/1/labels/3
+on a later line~echo hi\nglab api $D3
+in a loop~for i in 1; do glab api $D3; done
+after then~if true; then glab api $D3; fi
+in a group~{ glab api $D3; }
+in a substitution~echo "\$(glab api $D3)"
+in backticks~echo \`glab api $D3\`
+behind timeout~timeout 5 glab api $D3
+ended by find's quoted separator, before a GET~find . -exec glab api projects/1/issues -f title=x ';' -exec curl -X GET x ';'
+an option before api~glab -R x api $D3
+two blanks before api~glab  api $D3
+a quoted api~glab 'api' $D3
+a quoted letter in glab~g'lab' api $D3
+EOF
+expect ask "write: glab spelled in \$'...'" "$BARE" "\$'\\x67lab' api $D3"
+SEPS=("'|'" '"|"' "';'" "'&&'" "'()'" "'>'" "'
+'" '\|' "\$'\\n'")
+RAN=0
+for SEP in "${SEPS[@]}"; do
+  RAN=$((RAN + 1))
+  expect ask "write: after a quoted separator, $(printf '%q' "$SEP")" "$BARE" "glab api -H $SEP projects/1/issues -f title=x"
+done
+if [ "$RAN" -eq 9 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "all nine separators ran"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "all nine separators ran" "$RAN"
+fi
+# What another command or a value says is not the call's.
+expect allow "read: rm -f on the next line"      "$BARE" 'glab api projects/1
+rm -f x'
+expect allow "read: grep -F on the next line"    "$BARE" 'glab api projects/1
+grep -F a b'
+expect allow "read: a jq expression with -1 and an f" "$BARE" "glab api projects/1 --jq '-1 # filter'"
+expect allow "read: fields with an explicit GET" "$BARE" 'glab api projects/1/issues -X GET -f state=opened'
+expect allow "read: a GraphQL query with one" "$BARE" "glab api graphql -X GET -f 'query={ viewer { login } }'"
+expect ask "write: a GraphQL query without one" "$BARE" "glab api graphql -f 'query={ viewer { login } }'"
+HERE3="cat > a.md <<'EOF'
+it's glab api -X DELETE p/1
+EOF
+cat > b.md <<'EOF'
+glab api p/1 && glab api -X DELETE p/1
+EOF"
+expect allow "quoted: two here-documents, an apostrophe in one" "$BARE" "$HERE3"
+expect allow "quoted: one here-document"         "$BARE" "cat > a.md <<'EOF'
+glab api -X DELETE p/1
+EOF"
+expect allow "read: after a comment with an apostrophe" "$BARE" "# it's a comment
+glab api projects/1"
+SECONDS=0
+expect allow "quoted: a 200 KB here-document"    "$BARE" "cat > a.md <<'EOF'
+$(/usr/bin/python3 -c 'print("glab api -X DELETE p/1, it is said\n" * 5700)')
+EOF"
+if [ "$SECONDS" -lt 5 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "and it is decided in under 5 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and it is decided in under 5 s" "$SECONDS"
+fi
+# Rule 3's ask is held: a deny of rules 1 and 2 wins over it, whatever the order.
+ATTRIB3="git commit -m 'x
+
+Co-authored-by: Claude'"
+has_reason "a write beside an attribution is denied for the attribution" \
+           "Agent attribution is not allowed" "$BARE" "$ATTRIB3 && glab api -X DELETE p/1"
+has_reason "and so is one the old text match missed" \
+           "Agent attribution is not allowed" "$BARE" "$ATTRIB3 && glab api -XDELETE p/1"
+has_reason "a write beside a bare MR body is denied for the template" \
+           "Only if Michael has asked, in this" "$HEADS" 'glab mr create --description "freeform" && glab api -X DELETE p/1'
+# The gate stops at limits of its own. What it has not read to the end is refused, never asked about.
+UNREAD="the glab api read/write check could not run"
+jqs3() { /usr/bin/python3 -c "import sys; print('glab api projects/1' + \" --jq '|'\" * int(sys.argv[1]))" "$1"; }
+nest3() { local c='glab api projects/1' i; for (( i = 0; i < $1; i++ )); do c="echo \$($c)"; done; printf '%s' "$c"; }
+expect allow "read: 32 quoted separators" "$BARE" "$(jqs3 32)"
+has_reason   "33 are refused" "$UNREAD" "$BARE" "$(jqs3 33)"
+SECONDS=0
+has_reason   "and so are 10,000" "$UNREAD" "$BARE" "$(jqs3 10000)"
+if [ "$SECONDS" -lt 5 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "within 5 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "within 5 s" "$SECONDS"
+fi
+expect allow "read: eight substitutions deep" "$BARE" "$(nest3 8)"
+has_reason   "nine are refused" "$UNREAD" "$BARE" "$(nest3 9)"
+# Rules 3 and 4 run one after the other inside one hook, whose own time limit is 60 s.
+got=$(/usr/bin/python3 - "$SRC/dot_claude" <<'PY'
+import importlib.util, os, sys, time
+
+
+def load(name, var, value):
+    os.environ[var] = value
+    spec = importlib.util.spec_from_file_location("m", os.path.join(sys.argv[1], name))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+gates = [load("xreview-guard.py", "XREVIEW_GUARD_BUDGET", v) for v in ("40", "x", "5")]
+pushes = [load("git-push-guard.py", "PUSH_GUARD_BUDGET", v) for v in ("100", "x", "0.3")]
+print(*[g.GLAB_API_BUDGET for g in gates], *[p.BUDGET for p in pushes], end=" ")
+g = gates[0]
+g.GLAB_API_BUDGET, g.scan = 1, lambda *a: time.sleep(5)
+try:
+    print(g.glab_api("glab api projects/1"))
+except g.Unfinished:
+    print("unfinished")
+PY
+)
+if [ "$got" = "20 20 5 30.0 30.0 0.3 unfinished" ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks end within 50 s, whatever their variables say"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks end within 50 s, whatever their variables say" "$got"
+fi
+
 echo "== the deny texts =="
 # FORGE_GUARD=off is Michael's to grant: the template deny names it only for that case. The
 # attribution rule is the "Merge requests" rule in GLOBAL.md, and the deny says so.
@@ -893,7 +1014,7 @@ QUOTE_TIP=$(git -C "$DQ" rev-parse "o'brien"); SEMI_TIP=$(git -C "$DQ" rev-parse
 QCMD="git push origin --delete \"o'brien\" 'a;b'"
 QREASON=$(reason "$DQ" "$QCMD")
 QPINNED=${QREASON##*so Michael runs it: }
-QGOT=$(python3 -I -c 'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$QPINNED" 2>&1)
+QGOT=$(/usr/bin/python3 -I -c 'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$QPINNED" 2>&1)
 QWANT=$(printf '%s\n' git push "--force-with-lease=o'brien:$QUOTE_TIP" "--force-with-lease=a;b:$SEMI_TIP" origin --delete "o'brien" "a;b")
 if [ "$QGOT" = "$QWANT" ]; then
   pass=$((pass + 1)); printf '  ok   %s\n' "the deny's command parses to the intended argv for quote and semicolon names"
@@ -2156,28 +2277,34 @@ expect_refused "a payload jq cannot read: a commit is refused" "$JQFAIL" 'git co
 expect_quiet   "a jq that cannot read: ls stays silent"         "$JQFAIL" 'ls -la'
 expect_quiet   "a jq that cannot read: git status stays silent" "$JQFAIL" 'git status'
 
-# Rule 3 reads python3's verdict. A python3 that is missing or broken is an internal failure, so
-# the call is denied (JSON, exit 0), never asked. The classifier's own `unparseable` verdict is a
-# doubt about the command, so it still asks.
-mkdir -p "$FCSTUBS/nopy" "$FCSTUBS/pyfail" "$FCSTUBS/pyjunk"
-cat > "$FCSTUBS/nopy/jq" <<EOF
-#!/bin/sh
-PATH="$STUBBASE" exec "$REALJQ" "\$@"
-EOF
-printf '#!/bin/sh\nexit 3\n' > "$FCSTUBS/pyfail/python3"
-printf '#!/bin/sh\necho banana\nexit 0\n' > "$FCSTUBS/pyjunk/python3"
-chmod 755 "$FCSTUBS/nopy/jq" "$FCSTUBS/pyfail/python3" "$FCSTUBS/pyjunk/python3"
+# Rule 3 runs the pre-merge gate's file beside it. One that is missing or broken is an internal
+# failure, so the call is denied (JSON, exit 0), never asked. The gate's own `unparseable` verdict
+# is a doubt about the command, so it still asks.
 GWRITE='glab api -X DELETE projects/1'
 PYNEEDLE="the glab api read/write check could not run"
-expect_refused "python3 missing: a glab api write is denied, not asked" "$FCSTUBS/nopy:/bin" "$GWRITE" "$PYNEEDLE" 0
-expect_refused "python3 missing: even a glab api read is denied" "$FCSTUBS/nopy:/bin" 'glab api projects/1' "$PYNEEDLE" 0
-expect_refused "a classifier that exits 3: a glab api write is denied, not asked" "$FCSTUBS/pyfail:$PATH" "$GWRITE" "$PYNEEDLE" 0
-expect_refused "a classifier that prints nothing it knows: denied" "$FCSTUBS/pyjunk:$PATH" "$GWRITE" "$PYNEEDLE" 0
+STAGED3="$TMP/staged3"; mkdir -p "$STAGED3"
+cp "$GUARD" "$STAGED3/git-forge-guard.sh"
+cp "$SRC/dot_claude/xreview-guard.py" "$SRC/dot_claude/shell_words.py" "$STAGED3/"
+SAVED_GUARD=$GUARD; GUARD="$STAGED3/git-forge-guard.sh"
+expect_quiet   "with its helpers beside it, a glab api read passes" "$PATH" 'glab api projects/1'
+expect ask     "and a write asks" "$BARE" "$GWRITE"
+rm -f "$STAGED3/shell_words.py"
+expect_refused "the word splitter missing: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+expect_refused "the word splitter missing: even a glab api read is denied" "$PATH" 'glab api projects/1' "$PYNEEDLE" 0
+rm -f "$STAGED3/xreview-guard.py"
+expect_refused "the gate missing: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+expect_refused "the gate missing: even a glab api read is denied" "$PATH" 'glab api projects/1' "$PYNEEDLE" 0
+expect_quiet   "the gate missing: ls stays silent" "$PATH" 'ls -la'
+printf 'import sys\nsys.exit(3)\n' > "$STAGED3/xreview-guard.py"
+expect_refused "a gate that exits 3: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+printf 'print("banana")\n' > "$STAGED3/xreview-guard.py"
+expect_refused "a gate that prints nothing it knows: denied" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+GUARD=$SAVED_GUARD
 fc_run "$PATH" 'glab api "unbalanced'
 if [ "$fc_rc" -eq 0 ] && printf '%s' "$fc_out" | jq -e '.hookSpecificOutput.permissionDecision=="ask"' >/dev/null 2>&1; then
-  pass=$((pass + 1)); printf '  ok   %s\n' "a command the classifier cannot tokenize still asks"
+  pass=$((pass + 1)); printf '  ok   %s\n' "a command the gate cannot split still asks"
 else
-  fail=$((fail + 1)); printf '  FAIL %s (rc %s, stdout: %s)\n' "a command the classifier cannot tokenize still asks" "$fc_rc" "$fc_out"
+  fail=$((fail + 1)); printf '  FAIL %s (rc %s, stdout: %s)\n' "a command the gate cannot split still asks" "$fc_rc" "$fc_out"
 fi
 expect_quiet   "a read-only glab api call falls through" "$PATH" 'glab api projects/1'
 

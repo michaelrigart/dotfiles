@@ -35,8 +35,8 @@
 # checked. An internal failure on a candidate fails closed, in the form the failure allows:
 # jq missing, or a deny/ask decision jq cannot write, exits 2 with the reason on stderr; a
 # payload jq cannot read prints a JSON deny (exit 0); a helper that cannot run denies every
-# push candidate (JSON deny, exit 0). A doubt about a command that parsed keeps its rule's
-# direction: rules 1-2 allow, rule 3 asks, rule 4 denies.
+# push or glab api candidate (JSON deny, exit 0). A doubt about a command that parsed keeps its
+# rule's direction: rules 1-2 allow, rule 3 asks, rule 4 denies.
 #
 # Bypass for a one-off, only when Michael has asked for it in the conversation: put
 # FORGE_GUARD=off anywhere in the command. It lifts rules 1 and 2 only, the behavioural
@@ -54,7 +54,7 @@ PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PAT
 # guard makes (its own or the helper's).
 export GIT_NO_LAZY_FETCH=1
 
-# A rule-4 ask is held here rather than printed at once, so that a rule 1-2 deny
+# An ask of rule 4 or rule 3 is held here rather than printed at once, so that a rule 1-2 deny
 # further down still wins over it (deny beats ask). allow() releases it.
 pending=""
 allow() { [ -z "$pending" ] || printf '%s\n' "$pending"; exit 0; }
@@ -73,12 +73,11 @@ deny() {
 }
 
 # Same shape as deny(), but hands the call to the user instead of bouncing it back to
-# the model. Rule 3 only.
+# the model, and only holds it. Rule 3 only.
 ask() {
-  printf '%s' "$1" | jq -Rs \
+  pending=$(printf '%s' "$1" | jq -Rs \
     '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:.}}' \
-    2>/dev/null || fail_closed "$1"
-  exit 0
+    2>/dev/null) || fail_closed "$1"
 }
 
 # A text tool that errors on a candidate is an internal failure, never "no match": the call
@@ -105,12 +104,32 @@ payload=$(cat)
 # Fast path. This hook fires on EVERY Bash call, so the common case must cost no
 # subprocess at all — a shell-builtin substring test on the raw payload, before
 # any JSON parsing. Everything below is reached only by the handful of commands
-# that even mention a commit, an MR/PR, or a push.
-forge_candidate=0
+# that even mention a commit, an MR/PR, glab with api, or a push.
+#
+# spells <word>...: can the payload spell one of the words? Between two letters it may hold a
+# single quote, or an escaped double quote, backslash or newline, as in xreview-guard.sh.
+g="('|\\\\[\"\\\\n])*"
+spells() {
+  local word re i
+  for word in "$@"; do
+    re=${word:0:1}
+    for (( i = 1; i < ${#word}; i++ )); do re="$re$g${word:i:1}"; done
+    [[ $payload =~ $re ]] && return 0
+  done
+  return 1
+}
+# Rule 3 reads every command that can spell glab and api, or holds a $'...' string, which can
+# spell any word.
+glab_api=0
+case "$payload" in
+  *"\$'"*) glab_api=1 ;;
+  *) spells glab && spells api && glab_api=1 ;;
+esac
+forge_candidate=$glab_api
 case "$payload" in
   *"git commit"*|*"glab mr create"*|*"glab mr update"* \
-  |*"gh pr create"*|*"gh pr edit"*|*"az repos pr create"*|*"az repos pr update"* \
-  |*"glab api"*) forge_candidate=1 ;;
+  |*"gh pr create"*|*"gh pr edit"*|*"az repos pr create"*|*"az repos pr update"*) \
+    forge_candidate=1 ;;
 esac
 
 # Rule 4 candidates, from three independent signals:
@@ -176,9 +195,9 @@ fi
 # candidate is denied when the helper cannot run (non-zero exit), and when the payload
 # cannot be read at all (jq failed above), each with a reason the agent can act on. Runs
 # before the FORGE_GUARD=off check below, which never lifts it.
+py=/usr/bin/python3
+[ -x "$py" ] || py=python3
 if [ "$push_candidate" = 1 ]; then
-  py=/usr/bin/python3
-  [ -x "$py" ] || py=python3
   helper="$(dirname "$0")/git-push-guard.py"
   verdict=$(printf '%s' "$payload" | "$py" "$helper" 2>/dev/null)
   rc=$?
@@ -202,121 +221,46 @@ fi
 # bodies) falls straight through to the auto-mode classifier and never prompts. Only
 # a call that can change something on the forge asks.
 #
+# The reading is the pre-merge gate's, in xreview-guard.py beside this file: it walks the
+# command's structure, never its raw text, so a here-document or a quoted string that only shows a
+# write is no write, while one in a loop, a substitution, a nested shell or on a later line is. A
+# call writes when the options as glab parses them say so, or when its words alone do.
+#
 # FAIL DIRECTION IS INVERTED HERE. Rules 1-2 allow on any doubt; this one asks on any
 # doubt about the COMMAND — a false ask costs one keystroke, a false silence is an ungated
-# remote mutation. A command the classifier cannot tokenize => ask. A failure of the check
-# itself (python3 missing, the classifier exiting non-zero or printing an unknown verdict) is
-# not a doubt about the command: it denies, because a click would let an unjudged write through.
-#
-# It reads SHELL STRUCTURE, never raw text. A first draft also regex-scanned the raw
-# command as a backstop; that fired on every heredoc, python literal and rg pattern that
-# merely QUOTED a write call -- prompting on a mention, which is the exact failure this
-# whole gate was built to remove. Replaced by descending into `sh -c` arguments, which
-# are the only quoted strings that actually execute.
+# remote mutation. A command the gate cannot split and that names glab api on one line => ask. A
+# failure of the check itself (the helper missing or exiting non-zero, its time limit included, or
+# an unknown verdict) is not a doubt about the command: it denies, because a click would let an
+# unjudged write through.
 #
 # Known limit, shared with every prefix-matched permission rule in settings.json: a call
 # built by string concatenation at runtime, or sent through a wrapper this does not model
 # (`ssh host '...'`), is not caught. This is a guard, not a sandbox.
-case "$cmd" in
-  *"glab api"*)
-    if ! command -v python3 >/dev/null 2>&1; then
-      deny "Forge guard: the glab api read/write check could not run (python3 is missing), so this call is refused. Restore python3, or run the call by hand."
-    fi
-    verdict=$(printf '%s' "$cmd" | python3 -I -c 'import sys, shlex
-
-OPS = {"|", "||", "&&", ";", "&", "(", ")", "|&", ";;", "\n"}
-WRITE_LONG = {"--field", "--raw-field", "--input", "--form"}
-SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
-PREFIX = {"sudo", "env", "command", "nohup", "time", "xargs"}
-
-
-def is_write_flag(a, nxt):
-    if a in ("-X", "--method"):
-        return nxt.upper() not in ("GET", "HEAD")
-    if a.startswith("--method="):
-        return a.split("=", 1)[1].upper() not in ("GET", "HEAD")
-    if a in ("-f", "-F") or a in WRITE_LONG:
-        return True
-    if a.startswith(("--field=", "--raw-field=", "--input=", "--form=")):
-        return True
-    if a.startswith("-") and not a.startswith("--") and len(a) > 1:
-        return any(c in a[1:] for c in "fF")
-    return False
-
-
-def classify(cmd, depth=0):
-    lx = shlex.shlex(cmd, posix=True, punctuation_chars=True)
-    lx.whitespace_split = True
-    try:
-        toks = list(lx)
-    except ValueError:
-        return "unparseable"
-    n, i = len(toks), 0
-    at_cmd_pos = True
-    while i < n:
-        t = toks[i]
-        if t in OPS:
-            at_cmd_pos = True
-            i += 1
-            continue
-        if at_cmd_pos and (t in PREFIX or ("=" in t and not t.startswith("-"))):
-            i += 1
-            continue
-        # A shell invoked with -c EXECUTES its argument, so descend into it. This is the
-        # only way a call is reachable without appearing as tokens here -- and descending
-        # only into -c is what keeps quoted DATA (heredoc bodies, python string literals,
-        # rg patterns) from being read as a call. See the note on rule 3 above.
-        if at_cmd_pos and t in SHELLS and depth < 3:
-            for k in range(i + 1, min(i + 4, n)):
-                if toks[k] == "-c" and k + 1 < n:
-                    if classify(toks[k + 1], depth + 1) == "write":
-                        return "write"
-                    break
-        if at_cmd_pos and t == "glab" and i + 1 < n and toks[i + 1] == "api":
-            j = i + 2
-            while j < n and toks[j] not in OPS:
-                if is_write_flag(toks[j], toks[j + 1] if j + 1 < n else ""):
-                    return "write"
-                j += 1
-            i = j
-            at_cmd_pos = True
-            continue
-        at_cmd_pos = False
-        i += 1
-    return "read"
-
-
-# The shell joins `\<newline>` before it ever splits words; shlex does not, and emits the
-# newline as an operator token. Without this join, `glab api p/1 \<newline> -X DELETE` ends
-# its segment at the newline and the flag is never seen. Found by mutation testing.
-print(classify(sys.stdin.read().replace("\\\n", " ")))' 2>/dev/null) \
-      || deny "Forge guard: the glab api read/write check could not run (the classifier exited with an error), so this call is refused. Restore python3, or run the call by hand."
-    case "$verdict" in
-      write)
-        ask "This \`glab api\` call writes to the forge.
+if [ "$glab_api" = 1 ]; then
+  helper="$(dirname "$0")/xreview-guard.py"
+  unchecked="Forge guard: the glab api read/write check could not run, so this call is refused. Restore the helper ($helper; chezmoi apply), or run the call by hand."
+  verdict=$(printf '%s' "$cmd" | "$py" -I "$helper" --glab-api 2>/dev/null) || deny "$unchecked"
+  case "$verdict" in
+    write)
+      ask "This \`glab api\` call writes to the forge.
 
 It carries a method or field flag (-X/--method with a non-GET verb, or -f/--field/
 --raw-field/--input), so it can create, edit, or delete something on GitLab, and that
 is not undoable from here.
 
 Read-only \`glab api\` calls are not gated and do not reach this prompt."
-        ;;
-      read)
-        : # falls through to the auto-mode classifier
-        ;;
-      unparseable)
-        ask "Could not determine whether this \`glab api\` call reads or writes.
+      ;;
+    read) ;;                          # falls through to the auto-mode classifier
+    unparseable)
+      ask "Could not determine whether this \`glab api\` call reads or writes.
 
 The command did not tokenize cleanly (unbalanced quotes, or a construct the check
 does not model), so it is being surfaced rather than assumed safe. Check the method
 flag by eye."
-        ;;
-      *)
-        deny "Forge guard: the glab api read/write check could not run (the classifier printed no verdict), so this call is refused. Restore python3, or run the call by hand."
-        ;;
-    esac
-    ;;
-esac
+      ;;
+    *) deny "$unchecked" ;;
+  esac
+fi
 
 # The bypass lifts rules 1 and 2 only. It sits here, after both danger gates, so a
 # FORGE_GUARD=off in the command can never reach a push or a glab api write.

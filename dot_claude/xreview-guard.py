@@ -56,6 +56,7 @@ import signal
 import stat
 import subprocess
 import sys
+from collections import namedtuple
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +70,8 @@ try:
     BUDGET = max(1, int(os.environ.get("XREVIEW_GUARD_BUDGET", "40")))
 except ValueError:
     BUDGET = 40
+# The forge guard runs this file for its rule 3, after up to 30 s of its rule 4 in the same hook.
+GLAB_API_BUDGET = min(BUDGET, 20)
 CALL_TIMEOUT = 8.0
 LEDGER_PATH = os.environ.get("XREVIEW_LEDGER") or os.path.join(HERE, "xreview-ledger.py")
 
@@ -768,10 +771,11 @@ def shell_strings(tokens):
     return out
 
 
-def scan(cmd, depth=0):
+def scan(cmd, sought, depth=0):
     """(tokens, hidden): cmd's words and operators, and whether a command that cmd runs some
-    other way holds a gated verb, at any depth - a $( ) or backtick substitution (outside
+    other way holds what is sought, at any depth - a $( ) or backtick substitution (outside
     single quotes, or in an expanding here-document), a shell's -c string, env -S's string.
+    Below, a gated verb stands for what is sought, which for the gate it is.
     A shell's -c string and env -S's are read twice, as the gate's words hold them and as the
     outer shell hands them on (a double-quoted \\$ or \\` unescaped). The substitutions are
     read twice: as the command-start reading of case finds them, and as the reading that
@@ -791,8 +795,8 @@ def scan(cmd, depth=0):
             _, subs, _, body_unsure = lex(body, body=True, everywhere=flag)
             nested.extend(b for b in subs if b not in nested)
             unsure = unsure or body_unsure
-    if unsure and (crude(cmd) or crude(cmd.replace("\n", " "))
-                   or crude(cmd.replace("\\\n", "").replace("\n", " "))):
+    if unsure and any(crude(t, sought.crude) for t in (
+            cmd, cmd.replace("\n", " "), cmd.replace("\\\n", "").replace("\n", " "))):
         raise Deny(UNSURE)
     tokens = tokenize(text)
     # bash 3.2 (/bin/bash, macOS /bin/sh) ends $( at its first ) - a case pattern's or one in
@@ -803,7 +807,7 @@ def scan(cmd, depth=0):
         naive_tokens = tokenize(naive_text)
     except ValueError:
         naive_tokens = []
-    if gated_anywhere(naive_tokens) and not gated_anywhere(tokens):
+    if sought.seen(naive_tokens) and not sought.seen(tokens):
         return tokens, True
     # zsh reads a descriptor of one digit at most, so a gated verb in a command the two shells
     # split differently (git merge origin/main 81788>/dev/null) is hidden from the plain reading.
@@ -811,7 +815,7 @@ def scan(cmd, depth=0):
         zsh_tokens = tokenize(text, ZSH_DIGITS)
     except ValueError:
         zsh_tokens = []
-    if zsh_tokens != tokens and (gated_anywhere(tokens) or gated_anywhere(zsh_tokens)):
+    if zsh_tokens != tokens and (sought.seen(tokens) or sought.seen(zsh_tokens)):
         return tokens, True
     strings = shell_strings(tokens)
     if strings:
@@ -824,12 +828,12 @@ def scan(cmd, depth=0):
         if depth >= MAX_NESTING:
             raise Unfinished(PLAIN)
         try:
-            inner_tokens, inner_hidden = scan(inner, depth + 1)
+            inner_tokens, inner_hidden = scan(inner, sought, depth + 1)
         except ValueError:
-            if crude(inner):
+            if crude(inner, sought.crude):
                 return tokens, True
             continue
-        if inner_hidden or gated_anywhere(inner_tokens):
+        if inner_hidden or sought.seen(inner_tokens):
             return tokens, True
     return tokens, False
 
@@ -1205,6 +1209,13 @@ def gated_verb(words):
 
 def gated_anywhere(tokens):
     return any(gated_verb(words) for words in candidates(tokens))
+
+
+def glab_api_writes(tokens):
+    """Does a command call glab api to write? Options may stand before api (glab -R x api)."""
+    return any(may_write(rest[:k] + rest[k + 1:], "glab")
+               for tool, *rest in candidates(tokens) if tool_name(tool) == "glab"
+               for k, word in enumerate(rest) if word == "api" and only_options(rest[:k]))
 
 
 # ------------------------------------------------------------------ the plain command
@@ -2550,13 +2561,18 @@ def judge(shape, ledger):
 # ------------------------------------------------------------------ main
 CRUDE = re.compile(r"\b(glab|gh)\b[^\n]*\b(mr|pr|api)\b|\bgit\b[^\n]*\bmerge\b"
                    r"|(?i:\baz\b[^\n]*\brepos\b[^\n]*\bpr\b)")
+# What scan looks for: seen (tokens -> bool), and crude's pattern for text it cannot read.
+Sought = namedtuple("Sought", "seen crude")
+GATED = Sought(gated_anywhere, CRUDE)
+GLAB_WRITE = Sought(glab_api_writes, re.compile(r"\bglab\b[^\n]*\bapi\b"))
 
 
-def crude(text):
-    """The last resort, for text the grammar cannot read: glab or gh with mr, pr or api, git
-    with merge, or az with repos and pr, with quotes and backslashes dropped (g''it is git). The text is read three
-    ways: with every backslash-newline joined (mer\\<newline>ge is merge), as written (an
-    escaped backslash does not continue its line), and as lex reads it ($'\\x67it' is git)."""
+def crude(text, pattern=CRUDE):
+    """The last resort, for text the grammar cannot read: pattern, by default glab or gh with mr,
+    pr or api, git with merge, or az with repos and pr. Quotes and backslashes are dropped (g''it
+    is git), and the text is read three ways: with every backslash-newline joined
+    (mer\\<newline>ge is merge), as written (an escaped backslash does not continue its line), and
+    as lex reads it ($'\\x67it' is git)."""
     def flat(t):
         return re.sub(r"[\\'\"]", "", t)
     try:
@@ -2565,7 +2581,7 @@ def crude(text):
         raise
     except Exception:                                  # crude is the fallback; only a limit ends it
         lexed = ""
-    return any(CRUDE.search(flat(t)) for t in (text.replace("\\\n", ""), text, lexed))
+    return any(pattern.search(flat(t)) for t in (text.replace("\\\n", ""), text, lexed))
 
 
 def on_alarm(signum, frame):
@@ -2585,6 +2601,24 @@ def load_ledger():
         raise missing
     module.CALL_TIMEOUT = CALL_TIMEOUT
     return module
+
+
+def glab_api(cmd):
+    """write, read or unparseable: whether a command calls glab api to write, for the forge guard's
+    rule 3, which asks about the first and the last. Raises Unfinished."""
+    signal.signal(signal.SIGALRM, on_alarm)
+    signal.alarm(GLAB_API_BUDGET)
+    try:
+        tokens, hidden = scan(cmd, GLAB_WRITE)
+        return "write" if hidden or glab_api_writes(tokens) else "read"
+    except Unfinished:
+        raise
+    except Deny:                                       # scan is unsure, and the text names it
+        return "unparseable"
+    except ValueError:
+        return "unparseable" if crude(cmd, GLAB_WRITE.crude) else "read"
+    finally:
+        signal.alarm(0)
 
 
 def main():
@@ -2608,7 +2642,7 @@ def main():
     gated = False
     try:
         try:
-            tokens, hidden = scan(cmd)
+            tokens, hidden = scan(cmd, GATED)
         except ValueError:
             if crude(cmd):
                 raise Deny(UNPARSEABLE)
@@ -2634,4 +2668,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--glab-api"]:
+        print(glab_api(sys.stdin.read()))              # any failure exits non-zero, and is a deny
+    else:
+        main()

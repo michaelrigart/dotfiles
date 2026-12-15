@@ -75,7 +75,7 @@ import time
 START = time.monotonic()
 CALL_TIMEOUT = 5.0
 try:
-    BUDGET = float(os.environ.get("PUSH_GUARD_BUDGET", "30"))
+    BUDGET = min(30.0, float(os.environ.get("PUSH_GUARD_BUDGET", "30")))
 except ValueError:
     BUDGET = 30.0
 # Environment for the object lookups that must stay local: lazy fetch off, so a remote that
