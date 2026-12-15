@@ -245,9 +245,11 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
   command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
   after a subcommand git does not bring (`git subtree add --prefix push …`), where git's name is an
-  argument of a program it does not know, or where the output of `printf` or `echo` goes to one,
-  which may be a shell. Main does the same on the text (`git -C . log -- push && ls`, `printf '%s'
-  git push | sed -n 1p`). Of the recorded commands only the three under Rule 4 are newly refused.
+  argument of a program it does not know, where the output of `printf` or `echo` goes to one, which
+  may be a shell, or where a push word follows an alias's key in `git config`, as the pattern of a
+  lookup too (`config --get alias.p push`). Main does the same on the text (`git -C . log -- push &&
+  ls`, `printf '%s' git push | sed -n 1p`). Of the recorded commands only the three under Rule 4 are
+  newly refused.
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
