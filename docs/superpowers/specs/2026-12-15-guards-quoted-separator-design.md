@@ -185,17 +185,19 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
 - `parse_plain`, `flat_list` and `inert_text` ask `is_operator`, so a quoted separator is an
   argument.
 - `could_push` keeps its text search, which cuts the text at every separator, quoted or not, and
-  adds one over the words: a word naming git, then `push`, `send-pack` or a push alias as a word of
-  its own, in the same simple command. It looks at what `inert_text` leaves over, and into a word
-  that is itself a command string, as in `bash -c "git -C 'a&b' push …"`.
+  adds one over the words: a word naming git whose subcommand is `push`, `send-pack` or a push
+  alias. After `log`, `commit` and git's other subcommands that never push, no word counts; after
+  any other word a later one counts too, as in `git subtree push`. It looks at what `inert_text`
+  leaves over, and into a word that is itself a command string, as in `bash -c "git -C 'a&b' push
+  …"`.
 - The front starts the helper when git and a repository selector (`-C`, `--git-dir`, `cd` and the
   like) may hide a push alias, but it wants them bare, so `git '-C' /x <alias>` passes. It now
   matches git and every selector as the gate's front matches its words, quotes, backslashes and line
-  ends allowed beside and between the characters: 218 more recorded commands start the helper, none
-  with a new verdict.
+  ends allowed beside and between the characters: 217 more recorded commands start the helper and
+  pass, and one is denied (below).
 
-Decisions 3 and 6 add to this. In the replay 1 recorded command becomes a deny, a test of
-these guards written in this repository, and no deny is lost. Rules 1 and 2 match on text, where
+Decisions 3 and 6 add to this. In the replay 3 recorded commands become denies, each written in this
+repository to test or to quote these guards, and no deny is lost. Rules 1 and 2 match on text, where
 a quoted separator can only add a match, so they stay.
 
 ## Tests
@@ -214,9 +216,9 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes. Denied too
   are a push after a `$'…'` string with an escaped quote, one on the second line of a `$'…'` command
   string, and one after a quoted `&` beside comments with an apostrophe, inside a quoted
-  substitution or inside one in an expanding here-document (decision 6). A word spelled in escapes
-  is no push: `git -C . log -1 --grep $'pu\x73h' HEAD` passes, below a comment that names `push`
-  too.
+  substitution or inside one in an expanding here-document (decision 6). `push` as the value of an
+  option is no push, in letters or in escapes: `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a
+  filter` passes.
 - **D, false refusals:** every row of the table is allowed, and passes rule 3 when it is a read; the
   same expression does not free a real write to the merge endpoint.
 - **E, the net:** the enumeration for calls of up to four words, unknown options and bundles
@@ -361,7 +363,7 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      their deny and get the plain-push reason in place of the merged-delete one.
    - *Measured.* Main against this form over 1,408 combinations of push commands, separators and
      trailers: no deny becomes an ask. The 39 that become a pass run no push (`git status ';' git
-     push origin main`). Over the recorded commands the deny named above stays the only
+     push origin main`). Over the recorded commands the three denies named above stay the only
      change.
    - *To reverse it.* Drop the check in `judge`, and read `tokens` instead of `word_lists(tokens)`
      in `could_push`.
@@ -411,25 +413,26 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      quotes inside a quoted substitution (`echo "$(git -C "/x/R&D" push origin main)"`). The `&`
      then stands outside quotes, or there are no words at all.
    - *Options.* Name them under What stays, though the first done-when covers them. Patch rule 4's
-     splitter and search, or take the gate's lexer alone (three earlier forms of this decision, each
-     with a gap its review found). Walk every push with the gate's `scan`. Or only the commands rule
-     4 already calls unsplittable.
+     splitter and search, or take the gate's lexer alone, or match `push` as any word after git
+     (earlier forms of this decision, each with a gap its review found). Walk every push with the
+     gate's `scan`. Or only the commands rule 4 already calls unsplittable.
    - *Taken.* The last: a command with a here-document, a substitution, a `$'…'` or a comment, or
      whose quotes do not pair. Rule 4 searches such a command's raw text today, since it does not
      trust its own words. When that finds no push, it now also walks the command with the gate's
      `scan`, as rule 3 does, keeps the words of each reading `scan` makes (the command, its
-     substitutions, nested shells, expanding here-documents), and searches them beside its own. A
-     push word or alias counts only where the text itself spells it: each is marked in the text
-     before the walk, and only a marked word is a match. One spelled in escapes or broken by quotes
-     stays unhunted, as under What stays, whatever else the text says. This only adds words to
+     substitutions, nested shells, expanding here-documents), and searches them beside its own. What
+     it looks for there is git's subcommand, found past git's own options, as the plain grammar
+     does: after `log` or `commit` no word is a push, whatever it says; a push alias that a `-c`
+     defines counts; after a word that is no such subcommand any later one does. This only adds a
      search, so no deny is lost. When the gate's file cannot be loaded, or the walk fails or takes
      longer than rule 4's 30 s, the command is refused.
-   - *Measured.* Over the recorded commands one becomes a deny in all of rule 4, a test of these
-     guards. About 18,700 of them are walked, which takes some 20 ms each, and about 2 s for 200
-     KB.
-   - *Cost.* About 75 lines, and rule 4 needs the gate's file for such a command, as rule 3 does for
-     each of its own. One nested past the gate's eight levels is refused, as the gate does. A push
-     alias of another repository beside an apostrophe in a comment is now denied as well (`# it's ⏎
-     git -C <repository> <alias>`), which main misses. A here-document fed to a shell stays a
-     script, as under What stays, when its body has an odd quote.
-   - *To reverse it.* Drop `gate_tokens` and its call in `could_push`.
+   - *Measured.* Over the recorded commands no verdict changes beyond the three under Rule 4. About
+     18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
+   - *Cost.* About 105 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
+     for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
+     push alias of another repository beside an apostrophe in a comment is now denied as well (`#
+     it's ⏎ git -C <repository> <alias>`), which main misses. Once the helper runs, a subcommand
+     counts by its value, so `pu''sh` there is a push too, though it is still not hunted. A
+     here-document fed to a shell stays a script, as under What stays, when its body has an odd
+     quote.
+   - *To reverse it.* Drop `gate_tokens` and its call in `could_push`; `subcommand` can stay.
