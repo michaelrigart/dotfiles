@@ -163,7 +163,8 @@ names)`.
   - a staged directory with the front, the push guard and `shell_words.py`: `git push origin feat`
     passes; without `shell_words.py` it is denied (`could not run`).
 - [ ] **Step 2: Run** the suite. Expected: the rows above fail but for the control.
-- [ ] **Step 3: The helper.** Import as the gate does; `tokenize` is
+- [ ] **Step 3: The helper.** Import as the gate does, and name this file in the header of
+  `shell_words.py`; `tokenize` is
   `split_words(cmd.replace("\\\n", " "))`. Every comparison with an operator's text asks
   `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in `parse_plain`, the `>&` of `2>&1`, the
   split on `FLAT_OPS`. `word_lists` yields the tokens, then those of each word that holds a blank

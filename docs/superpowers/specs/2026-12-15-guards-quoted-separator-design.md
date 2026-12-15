@@ -286,11 +286,14 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      reader that stops at a limit of its own has not read the command, so rule 3 treats this limit
      and the gate's nesting limit as it treats the time limit: a deny, never an ask. In the recorded
      commands no tool word has even one such word after it.
-   - *Cost.* Three false refusals, none of them in a recorded command. A read whose fields come
+   - *Cost.* Four false refusals, none of them in a recorded command. A read whose fields come
      before a value of separators only and its method after it (`gh api …/pulls -f state=open -t '|'
      -X GET`) stays refused, as on main. New are `find … -exec git merge --abort \;`, since
-     `--abort` is no longer the only argument, and two calls in one `find` that are harmless apart
-     and not when joined, such as a read of `…/pulls` and then a GraphQL query.
+     `--abort` is no longer the only argument; two calls in one `find` that are harmless apart and
+     not when joined, such as a read of `…/pulls` and then a GraphQL query; and a quoted mention of
+     a merge after a nested shell in one `find` (`-exec sh -c '…' _ {} \; -exec grep 'git merge' {}
+     \;`), read as one more string for that shell. Ending the shell's strings at the `\;` would hide
+     the merge in `bash -c 'eval "$2"' _ ';' 'git merge x'`.
    - *Tests.* Under A and B, a write that only the reading up to the quoted separator finds, for
      each reader. Under D, and for each guard, a read with 32 such words passes, one with 33 is
      refused, and one with 10,000 is refused within seconds. Rule 3 refuses a command nested past
@@ -313,10 +316,10 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      one that does not (a known boolean, or any option with its value attached: `--name=value`,
      `-XPOST`, `-i=false`), or unknown. After an unknown one the next word is in doubt: if it is an
      option it skips nothing, a GET or HEAD it gives does not make the call a read, and if it would
-     take the next word, that one is in doubt too. A word is a field only when its `=`
-     stands before any `?`.
-   - *Measured.* With `-XGET` and `-fa=b` added to the 16 words, up to six words: of 400,492 gated
-     writes main misses 6,118, the form this replaces 5,542 (324 of which main stops), this form
+     take the next word, that one is in doubt too. So is the rest of a bundle after an unknown
+     letter (`-zXGET`). A word is a field only when its `=` stands before any `?`.
+   - *Measured.* With `-XGET` and `-fa=b` added to the 16 words, up to six words: of 421,773 gated
+     writes main misses 6,328, the form this replaces 5,724 (332 of which main stops), this form
      none. Over the recorded commands no verdict changes. Of 1.2 million random calls the two CLIs
      accept, the net took no write for a read, so `api_placeholder` and rule 3 ask the net alone.
    - *Cost.* A read with fields, an unknown option and then its GET is refused: `gh api …/pulls -f

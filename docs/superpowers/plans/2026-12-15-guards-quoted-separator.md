@@ -1,9 +1,9 @@
 # Guards: a quoted separator is a word — Implementation Plan
 
-**Status:** In progress
+**Status:** Completed (increment 1; the pull request is Step 7 of Task 3)
 
 > **For agentic workers:** this plan is run by the line's own session, task by task, each with its
-own commit and a task review on > `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
+> own commit and a task review on `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** no quoted word makes the pre-merge gate miss a write the CLI sends, and it refuses no call
 because of what an option's value says.
@@ -65,7 +65,7 @@ def is_operator(token, *texts): ...        # an Operator, and one of texts when 
 def split_words(text, escapes=False): ...  # str and Operator items; ValueError on unbalanced quotes
 ```
 
-- [ ] **Step 1: Write the failing tests.** Section F's `DEP` layout gets `shell_words.py` beside the
+- [x] **Step 1: Write the failing tests.** Section F's `DEP` layout gets `shell_words.py` beside the
   guard and the ledger. The suite's subject check, which exits 2 on a missing file, gets it in Step
   6 only, so that the red run reaches the new rows. A new section "AB. a quoted separator is a
   word", after section R's variables exist, with
@@ -107,37 +107,37 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
     merge side` followed by a 200 KB comment; F24 it denies `git mer\⏎ge side`, a verb only the
     joined reading holds, with a stub in front on `PINNED_PATH` that makes `grep`, then `tr`, then
     `awk` exit 3.
-- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AB1 to AB3, AB4's first row, AB5,
+- [x] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AB1 to AB3, AB4's first row, AB5,
   AB6, AB8's `--jq '|'` rows that refuse and F21 to F24 fail (AB5 and AB6 on the missing module),
   the rest passes.
-- [ ] **Step 3: Implement `shell_words.py`.** A single pass over the text with the state (word so
+- [x] **Step 3: Implement `shell_words.py`.** A single pass over the text with the state (word so
   far or None, quote character or None). Outside quotes a backslash takes the next character; inside
   double quotes it is dropped only before `"` and `\` (`escapes=True`: also `$` and `` ` ``); a
   backslash at the end and an open quote raise `ValueError`. A run of `PUNCT` characters outside
   quotes is one `Operator`. Blanks are `" \t\r"`.
-- [ ] **Step 4: Move the gate onto it.** Insert the file's own directory at the front of `sys.path`,
+- [x] **Step 4: Move the gate onto it.** Insert the file's own directory at the front of `sys.path`,
   then import `is_operator` and `split_words`. `tokenize` returns
   `split_words(strip_redirections(text, digits), escapes)`. Delete `PUNCT`, `dquote_escapes`, the
   old `is_operator` and the `shlex` import. In `parse_plain` the leading and trailing newline and
   the `&&` after `cd` ask `is_operator(t, ...)`. `candidates` yields, for each tool word, its words
   up to the next `Operator` and up to each word made of `PUNCT` characters before it; past
   `MAX_ENDS = 32` of those it raises `Unfinished(PLAIN)`, a `Deny`.
-- [ ] **Step 5: The front's last resort.** A command holding `$'` is refused. Each of the two
+- [x] **Step 5: The front's last resort.** A command holding `$'` is refused. Each of the two
   readings (continuations joined, as written) becomes one line of its own, newlines turned into
   blanks, before the pattern is searched. A text tool that fails is a refusal, never "no match": a
   non-zero status while the text is prepared, or any status of the search but 1. The search reads
   all its input (no `grep -q`), since an early match would end `printf`, with a 1 where SIGPIPE is
   ignored. In `main`, `crude` lets `Unfinished` through: a limit reached there is no miss.
-- [ ] **Step 6: Deploy it.** `!.claude/shell_words.py` in `.chezmoiignore`; the subject rows; the
+- [x] **Step 6: Deploy it.** `!.claude/shell_words.py` in `.chezmoiignore`; the subject rows; the
   file in this suite's subject check and in the settings suite's helper list.
-- [ ] **Step 7: Run** `./tests/run.sh xreview-guard claude-settings hook-path missing-subject`.
+- [x] **Step 7: Run** `./tests/run.sh xreview-guard claude-settings hook-path missing-subject`.
   Expected: no `FAIL`, no `????`. Mutate, one at a time: an `Operator` for a quoted `'|'` (AB1
   fails); `\` dropped before every character in double quotes (AB5); each `is_operator(t, ...)` of
   `parse_plain` back to a text comparison (its AB3 row); `candidates` without the readings up to a
   quoted separator, and without the limit (AB8); the front back to searching line by line (F22), its
   two readings on one line (F22's control), a failed search taken for a miss (F23, F24), `grep -q`
   (F23 where SIGPIPE is ignored), and `crude` keeping `Unfinished` to itself (AB8).
-- [ ] **Step 8: Commit** "Guards: one word splitter that marks real operators; the gate uses it".
+- [x] **Step 8: Commit** "Guards: one word splitter that marks real operators; the gate uses it".
 
 ### Task 2: The gate reads an option's value as a value, and the query string
 
@@ -158,7 +158,7 @@ def net_words(args, tool): ...          # [(word, the word after it, doubt)] of 
 def may_write(args, tool): ...          # as today, over net_words
 ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - AC1 allowed: `gh api repos/acme/app/pulls/9 --jq '-1 # filter'`, the same with `'-1 # eXtra'`
     and with `-iq`, the glab MR read with `--jq '-1 # filter'`, the first with `-HAccept:x` before
     it, and both reads with `-i=false` before it.
@@ -170,7 +170,7 @@ def may_write(args, tool): ...          # as today, over net_words
     `gh api $GHM --new --jq --method=PUT` and `gh api $GHM -Zq --method=PUT` (`$SPELL gh`). Not
     controls, `$SPELL gh`: `gh api $GHM -f sha=x --new -XGET` (the base passes it) and `gh api $GHM
     -f --method=PUT --new --method=GET` (the base stops it). *Control*: `gh api $GHM --old --jq --jq
-    --new --jq --method=PUT`, two unknown options.
+    --new --jq --method=PUT`, two unknown options; and `gh api $GHM -f --method=PUT -zXGET`.
   - AC4 the net: a Python block loads the guard by path and runs every call of one to four words
     over `repos/o/r/pulls/7/merge`, `repos/o/r/issues`, `-X`, `PUT`, `GET`, `-f`, `a=b`, `-fa=b`,
     `--jq`, `-q`, `-iq`, `-1 # fX`, `--method=PUT`, `-XGET`, `--new`, `-z`, `-i`, `-zq`, through a
@@ -183,9 +183,9 @@ def may_write(args, tool): ...          # as today, over net_words
     absolute `https://forge.example/api/graphql?query=…` and `mutation+x%7BmergeRequestAccept…`; and
     with the parameter behind `?a=b;`; and, `$SPELL gh`, behind `--new x`. O14, *control*, allowed:
     the same endpoint with `{viewer{login}}` percent-encoded, and with a `createNote` mutation.
-- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AC1, AC2, AC3 (its fourth call),
+- [x] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AC1, AC2, AC3 (its fourth call),
   AC4 and O13 fail; the controls pass (they guard against a weaker net).
-- [ ] **Step 3: Implement** (the spec's decision 2). `takes_next`: a long option takes the next word
+- [x] **Step 3: Implement** (the spec's decision 2). `takes_next`: a long option takes the next word
   when it is in the value set, takes none when it holds an `=` or is in `API_BOOLEANS`, else None; a
   short one is read letter by letter, where a value letter takes the next word only when it is the
   last, an `=` after any letter starts its value and ends the reading (`may_write` stops there too),
@@ -196,11 +196,12 @@ def may_write(args, tool): ...          # as today, over net_words
   there a field is a word whose `=` stands before any `?`. `api_placeholder` uses `may_write`.
   `api_gated` also searches `unquote_plus` of everything after
   the endpoint's first `?` for `MUTATIONS`.
-- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate, one at a time: no doubt in `net_words`
-  (AC3 and AC4 fail), and none carried on (AC3); an `=` not read in either loop (AC1); an unknown
-  letter read as a boolean (AC3's `-Zq`); a GET in doubt trusted (AC3, AC4); an attached value read
-  as unknown (AC1, AC2); `api_unplaced` over every word (AC2); a field by any `=` (O13).
-- [ ] **Step 5: Commit** "Pre-merge gate: an option's value is no option and no path; mutations in
+- [x] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate, one at a time: no doubt in `net_words`
+  (AC3 and AC4 fail), none carried on, and none inside a bundle (AC3); an `=` not read in either
+  loop (AC1); an unknown letter read as a boolean (AC3's `-Zq`); a GET in doubt trusted (AC3, AC4);
+  an attached value read as unknown (AC1, AC2); `api_unplaced` over every word (AC2); a field by any
+  `=` (O13).
+- [x] **Step 5: Commit** "Pre-merge gate: an option's value is no option and no path; mutations in
   the query string".
 
 ### Task 3: Proof, records
@@ -209,17 +210,17 @@ def may_write(args, tool): ...          # as today, over net_words
 
 **Files:** the spec (measured counts if they moved), this plan (Status, checkboxes)
 
-- [ ] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through the base
+- [x] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through the base
   branch's gate and this one: clear, hidden, judged, not plain, unparseable. Expected: no verdict
   lost. A lost one that is not false goes back to its task (the spec's decision 3).
-- [ ] **Step 2: Enumerate** Task 2's model at six words. Expected: `missed 0`.
-- [ ] **Step 3: Render** `.claude/shell_words.py` and the gate's two files with `command chezmoi
+- [x] **Step 2: Enumerate** Task 2's model at six words. Expected: `missed 0`.
+- [x] **Step 3: Render** `.claude/shell_words.py` and the gate's two files with `command chezmoi
   --source <checkout> cat`, lay them out in a scratch directory and feed that copy AB1's first row.
   Expected: the suite's verdict.
-- [ ] **Step 4: `change-facts`** against the base. Expected: code lines within the increment's
+- [x] **Step 4: `change-facts`** against the base. Expected: code lines within the increment's
   estimate (270, at most half again).
-- [ ] **Step 5: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
-- [ ] **Step 6: Commit** the records, then Codex's pre-merge review of the full range against the
+- [x] **Step 5: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
+- [x] **Step 6: Commit** the records, then Codex's pre-merge review of the full range against the
   branch the PR will target, until it approves the head. A commit after the approval gets a new
   round. The spec stays `In progress`: increment 2 sets `Implemented`.
 - [ ] **Step 7: The PR.** Done when all of these hold for one head: the
