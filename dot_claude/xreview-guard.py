@@ -893,13 +893,14 @@ MUTATIONS = re.compile(r"\b(mergeRequestCreate|mergeRequestUpdate|mergeRequestAc
                        r"enablePullRequestAutoMerge|mergeBranch|mergeRequestDiffHeadSha|"
                        r"createDiffNote)\b")
 NAMES_MR_PATH = re.compile(r"(^|/)(merge_requests|pulls|merges)(/|$)")
-# The api options that take a value, per CLI (gh 2.102's and glab 1.130's --help), and -R/--repo,
+# The api options that take a value, per CLI (gh 2.102's and glab 1.139's --help), and -R/--repo,
 # which glab takes before api, after it and after the endpoint. Every other option is a boolean.
 GH_API_VALUE = {"-F", "--field", "-H", "--header", "--hostname", "--input", "-q", "--jq", "-X",
                 "--method", "-p", "--preview", "-f", "--raw-field", "-t", "--template", "--cache",
                 "-R", "--repo"}
-GLAB_API_VALUE = {"-F", "--field", "--form", "-H", "--header", "--hostname", "--input", "-X",
-                  "--method", "--output", "--placeholder", "-f", "--raw-field", "-R", "--repo"}
+GLAB_API_VALUE = {"-F", "--field", "--form", "-H", "--header", "--hostname", "--input", "--jq",
+                  "-X", "--method", "--output", "--placeholder", "-f", "--raw-field", "-R",
+                  "--repo"}
 API_FIELD = {"-f": False, "--raw-field": False, "-F": True, "--field": True, "--form": True}
 API_WRITE_FIELDS = ("--field", "--raw-field", "--input", "--form")
 READ_METHODS = ("GET", "HEAD")
