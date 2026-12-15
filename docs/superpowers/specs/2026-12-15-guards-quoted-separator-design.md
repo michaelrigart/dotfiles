@@ -171,7 +171,8 @@ method the model gives.
 The inline classifier goes. The forge guard runs the gate's file with `--glab-api` and the command
 on stdin, and gets `write`, `read` or `unparseable`, with today's meaning and wording to the agent.
 The helper walks the command with the gate's `scan`, which takes the test to apply as an argument: a
-`glab … api` call writes when the net says so (decision 2). A write inside a substitution or a
+`glab … api` call writes when the net says so (decision 2), so fields with an explicit GET, which
+glab sends as a query string, no longer ask. A write inside a substitution or a
 nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it.
 Running out of the gate's time limit, like any other failure of the check, is a deny.
 
@@ -193,9 +194,9 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
   ends allowed beside and between the characters: 229 more recorded commands start the helper, none
   with a new verdict.
 
-Decisions 3 and 6 add four cases. In the replay 4 recorded commands become denies, each a test of
-these guards written in this repository, and no deny is lost. Rules 1 and 2 match on text, where a
-quoted separator can only add a match, so they stay.
+Decisions 3 and 6 add two cases each. In the replay 3 recorded commands become denies, each a test
+of these guards written in this repository, and no deny is lost. Rules 1 and 2 match on text, where
+a quoted separator can only add a match, so they stay.
 
 ## Tests
 
@@ -207,7 +208,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   next command's words say (decision 1).
 - **B, rule 3:** each plain write listed above asks, and so does each `SEP` before a field and a
   `g'lab' api` write, and a write that `\;` ends before a read. A read followed by a line with `rm
-  -f`, a here-document that shows a write, and an apostrophe in a comment do not.
+  -f`, fields with an explicit GET, a here-document that shows a write, and an apostrophe in a
+  comment do not.
 - **C, rule 4:** the two table rows, a nested `bash -c`, a push alias, and an alias of another
   repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes. Denied
   too are a push after a `$'…'` string with an escaped quote, one on the second line of a `$'…'`
@@ -231,18 +233,16 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - Rule 3 asks about GraphQL queries as it does today (34 of the 193 recorded calls it reads as
   writes). Telling a query from a mutation would loosen a danger gate on its reading of the query
   text: a change of its own.
-- A push word or alias that is itself broken by quotes (`pu''sh`) or spelled in `$'…'` does not
-  start rule 4's helper: "a push spelled so that none of them shows is not this guard's to find"
-  (its front's header). Covering the first would deny 15 recorded commands that only named the
-  guard's own file.
+- A push word or alias that is itself broken by quotes (`pu''sh`) or spelled in `$'…'` is not
+  hunted, and does not start rule 4's helper: "a push spelled so that none of them shows is not this
+  guard's to find" (its front's header). Covering the first would deny 15 recorded commands that
+  only named the guard's own file.
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
   value too, since it never tries to tell which word runs: `gh api -t 'git' merge` is refused, and
   `glab api -X GET --hostname glab api -f a=b` asks. One recorded command has such a value, and it
   passes.
-- In text it cannot split, rule 4 reads no repository selector, quoted or not, so a push alias that
-  only another repository defines passes there, as on main.
 - An unquoted mention of a write (`echo glab api -X POST x`) now asks, as the gate denies one. No
   recorded command holds one.
 
@@ -399,24 +399,27 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      no hook judges it. With a working gate no verdict changes, but for a payload from which no
      command can be read (not JSON, or JSON of another shape): a bypass in it opens nothing.
    - *To reverse it.* Revert its commit, which brings the search back.
-6. **Rule 4 reads `$'…'` strings as the shells do, and pairs the quotes of text it cannot split**
+6. **Rule 4 looks for a push in the gate's reading too, where its own splitter misreads the text**
    (2026-12-15, the drafts of increment 2 tried on more spellings, before any of its code).
    - *What came up.* Two kinds of push still passed the draft of rule 4, as they pass main. Its
-     words come from `shlex`'s reading, which does not know `$'…'`: in `git -C $'/x/it\'s R&D' push
-     origin main` the string ends at the escaped quote and the `&` ends the command, and in `bash -c
-     $'echo hi\ngit push origin main'` the newline stays the letters `\n`. And when the quotes of
-     the whole text do not pair, as after a comment with an apostrophe, there are no words, and the
-     text search ends a command at the quoted `&` of `git -C '/x/R&D' push origin main # it's done`.
-   - *Options.* Name both under What stays, though the first done-when covers them. Read rule 4's
-     commands with the gate's whole lexer, which also drops comments and here-documents: another
-     reading of every push, with its own risks. Or close only these two.
-   - *Taken.* The last. The gate's decoder of `$'…'` moves to `shell_words.py`, and `split_words`
-     uses it when asked (`ansi=True`), which only rule 4 does: the gate rewrites these strings
-     before it splits. For text that does not split, the search takes each escaped character and
-     each quoted string on one line and reads the separators in it as blanks. Both readings can only
-     join what the search cut apart, so no deny is lost.
-   - *Measured.* Over the recorded commands one more becomes a deny, four in all, each a test of
-     these guards. No verdict of the gate changes.
-   - *Cost.* About 85 changed lines, 60 of them the decoder's move.
-   - *To reverse it.* Drop `ansi=True` in `tokenize` and the branch for unsplit text in
-     `could_push`.
+     words are `shlex`'s, which does not know `$'…'`: in `git -C $'/x/it\'s R&D' push origin main`
+     the string ends at the escaped quote and the `&` ends the command, and in `bash -c $'echo
+     hi\ngit push origin main'` the newline stays the letters `\n`. And when the quotes of the text
+     do not pair for it, as with an apostrophe in a comment, it has no words, and the text search
+     ends a command at the quoted `&` of `git -C '/x/R&D' push origin main # it's done`.
+   - *Options.* Name both under What stays, though the first done-when covers them. Patch rule 4's
+     splitter and search (a first form of this decision; its review found a multi-line string it
+     missed and a here-document it refused). Read every push with the gate's lexer. Or only these.
+   - *Taken.* The last. For a command that holds a `$'` or whose quotes do not pair, the word search
+     runs over the text the gate's `lex` returns (comments and here-document bodies dropped, `$'…'`
+     decoded) and over its substitutions. The selectors and `git-push` by name are looked for in
+     these words as well as in the old ones, and the text search stays, so no deny is lost. When the
+     gate's file cannot be loaded, such a command is refused like any other whose check cannot run.
+   - *Measured.* Over the recorded commands no further verdict changes. Loading the gate's file
+     takes about 20 ms, for these commands only.
+   - *Cost.* About 30 lines, and rule 4 needs the gate's file for such a command, as rule 3 does for
+     each of its own. A push alias of another repository beside an apostrophe in a comment is now
+     denied as well (`# it's ⏎ git -C <repository> <alias>`), which main misses.
+   - *Not taken.* A push word cut short by a NUL escape (`$'push\0x'`, which bash hands on as
+     `push`) stays a spelled-out push word, as under What stays.
+   - *To reverse it.* Drop `lexed_tokens` and its call in `could_push`.

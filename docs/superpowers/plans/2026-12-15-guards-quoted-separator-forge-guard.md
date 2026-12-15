@@ -84,9 +84,10 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     `SEP`, `glab api -H SEP projects/1/issues -f title=x` (`'()'`, `'>'` and `$'\n'` are *control*:
     the base asks).
   - allow: a read, newline, `rm -f x`; a read, newline, `grep -F a b`; `glab api projects/1 --jq '-1
-    # filter'`; two here-documents, one holding `it's glab api -X DELETE p/1`, one `glab api p/1 &&
-    glab api -X DELETE p/1`. *Control*: a here-document with the write alone; a read after `# it's a
-    comment`; a 200 KB here-document naming `glab` and `api`, decided in under 5 s.
+    # filter'`; `glab api projects/1/issues -X GET -f state=opened`; two here-documents, one holding
+    `it's glab api -X DELETE p/1`, one `glab api p/1 && glab api -X DELETE p/1`. *Control*: a
+    here-document with the write alone; a read after `# it's a comment`; a 200 KB here-document
+    naming `glab` and `api`, decided in under 5 s.
   - a deny wins: `git commit -m 'x⏎⏎Co-authored-by: Claude' && glab api -X DELETE p/1` is denied for
     the attribution (the base asks), and, *control*, the same with `-XDELETE`; `glab mr create
     --description "freeform" && glab api -X DELETE p/1` in `$HEADS` is denied for the template (the
@@ -141,13 +142,12 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 **Files:**
 - Modify: `dot_claude/git-push-guard.py` (`PUNCT`, `tokenize`, `is_operator`, `parse_plain`,
   `inert_text`, `could_push`), `dot_claude/executable_git-forge-guard.sh` (the selector test),
-  `dot_claude/shell_words.py` and `dot_claude/xreview-guard.py` (the `$'…'` decoder moves)
+  `dot_claude/shell_words.py` (its header)
 - Test: `tests/git-forge-guard.test.sh`
 
 **Interfaces — produces:** `live_tokens(cmd, tokens)`, in place of `inert_text`: the tokens it
 keeps, or None when the raw text must be read; `word_lists(tokens, depth=0)`; `names_push(tokens,
-names)`; in `shell_words.py`, `ansi_c(cmd, i)` as the gate has it, and `split_words(text,
-escapes=False, ansi=False)`.
+names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
 
 - [ ] **Step 1: Write the failing tests.** `$R` is the suite's repository, `$SHIP` a new one whose
   own configuration holds the alias `ship = push origin main`. Each row fails on the base unless
@@ -161,30 +161,32 @@ escapes=False, ansi=False)`.
     git st`.
   - deny, decision 6: `git -C $'/x/it\'s R&D' push origin main`, the same with `pom`, `git $'-C'
     $SHIP ship`, `bash -c $'echo hi\ngit push origin main'`; `git -C '/x/R&D' push origin main #
-    it's done`, and `git -C /x/R\&D push origin main` after a line `# it's a comment`. *Control*:
-    `cat > a.md <<'EOF'⏎it's; git add x && echo push⏎EOF` passes.
+    it's done`, the same with a newline after the `&`, and inside `echo "$(…)"`; `git -C $SHIP ship`
+    after a line `# it's a comment`. *Control*: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF` passes.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
     retired spellings and wants a deny; `C3 a quoted operator` and `C3 an escaped pipe` keep their
     deny and want the plain-command reason.
   - a staged directory with the front, the push guard and `shell_words.py`: `git push origin feat`
-    passes; without `shell_words.py` it is denied (`could not run`).
+    passes, though the gate's file is missing, and `git -C $'/x/it\'s R&D' push origin main` is
+    denied (`could not run`); without `shell_words.py` the first is too.
 - [ ] **Step 2: Run** the suite. Expected: the rows above fail but for the control.
 - [ ] **Step 3: The helper.** Import as the gate does, and name this file in the header of
-  `shell_words.py`; `tokenize` is `split_words(cmd.replace("\\\n", " "), ansi=True)`, where a `$'`
-  outside quotes is read by `ansi_c`, moved from the gate's file, which imports it. Every comparison
-  with an operator's text asks `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in
-  `parse_plain`, the `>&` of `2>&1`, the split on `FLAT_OPS`. `word_lists` yields the tokens, then
-  those of each word that holds a blank and splits into more than one, to depth 4. `names_push`:
-  walking each list, a word whose basename is `git` arms it, an operator that starts a command
-  disarms it, and an armed later word in `names` is a hit. `could_push` asks it with `push` and
-  `send-pack` beside `push_shape`, and with the aliases beside `alias_text_hit`, over `live_tokens`
-  or, when that is None, all the tokens; it collects the selectors over `word_lists` and looks for
-  `git` in cmd and for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped. When
-  `cmd` does not split, the searched text is `cmd` with the separators inside each escaped character
-  and each quoted string on one line read as blanks. `judge` raises `Deny(PLAIN)` for a push with an
-  argument made only of `PUNCT`.
+  `shell_words.py`; `tokenize` is `split_words(cmd.replace("\\\n", " "))`. Every comparison with an
+  operator's text asks `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in `parse_plain`, the
+  `>&` of `2>&1`, the split on `FLAT_OPS`. `word_lists` yields the tokens, then those of each word
+  that holds a blank and splits into more than one, to depth 4. `names_push`: walking each list, a
+  word whose basename is `git` arms it, an operator that starts a command disarms it, and an armed
+  later word in `names` is a hit. `could_push` asks it with `push` and `send-pack` beside
+  `push_shape`, and with the aliases beside `alias_text_hit`, over `live_tokens` or, when that is
+  None, all the tokens; it collects the selectors over `word_lists` and looks for `git` in cmd and
+  for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped. When `cmd` holds a
+  `$'` or does not split, and the text search found no push, `names_push` reads `lexed_tokens`
+  instead: the words of the text the gate's `lex` returns, an operator, then each substitution as a
+  word; the selectors and `dash_push_word` read both. A gate that cannot be loaded, or fails, ends
+  the helper with exit 1. `judge` raises `Deny(PLAIN)` for a push with an argument made only of
+  `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -193,9 +195,10 @@ escapes=False, ansi=False)`.
   (the rows with a quoted `&` or `;` fail); no command strings in `word_lists`; the check in `judge`
   dropped (the C3 rows fail); the front's old selector test (the `'-C'`, `-'C'` and `'cd'` rows
   fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the
-  quoted `'|'` and `'>&'` rows fail) and of `live_tokens` (the `rg '|'` row fails); `tokenize`
-  without `ansi` (the `$'…'` rows fail); the raw text searched when it does not split (the two
-  `it's` rows fail), and every separator in it read as a blank (the control fails).
+  quoted `'|'` and `'>&'` rows fail) and of `live_tokens` (the `rg '|'` row fails); `lexed_tokens`
+  never called (the decision 6 rows fail), or without its substitutions (the `"$(…)"` row fails),
+  and here-document bodies kept in its text (the control fails); a gate that does not load read as
+  no words (the missing-gate row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
@@ -215,7 +218,7 @@ escapes=False, ansi=False)`.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [ ] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 85 for decision 6; at most 615).
+  estimate (410, and 30 for decision 6; at most 615).
 - [ ] **Step 4: Run** `./tests/run.sh --changed` (`--changed=origin/fix/guards-quoted-separator`
   while stacked). Expected: no `FAIL`, no `????`.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
