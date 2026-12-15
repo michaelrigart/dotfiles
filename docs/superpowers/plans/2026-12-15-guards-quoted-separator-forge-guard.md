@@ -171,12 +171,13 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
     push after `cat <<p'ush'⏎push`; `git -C '/x/R&D'` with `-c alias.p='push origin main' p && ls`,
     with `subtree push --prefix a origin main # it's`, with `2>/dev/null push`, and with `config
     alias.p 'push origin main' && git -C '/x/R&D' p`; `command git -C '/x/R&D' push origin main #
-    it's done`; `git submodule foreach git -C 'a&b' push # it's`. *Control*, all allowed: `cat
-    <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a
-    filter`; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C .
-    log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`, and the
-    same with `config --default push --get a.b`; `git -C . status && printf '%s\n' git $'pu\x73h'`;
-    the alias defined as above and then `status # it's`.
+    it's done`; `git submodule foreach git -C 'a&b' push # it's`; `git -C '/x/R&D' push origin
+    main⏎echo '` (the reason says the quotes do not pair). *Control*, all allowed: `cat <<'EOF'⏎it's
+    a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter`; below a
+    comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1 --grep git
+    $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`, and the same with `config
+    --default push --get a.b`; `git -C . status && printf '%s\n' git $'pu\x73h'`; the alias defined
+    as above and then `status # it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -208,10 +209,11 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   found no match and `git` is in the text, `could_push` adds `gate_tokens`, which loads the gate's
   file, runs `scan` with a `Sought` that never finds and keeps each token list it is shown, drops
   the arguments of inert commands from each with `live_tokens` (whose test of the text moves to
-  `splits`), and puts an operator before each one. `ValueError` adds nothing; any other exception
-  ends the helper with exit 1, and `signal.setitimer`, set to what is left of `BUDGET` and with no
-  handler, ends it too (the budget may be a fraction, which `signal.alarm` refuses). `judge` raises
-  `Deny(PLAIN)` for a push with an argument made only of `PUNCT`.
+  `splits`), and puts an operator before each one. `ValueError`, quotes that do not pair, is a deny
+  that says so; any other exception ends the helper with exit 1, and `signal.setitimer`, set to what
+  is left of `BUDGET` and with no handler, ends it too (the budget may be a fraction, which
+  `signal.alarm` refuses). `judge` raises `Deny(PLAIN)` for a push with an argument made only of
+  `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -229,7 +231,7 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   is not used (the rows with them fail); no reading of `config` or of `foreach`, or any word after
   `config` (their rows fail); inert arguments kept in the gate's readings (the `printf` row fails);
   a gate that does not load read as no words (the missing-gate row fails); no timer (the
-  short-budget row fails).
+  short-budget row fails); `ValueError` read as no words (the unpaired row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records

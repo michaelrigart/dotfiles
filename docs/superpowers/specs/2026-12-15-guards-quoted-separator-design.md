@@ -196,9 +196,10 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
   ends allowed beside and between the characters: 217 more recorded commands start the helper and
   pass, and one is denied (below).
 
-Decisions 3 and 6 add to this. In the replay 3 recorded commands become denies, each written in this
-repository to test or to quote these guards, and no deny is lost. Rules 1 and 2 match on text, where
-a quoted separator can only add a match, so they stay.
+Decisions 3 and 6 add to this. In the replay 11 recorded commands become denies, and no deny is
+lost: 3 written in this repository to test or to quote these guards, and 8 whose quotes do not pair,
+which neither bash nor zsh parses. Rules 1 and 2 match on text, where a quoted separator can only
+add a match, so they stay.
 
 ## Tests
 
@@ -248,7 +249,7 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   argument of a program it does not know, where the output of `printf` or `echo` goes to one, which
   may be a shell, or where a push word follows an alias's key in `git config`, as the pattern of a
   lookup too (`config --get alias.p push`). Main does the same on the text (`git -C . log -- push &&
-  ls`, `printf '%s' git push | sed -n 1p`). Of the recorded commands only the three under Rule 4 are
+  ls`, `printf '%s' git push | sed -n 1p`). Of the recorded commands only those under Rule 4 are
   newly refused.
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
@@ -371,8 +372,7 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      their deny and get the plain-push reason in place of the merged-delete one.
    - *Measured.* Main against this form over 1,408 combinations of push commands, separators and
      trailers: no deny becomes an ask. The 39 that become a pass run no push (`git status ';' git
-     push origin main`). Over the recorded commands the three denies named above stay the only
-     change.
+     push origin main`). Over the recorded commands the 3 denies named above were the only change.
    - *To reverse it.* Drop the check in `judge`, and read `tokens` instead of `word_lists(tokens)`
      in `could_push`.
 4. **Two increments instead of one** (2026-12-15, the third task measured before its commit).
@@ -438,9 +438,10 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      `bisect run` and `submodule foreach` run is a command again. After a word that is no subcommand
      git brings (`subtree`, `lfs`, a variable) each later one counts, as the text search has it.
      This only adds a search, so no deny is lost. When the gate's file cannot be loaded, or the walk
-     fails or takes longer than rule 4's 30 s, the command is refused.
-   - *Measured.* Over the recorded commands no verdict changes beyond the three under Rule 4. About
-     18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
+     fails or takes longer than rule 4's 30 s, the command is refused. So is one whose quotes do not
+     pair: `bash -c` runs the lines before such a quote.
+   - *Measured.* Over the recorded commands 8 more become denies, those whose quotes do not pair.
+     About 18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
    - *Cost.* About 120 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
      for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
      push alias of another repository beside an apostrophe in a comment is now denied as well (`#
