@@ -37,7 +37,8 @@ key state the spec's Measurements give it, and no more.
   got 403 (key not named). A comment names the key only where the Measurements do.
 - The 2026-08-24 statements are that date's record, commit `fdddcda` ("there is no prompt:
   autoAllowBashIfSandboxed suppresses it, so sandboxed curl to any host returned 200"), measured
-  on Claude Code 2.1.241 (commit `4a98a25`: "Re-measured on 2.1.241"). Done-when 4 keeps them, in
+  on Claude Code 2.1.241 (commit `4a98a25`: "Re-measured on 2.1.241"). A prompt is what the
+  2026-08-03 note expected, never stated as something that happened. Done-when 4 keeps them, in
   the past tense, and done-when 1 has each rewritten one name 2.1.241. Lines this increment does
   not rewrite (the earlier loss of the setting, the 2026-08-24 retest) stay as they are.
 - No apostrophe in a settings comment: the jq program sits in a single-quoted bash string, so a
@@ -68,11 +69,11 @@ key state the spec's Measurements give it, and no more.
   at the same indentation (eight spaces), keeping the lines after them:
 
 ```
-# strictAllowlist: until 2026-08-24 it was off, non-listed hosts were merely prompted,
-# and autoAllowBashIfSandboxed suppressed that prompt too, so the allowlist was
-# decorative (verified then on Claude Code 2.1.241: sandboxed `curl https://example.com`
-# returned 200). On 2.1.346 in auto mode with it off, a command to an unlisted host was
-# refused with the sandbox auto-allow on and off, and one that asked for the host in
+# strictAllowlist: until 2026-08-24 it was off, so that a non-listed host would prompt. On
+# Claude Code 2.1.241 there was no prompt: autoAllowBashIfSandboxed suppressed it, so
+# sandboxed `curl https://example.com` returned 200 and the allowlist was decorative. On
+# 2.1.346 in auto mode with strictAllowlist off, a command to an unlisted host was refused
+# with the sandbox auto-allow on and off, and one that asked for the host in
 # allowed_domains, a parameter of the Bash tool, went to the classifier, which let it
 # connect. With strictAllowlist on, the tool rejected that request and the plain command was
 # refused. It was reportedly enabled once before and lost, because this block is
@@ -116,11 +117,10 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   list was decorative" to "It had reportedly been enabled once and was" with:
 
 ```
-# Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host was
-# merely prompted, and autoAllowBashIfSandboxed suppressed the prompt, so sandboxed
-# `curl https://example.com` returned 200 on Claude Code 2.1.241. On 2.1.346 in auto mode,
-# with strictAllowlist on, the Bash tool rejected a per-command allowed_domains request for an
-# unlisted host.
+# Until 2026-08-24 strictAllowlist was off and this list was decorative: on Claude Code 2.1.241
+# autoAllowBashIfSandboxed suppressed the expected prompt, so sandboxed
+# `curl https://example.com` returned 200. On 2.1.346 in auto mode, with strictAllowlist on, the
+# Bash tool rejected a per-command allowed_domains request for an unlisted host.
 # It had reportedly been enabled once and was
 ```
 
@@ -162,9 +162,8 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
 - [x] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase --onto origin/main
   f1beb3d8a1082b9f9078443c91426d3654b8376f` (the lower tip this branch was stacked on, so only
   this increment's commits replay, however #106 was merged); `git log origin/main..HEAD` then
-  lists only this increment's commits. Not needed: #106 landed as a merge commit (`05653f9`) that
-  contains `f1beb3d` with the same tree, so without a rebase the log already lists only this
-  increment's commits, and the commit ids recorded above stay valid.
+  lists only this increment's commits. Rebased onto `05653f9` with no content change; the ids
+  recorded above are from before it (`371dade` is now `df7e93c`, `2552f31` is now `ce14fb1`).
 - [x] **Step 3:** wait, on the Step 1 timer, until the main checkout is on `main` (`git -C
   ~/.local/share/chezmoi branch --show-current`), clean (`git -C ~/.local/share/chezmoi status
   --porcelain` prints nothing) and at `origin/main` (`rev-parse HEAD`); Michael pulls it after

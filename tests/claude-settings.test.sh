@@ -997,11 +997,10 @@ jq_is '[.permissions.allow[] | select(startswith("Bash(basecamp"))
 
 echo "P. the network allowlist actually enforces"
 emit '{}'
-# Until 2026-08-24 this list was decorative: without strictAllowlist a non-listed host was
-# merely prompted, and autoAllowBashIfSandboxed suppressed the prompt, so sandboxed
-# `curl https://example.com` returned 200 on Claude Code 2.1.241. On 2.1.346 in auto mode,
-# with strictAllowlist on, the Bash tool rejected a per-command allowed_domains request for an
-# unlisted host.
+# Until 2026-08-24 strictAllowlist was off and this list was decorative: on Claude Code 2.1.241
+# autoAllowBashIfSandboxed suppressed the expected prompt, so sandboxed
+# `curl https://example.com` returned 200. On 2.1.346 in auto mode, with strictAllowlist on, the
+# Bash tool rejected a per-command allowed_domains request for an unlisted host.
 # It had reportedly been enabled once and was
 # lost, because this block is declaratively owned and runtime-set keys inside it are
 # erased on the next apply. This assertion is the thing that makes the loss loud.
