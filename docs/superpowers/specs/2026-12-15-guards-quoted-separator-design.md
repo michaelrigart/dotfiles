@@ -368,13 +368,18 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      the gate missing.
    - *Options.* Widen the search for this spelling too (six commits changed it before); or
      refuse every command that reached the helper, as the forge guard does.
-   - *Taken.* The second. The front's fast path has already found that the command can spell a tool
-     and a verb, and only the gate can tell a call from a mention. The bypass is still honoured,
-     read from the command alone: with `jq` failing, one named in the call's description opened the
-     gate. The gate's own search, for text its grammar cannot read (`env -S'git merge x'; echo
-     "${x:-"a'"}"`, which the shells run), takes an `S` before the tool. That is not widened
-     further: refusing all such text would refuse ungated commands while nothing is broken.
-   - *Cost.* Only while the gate cannot run: 27% of the recorded commands are refused instead of
-     10%, such as `git log --merges` and a commit message that says "new". `chezmoi apply` still
-     runs. With a working gate no recorded command changes.
+   - *Taken.* The second. What reaches the helper can spell a tool and a verb, or holds a `$'…'`
+     string, which can spell any word and which the front cannot decode. Only the gate can tell a
+     call from a mention.
+     The bypass is read from the command alone. One in the call's description opened the gate when
+     `jq` failed, and in the gate itself when the payload was not JSON; there it now opens nothing.
+     The gate's own search, for text its grammar cannot read (`env -S'git merge x'; echo
+     "${x:-"a'"}"`, which the shells run), takes a tool that ends an option word such as `-S`. It is
+     not widened further: refusing all such text would refuse ungated commands while nothing is
+     broken.
+   - *Cost.* While the gate cannot run, 27% of the recorded commands are refused instead of 10%:
+     `git log --merges`, a commit message that says "new", and, as before this decision, any command
+     with a `$'…'` string. `chezmoi apply` still runs. With a working gate, a quoted mention of
+     `-Sgit merge` in text the grammar cannot read is refused, as one of `git merge` is; no recorded
+     command changes.
    - *To reverse it.* Revert its commit, which brings the search back.

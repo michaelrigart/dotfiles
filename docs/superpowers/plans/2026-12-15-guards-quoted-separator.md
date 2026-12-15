@@ -238,17 +238,24 @@ to F24. Task 3's steps run again on its commit.
 **Depends on:** Task 1.
 
 - [ ] **Step 1: Write the failing tests.**
-  - D6b: with a working gate, `env -S'git merge side'; echo "${x:-"a'"}"` is denied.
+  - D6b: with a working gate, `env -S'git merge side'; echo "${x:-"a'"}"` is denied, and so with `gh
+    pr merge 5` and `az repos pr create`; D6c, *control*: `echo 'Sgit merge'` before the same `echo`
+    is allowed.
+  - D11b: a truncated payload with a merge is denied though its description names the bypass.
   - F4: a helper that exits 3 denies `git commit -m "a new test"` too.
-  - F8: with the helper missing, `fallback` denies the merges of F8 to F10 and F22 to F24, `env
-    -S'git merge topic'`, `env -Sgit\ merge\ topic`, `git log --merges` and `echo merge; git
-    status`.
+  - With the helper missing, `fallback` denies: F8, *control*, the merges of the old F8 to F10, F22
+    and F23; F8b `env -S'git merge topic'` and `env -Sgit\ merge\ topic`; F8c `git log --merges`,
+    `echo merge; git status` and, *control*, `printf $'a\nb'`.
   - F9, *control*: it allows `git status`, `ls -la` and a merge with the bypass on it.
   - F10: with `jq` failing as well, a merge whose description names the bypass is denied.
-- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: D6b, F4, F8 and F10 fail.
+- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: D6b, D11b, F4, F8b, F8c and F10
+  fail, no control.
 - [ ] **Step 3: Implement.** In the front, after the helper's failure: the command through `jq`,
   empty when `jq` fails; the bypass looked for in it; then the deny, with no search. In the gate,
-  `CRUDE` takes `(?:\b|S)` before each tool.
-- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: the bypass looked for in the payload
-  (F10 fails), each `S` out of `CRUDE` that a row can reach (D6b).
+  each tool in `CRUDE` follows `(?:\b|(?<!\S)-\w*S)`, and the malformed-payload branch reads no
+  bypass.
+- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: the bypass looked for in the payload,
+  and a failing `jq` falling back to it (F10); no bypass (F9); a helper's failure allowed (F3, F8);
+  the option word out of `CRUDE` for each tool (D6b), and a bare `S` in its place (D6c); the raw
+  bypass back in the malformed branch (D11b).
 - [ ] **Step 5: Commit** "Pre-merge gate: with its check unrunnable, refuse all it would have read".
