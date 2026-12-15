@@ -959,15 +959,16 @@ def parse_api(args, tool):
 
 
 def endpoint_parts(endpoint):
-    """(path, query fields) of an api endpoint, a scheme and host and an api/v3 or api/v4
-    prefix dropped."""
+    """(path, query string) of an api endpoint, a scheme and host and an api/v3 or api/v4 prefix
+    dropped, and the #fragment, which neither CLI sends: gh api 'repos/o/r/pulls#x' posts to pulls."""
+    endpoint = endpoint.partition("#")[0]
     if "://" in endpoint:
         parts = urlsplit(endpoint)
         path, query = parts.path, parts.query
     else:
         path, _, query = endpoint.partition("?")
     path = re.sub(r"^api/v[34]/", "", path.strip("/"))
-    return path, dict(parse_qsl(query, keep_blank_values=True))
+    return path, query
 
 
 def is_graphql(endpoint):
@@ -981,11 +982,10 @@ def api_gated(call):
     merge_requests, pulls or merges (a branch merged with no PR). The path and the query string
     are read with their percent-escapes decoded, as a forge's router may read them:
     m%65rge_requests names merge_requests."""
-    endpoint = call["endpoint"] or ""
-    if is_graphql(endpoint):
-        texts = list(call["fields"].values()) + [unquote_plus(endpoint.partition("?")[2])]
+    path, query = endpoint_parts(call["endpoint"] or "")
+    if is_graphql(call["endpoint"] or ""):
+        texts = list(call["fields"].values()) + [unquote_plus(query)]
         return call["body"] or bool(MUTATIONS.search(" ".join(texts)))
-    path, _ = endpoint_parts(endpoint)
     return call["method"] in ("POST", "PUT", "PATCH") and bool(NAMES_MR_PATH.search(unquote(path)))
 
 
@@ -2517,7 +2517,7 @@ def judge_api(shape, ledger):
         raise Deny(QUERY_STRING.format(endpoint))
     host = check_api_host(shape["cwd"], tool, call)
     path, query = endpoint_parts(endpoint)
-    fields = dict(query)
+    fields = dict(parse_qsl(query, keep_blank_values=True))
     fields.update(call["fields"])
     if tool == "glab":
         m = GITLAB_MR.match(path)

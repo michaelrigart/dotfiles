@@ -1198,6 +1198,16 @@ is "O13 a gated mutation in the query string is denied: gh, plain, encoded, behi
    "1 1 1 1 1 1"
 is "O14 a query there is allowed, and so is a mutation that is not gated" \
    "$(decision "$W" "gh api 'graphql?query=%7Bviewer%7Blogin%7D%7D'") $(decision "$W" "glab api 'graphql?query=mutation%7BcreateNote(input:%7B%7D)%7Berrors%7D%7D' -X POST")" "allow allow"
+# Neither CLI sends an endpoint's #fragment, so it hides no path and is no query.
+SEEN=''
+for c in "gh api 'repos/acme/app/pulls#x' -f title=t" "gh api 'repos/acme/app/merges#x' -f base=main" \
+         "gh api 'graphql#x' -f query='$GQM'" "gh api 'graphql?query=$GQE#x' -X POST" \
+         "glab api 'projects/1/merge_requests#x' -f title=t"; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "O15 a write whose endpoint ends in a fragment is denied" "$SEEN" " deny deny deny deny deny"
+is "O16 while a fragment that only names a mutation or a path is allowed" \
+   "$(decision "$W" "glab api 'https://forge.example/api/graphql?query=%7Bviewer%7Blogin%7D%7D#mergeRequestAccept'") $(decision "$W" "gh api 'graphql#?query=$GQE' -X POST") $(decision "$W" "gh api 'repos/acme/app/issues#/pulls/' -f title=t")" "allow allow allow"
 
 echo "P. a forge merge reaches only origin's own project, and merges at once"
 export MR_SHA="$REBASED" PR_SHA="$REBASED"

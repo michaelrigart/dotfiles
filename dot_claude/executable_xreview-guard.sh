@@ -58,7 +58,7 @@ spells() {
 # az reads its command words case-insensitively (az Repos PR CREATE), and on a case-insensitive
 # filesystem the tool's name too (AZ), so its words are matched without regard to case. az is
 # matched as a substring on purpose, like gh and git: a word such as lazy beside create costs a
-# helper start, never a deny.
+# helper start, and a deny only while the helper cannot run.
 spells_i() {
   local r
   shopt -s nocasematch
