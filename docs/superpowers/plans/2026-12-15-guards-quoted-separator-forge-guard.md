@@ -187,11 +187,11 @@ every reading of the gate's `scan`.
     push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter`, the same with `--grep
     'git -C "a&b" push'`, also behind 65 other `--grep`, that in a `for` loop, and with `--grep 'git
     -C $SHIP status'`, a comment and `git ship` on the next line; 14,000 times `git rebase -x` in
-    one command, within 10 s; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h'
-    HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's
-    local`, and the same with `config --default push --get a.b`; `git -C . status && printf '%s\n'
-    git $'pu\x73h'`; `git -C . log -1 --grep "it's git & push" HEAD`; the alias defined as above and
-    then `status # it's`.
+    one command after `git -C . status &&`, whose `-C` makes the front start the helper, within 10
+    s; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1
+    --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`, and the same with
+    `config --default push --get a.b`; `git -C . status && printf '%s\n' git $'pu\x73h'`; `git -C .
+    log -1 --grep "it's git & push" HEAD`; the alias defined as above and then `status # it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
