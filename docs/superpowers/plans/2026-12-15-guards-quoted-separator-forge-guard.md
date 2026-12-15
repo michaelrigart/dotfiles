@@ -169,10 +169,14 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
     line `# it's a comment`, and as the second line of `bash -c $'echo hi\n…'`; `bash -c $'…'` with
     a `\t` and with a `\x20` right before `push`, its path quoted by `\'` and holding an `&`; the
     push after `cat <<p'ush'⏎push`; `git -C '/x/R&D'` with `-c alias.p='push origin main' p && ls`,
-    with `subtree push --prefix a origin main # it's`, and with `2>/dev/null push`. *Control*,
-    allowed: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD
-    # it's a filter`; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`;
-    the alias defined as above and then `status # it's`.
+    with `subtree push --prefix a origin main # it's`, with `2>/dev/null push`, and with `config
+    alias.p 'push origin main' && git -C '/x/R&D' p`; `command git -C '/x/R&D' push origin main #
+    it's done`; `git submodule foreach git -C 'a&b' push # it's`. *Control*, all allowed: `cat
+    <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a
+    filter`; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C .
+    log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`, and the
+    same with `config --default push --get a.b`; the alias defined as above and then `status #
+    it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -187,24 +191,26 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   `shell_words.py`; `tokenize` is `split_words(cmd.replace("\\\n", " "))`. Every comparison with an
   operator's text asks `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in `parse_plain`, the
   `>&` of `2>&1`, the split on `FLAT_OPS`. `word_lists` yields the tokens, then those of each word
-  that holds a blank and splits into more than one, to depth 4. `names_push`: in each list, for the
-  first word of each simple command whose basename is `git`, a hit when `subcommand` is in `names`,
-  or when it is not in `NEVER_PUSH` and a later word of that command is in `names`. `NEVER_PUSH` is
-  `INERT_GIT_SUBCOMMANDS` and the built-in subcommands that take a name or a path and neither push,
-  run a word nor plant one for a later command: not `submodule`, `bisect`, `for-each-repo`,
-  `config`. `subcommand` skips the options `parse_plain` knows, with their values, at most 64 words;
-  it returns an option it does not know as the word, and `push` for an alias that a `-c` before it
-  defines as a push. `could_push` asks it with `push` and `send-pack` beside `push_shape`, and with
-  the aliases beside `alias_text_hit`, over `live_tokens` or, when that is None, all the tokens; it
-  collects the selectors over `word_lists` and looks for `git` in cmd and for both `git` and
-  `GIT_CONFIG` in cmd with quotes and backslashes dropped. `splits` is the test `inert_text` opens
-  with: quotes that pair, no comment, nothing of `UNSPLITTABLE`. When it fails, the text search
-  found no match and `git` is in the text, `could_push` adds `gate_tokens`, which loads the gate's
-  file, runs `scan` with a `Sought` that never finds and keeps each token list it is shown, and puts
-  an operator before each one. `ValueError` adds nothing; any other exception ends the helper with
-  exit 1, and `signal.setitimer`, set to what is left of `BUDGET` and with no handler, ends it too
-  (the budget may be a fraction, which `signal.alarm` refuses). `judge` raises `Deny(PLAIN)` for a
-  push with an argument made only of `PUNCT`.
+  that holds a blank and splits into more than one, to depth 4. `names_push`: in each list, each
+  simple command is read from its first `git` word on, wherever that stands (`command git …`, `env
+  A=1 git …`). It is a hit when `subcommand` is in `names`, or when it is not in `NEVER_PUSH` and a
+  later word of that command is in `names`. `NEVER_PUSH` is `INERT_GIT_SUBCOMMANDS` and git's other
+  subcommands whose arguments are never a push; `for-each-repo` is left out. Two of them are read
+  further: after `config` a word `alias.…` whose next word matches `PUSHY_ALIAS` is a hit, and after
+  `bisect run` and `submodule foreach` the words are a command again. `subcommand` skips the options
+  `parse_plain` knows, with their values, at most 64 words; it returns an option it does not know as
+  the word, and `push` for an alias that a `-c` before it defines as a push. `could_push` asks it
+  with `push` and `send-pack` beside `push_shape`, and with the aliases beside `alias_text_hit`,
+  over `live_tokens` or, when that is None, all the tokens; it collects the selectors over
+  `word_lists` and looks for `git` in cmd and for both `git` and `GIT_CONFIG` in cmd with quotes and
+  backslashes dropped. `splits` is the test `inert_text` opens with: quotes that pair, no comment,
+  nothing of `UNSPLITTABLE`. When it fails, the text search found no match and `git` is in the text,
+  `could_push` adds `gate_tokens`, which loads the gate's file, runs `scan` with a `Sought` that
+  never finds and keeps each token list it is shown, and puts an operator before each one.
+  `ValueError` adds nothing; any other exception ends the helper with exit 1, and
+  `signal.setitimer`, set to what is left of `BUDGET` and with no handler, ends it too (the budget
+  may be a fraction, which `signal.alarm` refuses). `judge` raises `Deny(PLAIN)` for a push with an
+  argument made only of `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -219,8 +225,9 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   `names_push` with any later word (the `--grep` rows fail), with the subcommand alone (the
   `subtree` and redirect rows fail), or starting over at each `git` (the `--grep git` row fails);
   `subcommand` taking an option's value for the word, or blind to a `-c` alias, or counting one that
-  is not used (the rows with them fail); a gate that does not load read as no words (the
-  missing-gate row fails); no timer (the short-budget row fails).
+  is not used (the rows with them fail); no reading of `config` or of `foreach`, or any word after
+  `config` (their rows fail); a gate that does not load read as no words (the missing-gate row
+  fails); no timer (the short-budget row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
@@ -240,7 +247,7 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [ ] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 110 for decision 6; at most 615).
+  estimate (410, and 115 for decision 6; at most 615).
 - [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
   review of the full range against the branch the PR will target, until it approves the head. A

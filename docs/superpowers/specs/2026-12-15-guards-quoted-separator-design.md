@@ -215,10 +215,10 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 - **C, rule 4:** the two table rows, a nested `bash -c`, a push alias, and an alias of another
   repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes. Denied too
   are a push after a `$'…'` string with an escaped quote, one on the second line of a `$'…'` command
-  string, and one after a quoted `&` beside comments with an apostrophe, inside a quoted
-  substitution or inside one in an expanding here-document (decision 6). `push` as the value of an
-  option, a path or a remote is no push, in letters or in escapes: `git -C '/x/R&D' log -1 --grep
-  'push' HEAD # it's a filter` passes.
+  string, and one after a quoted `&` beside comments with an apostrophe, behind a wrapper
+  (`command`), inside a quoted substitution or inside one in an expanding here-document (decision
+  6). `push` as the value of an option, a path or a remote is no push, in letters or in escapes:
+  `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter` passes.
 - **D, false refusals:** every row of the table is allowed, and passes rule 3 when it is a read; the
   same expression does not free a real write to the merge endpoint.
 - **E, the net:** the enumeration for calls of up to four words, unknown options and bundles
@@ -422,18 +422,20 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      `scan`, as rule 3 does, keeps the words of each reading `scan` makes (the command, its
      substitutions, nested shells, expanding here-documents), and searches them beside its own. What
      it looks for there is git's subcommand, found past git's own options, as the plain grammar
-     does: after `log`, `remote` or another that never pushes no word is a push, `git` itself
-     included, whatever it says; a push alias that a `-c` defines counts; after any other word each
-     later one does. This only adds a search, so no deny is lost. When the gate's file cannot be
-     loaded, or the walk fails or takes longer than rule 4's 30 s, the command is refused.
+     does: after `log`, `remote` or another whose arguments are never a push no word counts, `git`
+     itself included, whatever it says. A push alias that `-c` or `git config` defines counts, and
+     what `bisect run` and `submodule foreach` run is a command again. After a word that is no
+     subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as the text search
+     has it. This only adds a search, so no deny is lost. When the gate's file cannot be loaded, or
+     the walk fails or takes longer than rule 4's 30 s, the command is refused.
    - *Measured.* Over the recorded commands no verdict changes beyond the three under Rule 4. About
      18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
-   - *Cost.* About 110 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
+   - *Cost.* About 115 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
      for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
      push alias of another repository beside an apostrophe in a comment is now denied as well (`#
      it's ⏎ git -C <repository> <alias>`), which main misses. Once the helper runs, a subcommand
      counts by its value, so `pu''sh` there is a push too, though it is still not hunted. Rule 4
-     keeps denying on doubt: after a subcommand that runs or plants words (`submodule`, `bisect`,
-     `config`), a branch named `push` is refused in such a command. A here-document fed to a shell
-     stays a script, as under What stays, when its body has an odd quote.
+     keeps denying on doubt: a prefix or branch named `push` after `git subtree` is refused in such
+     a command. A here-document fed to a shell stays a script, as under What stays, when its body
+     has an odd quote.
    - *To reverse it.* Drop `gate_tokens` and its call in `could_push`; `subcommand` can stay.
