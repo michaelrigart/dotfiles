@@ -242,6 +242,11 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   hunted, and does not start rule 4's helper: "a push spelled so that none of them shows is not this
   guard's to find" (its front's header). Covering the first would deny 15 recorded commands that
   only named the guard's own file.
+- Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
+  command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
+  after a subcommand git does not bring (`git subtree add --prefix push …`), or where git's name is
+  an argument of a program it does not know. Main does the same on the text (`git -C . log -- push
+  && ls`). Of the recorded commands only the three under Rule 4 are newly refused.
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
@@ -420,22 +425,22 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      whose quotes do not pair. Rule 4 searches such a command's raw text today, since it does not
      trust its own words. When that finds no push, it now also walks the command with the gate's
      `scan`, as rule 3 does, keeps the words of each reading `scan` makes (the command, its
-     substitutions, nested shells, expanding here-documents), and searches them beside its own. What
-     it looks for there is git's subcommand, found past git's own options, as the plain grammar
-     does: after `log`, `remote` or another whose arguments are never a push no word counts, `git`
-     itself included, whatever it says. A push alias that `-c` or `git config` defines counts, and
-     what `bisect run` and `submodule foreach` run is a command again. After a word that is no
-     subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as the text search
-     has it. This only adds a search, so no deny is lost. When the gate's file cannot be loaded, or
-     the walk fails or takes longer than rule 4's 30 s, the command is refused.
+     substitutions, nested shells, expanding here-documents), drops the arguments of inert commands
+     from them as it does from its own (`printf`), and searches them beside its own. What it looks
+     for there is git's subcommand, found past git's own options, as the plain grammar does: after
+     `log`, `remote` or another whose arguments are never a push no word counts, `git` itself
+     included, whatever it says. A push alias that `-c` or `git config` defines counts, and what
+     `bisect run` and `submodule foreach` run is a command again. After a word that is no subcommand
+     git brings (`subtree`, `lfs`, a variable) each later one counts, as the text search has it.
+     This only adds a search, so no deny is lost. When the gate's file cannot be loaded, or the walk
+     fails or takes longer than rule 4's 30 s, the command is refused.
    - *Measured.* Over the recorded commands no verdict changes beyond the three under Rule 4. About
      18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
-   - *Cost.* About 115 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
+   - *Cost.* About 120 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
      for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
      push alias of another repository beside an apostrophe in a comment is now denied as well (`#
      it's ⏎ git -C <repository> <alias>`), which main misses. Once the helper runs, a subcommand
-     counts by its value, so `pu''sh` there is a push too, though it is still not hunted. Rule 4
-     keeps denying on doubt: a prefix or branch named `push` after `git subtree` is refused in such
-     a command. A here-document fed to a shell stays a script, as under What stays, when its body
-     has an odd quote.
+     counts by its value, so `pu''sh` there is a push too, though it is still not hunted. A
+     here-document fed to a shell stays a script, as under What stays, when its body has an odd
+     quote.
    - *To reverse it.* Drop `gate_tokens` and its call in `could_push`; `subcommand` can stay.
