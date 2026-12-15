@@ -1,0 +1,125 @@
+# Pre-merge gate: read glab's new `--jq`, and move the CLI pin to glab 1.139.0
+
+**Status:** In progress (branch `fix/xreview-guard-cli-glab-pin`)
+
+**Sign-off:** pending
+
+**Size:** about 3 lines of non-test code, all in `dot_claude/xreview-guard.py`. One increment.
+Safety boundary: the pre-merge gate.
+
+**Provisioning:** none — the gate deploys with `chezmoi apply`, and both machines already run glab
+1.139.0.
+
+**Related:** `2026-11-12-xreview-trust-design.md` §5.5 (the canary and its procedure) and §7
+(accepted limits); `2026-11-21-xreview-guard-cli-pin-design.md` (the previous weighing)
+
+## Summary
+
+glab 1.139.0 changed two names the canary pins. `artifact-central` is `artifact-registry` renamed;
+it touches no merge request and is left alone. `glab api --jq <expression>` is new and takes a
+value, which the gate does not know: it reads the expression as the endpoint when the option stands
+before it.
+
+The effect is mostly false refusals, and one hole: `glab api --jq '. #/graphql' -X PUT
+<merge endpoint>` merges without the gate seeing it.
+
+You sign one change to the gate: `--jq` joins the glab options that take a value. Tests that fail
+without it come along, and the pin moves to glab 1.139.0.
+
+## Mandate
+
+- **Goal.** The pre-merge gate has been weighed against the commands and `api` flags glab 1.139.0
+  offers, reads them as glab does, and the canary's pin records that.
+- **Done when.**
+  1. `./tests/xreview-guard-cli.test.sh` exits 0 with seven `PASS` lines on glab 1.139.0.
+  2. Each new name has its outcome and reason in this spec (What was measured).
+  3. `tests/xreview-guard.test.sh` holds the cases under Tests; each fails on the gate without the
+     fix and passes with it, and the whole suite passes.
+  4. `./tests/run.sh --changed` shows no `FAIL` and no `????` row.
+  5. Codex's pre-merge review approves; a PR is open against `main`, assigned to Michael, with its
+     merge state declared with `--boundary`.
+- **May touch.** This repository only: `dot_claude/xreview-guard.py`,
+  `tests/xreview-guard.test.sh`, `tests/xreview-guard-cli.test.sh`, `docs/superpowers/`. Not the
+  forge guard, the settings, or the gh and az parts of the gate and the pin.
+- **Increments.** One.
+- **Dependencies.** None.
+- **Pre-authorised actions.** None.
+- **Decisions I expect to make without you.**
+  1. A review asks the gate to refuse every `api` option it does not know (Rejected, B): I decline
+     it as outside this drift and name it in the PR.
+  2. A review finds another glab 1.139.0 `api` option the gate misreads: I fix it here, the same
+     way, with a test.
+  3. gh or az moves past its pin while this runs: I leave that pin, and say so in the PR.
+
+## What was measured (2026-12-15)
+
+The canary against glab 1.139.0, gh 2.107.0, az 2.94.1 with azure-devops 1.0.8: five of seven
+groups match. The two that differ:
+
+| Name | What it is | Outcome |
+|---|---|---|
+| `artifact-central` (added), `artifact-registry` (removed) | One command, renamed: its `--help` says so, and the old name still works with a warning. Subcommands under both names: `get-token`, `go-auth`, `login`, `publish`, `status`. They fetch a registry token, set up a package manager, or publish a package. | **Left alone.** None proposes or lands a change. |
+| `glab api --jq` (added) | "Filter JSON output with a jq expression." Takes a value; no short form. It changes only what is printed. | **Neither gated nor denied, but read:** the gate must know that it takes a value. |
+
+The other `glab api` options that take a value are the ones in `GLAB_API_VALUE`.
+
+How glab reads it, measured against a local stub server on a labels endpoint: `--jq X <endpoint>`,
+`--jq=X <endpoint>` and `<endpoint> --jq X` all send the request to `<endpoint>`. The expression
+runs on the response, so a call with a bad expression has already written when glab reports it.
+
+How the gate reads it today. `--jq=X`, and `--jq X` after the endpoint, are read right. Before the
+endpoint, the expression becomes the endpoint:
+
+| Call, with `--jq X` before the endpoint | Gate today | Should be |
+|---|---|---|
+| an MR create or merge, `X` = `.iid` | denied: "cannot read its options" | judged by its review, as without `--jq` |
+| a GraphQL query, `X` = `.data` | denied: the same | allowed |
+| an MR create or merge, `X` = `. #/graphql` | **allowed, unseen** | judged by its review |
+
+The last row: the net that catches misread calls (`api_unplaced`) leaves GraphQL calls to the
+mutation check, and an endpoint whose last path segment is `graphql` counts as one. An expression
+that ends that way is contrived, and the comment form is valid jq that glab runs.
+
+The forge guard (`executable_git-forge-guard.sh`, rule 3) also reads `glab api`. It looks for write
+flags among all the words and never reads an endpoint, so `--jq` changes nothing there.
+
+## Design
+
+In `dot_claude/xreview-guard.py`, `GLAB_API_VALUE` gains `"--jq"`, and the comment above it names
+glab 1.139 for glab's options. Every reader of `api` options (`parse_api`, `may_write`,
+`api_placeholder`) takes the set from there, so all of them follow.
+
+An older glab refuses `--jq` as an unknown flag and sends nothing, so reading it as value-taking is
+safe there too.
+
+In `tests/xreview-guard-cli.test.sh`: `PIN_VERSIONS` reads `glab 1.139.0`; `PIN_GLAB_TOP` has
+`artifact-central` in place of `artifact-registry`; `PIN_GLAB_API_FLAGS` gains `--jq`.
+
+### Tests
+
+In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read them"), each with
+`--jq <expression>` before the endpoint:
+
+| Call | Expected | Without the fix |
+|---|---|---|
+| an unpinned merge, expression `. #/graphql` | denied: a forge merge must pin the head | allowed |
+| an approved, pinned merge, expression `.iid` | allowed | denied |
+| a GraphQL query with no mutation, expression `.data` | allowed | denied |
+
+## Rejected
+
+- **A. Move the pin only.** The canary goes green over a gate that misreads the flag.
+- **B. Refuse every `api` write that carries an option the gate does not know.** It would close this
+  kind of gap for good, including the days between a CLI upgrade and the next canary run, which the
+  trust spec accepts as a limit. It needs a second list per CLI, of the options without a value, and
+  covers gh as well, so it is a change of its own (about 15 lines and its tests). Not needed for
+  this drift.
+- **C. Deny `--jq` on a writing call,** as `--placeholder` is. `--placeholder` can change the path;
+  `--jq` only filters output, and reading an id from a write's answer is ordinary use.
+
+## Risks
+
+- **The deployed gate keeps the hole until the apply.** Both machines need `chezmoi apply` after the
+  merge.
+- **A later glab turns `--jq` into an option without a value.** The canary pins names, not kinds, so
+  it would not notice. Unlikely for a filter option; gh's has kept its value.
