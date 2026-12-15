@@ -618,9 +618,9 @@ Measured from 2026-12-01 00:00 to 2026-12-15 18:30 on both Macs; the report, its
 differs from the 2026-11-30 run are in `~/Code/.metrics/2026-12-15-interruptions`. **Done-when 5 is
 not met: both targets are missed.**
 
-| Measure | Before (one Mac) | Result | Target |
+| Measure | Before | Result | Target |
 |---|---|---|---|
-| In a run under a mandate, sign-off to PR: answers, nudges, menu clicks | - | 7 (1 answer, 6 nudges, 0 clicks), or 19 with 12 status questions; 15 of 141 run windows | 0 |
+| In a run under a mandate, sign-off to PR: answers, nudges, menu clicks | - | 12 in 8 of 141 run windows (1 answer, 6 nudges, 5 messages for parked steps, 0 clicks); 24 in 17 with 12 status questions | 0 |
 | Typed messages per product merge | 11.9 | 9.0 (1,747 / 195); 9.7 as the scripts count | at most 8 |
 | Mid-run answers and nudges, all sessions, per day | 52 | 45 (662 in 14.8 days); same Mac 33 | reported |
 | Mid-run menu clicks, all sessions, per day | 10 | 1.5 (22); same Mac 1.0 | reported |
@@ -632,16 +632,18 @@ not met: both targets are missed.**
   Both counts are given, and neither is zero.
 - **Inside a run.** Four nudges resumed runs that a model usage limit had stopped, one a restarted
   session, and one a run that had not yet acted on a merge it waited for. The answer followed a
-  permission prompt he had refused by mistake.
-- **Not in those counts.** Five messages for parked steps, four of them in one run that could not
-  open its PR without the step. Eight that got a run going again after it ended `blocked` or
-  `no-pr`, because such a run's window has closed; four of them answered a question.
+  permission prompt he had refused by mistake. The five parked-step messages came before the PR,
+  four of them in one run that could not open it without the step; the rule leaves out only a
+  parked step that waits until after the PR.
+- **Not in those counts.** Eight messages typed between a run's end as `blocked` or `no-pr` and its
+  restart in the same checkout, because such a run's window has closed. Four answered a question.
 - **Per merge.** The scripts also count messages that one session sends another across machines,
   which nobody typed; 9.0 leaves them out.
-- **The "before" figures cover one Mac.** Its transcripts alone reproduce the 11.9; with the other
-  Mac's, it becomes 13.3, and the whole week from 2026-11-23 reads 13.2.
+- **The "before" figures cover one Mac.** For the 11.9 that is inferred: its report names no
+  machine, and one Mac's transcripts give 249 of its 250 turns. With the other Mac's it would be
+  13.3, and the whole week from 2026-11-23 reads 13.2.
 - **The window** opens nine hours before increment 1 was applied. Exactly two weeks from then give
-  the same counts inside runs and 8.9 per merge.
+  the same counts inside runs, over 130 run windows, and 8.9 per merge.
 - **How sure.** Clicks are `AskUserQuestion` calls: a click on a permission prompt leaves no trace.
   Overruled decisions come from the specs and his messages in the runs' checkouts, so one given
   elsewhere is missed. "None found" rests on reading the nine PRs that fixed a bug a run let in.
