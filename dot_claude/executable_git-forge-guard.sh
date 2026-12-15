@@ -223,15 +223,17 @@ fi
 #
 # The reading is the pre-merge gate's, in xreview-guard.py beside this file: it walks the
 # command's structure, never its raw text, so a here-document or a quoted string that only shows a
-# write is no write, while one in a loop, a substitution, a nested shell or on a later line is. A
-# call writes when the options as glab parses them say so, or when its words alone do.
+# write is no write, while one in a loop, a substitution, a nested shell or on a later line is.
+# The call's words alone decide (may_write): a method other than GET or HEAD, or a field with no
+# GET or HEAD that is surely the method.
 #
 # FAIL DIRECTION IS INVERTED HERE. Rules 1-2 allow on any doubt; this one asks on any
 # doubt about the COMMAND — a false ask costs one keystroke, a false silence is an ungated
-# remote mutation. A command the gate cannot split and that names glab api on one line => ask. A
-# failure of the check itself (the helper missing or exiting non-zero, its time limit included, or
-# an unknown verdict) is not a doubt about the command: it denies, because a click would let an
-# unjudged write through.
+# remote mutation. A command the gate cannot split and that names glab api on one line => ask, and
+# so does one it is unsure of (a quote inside a "${...}") that names both anywhere. A failure of
+# the check itself (the helper missing or exiting non-zero, its time limit included, or an unknown
+# verdict) is not a doubt about the command: it denies, because a click would let an unjudged
+# write through.
 #
 # Known limit, shared with every prefix-matched permission rule in settings.json: a call
 # built by string concatenation at runtime, or sent through a wrapper this does not model

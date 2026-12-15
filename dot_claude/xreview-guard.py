@@ -9,6 +9,9 @@
 # nothing. It never asks, and it never allows on doubt: a gated shape it cannot complete is
 # denied with a reason the agent can act on. A command holding no gated verb is allowed.
 #
+# With --glab-api it answers another question instead, for rule 3 of git-forge-guard.sh: the
+# command's text on stdin, and one word on stdout, write, read or unparseable (see glab_api).
+#
 # A gated verb must be a plain command:
 #
 #   [cd <literal path> &&] [sudo] git [-C <path>]... merge [options] <ref>   (onto the default branch)

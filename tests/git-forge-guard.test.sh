@@ -404,6 +404,7 @@ EOF"
 expect allow "quoted: python literal"   "$BARE" 'python3 -c '"'"'cmd = "glab api p/1 -X DELETE"'"'"''
 # Fail direction is INVERTED for rule 3: doubt asks, it does not allow.
 expect ask   "unparseable asks"         "$BARE" 'glab api "unbalanced'
+expect ask   "a quote inside \${...}, where the shells differ, asks" "$BARE" 'glab api "projects/${P:-"1"}/labels/3" -X DELETE'
 expect ask   "the bypass does not lift rule 3" "$BARE" 'FORGE_GUARD=off glab api -X DELETE "projects/1"'
 
 # reason <cwd> <command> -> the permissionDecisionReason, or nothing on allow
