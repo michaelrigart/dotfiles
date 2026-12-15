@@ -260,10 +260,10 @@ every reading of the gate's `scan`.
 - [x] **Step 7: What its review added,** each with its rows and mutants. After a subcommand in
   `NEVER_PUSH`, `given_to` gives the words to no git from a quoted separator or a `{} +` on (the
   `find` rows). `command_string` drops any option letters with `git` right after them (the `env -S`
-  row). A quote inside `${…}` also calls `gate_tokens`, which returns None when `scan` is unsure;
-  `could_push` then refuses, with a reason of its own, only a text that holds a push word or a push
-  alias (the two `${…}` rows). The front's selector edges get rows for a double quote, a backslash,
-  a tab and a line end.
+  row). A quote after a `${` also calls `gate_tokens`, which returns None when `scan` is unsure;
+  `could_push` then refuses, with a reason of its own, only a text in which `push`, `send-pack` or a
+  push alias stands (the `${…}` rows). The front's selector edges get rows for a double quote, a
+  backslash, a tab and a line end.
 
 ### Task 3: Proof, records
 

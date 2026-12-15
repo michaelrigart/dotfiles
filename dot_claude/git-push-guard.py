@@ -225,9 +225,9 @@ DEFAULT_DENY = ("Push guard: the default branch is Michael's; push the branch an
 TIMED_OUT = "Push guard: the push check timed out, so the push is refused. Retry the push."
 UNPAIRED = ("Push guard: the quotes of this command do not pair, so the guard cannot tell whether "
             "it pushes. Fix the quotes and run it again.")
-UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by a "
-          "line continuation, so the guard cannot tell whether it pushes. Rewrite that part, or run "
-          "it in a call of its own.")
+UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by "
+          "a line continuation, so the guard cannot tell whether it pushes. Rewrite that part, or "
+          "run it in a call of its own.")
 
 
 class Deny(Exception):
@@ -522,8 +522,6 @@ NEVER_PUSH = INERT_GIT_SUBCOMMANDS | {
 # whole command is then read raw. A here-document, a backtick, $( ), <( ), >( ) and $'..'
 # (split_words does not know it, so a quote inside could hide a push).
 UNSPLITTABLE = re.compile(r"<<|`|\$\(|<\(|>\(|\$'")
-# A quote inside ${...}: inside double quotes it may end the word for the shell and not here.
-BRACED_QUOTE = re.compile(r"\$\{[^}]*['\"]")
 # Options that make an inert tool run one of its arguments or write a file: rg --pre, fd
 # -x/-X/--exec, sort --compress-program and -o/--output (getopt_long takes any prefix, so
 # every --c* and --o* counts, and -o anywhere in a bundle), printf -v (assigns text a later
@@ -641,6 +639,12 @@ def splits(cmd, tokens):
         t.startswith("#") for t in tokens)
 
 
+def braced_quote(cmd):
+    """Does a quote follow a ${? Inside "${...}" it may end the word for the shell and not here."""
+    inside = cmd.partition("${")[2]
+    return "'" in inside or '"' in inside
+
+
 def live_tokens(tokens):
     """tokens with the arguments of provably inert simple commands dropped, or None when nothing
     can be. Everything that can execute or re-parse text stays: every command word that is not
@@ -680,8 +684,9 @@ def live_tokens(tokens):
     return out
 
 
-# An option with its value attached: --exec=<command>, and -x, env's -S and the like before git.
-ATTACHED = re.compile(r"^-(-[A-Za-z-]+=|[A-Za-z]+?(?=git\b))")
+# An option with its value attached: --exec=<command>, git's -x, -O and -u, and any other letters
+# with git right after them (env -S).
+ATTACHED = re.compile(r"^-(-[A-Za-z-]+=|[A-Za-z]*[xOu]|[A-Za-z]+?(?=git\b))")
 
 
 def command_string(t):
@@ -833,7 +838,7 @@ def could_push(cmd, tokens, cwd):
     if "git" not in bare:
         return False
     read = []
-    if (not splits(cmd, tokens) or BRACED_QUOTE.search(cmd)
+    if (not splits(cmd, tokens) or braced_quote(cmd)
             or not all(pairs(t) for words in word_lists(tokens) for t in words)):
         read = gate_tokens(cmd)
         tokens = (tokens or []) + (read or [])

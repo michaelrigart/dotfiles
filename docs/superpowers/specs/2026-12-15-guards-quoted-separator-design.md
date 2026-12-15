@@ -435,7 +435,7 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      `sudo -u x git …`; main's text search sees those. Or only the commands rule 4 already calls
      unsplittable.
    - *Taken.* The last: a command with a here-document, a substitution, a `$'…'`, a comment or a
-     quote inside `${…}`, or whose quotes, or those of a string in it, do not pair. Rule 4 searches
+     quote after a `${`, or whose quotes, or those of a string in it, do not pair. Rule 4 searches
      most such commands' raw text today, since it does not trust its own words. When that finds no
      push, it now also walks the command with the gate's `scan`, as rule 3 does, keeps the words of
      each reading `scan` makes (the command, its substitutions, nested shells, expanding
@@ -451,8 +451,8 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      is lost. When the gate's file cannot be loaded, or the walk fails or takes longer than rule 4's
      30 s, the command is refused. So is one whose quotes do not pair, or that runs a string naming
      git whose quotes do not: `bash -c` runs the lines before such a quote. One that `scan` is
-     unsure of (a quote inside `"${…}"`) is refused only when its text also holds a push word or a
-     push alias.
+     unsure of (a quote inside `"${…}"`) is refused only when `push`, `send-pack` or a push alias
+     also stands in its text, inside a word (`pushed`) too.
    - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
      not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 3 s for 200
      KB.

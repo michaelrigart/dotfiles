@@ -764,12 +764,14 @@ expect deny "the same behind 65 flags"                "$R" "git status && git re
 expect deny "a word beside one that git runs"         "$R" "git -C '/x/R&D' subtree --exec=x push --prefix a && ls"
 expect deny "a sixth git in one command"              "$R" "git status && $(printf -- 'git rebase -x %.0s' {1..6})git -C 'a&b' push"
 expect deny "and to a short one"                      "$R" "git status && git rebase -ix'git -C \"a&b\" push' main"
+expect deny "and with an escaped git in it"           "$R" "git status && git rebase -x'\\git -C \"a&b\" push' main"
 expect deny "and one that ls-remote runs"             "$R" "git status && git ls-remote --upload-pa \"sh -c 'git -C a\\&b push'\" ."
 expect deny "a push that submodule runs"              "$R" "git submodule foreach git -C 'a&b' push # it's"
 expect deny "one in find's second command"            "$R" "find . -exec git status \\; -exec git -C '/x/R&D' push origin main \\;"
 expect deny "the same after {} +"                     "$R" "find . -exec git add {} + -exec git -C '/x/R&D' push origin main \\;"
 expect deny "one attached to env -S"                  "$R" "env -S\"git -C 'a&b' push\""
 has_reason "quotes inside a quoted \${...} around one" "inside a double-quoted" "$R" "echo \"\${x:-\"it's\"}\"; git -C '/x/R&D' push origin main; echo \"\${x:-\"it's\"}\""
+has_reason "and quotes after a nested \${...}" "inside a double-quoted" "$R" "echo \"\${x:-\${y}\"it's\"}\"; git -C '/x/R&D' push origin main; echo \"\${x:-\${y}\"it's\"}\""
 expect allow "and one where nothing could be a push"  "$R" "cd . && b=\$(git branch --show-current); echo \"\${b:-'detached'}\""
 has_reason "quotes that never pair"                   "do not pair" "$R" "git -C '/x/R&D' push origin main
 echo '"
@@ -784,10 +786,11 @@ expect allow "a whole command as that value"          "$R" "git -C '/x/R&D' log 
 expect allow "the same behind 65 others"              "$R" "git -C '/x/R&D' log $(printf -- '--grep=%s ' {1..65})--grep 'git -C \"a&b\" push' HEAD # it's a filter"
 SECONDS=0
 expect allow "a command full of gits"                 "$R" "git -C . status && $(/usr/bin/python3 -c 'print("git rebase -x " * 14000)')"
+expect deny "one full of \${, none closed"            "$R" "git -C '/x/R&D' push origin main; echo $(/usr/bin/python3 -c 'print("\\${" * 60000)')"
 if [ "$SECONDS" -lt 10 ]; then
-  pass=$((pass + 1)); printf '  ok   %s\n' "and it is decided in under 10 s"
+  pass=$((pass + 1)); printf '  ok   %s\n' "and both are decided in under 10 s"
 else
-  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and it is decided in under 10 s" "$SECONDS"
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and both are decided in under 10 s" "$SECONDS"
 fi
 expect allow "the same in a loop"                     "$R" "for i in 1; do git -C . log --grep 'git -C \"a&b\" push'; done"
 expect allow "a repository named in such a value"     "$R" "git -C '/x/R&D' log --grep 'git -C $SHIP status' HEAD # note
@@ -803,6 +806,7 @@ expect allow "a here-document that mentions one"      "$R" "cat <<'EOF'
 it's a note
 'git & push'
 EOF"
+has_reason "nine substitutions deep"                  "the push check could not run" "$R" "$(printf 'echo $(%.0s' {1..9})git -C . status$(printf ')%.0s' {1..9})"
 expect deny "a quoted GIT_CONFIG in a chain"          "$R" "env GIT_'CONFIG'_COUNT=1 git st && ls"
 # The helper needs the word splitter beside it, and for such text the gate's file.
 STAGED4="$TMP/staged4"; mkdir -p "$STAGED4"
