@@ -29,7 +29,8 @@ without it come along, and the pin moves to glab 1.139.0.
 ## Mandate
 
 - **Goal.** The pre-merge gate has been weighed against the commands and `api` flags glab 1.139.0
-  offers, reads them as glab does, and the canary's pin records that.
+  offers, reads the endpoint, method and fields of a call with `--jq` as glab does, and the canary's
+  pin records that.
 - **Done when.**
   1. `./tests/xreview-guard-cli.test.sh` exits 0 with seven `PASS` lines on glab 1.139.0.
   2. Each new name has its outcome and reason in this spec (What was measured).
@@ -50,6 +51,8 @@ without it come along, and the pin moves to glab 1.139.0.
   2. A review finds another glab 1.139.0 `api` option the gate misreads: I fix it here, the same
      way, with a test.
   3. gh or az moves past its pin while this runs: I leave that pin, and say so in the PR.
+  4. A review asks for the remaining false refusals (What stays) to be removed: I decline, for the
+     reason given there.
 
 ## What was measured (2026-12-15)
 
@@ -81,7 +84,7 @@ mutation check, and an endpoint whose last path segment is `graphql` counts as o
 that ends that way is contrived, and the comment form is valid jq that glab runs.
 
 The forge guard (`executable_git-forge-guard.sh`, rule 3) also reads `glab api`. It looks for write
-flags among all the words and never reads an endpoint, so `--jq` changes nothing there.
+flags among all the words and never reads an endpoint, so `--jq` hides no write from it.
 
 ## Design
 
@@ -105,6 +108,21 @@ In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read the
 | an unpinned merge, expression `. #/graphql` | denied: a forge merge must pin the head | allowed |
 | an approved, pinned merge, expression `.iid` | allowed | denied |
 | a GraphQL query with no mutation, expression `.data` | allowed | denied |
+
+### What stays
+
+Two checks scan every word of the call, the jq expression included, and can mistake part of it for
+an option or a path. Both err towards refusing or asking; neither lets a write through.
+
+| Expression | Effect |
+|---|---|
+| starts with `-` and holds an `f`, `F` or `X`, as `-1 # filter` | the gate refuses a read of an MR; the forge guard asks, as if it were a write |
+| names `/merge_requests/`, `/pulls/` or `/merges/`, or ends in `/graphql`, on a write elsewhere | the gate refuses that write |
+
+They are left. The gate's net (`may_write`, `api_unplaced`) reads the raw words on purpose, so that
+it still catches a call the parse gets wrong, as it caught most of the calls above; skipping the
+words the parse calls a jq value would make it trust the parse. gh's `--jq` has always behaved this
+way. The way out is another spelling of the expression, or piping to `jq`.
 
 ## Rejected
 
