@@ -237,8 +237,8 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - The accepted limits of the trust spec §7 and the 2026-11-14 spec §5: aliases, variables, `eval`,
   scripts, `env -S`'s own escapes.
 - Rule 3 asks about GraphQL queries as it does today (34 of the 193 recorded calls it reads as
-  writes). Telling a query from a mutation would loosen a danger gate on its reading of the query
-  text: a change of its own.
+  writes), but for one with an explicit GET, on which GitLab runs no mutation. Telling a query from
+  a mutation would loosen a danger gate on its reading of the query text: a change of its own.
 - A push word or alias that is itself broken by quotes (`pu''sh`) or spelled in `$'…'` is not
   hunted, and does not start rule 4's helper: "a push spelled so that none of them shows is not this
   guard's to find" (its front's header). Covering the first would deny 15 recorded commands that
@@ -246,13 +246,17 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
   command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
   after a subcommand git does not bring (`git subtree add --prefix push …`), where git's name is an
-  argument of a program it does not know, where the output of `printf` or `echo` goes to one, which
-  may be a shell, or where a push word follows an alias's key in `git config`, as the pattern of a
-  lookup too (`config --get alias.p push`). It also refuses one that gives a `bash -c` string an
-  argument which names git and whose quotes do not pair (`bash -c 'git log --grep "$1"' _ "it's
-  git"`): the string may run its argument (`eval "$1"`). Main refuses on the text alike (`git -C .
-  log -- push && ls`, `printf '%s' git push | sed -n 1p`). Of the recorded commands only those under
-  Rule 4 are newly refused.
+  argument of a program it does not know, or of any in a loop or a group, where the output of
+  `printf` or `echo` goes to one, which may be a shell, or where a push word follows an alias's key
+  in `git config`, as the pattern of a lookup too (`config --get alias.p push`). It also refuses one
+  that gives a `bash -c` string an argument which names git and whose quotes do not pair (`bash -c
+  'git log --grep "$1"' _ "it's git"`): the string may run its argument (`eval "$1"`). Main refuses
+  on the text alike (`git -C . log -- push && ls`, `printf '%s' git push | sed -n 1p`). Of the
+  recorded commands only those under Rule 4 are newly refused.
+- Rule 4 looks a push alias up in the current directory and in each one a `-C`, `--git-dir` or
+  `GIT_DIR` names on its own, as on main. One that only two of them name together, or a `cd` and a
+  `-C`, is missed outside the plain grammar, with a quoted separator or without (`git -C /x -C sub
+  ship && ls`).
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
@@ -436,13 +440,13 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      arguments of inert commands from them as it does from its own (`printf`), and searches them
      beside its own. What it looks for there is git's subcommand, found past git's own options, as
      the plain grammar does: after `log`, `remote` or another whose arguments are never a push no
-     word counts, `git` itself included, whatever it says. A push alias that `-c` or `git config`
-     defines counts, and what `bisect run` and `submodule foreach` run is a command again. After a
-     word that is no subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as
-     the text search has it. This only adds a search, so no deny is lost. When the gate's file
-     cannot be loaded, or the walk fails or takes longer than rule 4's 30 s, the command is refused.
-     So is one whose quotes do not pair, or that runs a string naming git whose quotes do not: `bash
-     -c` runs the lines before such a quote.
+     word counts, `git` itself or a whole command included, unless git runs that argument (`rebase
+     -x`, `bisect run`, `submodule foreach`, `--upload-pack`). A push alias that `-c` or `git
+     config` defines counts. After a word that is no subcommand git brings (`subtree`, `lfs`, a
+     variable) each later one counts, as the text search has it. This only adds a search, so no deny
+     is lost. When the gate's file cannot be loaded, or the walk fails or takes longer than rule 4's
+     30 s, the command is refused. So is one whose quotes do not pair, or that runs a string naming
+     git whose quotes do not: `bash -c` runs the lines before such a quote.
    - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
      not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 1.5 s for
      200 KB.
