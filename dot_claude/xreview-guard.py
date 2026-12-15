@@ -56,7 +56,7 @@ import signal
 import stat
 import subprocess
 import sys
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)               # the suites load this file by path
@@ -867,13 +867,16 @@ MUTATIONS = re.compile(r"\b(mergeRequestCreate|mergeRequestUpdate|mergeRequestAc
                        r"createDiffNote)\b")
 NAMES_MR_PATH = re.compile(r"(^|/)(merge_requests|pulls|merges)(/|$)")
 # The api options that take a value, per CLI (gh 2.102's and glab 1.139's --help), and -R/--repo,
-# which glab takes before api, after it and after the endpoint. Every other option is a boolean.
+# which glab takes before api, after it and after the endpoint. The parse reads every other option
+# as a boolean; the net (net_words) trusts only API_BOOLEANS to be one.
 GH_API_VALUE = {"-F", "--field", "-H", "--header", "--hostname", "--input", "-q", "--jq", "-X",
                 "--method", "-p", "--preview", "-f", "--raw-field", "-t", "--template", "--cache",
                 "-R", "--repo"}
 GLAB_API_VALUE = {"-F", "--field", "--form", "-H", "--header", "--hostname", "--input", "--jq",
                   "-X", "--method", "--output", "--placeholder", "-f", "--raw-field", "-R",
                   "--repo"}
+API_BOOLEANS = {"-i", "--include", "--paginate", "--silent", "--slurp", "--verbose",
+                "--allow-escape-sequences"}
 API_FIELD = {"-f": False, "--raw-field": False, "-F": True, "--field": True, "--form": True}
 API_WRITE_FIELDS = ("--field", "--raw-field", "--input", "--form")
 READ_METHODS = ("GET", "HEAD")
@@ -973,13 +976,15 @@ def is_graphql(endpoint):
 
 
 def api_gated(call):
-    """A GraphQL call carrying one of MUTATIONS, or a query the gate cannot read; or a POST,
-    PUT or PATCH to a path naming merge_requests, pulls or merges (a branch merged with no
-    PR). The path is read with its percent-escapes decoded, as a forge's router may read it:
+    """A GraphQL call carrying one of MUTATIONS, in a field or anywhere in the endpoint's query
+    string, or a query the gate cannot read; or a POST, PUT or PATCH to a path naming
+    merge_requests, pulls or merges (a branch merged with no PR). The path and the query string
+    are read with their percent-escapes decoded, as a forge's router may read them:
     m%65rge_requests names merge_requests."""
     endpoint = call["endpoint"] or ""
     if is_graphql(endpoint):
-        return call["body"] or bool(MUTATIONS.search(" ".join(call["fields"].values())))
+        texts = list(call["fields"].values()) + [unquote_plus(endpoint.partition("?")[2])]
+        return call["body"] or bool(MUTATIONS.search(" ".join(texts)))
     path, _ = endpoint_parts(endpoint)
     return call["method"] in ("POST", "PUT", "PATCH") and bool(NAMES_MR_PATH.search(unquote(path)))
 
@@ -993,16 +998,33 @@ def names_gated_path(word):
     return bool(NAMES_MR_PATH.search(path)) or path.split("/")[-1] == "graphql"
 
 
+def net_words(args, tool):
+    """[(word, the word after it)] of an api call's words, without those that are an option's
+    value: the word after an option that takes one, alone or ending a bundle of known booleans
+    (-iq). An option the gate does not know may be newer than the gate and take a value itself, the
+    option after it say (--new --jq --method=PUT), so after one the next option skips nothing."""
+    takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
+    out, value, unknown = [], False, False
+    for k, a in enumerate(args):
+        if value:
+            value = unknown = False
+            continue
+        out.append((a, args[k + 1] if k + 1 < len(args) else ""))
+        bundle = re.match(r"-[A-Za-z]{2,}$", a) and all("-" + c in API_BOOLEANS for c in a[1:-1])
+        value = not unknown and ("-" + a[-1] if bundle else a) in takes_value
+        unknown = a.startswith("-") and a not in API_BOOLEANS and "=" not in a
+    return out
+
+
 def may_write(args, tool):
-    """Could the call write, read from its words alone, whatever the order of its options: a
-    method word other than GET or HEAD in any spelling (-X, a short bundle holding X,
+    """Could the call write, read from its words alone (net_words), whatever the order of its
+    options: a method word other than GET or HEAD in any spelling (-X, a short bundle holding X,
     --method), or, with no method word, a field or input flag, which makes the CLIs default to
     POST. A short bundle is read as pflag reads it: its letters are flags until a value-taking
     one, whose value is the rest of the word (-HX-Api-Version:1 is a header)."""
     takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
     methods, fields = [], False
-    for k, a in enumerate(args):
-        after = args[k + 1] if k + 1 < len(args) else ""
+    for a, after in net_words(args, tool):
         if a.startswith("--"):
             name, eq, value = a.partition("=")
             if name == "--method":
@@ -1022,11 +1044,18 @@ def may_write(args, tool):
     return fields
 
 
+def could_write(args, tool):
+    """Could an api call write? No only when both readings take it for a read: the parse
+    (parse_api, as the CLI reads it) and the words alone (may_write), since a method word inside a
+    field's value (-f --method=GET) fools the second."""
+    return parse_api(args, tool)["method"] not in READ_METHODS or may_write(args, tool)
+
+
 def api_unplaced(args, tool):
     """A net beside the parse: the words name a gated path and may write to it, but the parse
     does not read the call as a gated write (api_gated), so it cannot be checked. A call the
     parse reads as GraphQL is left to its mutations."""
-    if not (any(names_gated_path(a) for a in args) and may_write(args, tool)):
+    if not (any(names_gated_path(a) for a, _ in net_words(args, tool)) and may_write(args, tool)):
         return False
     call = parse_api(args, tool)
     return not is_graphql(call["endpoint"] or "") and not api_gated(call)
@@ -1036,12 +1065,8 @@ def api_placeholder(args, tool):
     """A glab api call that may write and carries --placeholder, which fills a :name segment of
     the endpoint, so the path the gate reads need not name the path glab reaches. Whatever the
     path says, wherever the option stands, in either spelling (--placeholder x=y,
-    --placeholder=x=y). Only a call that both readings take for a read passes: the parse
-    (parse_api, as glab reads it) and the words alone (may_write), since a method word inside a
-    field's value (-f --method=GET) fools the second."""
-    if tool != "glab":
-        return False
-    if parse_api(args, tool)["method"] in READ_METHODS and not may_write(args, tool):
+    --placeholder=x=y)."""
+    if tool != "glab" or not could_write(args, tool):
         return False
     return any(name == "--placeholder" for name, _ in api_options(args, GLAB_API_VALUE)[0])
 

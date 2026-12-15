@@ -1180,6 +1180,17 @@ is "O11b the same note without the head sha is allowed" \
 is "O12 a diff note carries the head sha in its position, so it is denied" \
    "$(denies "$W" "glab api graphql -f query='mutation { createDiffNote(input: {noteableId: \"x\", body: \"/merge\", position: {headSha: \"abc\"}}) { errors } }'" 'this GraphQL call')" 1
 
+# Both CLIs send the endpoint's query string as written, and a GraphQL server may read the query
+# there: it is searched whole, whatever its parameter is called.
+GQM='mutation { mergePullRequest(input: {}) { clientMutationId } }'
+GQE='mutation%20%7B%20mergePullRequest(input%3A%7B%7D)%7BclientMutationId%7D%7D'
+GQL='this GraphQL call'
+is "O13 a gated mutation in the query string is denied: gh, plain, encoded and behind another parameter; glab, plain and encoded in an absolute URL" \
+   "$(denies "$W" "gh api 'graphql?query=$GQM' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?a=b;query=$GQE' -X POST" "$GQL") $(denies "$W" "glab api 'graphql?query=mutation { mergeRequestAccept(input: {}) { errors } }' -X POST" "$GQL") $(denies "$W" "glab api 'https://forge.example/api/graphql?query=mutation+x%7BmergeRequestAccept(input:%7B%7D)%7Berrors%7D%7D' -X POST" "$GQL")" \
+   "1 1 1 1 1"
+is "O14 a query there is allowed, and so is a mutation that is not gated" \
+   "$(decision "$W" "gh api 'graphql?query=%7Bviewer%7Blogin%7D%7D'") $(decision "$W" "glab api 'graphql?query=mutation%7BcreateNote(input:%7B%7D)%7Berrors%7D%7D' -X POST")" "allow allow"
+
 echo "P. a forge merge reaches only origin's own project, and merges at once"
 export MR_SHA="$REBASED" PR_SHA="$REBASED"
 is "P1 a PR URL on another host is denied, even with an approved pin" \
@@ -1450,6 +1461,90 @@ is "AB6 and only an unquoted separator is an operator" "$(words marks)" \
    "$(printf 'True 0 0 1 0 0 1\nTrue False False')"
 is "AB7 inside double quotes a backslash goes before \" and \\, and with escapes before \$ and \` too" \
    "$(words escapes)" "['\\\\\$x \\\\\` \" \\\\ \\\\n'] ['\$x \` \" \\\\ \\\\n']"
+
+echo "AC. an option's value is neither an option nor a path (same spec)"
+GHR=repos/acme/app/pulls/9; GLR=projects/acme%2Fapp/merge_requests/7
+is "AC1 a read of a PR or MR whose jq expression holds -1 and an f or X is allowed" \
+   "$(decision "$W" "gh api $GHR --jq '-1 # filter'") $(decision "$W" "gh api $GHR --jq '-1 # eXtra'") $(decision "$W" "gh api $GHR -iq '-1 # filter'") $(decision "$W" "glab api $GLR --jq '-1 # filter'")" \
+   "allow allow allow allow"
+SEEN=''
+for VALUE in "--jq '.x | \"/pulls/\"'" "--jq '. #/graphql'" "-t '/pulls/'" "-H 'X: /pulls/9'" "--input /x/pulls/body.json"; do
+  SEEN="$SEEN $(decision "$W" "gh api repos/acme/app/issues -f title=t $VALUE")"
+done
+is "AC2 a write elsewhere whose option value names a gated path is allowed" \
+   "$SEEN $(decision "$W" "glab api projects/acme%2Fapp/issues -f title=t --jq '\"/merge_requests/\"'")" \
+   " allow allow allow allow allow allow"
+is "AC3 the same expression does not free a merge, nor does an option newer than the gate, alone or in a bundle" \
+   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh")" \
+   "1 1 1"
+# Every call of up to four of these words, through a model of how pflag reads gh's options that also
+# knows two options the gate does not (--new V and -z V, as after an upgrade of the CLI): each POST,
+# PUT or PATCH it sends to the merge endpoint must be one the gate stops.
+cat > "$ROOT/net.py" <<'PY'
+import importlib.util, itertools, sys
+spec = importlib.util.spec_from_file_location("g", sys.argv[1])
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+MERGE = "repos/o/r/pulls/7/merge"
+WORDS = [MERGE, "repos/o/r/issues", "-X", "PUT", "GET", "-f", "a=b", "--jq", "-q", "-iq", "-1 # fX",
+         "--method=PUT", "--new", "-z", "-i", "-zq"]
+NAMES = {"-X": "--method", "-f": "--raw-field", "-q": "--jq", "-z": "--new", "-i": "--include"}
+VALUE = {"--method", "--raw-field", "--jq", "--new"}
+
+
+class Refused(Exception):
+    pass
+
+
+def sent(args):
+    """(method, endpoint) of the request the CLI sends. Raises Refused when it sends none."""
+    opts, pos, rest = [], [], list(args)
+    while rest:
+        a = rest.pop(0)
+        if not a.startswith("-"):
+            pos.append(a)
+            continue
+        if a.startswith("--"):
+            name, eq, value = a.partition("=")
+            words = [(name, value if eq else None)]
+        else:
+            words, letters = [], a[1:]
+            while letters:
+                name, letters = NAMES.get("-" + letters[0]), letters[1:]
+                if name in VALUE and letters:
+                    words.append((name, letters[letters.startswith("="):]))
+                    break
+                words.append((name, None))
+        for name, value in words:
+            if name in VALUE and value is None:
+                if not rest:
+                    raise Refused
+                value = rest.pop(0)
+            if name not in VALUE | {"--include"} or name == "--raw-field" and "=" not in value:
+                raise Refused
+            opts.append((name, value))
+    if len(pos) != 1:
+        raise Refused
+    given = dict(opts)
+    return given.get("--method", "POST" if "--raw-field" in given else "GET").upper(), pos[0]
+
+
+gated, missed = 0, []
+for n in range(1, int(sys.argv[2]) + 1):
+    for args in itertools.product(WORDS, repeat=n):
+        try:
+            method, endpoint = sent(args)
+        except Refused:
+            continue
+        if endpoint != MERGE or method not in ("POST", "PUT", "PATCH"):
+            continue
+        gated += 1
+        if not (g.api_gated(g.parse_api(list(args), "gh")) or g.api_unplaced(list(args), "gh")):
+            missed.append(" ".join(args))
+print(gated, "missed", len(missed), *missed[:3])
+PY
+is "AC4 no gated write of up to four words is missed" "$(/usr/bin/python3 -I "$ROOT/net.py" "$HELPER" 4 2>&1)" \
+   "678 missed 0"
 
 echo "S. the guard never lazy-fetches"
 # The hook runs outside the sandbox and the repository's configuration is writable from it. A
