@@ -17,7 +17,7 @@ a `--glab-api` mode that walks the command with the gate's `scan`. The push rule
 
 **Spec:** `docs/superpowers/specs/2026-12-15-guards-quoted-separator-design.md`, increment 2
 
-**Base:** increment 1 (`fix/guards-quoted-separator`), or `main` once that has merged.
+**Base:** `main`, which holds increment 1 since pull request 110 merged.
 
 ## Global Constraints
 
@@ -147,8 +147,8 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 
 **Interfaces — produces:** `live_tokens(cmd, tokens)`, in place of `inert_text`: the tokens it
 keeps, or None when the raw text must be read; `splits(cmd, tokens)`, its test of whether the tokens
-can be trusted; `word_lists(tokens, depth=0)`; `names_push(tokens, names)`; `lexed_tokens(cmd)`, the
-tokens of the gate's reading.
+can be trusted; `word_lists(tokens, depth=0)`; `names_push(tokens, names)`; `gate_tokens(cmd)`, the
+tokens of every reading of the gate's `scan`.
 
 - [ ] **Step 1: Write the failing tests.** `$R` is the suite's repository, `$SHIP` a new one whose
   own configuration holds the alias `ship = push origin main`. Each row fails on the base unless
@@ -163,8 +163,10 @@ tokens of the gate's reading.
   - deny, decision 6: `git -C $'/x/it\'s R&D' push origin main`, the same with `pom`, `git $'-C'
     $SHIP ship`, `bash -c $'echo hi\ngit push origin main'`; `git -C '/x/R&D' push origin main #
     it's done`, the same with a newline after the `&`, and between two comment lines with an
-    apostrophe each; `echo "$(git -C "/x/R&D" push origin main)"`; `git -C $SHIP ship` after a line
-    `# it's a comment`. *Control*: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF` passes.
+    apostrophe each; `echo "$(git -C "/x/R&D" push origin main)"`; a here-document, its
+    delimiter bare, that holds `it's` and `$(git -C '/x/R&D' push origin main)`; `git -C $SHIP ship`
+    after a line `# it's a comment`, and as the second line of `bash -c $'echo hi\n…'`. *Control*,
+    allowed: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C . log -- $'pu\x73h'`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -184,11 +186,13 @@ tokens of the gate's reading.
   `push_shape`, and with the aliases beside `alias_text_hit`, over `live_tokens` or, when that is
   None, all the tokens; it collects the selectors over `word_lists` and looks for `git` in cmd and
   for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped. `splits` is the test
-  `inert_text` opens with: quotes that pair, no comment, nothing of `UNSPLITTABLE`. When it fails
-  and the text search found no match, `could_push` adds `lexed_tokens` to the tokens, after an
-  operator: the words of the text the gate's `lex` returns, an operator, then each substitution as a
-  word. A gate that cannot be loaded, or fails, ends the helper with exit 1. `judge` raises
-  `Deny(PLAIN)` for a push with an argument made only of `PUNCT`.
+  `inert_text` opens with: quotes that pair, no comment, nothing of `UNSPLITTABLE`. When it fails,
+  the text search found no match and `git` is in the text, `could_push` adds `gate_tokens` to the
+  tokens: it loads the gate's file, runs `scan` with a `Sought` that never finds and keeps each
+  token list it is shown, and puts an operator before each. `ValueError` adds nothing; any other
+  exception ends the helper with exit 1, and `signal.alarm(BUDGET)`, with no handler, ends it too.
+  Every name `names_push` is given must be in `cmd` as written. `judge` raises `Deny(PLAIN)` for a
+  push with an argument made only of `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -197,11 +201,11 @@ tokens of the gate's reading.
   (the rows with a quoted `&` or `;` fail); no command strings in `word_lists`; the check in `judge`
   dropped (the C3 rows fail); the front's old selector test (the `'-C'`, `-'C'` and `'cd'` rows
   fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the
-  quoted `'|'` and `'>&'` rows fail) and of `live_tokens` (the `rg '|'` row fails); `lexed_tokens`
-  never called (the decision 6 rows fail), without its substitutions (the `"$(…)"` row fails), or
-  only for quotes that do not pair (the two-comments row fails), and here-document bodies kept in
-  its text (the control fails); a gate that does not load read as no words (the missing-gate row
-  fails).
+  quoted `'|'` and `'>&'` rows fail) and of `live_tokens` (the `rg '|'` row fails); `gate_tokens`
+  never called (the decision 6 rows fail), keeping only the command's own reading (the substitution
+  and here-document rows fail), or called only when quotes do not pair (the two-comments row fails);
+  names not asked to be in the text (the `$'pu\x73h'` control fails, and the suite's row of an
+  ANSI-C git word); a gate that does not load read as no words (the missing-gate row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
@@ -221,13 +225,11 @@ tokens of the gate's reading.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [ ] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 40 for decision 6; at most 615).
-- [ ] **Step 4: Run** `./tests/run.sh --changed` (`--changed=origin/fix/guards-quoted-separator`
-  while stacked). Expected: no `FAIL`, no `????`.
+  estimate (410, and 50 for decision 6; at most 615).
+- [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
   review of the full range against the branch the PR will target, until it approves the head. A
   commit after the approval gets a new round.
 - [ ] **Step 6: The PR.** Done when all of these hold for one head: the approval is for it, the
   suite ran on it, it is pushed, and the PR is open, assigned to Michael, with its merge state from
-  `merge-state … --boundary`. While increment 1 has not merged, the PR targets its branch and is
-  held, and it moves to `main` only after a fresh review against `origin/main`.
+  `merge-state … --boundary`.
