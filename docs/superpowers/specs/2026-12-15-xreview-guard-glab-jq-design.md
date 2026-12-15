@@ -22,8 +22,9 @@ it touches no merge request and is left alone. `glab api --jq <expression>` is n
 value, which the gate does not know: it reads the expression as the endpoint when the option stands
 before it.
 
-The effect is mostly false refusals, and one hole: `glab api --jq '. #/graphql' -X PUT
-<merge endpoint>` merges without the gate seeing it.
+The effect is mostly false refusals, and two holes, both contrived: behind an expression that ends
+in `/graphql` (`glab api --jq '. #/graphql' -X PUT <merge endpoint>`) or that spells a method
+(`--jq --method=GET`), a merge goes out without the gate seeing it.
 
 You sign one change to the gate: `--jq` joins the glab options that take a value. Tests that fail
 without it come along, and the pin moves to glab 1.139.0.
@@ -73,18 +74,20 @@ How glab reads it, measured against a local stub server on a labels endpoint: `-
 syntax error before it sends; an unknown function or a blank expression (a lone newline) is reported
 only after the write.
 
-How the gate reads it today. `--jq=X`, and `--jq X` after the endpoint, are read right. Before the
-endpoint, the expression becomes the endpoint:
+How the gate reads it before this change. `--jq=X` is read right. An expression that starts with `-`
+is taken for an option, wherever it stands; any other, before the endpoint, for the endpoint:
 
-| Call, with `--jq X` before the endpoint | Gate today | Should be |
+| Call, with `--jq X` before the endpoint | Gate before | Should be |
 |---|---|---|
 | an MR create or merge, `X` = `.iid` | denied: "cannot read its options" | judged by its review, as without `--jq` |
 | a GraphQL query, `X` = `.data` | denied: the same | allowed |
 | an MR create or merge, `X` = `. #/graphql` | **allowed, unseen** | judged by its review |
+| an MR create or merge by fields, `X` = `--method=GET`, after the endpoint too | **allowed, unseen** | judged by its review |
 
-The last row: the net that catches misread calls (`api_unplaced`) leaves GraphQL calls to the
-mutation check, and an endpoint whose last path segment is `graphql` counts as one. An expression
-that ends that way is contrived, and the comment form is valid jq that glab runs.
+In the last row glab sends the write and only then rejects the expression. In the row above it, the
+net that catches misread calls (`api_unplaced`) leaves GraphQL calls to the mutation check, and an
+endpoint whose last path segment is `graphql` counts as one. An expression that ends that way is
+contrived, and the comment form is valid jq that glab runs.
 
 The forge guard (`executable_git-forge-guard.sh`, rule 3) also reads `glab api`. It looks for write
 flags among all the words and never reads an endpoint, so the misreading above does not reach it.
@@ -111,6 +114,7 @@ In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read the
 | an unpinned merge, expression `. #/graphql` | denied: a forge merge must pin the head | allowed |
 | an approved, pinned merge, expression `.iid` | allowed | denied |
 | a GraphQL query with no mutation, expression `.data` | allowed | denied |
+| a write to a merge path by fields, expression `--method=GET` | denied: a write the gate cannot resolve | allowed |
 
 ### What stays
 
@@ -156,7 +160,7 @@ because it misread it; now it passes, as the same call without `--jq` always has
 
 ## Risks
 
-- **The deployed gate keeps the hole until the apply.** Both machines need `chezmoi apply` after the
+- **The deployed gate keeps both holes until the apply.** Both machines need `chezmoi apply` after the
   merge.
 - **A later glab turns `--jq` into an option without a value.** The canary pins names, not kinds, so
   it would not notice. Unlikely for a filter option; gh's has kept its value.
