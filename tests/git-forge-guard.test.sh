@@ -537,20 +537,20 @@ fi
 expect allow "read: eight substitutions deep" "$BARE" "$(nest3 8)"
 has_reason   "nine are refused" "$UNREAD" "$BARE" "$(nest3 9)"
 # Rules 3 and 4 run one after the other inside one hook, whose own time limit is 60 s.
-got=$(/usr/bin/python3 - "$SRC/dot_claude" <<'PY'
+got=$(/usr/bin/python3 - "$SRC/dot_claude/xreview-guard.py" "$SRC/dot_claude/git-push-guard.py" <<'PY'
 import importlib.util, os, sys, time
 
 
-def load(name, var, value):
+def load(path, var, value):
     os.environ[var] = value
-    spec = importlib.util.spec_from_file_location("m", os.path.join(sys.argv[1], name))
+    spec = importlib.util.spec_from_file_location("m", path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
 
 
-gates = [load("xreview-guard.py", "XREVIEW_GUARD_BUDGET", v) for v in ("40", "x", "5")]
-pushes = [load("git-push-guard.py", "PUSH_GUARD_BUDGET", v) for v in ("100", "x", "0.3")]
+gates = [load(sys.argv[1], "XREVIEW_GUARD_BUDGET", v) for v in ("40", "x", "5")]
+pushes = [load(sys.argv[2], "PUSH_GUARD_BUDGET", v) for v in ("100", "x", "0.3")]
 print(*[g.GLAB_API_BUDGET for g in gates], *[p.BUDGET for p in pushes], end=" ")
 g = gates[0]
 g.GLAB_API_BUDGET, g.scan = 1, lambda *a: time.sleep(5)
