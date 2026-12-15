@@ -245,8 +245,9 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   only named the guard's own file.
 - Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
   command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
-  after a subcommand git does not bring (`git subtree add --prefix push …`), where git's name is an
-  argument of a program it does not know, or of any in a loop or a group, where the output of
+  after a subcommand git does not bring (`git subtree add --prefix push …`), in any argument of a
+  git that is told to run a command (`git ls-remote --upload-pack=x . 'git push'`), where git's name
+  is an argument of a program it does not know, or of any in a loop or a group, where the output of
   `printf` or `echo` goes to one, which may be a shell, or where a push word follows an alias's key
   in `git config`, as the pattern of a lookup too (`config --get alias.p push`). It also refuses one
   that gives a `bash -c` string an argument which names git and whose quotes do not pair (`bash -c
