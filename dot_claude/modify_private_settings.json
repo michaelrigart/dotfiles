@@ -666,11 +666,14 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
               # could otherwise replace the socket (spec 2026-11-21-native-ssh-agent-design, section 2).
               + ["~/.local/state/ssh-agent", "~/.local/state/ssh-agent/**"])
         },
-        # strictAllowlist is what makes this list DO anything: without it non-listed
-        # hosts are merely prompted, and autoAllowBashIfSandboxed suppresses that prompt
-        # too, so the allowlist was decorative until 2026-08-24 (verified: sandboxed
-        # `curl https://example.com` returned 200). With it, an unlisted host is refused with
-        # no prompt. It was reportedly enabled once before and lost, because this block is
+        # strictAllowlist: until 2026-08-24 it was off, so that a non-listed host would prompt. On
+        # Claude Code 2.1.241 there was no prompt: autoAllowBashIfSandboxed suppressed it, so
+        # sandboxed `curl https://example.com` returned 200 and the allowlist was decorative. On
+        # 2.1.346 in auto mode with strictAllowlist off, a command to an unlisted host was refused
+        # with the sandbox auto-allow on and off, and one that asked for the host in
+        # allowed_domains, a parameter of the Bash tool, went to the classifier, which let it
+        # connect. With strictAllowlist on, the tool rejected that request and the plain command was
+        # refused. It was reportedly enabled once before and lost, because this block is
         # owned declaratively and anything set at runtime but not named here is erased on
         # the next apply. Hence the test assertion.
         # Adding a host is cheap; the list below is what the toolchain here needs.

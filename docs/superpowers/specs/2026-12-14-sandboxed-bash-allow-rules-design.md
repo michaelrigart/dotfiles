@@ -1,7 +1,6 @@
 # Sandboxed Bash, allow rules and the classifier since Claude Code 2.1.345
 
-**Status:** In progress (increment 1: the pull request of branch
-`fix/sandboxed-bash-permission-change`; increment 2: branch `fix/strict-allowlist-comments`)
+**Status:** Implemented (increment 1: PR #106; increment 2: PR #108)
 
 **Sign-off:** Michael, 2026-12-14, in the line's own pane: "go", to this spec as presented at
 `4b3955d`, after the spec review approved it in its fourth round (`xr-1797284136-af2802bb`).
