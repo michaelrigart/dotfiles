@@ -2597,9 +2597,10 @@ def main():
         cmd = payload.get("tool_input", {}).get("command") or ""
         cwd = payload.get("cwd") or os.getcwd()
     except (ValueError, AttributeError):
-        # A payload that is not JSON is read as text, its JSON escapes undone roughly.
+        # A payload that is not JSON, or not a hook's, is read as text, its JSON escapes undone
+        # roughly. It opens nothing: a bypass in it may stand outside the command.
         text = raw.replace("\\\\", "\0").replace("\\n", "\n").replace("\\t", "\t")
-        if "XREVIEW_GUARD=off" not in raw and crude(text.replace("\0", "\\")):
+        if crude(text.replace("\0", "\\")):
             print(decision(MALFORMED))
         return
     # The bypass is read from the command, the only place a model can write it.

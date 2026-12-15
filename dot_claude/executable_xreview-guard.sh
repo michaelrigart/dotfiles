@@ -23,7 +23,7 @@
 # allowed between its letters: g''it, mer""ge and mer\<newline>ge all name their verb. A payload holding an ANSI-C $'...' string, which can
 # spell any word with escapes, always goes on.
 # Everything else goes to xreview-guard.py beside this file, which owns the grammar and the
-# checks and fails closed on a gated shape.
+# checks and fails closed on a gated shape. When it cannot run, each of them is refused.
 #
 # The bypass is XREVIEW_GUARD=off, for Michael's explicit use only: in this hook's
 # environment, or anywhere in the command (the only place a model can write it).
@@ -66,13 +66,15 @@ spells_i() {
   shopt -u nocasematch
   return $r
 }
-case "$payload" in
-  *"\$'"*) ;;
-  *) spells create new merge accept pulls graphql revert placeholder || { spells mr && spells for; } \
-       || { spells api && [[ $payload =~ $pct ]]; } \
-       || { spells_i az && spells_i repos && spells_i pr && spells_i create; } || exit 0
-     spells glab gh git || spells_i az || exit 0 ;;
-esac
+# Can the payload's text spell a tool and a verb?
+candidate() {
+  case "$payload" in *"\$'"*) return 0 ;; esac
+  spells create new merge accept pulls graphql revert placeholder || { spells mr && spells for; } \
+    || { spells api && [[ $payload =~ $pct ]]; } \
+    || { spells_i az && spells_i repos && spells_i pr && spells_i create; } || return 1
+  spells glab gh git || spells_i az
+}
+candidate || exit 0
 
 py=/usr/bin/python3
 [ -x "$py" ] || py=python3
@@ -85,31 +87,18 @@ if [ -n "$verdict" ]; then
 fi
 [ "$rc" -eq 0 ] && exit 0
 
-# The helper could not run at all. FAIL DIRECTION IS CLOSED for a command that may propose or
-# merge: glab/gh with mr, pr or api, git with merge, or az with repos and pr, as whole words in
-# that order, anywhere in the command: a newline between them may be a quoted one. The text is
-# read with quotes and backslashes dropped, once with every backslash-newline joined and once
-# without, each reading on a line of its own, so neither a fused redirection (git>log merge), a
-# continuation (git \<newline>merge) nor a backtick hides the verb. The az words are read without
-# regard to case. A $'...' string can spell any word and is not decoded here, so a command holding
-# one is refused, and so is every command when a text tool fails: that is no miss. Anything else is
-# allowed.
-refuse=0
-cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || { cmd=$payload; refuse=1; }
-case "$cmd" in *XREVIEW_GUARD=off*) exit 0 ;; esac
-crude='\b(glab|gh)\b.*\b(mr|pr|api)\b|\bgit\b.*\bmerge\b'
-crude_az='\baz\b.*\brepos\b.*\bpr\b'
-case "$cmd" in *"\$'"*) refuse=1 ;; esac
-joined=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr '\n' ' ') || refuse=1
-written=$(printf '%s\n' "$cmd" | tr '\n' ' ') || refuse=1
-text=$(printf '%s\n' "$joined" "$written" | tr -d "'\"\\\\") || refuse=1
-# Only grep's 1 means no match; any other status is a failure, which counts as a find. grep reads all
-# its input (no -q): an early match would end printf with SIGPIPE or, where that is ignored, with a 1.
-finds() { printf '%s\n' "$text" | grep "$@" >/dev/null; [ $? -ne 1 ]; }
-if [ "$refuse" = 1 ] || finds -E "$crude" || finds -Ei "$crude_az"; then
-  reason="Pre-merge gate: the gate's check could not run ($helper exited $rc), so this command, which may propose or merge a change, is refused. Restore the helper (chezmoi apply)."
-  printf '%s' "$reason" | jq -Rs \
-    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null \
-    || printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Pre-merge gate: the check could not run, so this command is refused."}}'
+# The helper could not run at all, so nothing has read the command. FAIL DIRECTION IS CLOSED: telling
+# a call from a mention is the helper's work, so a command that can spell a tool and a verb is refused
+# whatever it says. The payload also holds a description, which can neither open the gate nor make a
+# command a candidate, so the command is taken out of it, still spelled as JSON. With no such string,
+# or a failing jq, the whole payload is refused.
+if cmd=$(printf '%s' "$payload" | jq -e '.tool_input.command | strings' 2>/dev/null); then
+  case "$cmd" in *XREVIEW_GUARD=off*) exit 0 ;; esac
+  payload=$cmd
+  candidate || exit 0
 fi
+reason="Pre-merge gate: the gate's check could not run ($helper exited $rc), so this command, which may propose or merge a change, is refused. Restore the helper (chezmoi apply)."
+printf '%s' "$reason" | jq -Rs \
+  '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null \
+  || printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Pre-merge gate: the check could not run, so this command is refused."}}'
 exit 0

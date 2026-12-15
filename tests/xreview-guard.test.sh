@@ -647,6 +647,9 @@ git -C "$SIDE" switch -q --detach
 is "D10 a detached HEAD is no branch, so its merge is not gated" "$(decision "$SIDE" 'git merge feature')" allow
 git -C "$SIDE" switch -q side
 # A payload that is not JSON is read as text.
+is "D11b a truncated payload holding a merge is denied even when its description names the bypass" \
+   "$(printf '%s' '{"tool_input":{"description":"not XREVIEW_GUARD=off","command":"git merge feature"},"cwd":"/' \
+      | PINNED_PATH="$PATH" bash "$GUARD" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)" deny
 is "D11 a truncated payload holding a merge is denied" \
    "$(printf '%s' '{"tool_input":{"command":"git merge feature"},"cwd":"'"$W"'"' | PINNED_PATH="$PATH" bash "$GUARD" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)" deny
 is "D12 one that only mentions merges is let through" \
@@ -677,7 +680,8 @@ printf 'import sys\nsys.exit(3)\n' > "$TRIP/xreview-guard.py"
 out="$(payload "$W" 'git merge feature' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" 2>/dev/null)"
 is "F3 a helper that cannot run denies a gated verb" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision)" deny
 out="$(payload "$W" 'git commit -m "a new test"' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" 2>/dev/null)"
-is "F4 and leaves an ungated command alone" "$out" ""
+is "F4 and an ungated command that names a tool and a verb, since nothing has read it" \
+   "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision)" deny
 # The fast path reads the payload with quotes, backslashes and continuations dropped.
 printf 'import sys\nopen(sys.argv[0] + ".ran", "a").write("x")\n' > "$TRIP/xreview-guard.py"
 rm -f "$TRIP/xreview-guard.py.ran"
@@ -688,40 +692,42 @@ payload /tmp 'git mer\
 ge feature' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" >/dev/null 2>&1
 is "F6 nor does a line continuation" "$(tripped)" ran
 is "F7 and the helper reads the merge (side has no change of its own: denied)" "$(decision "$W" "g''it mer''ge side")" deny
-# With the helper missing, the front's own last resort reads whole words, joined lines and
-# words split by quotes.
+# With the helper missing nothing has read the command, so the front refuses all it would have handed
+# over: merges in spellings that a search of the text has missed, and mentions too.
 NOH="$ROOT/nohelper"; mkdir -p "$NOH"; cp "$GUARD" "$NOH/xreview-guard.sh"
 fallback() { local out; out="$(payload "$W" "$1" | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null)"
   [ -n "$out" ] && printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision || printf allow; }
-is "F8 with the helper missing, fused redirections are denied" \
-   "$(fallback 'git>m.log merge feature') $(fallback 'git merge>m.log feature') $(fallback 'glab mr>c.log create -b main')" \
-   "deny deny deny"
-is "F9 and so are a continuation, a backtick and an escaped backslash" \
-   "$(fallback 'git \
-merge feature') $(fallback 'echo `git merge`') $(fallback 'echo x\\
-git merge feature')" "deny deny deny"
-is "F10 and a word split by quotes" "$(fallback "g''it mer''ge feature")" deny
-is "F11 while a mention of merges stays allowed" "$(fallback 'git log --merges')" allow
-# A quoted newline is a word's own, so the tool and its verb can stand on two lines; and a $'...'
-# string can spell either of them. The front decodes neither.
-is "F22 a quoted newline between the tool and the verb, and a tool spelled in \$'...', are denied" \
-   "$(fallback "git --namespace 'a
-b' merge topic") $(fallback "\$'\\x67it' merge topic")" "deny deny"
-is "F22b while the words in the other order stay allowed" "$(fallback 'echo merge; git status')" allow
-is "F23 and a merge before 200 KB of text" \
-   "$(fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
-is "F23b and so it is where SIGPIPE is ignored" \
-   "$(trap '' PIPE; fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
-# A text tool that fails has found nothing, which is no miss. Each stub fails one of them.
 SEEN=''
-for TOOL in grep tr awk jq; do
-  mkdir -p "$ROOT/broken-$TOOL"; printf '#!/bin/sh\nexit 3\n' > "$ROOT/broken-$TOOL/$TOOL"
-  chmod 755 "$ROOT/broken-$TOOL/$TOOL"
-  SEEN="$SEEN $(payload "$W" 'git mer\
-ge side' | PINNED_PATH="$ROOT/broken-$TOOL:$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null \
-    | jq -r .hookSpecificOutput.permissionDecision)"
+for c in 'git>m.log merge feature' 'glab mr>c.log create -b main' 'echo `git merge`' "g''it mer''ge feature" \
+         $'git mer\\\nge side' $'echo x\\\\\ngit merge feature' $'git --namespace \'a\nb\' merge topic' \
+         "\$'\\x67it' merge topic" "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)"; do
+  SEEN="$SEEN $(fallback "$c")"
 done
-is "F24 and a continued merge whose text a failing grep, tr, awk or jq could not check" "$SEEN" " deny deny deny deny"
+is "F8 with the helper missing, a merge is denied in every spelling a search once had to learn" \
+   "$SEEN" " deny deny deny deny deny deny deny deny deny"
+is "F8b and in one it had not, attached to env -S" \
+   "$(fallback "env -S'git merge topic'") $(fallback 'env -Sgit\ merge\ topic')" "deny deny"
+is "F8c and so are a mention and a \$'...' string, which nothing has read" \
+   "$(fallback 'git log --merges') $(fallback 'echo merge; git status') $(fallback "printf \$'a\\nb'")" "deny deny deny"
+is "F9 while a command that names no tool and verb, and one with the bypass, go on" \
+   "$(fallback 'git status') $(fallback 'ls -la') $(fallback 'XREVIEW_GUARD=off git merge side')" "allow allow allow"
+mkdir -p "$ROOT/broken-jq"; printf '#!/bin/sh\nexit 3\n' > "$ROOT/broken-jq/jq"; chmod 755 "$ROOT/broken-jq/jq"
+NEST='echo ok'; for _ in 1 2 3 4 5 6 7 8 9 10; do NEST="echo \$($NEST)"; done
+SEEN=''
+for c in 'chezmoi apply' "$NEST"; do
+  SEEN="$SEEN[$(jq -n --arg d "$W" --arg c "$c" '{cwd:$d,tool_input:{command:$c,description:"Restore the git merge guard"}}' \
+    | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null)]"
+done
+is "F9b and so does one whose description alone names them" "$SEEN" "[][]"
+SEEN=''
+for BIN in "$PATH" "$ROOT/broken-jq:$PATH"; do
+  SEEN="$SEEN $(jq -n --arg d "$W" '{cwd:$d,tool_input:{command:"git merge side",description:"not XREVIEW_GUARD=off"}}' \
+    | PINNED_PATH="$BIN" bash "$NOH/xreview-guard.sh" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)"
+done
+SEEN="$SEEN $(jq -n --arg d "$W" '{cwd:$d,tool_input:{command:{run:"git merge side",note:"not XREVIEW_GUARD=off"}}}' \
+  | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)"
+is "F10 and a bypass outside the command opens nothing: in its description, with jq failing too, or in a command that is no string" \
+   "$SEEN" " deny deny deny"
 # The hook gives up at its time limit and then lets the command through, so the front must be
 # linear in the payload's size under the oldest bash a client may run, macOS's /bin/bash 3.2.
 # timed <payload-file>: the front's decision under /bin/bash and its wall time in ms; a run past
