@@ -191,11 +191,13 @@ names)`.
 
 **Files:** the spec (Status, measured counts if they moved), this plan (Status, checkboxes)
 
-- [ ] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through the base
-  branch's forge guard and this one: rule 3's verdict, rule 4's `parse_plain` and `could_push` with
-  the aliases stubbed. Expected: rule 3's lost asks all reads (the live text of each holds no
-  write); rule 4's lost denies none. A lost one that is not false goes back to its task (the spec's
-  decision 3).
+- [ ] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through all three
+  readers: the gate's verdict (clear, hidden, judged, not plain, unparseable), since Task 1 changes
+  its `scan` and `crude`; rule 3's verdict; rule 4's `parse_plain` and `could_push` with the aliases
+  stubbed. Twice: against the guards of `5c51e93`, `main` before increment 1, for the signed
+  done-when, and against increment 1's. Expected: no gate verdict lost in either; rule 3's lost asks
+  all reads (the live text of each holds no write); rule 4's lost denies none. A lost one that is
+  not false goes back to its task (the spec's decision 3).
 - [ ] **Step 2: Render** `.claude/shell_words.py`, the gate's file and both forge guard files with
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
