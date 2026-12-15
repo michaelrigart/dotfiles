@@ -370,10 +370,12 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      refuse every command that reached the helper, as the forge guard does.
    - *Taken.* The second, judged on the command alone. A command is refused when it can spell a tool
      and a verb, or holds a `$'…'` string, which can spell any word and which the front cannot
-     decode. Only the gate can tell a call from a mention. The call's description no longer counts:
-     one that named the bypass opened the gate when `jq` failed, and in the gate itself when no
-     command could be read from the payload. With `jq` failing too, the front cannot tell the
-     description from the command, so it refuses on either.
+     decode. Only the gate can tell a call from a mention. A command that does neither goes on, also
+     one the working gate would refuse at a limit of its own (ten nested `$(…)` around an `echo`)
+     because its description started the gate: with another description that command never reaches
+     it. The call's description no longer counts: one that named the bypass opened the gate when
+     `jq` failed, and in the gate itself when no command could be read from the payload. With `jq`
+     failing too, the front cannot tell the description from the command, so it refuses on either.
    - *Not taken.* The gate searches text it cannot split in the same way, so `env -S'git merge x'`
      beside quotes it cannot read passes, as on main and as What stays accepts. Three drafts of a
      wider search each refused a harmless mention or missed another spelling.

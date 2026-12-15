@@ -244,7 +244,8 @@ to F24. Task 3's steps run again on its commit.
     and F23; F8b `env -S'git merge topic'` and `env -Sgit\ merge\ topic`; F8c `git log --merges`,
     `echo merge; git status` and, *control*, `printf $'a\nb'` (as the signed design says).
   - F9, *control*: it allows `git status`, `ls -la` and a merge with the bypass on it.
-  - F9b, *control*: it allows `chezmoi apply` described as "Restore the git merge guard".
+  - F9b, *control*: it allows `chezmoi apply` described as "Restore the git merge guard", and so
+    `echo ok` in ten nested `$(echo …)`.
   - F10: with `jq` failing as well, a merge whose description names the bypass is denied.
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: D11b, F4, F8b, F8c and F10
   fail, no control.
