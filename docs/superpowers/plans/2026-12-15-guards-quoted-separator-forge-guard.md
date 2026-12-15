@@ -1,6 +1,6 @@
 # Guards: a quoted separator is a word, the forge guard — Implementation Plan
 
-**Status:** Not started
+**Status:** In progress (branch `fix/forge-guard-quoted-separator`)
 
 > **For agentic workers:** this plan is run by its line's own session, task by task, each with its
 > own commit and a task review on `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -87,6 +87,9 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     # filter'`; two here-documents, one holding `it's glab api -X DELETE p/1`, one `glab api p/1 &&
     glab api -X DELETE p/1`. *Control*: a here-document with the write alone; a read after `# it's a
     comment`; a 200 KB here-document naming `glab` and `api`, decided in under 5 s.
+  - an endpoint's `#fragment`, which glab never sends, *control*: `glab api 'projects/1/labels/3#x'
+    -X DELETE` asks, and `glab api 'projects/1#-X DELETE'` does not. Rule 3 reads options only, never
+    the endpoint, so it needs no code for it.
   - a deny wins: `git commit -m 'x⏎⏎Co-authored-by: Claude' && glab api -X DELETE p/1` is denied for
     the attribution (the base asks), and, *control*, the same with `-XDELETE`; `glab mr create
     --description "freeform" && glab api -X DELETE p/1` in `$HEADS` is denied for the template (the
