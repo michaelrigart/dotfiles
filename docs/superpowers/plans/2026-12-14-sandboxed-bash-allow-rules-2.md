@@ -1,6 +1,8 @@
 # Sandboxed Bash and allow rules since 2.1.345, increment 2 — Implementation Plan
 
-**Status:** In progress
+**Status:** Complete (branch `fix/strict-allowlist-comments`, PR #108); do not run it again. Task 4
+Steps 5 to 7 check and review the commit that sets this, so PR #108 holds their outcome, not this
+file.
 
 > **For agentic workers:** this plan is run by the line's own session (small, tightly coupled
 > comment work), task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -145,28 +147,30 @@ m=$(r ~/.local/share/chezmoi) b=$(r ~/.local/share/chezmoi-fix-strict-allowlist-
   `wt-functions` and `test-audit` skipped with "needs: heavy (no subject changed since cc4f186)".
 - [x] **Step 4:** done-when 5 (Task 1 Step 2) and the done-when 1 search once more on that commit.
   On `371dade`: done-when 5 printed `equal`; the search printed nothing and exited 1.
-- [ ] **Step 5:** Codex pre-merge review against
+- [x] **Step 5:** Codex pre-merge review against
   `origin/fix/sandboxed-bash-permission-change...fix/strict-allowlist-comments` (the
   `cross-review` skill); a fix round reruns Steps 3 and 4. Then push and open the PR against
   `fix/sandboxed-bash-permission-change`, assigned to Michael (the `merge-request` skill), with
   `merge-state --boundary --hold "until PR #106 merges and this PR has a fresh review against
-  main"`.
+  main"`. Approved on `2552f31`; PR #108 opened on it.
 
 ### Task 4: Retarget once increment 1 merges
 
 **Depends on:** Task 3
 
-- [ ] **Step 1:** poll PR #106's state field only, on a background timer, for at most 24 hours.
-- [ ] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase --onto origin/main
+- [x] **Step 1:** poll PR #106's state field only, on a background timer, for at most 24 hours.
+- [x] **Step 2:** once it reads `merged`: `git fetch origin`; `git rebase --onto origin/main
   f1beb3d8a1082b9f9078443c91426d3654b8376f` (the lower tip this branch was stacked on, so only
   this increment's commits replay, however #106 was merged); `git log origin/main..HEAD` then
-  lists only this increment's commits.
-- [ ] **Step 3:** wait, on the Step 1 timer, until the main checkout is on `main` (`git -C
+  lists only this increment's commits. Not needed: #106 landed as a merge commit (`05653f9`) that
+  contains `f1beb3d` with the same tree, so without a rebase the log already lists only this
+  increment's commits, and the commit ids recorded above stay valid.
+- [x] **Step 3:** wait, on the Step 1 timer, until the main checkout is on `main` (`git -C
   ~/.local/share/chezmoi branch --show-current`), clean (`git -C ~/.local/share/chezmoi status
   --porcelain` prints nothing) and at `origin/main` (`rev-parse HEAD`); Michael pulls it after
   merging #106. If the 24 hours end first, stop here: nothing below is committed, the hold stays,
-  and the final report says what is missing.
-- [ ] **Step 4:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
+  and the final report says what is missing. It was on `main`, clean and at `05653f9`.
+- [x] **Step 4:** set the spec's Status to `Implemented` (increment 1: PR #106; increment 2: PR
   #<this PR's number>); mark this plan complete; commit. This is the final commit.
 - [ ] **Step 5:** rerun Task 3 Steps 3 and 4 on it, done-when 5 against the main checkout as
   Step 3 left it.
