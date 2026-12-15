@@ -139,7 +139,7 @@ module gets its own `.chezmoiignore` entry.
 ### The gate
 
 - Every place that compares a token with an operator's text (`cd … &&`, a trailing newline) asks
-  `is_operator`. The command walk needs no other change.
+  `is_operator`. The command walk reads a quoted separator both ways (decision 1, at the end).
 - **An option's value is read as a value.** `may_write` and `api_unplaced` are a net beside the
   parse: they scan every word, so a call the parse misreads is still caught. They now skip the word
   after an option the gate knows takes a value (`GH_API_VALUE`, `GLAB_API_VALUE`), alone or ending a
@@ -252,3 +252,28 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - **One file breaks three readers.** Then every candidate command is refused, visibly, until
   `chezmoi apply` restores it; nothing passes unseen.
 - **The deployed guards keep the holes until the apply,** on both machines.
+
+## Decisions made without you
+
+1. **A quoted separator is read both as an argument and as the end of a command** (2026-12-15, the
+   review of the first task).
+   - *What came up.* Some programs end a command at such a word: `find … -exec A \; -exec B \;`,
+     tmux's `\;`, `watch A '|' B`. Main's gate cuts there, so it catches a gated `A`. With the word
+     read only as an argument, the words of `B` join those of `A`, and in `gh api` the last method
+     and the last `query` win. So `find . -exec gh api graphql -f query='mutation { mergePullRequest
+     … }' \; -exec gh api graphql -f query='{ viewer { login } }' \;`, denied by main, would pass.
+     The recorded commands hold no such call, so the replay did not show it.
+   - *Options.* Read it as an argument only, and lose those denies. Know the programs that end a
+     command at such a word (a list, wrong with the next program). Try both readings.
+   - *Taken.* Both. For each word that names a tool, the gate and rule 3 judge its words up to the
+     real end of the command, and also up to each word of separators on the way; the command is
+     gated when any of them is. Main judges the words up to the first such word, so no deny of
+     main's can be lost. Rule 4 already works this way: its text search cuts at every separator, its
+     word search at real ones only.
+   - *Cost.* Three false refusals, none of them in a recorded command. A read whose fields come
+     before a value of separators only and its method after it (`gh api …/pulls -f state=open -t '|'
+     -X GET`) stays refused, as on main. New are `find … -exec git merge --abort \;`, since
+     `--abort` is no longer the only argument, and two calls in one `find` that are harmless apart
+     and not when joined, such as a read of `…/pulls` and then a GraphQL query.
+   - *To reverse it.* Make `candidates` in `xreview-guard.py` stop at real operators only, and drop
+     the test rows for `\;`.
