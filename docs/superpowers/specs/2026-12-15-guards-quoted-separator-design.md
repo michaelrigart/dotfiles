@@ -196,8 +196,8 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
   ends allowed beside and between the characters: 217 more recorded commands start the helper and
   pass, and one is denied (below).
 
-Decisions 3 and 6 add to this. In the replay 11 recorded commands become denies, and no deny is
-lost: 3 written in this repository to test or to quote these guards, and 8 whose quotes do not pair,
+Decisions 3 and 6 add to this. In the replay 12 recorded commands become denies, and no deny is
+lost: 4 written in this repository to test or to quote these guards, and 8 whose quotes do not pair,
 which neither bash nor zsh parses. Rules 1 and 2 match on text, where a quoted separator can only
 add a match, so they stay.
 
@@ -427,22 +427,24 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      `sudo -u x git …`; main's text search sees those. Or only the commands rule 4 already calls
      unsplittable.
    - *Taken.* The last: a command with a here-document, a substitution, a `$'…'` or a comment, or
-     whose quotes do not pair. Rule 4 searches such a command's raw text today, since it does not
-     trust its own words. When that finds no push, it now also walks the command with the gate's
-     `scan`, as rule 3 does, keeps the words of each reading `scan` makes (the command, its
-     substitutions, nested shells, expanding here-documents), drops the arguments of inert commands
-     from them as it does from its own (`printf`), and searches them beside its own. What it looks
-     for there is git's subcommand, found past git's own options, as the plain grammar does: after
-     `log`, `remote` or another whose arguments are never a push no word counts, `git` itself
-     included, whatever it says. A push alias that `-c` or `git config` defines counts, and what
-     `bisect run` and `submodule foreach` run is a command again. After a word that is no subcommand
-     git brings (`subtree`, `lfs`, a variable) each later one counts, as the text search has it.
-     This only adds a search, so no deny is lost. When the gate's file cannot be loaded, or the walk
-     fails or takes longer than rule 4's 30 s, the command is refused. So is one whose quotes do not
-     pair: `bash -c` runs the lines before such a quote.
-   - *Measured.* Over the recorded commands 8 more become denies, those whose quotes do not pair.
-     About 18,700 of them are walked, which takes some 20 ms each, and at most 1.5 s for 200 KB.
-   - *Cost.* About 120 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
+     whose quotes, or those of a string in it, do not pair. Rule 4 searches most such commands' raw
+     text today, since it does not trust its own words. When that finds no push, it now also walks
+     the command with the gate's `scan`, as rule 3 does, keeps the words of each reading `scan`
+     makes (the command, its substitutions, nested shells, expanding here-documents), drops the
+     arguments of inert commands from them as it does from its own (`printf`), and searches them
+     beside its own. What it looks for there is git's subcommand, found past git's own options, as
+     the plain grammar does: after `log`, `remote` or another whose arguments are never a push no
+     word counts, `git` itself included, whatever it says. A push alias that `-c` or `git config`
+     defines counts, and what `bisect run` and `submodule foreach` run is a command again. After a
+     word that is no subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as
+     the text search has it. This only adds a search, so no deny is lost. When the gate's file
+     cannot be loaded, or the walk fails or takes longer than rule 4's 30 s, the command is refused.
+     So is one whose quotes do not pair, or that runs a string naming git whose quotes do not: `bash
+     -c` runs the lines before such a quote.
+   - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
+     not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 1.5 s for
+     200 KB.
+   - *Cost.* About 135 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
      for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
      push alias of another repository beside an apostrophe in a comment is now denied as well (`#
      it's ⏎ git -C <repository> <alias>`), which main misses. Once the helper runs, a subcommand
