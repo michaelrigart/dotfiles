@@ -38,8 +38,9 @@ classifier and runs the gate's file in a `--glab-api` mode that walks the comman
 
 ## Review Focus
 
-1. A command that is a candidate for both rule 4 (30 s) and rule 3: past the hook's 60 s nothing is
-   decided. Rule 3 has a ceiling of 20 s that no environment value raises (Task 3).
+1. A command that is a candidate for both rule 4 and rule 3: past the hook's 60 s nothing is
+   decided. Rule 4 has a ceiling of 30 s and rule 3 one of 20 s, which no environment value raises
+   (Task 3).
 2. The gate's module loaded by path, as the suites do, with `dot_claude` not on `sys.path`: the
    import must still find `shell_words` (Task 1).
 3. A large command that only mentions `glab` and `api`, a 200 KB here-document: decided at once, and
@@ -60,7 +61,7 @@ classifier and runs the gate's file in a `--glab-api` mode that walks the comman
   `parse_plain`, the imports), `dot_claude/executable_xreview-guard.sh` (the last resort),
   `.chezmoiignore`
 - Test: `tests/xreview-guard.test.sh`, `tests/claude-settings.test.sh` (the helper list),
-  `tests/subjects/xreview-guard.tsv` (`own`), `tests/subjects/{hook-path,xreview-skill}.tsv` (`-`)
+  `tests/subjects/xreview-guard.tsv` (`own`), `tests/subjects/hook-path.tsv` (`-`)
 
 **Interfaces — produces:**
 
@@ -71,9 +72,10 @@ def is_operator(token, *texts): ...        # an Operator, and one of texts when 
 def split_words(text, escapes=False): ...  # str and Operator items; ValueError on unbalanced quotes
 ```
 
-- [ ] **Step 1: Write the failing tests.** In the suite's subject check and section F's `DEP`
-  layout, `shell_words.py` joins the guard and the ledger. A new section "AB. a quoted separator is
-  a word", after section R's variables exist, with
+- [ ] **Step 1: Write the failing tests.** Section F's `DEP` layout gets `shell_words.py` beside the
+  guard and the ledger. The suite's subject check, which exits 2 on a missing file, gets it in Step
+  6 only, so that the red run reaches the new rows. A new section "AB. a quoted separator is a
+  word", after section R's variables exist, with
 
   ```bash
   NL=$'\n'
@@ -85,7 +87,9 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
     $GLM`.
   - AB3 `decision` is `deny` for `git --namespace ';' merge side` and `git -C ';' merge side`; and
     nested, `bash --rcfile ';' -c 'git merge side'` and `bash -c "gh api --jq '|' -X PUT $GHM"` are
-    refused as no plain command (`denies … 'in a shape the gate does not check'`).
+    refused as no plain command (`denies … 'in a shape the gate does not check'`). Approved merges
+    with a quoted operator where `parse_plain` looks for a real one are denied, and pass on the
+    base: `cd $W '&&' git merge feature`, `'⏎' git merge feature` and `git merge feature '⏎'`.
   - AB4 allowed: `git merge -m ';' feature`, approved, which the base refuses as no plain command;
     and, *control*, `gh api --jq '|' -X PUT $GHM -f sha=$REBASED`, approved and pinned.
   - AB5 parity: a Python block loads `shell_words.py` by path and compares `split_words(t)` with
@@ -98,9 +102,11 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
   - F21 after F20 the guard is moved back and `deployed 'git merge feature'` passes; then only
     `shell_words.py` is moved away and the reason holds `could not run`; then it is moved back.
   - F22 `fallback` denies a `git --namespace 'a⏎b' merge topic` (a real newline in the quotes) and
-    `$'\x67it' merge topic`; F23 it denies `git merge side` followed by a 200 KB comment.
+    `$'\x67it' merge topic`; F23 it denies `git merge side` followed by a 200 KB comment; F24 it
+    denies `git merge side` with a stub in front on `PINNED_PATH` that makes `grep`, then `tr`, then
+    `awk` exit 3.
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AB1 to AB3, AB4's first row, AB5,
-  AB6 and F21 to F23 fail (AB5 and AB6 on the missing module), everything else passes.
+  AB6 and F21 to F24 fail (AB5 and AB6 on the missing module), everything else passes.
 - [ ] **Step 3: Implement `shell_words.py`.** A single pass over the text with the state (word so
   far or None, quote character or None). Outside quotes a backslash takes the next character; inside
   double quotes it is dropped only before `"` and `\` (`escapes=True`: also `$` and `` ` ``); a
@@ -113,13 +119,16 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
   the `&&` after `cd` ask `is_operator(t, ...)`.
 - [ ] **Step 5: The front's last resort.** A command holding `$'` is refused. Each of the two
   readings (continuations joined, as written) becomes one line, newlines turned into blanks, before
-  the pattern is searched; the searches read all their input (`grep -E … >/dev/null`, not `-q`,
-  which under `pipefail` turns an early match into a failure on a large text).
+  the pattern is searched. A text tool that fails is a refusal, never "no match": a non-zero status
+  while the text is prepared, or a `grep` status other than 0 and 1. `grep` reads all its input (no
+  `-q`), since an early match ends `printf` with SIGPIPE.
 - [ ] **Step 6: Deploy it.** `!.claude/shell_words.py` in `.chezmoiignore`; the subject rows; the
-  file in the settings suite's helper list.
-- [ ] **Step 7: Run** `./tests/run.sh xreview-guard claude-settings hook-path xreview-skill
-  missing-subject`. Expected: no `FAIL`, no `????`. Mutate `split_words` (an operator for a quoted
-  `'|'`; then `\` dropped before every character in double quotes) and see AB1 and AB5 fail.
+  file in this suite's subject check and in the settings suite's helper list.
+- [ ] **Step 7: Run** `./tests/run.sh xreview-guard claude-settings hook-path missing-subject`.
+  Expected: no `FAIL`, no `????`. Mutate, one at a time: an `Operator` for a quoted `'|'` (AB1
+  fails); `\` dropped before every character in double quotes (AB5); each `is_operator(t, ...)` of
+  `parse_plain` back to a text comparison (its AB3 row); the front back to searching line by line
+  (F22), and to `grep -q` (F23).
 - [ ] **Step 8: Commit** "Guards: one word splitter that marks real operators; the gate uses it".
 
 ### Task 2: The gate reads an option's value as a value, and the query string
@@ -150,12 +159,13 @@ def could_write(args, tool): ...  # parse_api's method is not a read, or may_wri
     `gh api $GHM --new --jq --method=PUT` and `gh api $GHM -Zq --method=PUT` (`$SPELL gh`).
   - AC4, *control*, the net: a Python block loads the guard by path and runs every call of one to
     four words over `repos/o/r/pulls/7/merge`, `repos/o/r/issues`, `-X`, `PUT`, `GET`, `-f`, `a=b`,
-    `--jq`, `-q`, `-iq`, `-1 # fX`, `--method=PUT`, `--new`, `-z`, `-i`, `-zq`, through a model of pflag
-    that also knows `--new V` and `-z V`; a call the model sends as POST, PUT or PATCH to the merge
-    endpoint must be seen by `api_gated(parse_api(…))` or `api_unplaced`. It prints the number sent
-    (more than 600) and `missed 0`.
+    `--jq`, `-q`, `-iq`, `-1 # fX`, `--method=PUT`, `--new`, `-z`, `-i`, `-zq`, through a model of
+    pflag that also knows `--new V` and `-z V`; a call the model sends as POST, PUT or PATCH to the
+    merge endpoint must be seen by `api_gated(parse_api(…))` or `api_unplaced`. It prints the number
+    sent (more than 600) and `missed 0`.
   - O13 denied (`this GraphQL call`): `gh api 'graphql?query=…' -X POST` with `mutation {
-    mergePullRequest(input: {}) { clientMutationId } }` plain and percent-encoded; glab with an
+    mergePullRequest(input: {}) { clientMutationId } }` plain and percent-encoded; `glab api
+    'graphql?query=…' -X POST` with a plain `mutation { mergeRequestAccept … }`; glab with an
     absolute `https://forge.example/api/graphql?query=…` and `mutation+x%7BmergeRequestAccept…`; and
     with the parameter behind `?a=b;`. O14, *control*, allowed: the same endpoint with
     `{viewer{login}}` percent-encoded, and with a `createNote` mutation.
@@ -169,7 +179,8 @@ def could_write(args, tool): ...  # parse_api's method is not a read, or may_wri
   `api_placeholder` uses `could_write`. `api_gated` also searches `unquote_plus` of everything after
   the endpoint's first `?` for `MUTATIONS`.
 - [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Drop the "unless" from `net_words` and see AC4
-  print a miss and AC3 fail; let any bundle ending in a value letter count and see AC3's `-Zq` fail.
+  print a miss and AC3 fail; let any bundle ending in a value letter count and see AC3's `-Zq` fail;
+  let `api_unplaced` read every word again and see AC2 fail.
 - [ ] **Step 5: Commit** "Pre-merge gate: an option's value is no option and no path; mutations in
   the query string".
 
@@ -179,7 +190,8 @@ def could_write(args, tool): ...  # parse_api's method is not a read, or may_wri
 
 **Files:**
 - Modify: `dot_claude/xreview-guard.py` (`scan`, `crude`, `on_alarm`, `main`),
-  `dot_claude/executable_git-forge-guard.sh` (fast path, rule 3)
+  `dot_claude/executable_git-forge-guard.sh` (fast path, rule 3), `dot_claude/git-push-guard.py`
+  (`BUDGET`)
 - Test: `tests/git-forge-guard.test.sh`, `tests/subjects/git-forge-guard.tsv` (`xreview-guard.py`
   and `shell_words.py`, both `-`)
 
@@ -194,7 +206,8 @@ def crude(text, pattern=CRUDE): ...
 class TimedOut(Deny): ...
 ```
 
-`GLAB_API_BUDGET = min(BUDGET, 20)`. `xreview-guard.py --glab-api`: the command text on stdin;
+`GLAB_API_BUDGET = min(BUDGET, 20)`; in the push guard `BUDGET` is at most 30.0 whatever
+`PUSH_GUARD_BUDGET` says. `xreview-guard.py --glab-api`: the command text on stdin;
 prints `write`, `read` or `unparseable` and exits 0; any other exit is a failure of the check. In
 the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 
@@ -220,10 +233,11 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   - the rows under "Rule 3 reads python3's verdict" inject their failure through `PATH`, which the
     fixed `/usr/bin/python3` does not read. They move to stubs in the staged directory: the helper
     missing (a write, a read), one that exits 3, one that prints `banana`.
-  - the limit: a Python block loads the gate by path with `XREVIEW_GUARD_BUDGET` at `40`, `x` and
-    `5` and reads `GLAB_API_BUDGET` 20, 20 and 5; loads the push guard and checks that its `BUDGET`
-    plus 20 is at most 55; and runs the mode with `scan` replaced by a 5 s sleep and the limit at 1:
-    exit 1, nothing printed.
+  - the limits: a Python block loads the gate by path with `XREVIEW_GUARD_BUDGET` at `40`, `x` and
+    `5` and reads `GLAB_API_BUDGET` 20, 20 and 5; loads the push guard with `PUSH_GUARD_BUDGET` at
+    `100`, `x` and `0.3` and reads `BUDGET` 30, 30 and 0.3; and runs the mode with `scan` replaced
+    by a 5 s sleep and the limit at 1: exit 1, nothing printed. Together the two checks then end
+    within 50 s; a row that waits that long is not worth its time.
 - [ ] **Step 2: Run** `./tests/git-forge-guard.test.sh`. Expected: the rows above fail but for the
   controls, and every row the suite already had passes, the moved ones included once they are
   staged with the old front's own failure (they fail until Step 4).
@@ -243,7 +257,9 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   but for "Restore python3", which becomes the helper (`chezmoi apply`).
 - [ ] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`. Mutate:
   `could_write` that returns False (the ask rows fail); `scan` given the raw text as one more nested
-  string (the here-document controls fail); the ask printed at once (the deny-wins rows fail).
+  string (the here-document controls fail); the ask printed at once (the deny-wins rows fail); the
+  fast path back to the text `glab api` (the two-blanks, `'api'` and `g'lab'` rows fail); either
+  limit without its ceiling (its row fails).
 - [ ] **Step 6: Commit** "Forge guard: glab api writes are read as the gate reads them".
 
 ### Task 4: Rule 4 sees a push behind a quoted separator
@@ -282,7 +298,10 @@ the raw text must be read; `names_push(tokens, words, depth=0)`.
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
 - [ ] **Step 5: Run** `./tests/run.sh git-forge-guard`. Expected: no `FAIL`, "commands that cannot
-  push never run the helper" included. Make `names_push` return False and see the quoted rows fail.
+  push never run the helper" included. Mutate, one at a time: `names_push` returns False (the rows
+  with a quoted `&` or `;` fail); the front's old selector test (the `'-C'`, `-'C'`, `'cd'` and
+  `g'it'` rows fail); the text comparisons of `parse_plain` (the quoted `'|'` and `'>&'` rows fail)
+  and of `inert_text` (the `rg '|'` row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 5: Proof, records
@@ -308,7 +327,7 @@ the raw text must be read; `names_push(tokens, words, depth=0)`.
   branch the PR will target, until it approves the head. A commit after the approval, the spec's
   `Implemented` line included, gets a new round.
 - [ ] **Step 7: The PR.** Once #109 has merged: rebase onto `main`, a fresh full-range review
-  against `origin/main`, and Step 5 again. Before that, the PR is stacked on #109's branch and held, and it
-  moves to `main` only after that review. Done when all of these hold for one head: the approval is
-  for it, the suite ran on it, it is pushed, and the PR is open against `main`, assigned to Michael,
-  with its merge state from `merge-state … --boundary`.
+  against `origin/main`, and Step 5 again. Before that, the PR is stacked on #109's branch and held,
+  and it moves to `main` only after that review. Done when all of these hold for one head: the
+  approval is for it, the suite ran on it, it is pushed, and the PR is open against `main`, assigned
+  to Michael, with its merge state from `merge-state … --boundary`.
