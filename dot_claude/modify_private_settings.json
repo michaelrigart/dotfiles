@@ -169,9 +169,14 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
       # the commit/PR attribution text. The deprecated key is retired (deleted below).
       "attribution": { "commit": "", "pr": "", "sessionUrl": false },
       "permissions": {
-        # With the sandbox auto-allow on, an allow rule applies only to a command that runs
-        # unsandboxed or is an excluded command; a sandboxed one goes to the classifier
-        # (spec 2026-10-28-reload-functions-merged-deletes, section 2).
+        # An allow rule approves a command it covers whole, sandboxed or not, and auto mode then
+        # asks no classifier (measured on Claude Code 2.1.346). With the sandbox auto-allow on, a
+        # sandboxed command skipped the allow rules up to 2.1.341, the last version observed; the
+        # 2.1.345 changelog records the change. So every rule here must be safe to run
+        # classifier-free. Observed on 2.1.346 in auto mode with the sandbox auto-allow on: under
+        # an exact rule a redirect, and under Bash(touch *) a redirect, `touch ./f | head`,
+        # `touch ./f; rm ./g` and a BROWSER= prefix each left the command to the classifier (spec
+        # 2026-12-14-sandboxed-bash-allow-rules).
         "allow": [
           "Bash(glab ci list *)",     "Bash(glab ci get *)",
           "Bash(glab mr view *)",     "Bash(glab issue view *)",
@@ -181,9 +186,10 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
           # calls run no core.fsmonitor a repository config names.
           "Bash(sdd-clean *)",
           # NOTE: no chezmoi rule here. chezmoi diff and status run the modify_ scripts and
-          # templates of the writable source, so unsandboxed, where an allow rule applies,
-          # one would run code an agent wrote with no classifier. chezmoi cat also runs op
-          # unsandboxed and can render private keys. All go to the auto-mode classifier.
+          # templates of the writable source, so a rule, which applies sandboxed or not
+          # (measured on Claude Code 2.1.346), would run code an agent wrote with no classifier.
+          # chezmoi cat also runs op unsandboxed and can render private keys. All go to the
+          # auto-mode classifier.
           # NOTE: no git push or fetch rule here. A merged-branch delete is allowed by the
           # classifier rule under autoMode below, after the push guard has verified it.
           # Basecamp: read-only verbs only. These were auto-learned into
@@ -492,11 +498,13 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
         # Without this a sandbox that cannot start only warns, and commands run unsandboxed.
         # Never remove the key to get going again.
         "failIfUnavailable": true,
-        # On: a sandboxed command skips the allow rules, and auto mode sends it to the
-        # classifier, so every sandboxed command keeps the classifier. Off was chosen and then
-        # reversed on 2026-10-29, before it shipped: Bash rm and file writes in the working
-        # directories would then skip the classifier (spec 2026-10-28-reload-functions-merged-
-        # deletes, section 2).
+        # In auto mode switching this changed no decision measured on Claude Code 2.1.346: with
+        # it on or off a matching allow rule decided a sandboxed command, and the classifier
+        # decided an unruled one, rm and writes in the working directories included (with it on,
+        # a sandboxed command skipped the allow rules up to 2.1.341, the last version observed;
+        # the 2.1.345 changelog records the change). In default mode an unruled sandboxed command
+        # ran with no prompt, and with it off claude -p refused it. Kept on so default mode adds
+        # no prompt (spec 2026-12-14-sandboxed-bash-allow-rules).
         "autoAllowBashIfSandboxed": true,
         "allowUnsandboxedCommands": true,
         "credentials": {

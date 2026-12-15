@@ -153,11 +153,12 @@ jq_is '[.permissions.deny[], .permissions.ask[]
       "every rule is a complete Read/Edit/Bash(spec) form or a named MCP tool"
 
 # The allow list exists to stop prompting on read-only inspection of tools this machine
-# actually drives (glab, basecamp). Its danger is not breadth but KIND: an
-# interpreter, shell, or package-runner pattern is arbitrary code execution with the prompt
-# removed, and a mutating verb silently approves writes. Both are pinned closed here rather
-# than trusted to review. `mise exec` and `glab api` are deliberately absent — the first
-# runs anything, the second can POST.
+# actually drives (glab, basecamp). A rule approves its command sandboxed or not, with no
+# classifier (measured on Claude Code 2.1.346, spec 2026-12-14-sandboxed-bash-allow-rules).
+# Its danger is not breadth but KIND: an interpreter, shell, or package-runner pattern is
+# arbitrary code execution with the prompt removed, and a mutating verb silently approves
+# writes. Both are pinned closed here rather than trusted to review. `mise exec` and `glab api`
+# are deliberately absent — the first runs anything, the second can POST.
 # The (?:[^ )]*/)? prefix matters: anchoring the interpreter at "Bash(" alone lets a
 # path-qualified one through. A live rule "Bash(./.venv/bin/python -m pytest ...)" sat in
 # ~/.claude/settings.local.json un-flagged until 2026-08-03 for exactly that reason.
@@ -182,8 +183,8 @@ jq_is '.permissions.allow | index("Bash(sdd-clean *)") != null' true \
       "sdd-clean is allowlisted, so a finished plan's cleanup needs no prompt"
 # No chezmoi rule at all (spec 2026-10-28-reload-functions-merged-deletes, section 2): even
 # the exact chezmoi diff and chezmoi status run the modify_ scripts and templates of the
-# writable source, and an allow rule applies only unsandboxed, so it would run code an agent
-# wrote with no classifier.
+# writable source, and an allow rule applies sandboxed or not (measured on 2.1.346), so it
+# would run code an agent wrote with no classifier.
 jq_is '[.permissions.allow[] | select(startswith("Bash(chezmoi"))] | length' 0 \
       "no allow rule starts with Bash(chezmoi"
 # No git push or fetch rule: a merged-branch delete goes to the classifier, whose autoMode
@@ -841,10 +842,11 @@ jq_is '[.sandbox.network.allowedDomains[] | select(test("^\\*") or . == "*")] | 
 # second, independent gate.
 jq_is '.sandbox.network.strictAllowlist' true "strictAllowlist is on — non-allowlisted hosts are denied"
 jq_is '.sandbox.failIfUnavailable' true "the sandbox refuses to run commands unsandboxed when it cannot start"
-# On, a sandboxed command skips the allow rules and auto mode sends it to the classifier, so
-# every sandboxed command keeps the classifier. Off would let Bash rm and file writes in the
-# working directories skip it (spec 2026-10-28-reload-functions-merged-deletes, section 2).
-jq_is '.sandbox.autoAllowBashIfSandboxed' true "sandbox auto-allow is on, so every sandboxed command keeps the classifier"
+# Kept on. In auto mode switching it changed no decision measured on Claude Code 2.1.346: with
+# it on or off a matching allow rule decided a sandboxed command and the classifier decided an
+# unruled one. In default mode an unruled sandboxed command ran with no prompt, and with it off
+# claude -p refused it (spec 2026-12-14-sandboxed-bash-allow-rules).
+jq_is '.sandbox.autoAllowBashIfSandboxed' true "sandbox.autoAllowBashIfSandboxed is on"
 
 echo "J. defaultMode is seeded, not enforced"
 # Runtime-mutable via /permissions, like model and effortLevel. Enforcing it would revert
