@@ -292,16 +292,17 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
    - *What came up.* With an option newer than the gate that takes a value, a write main stops would
      pass: `gh api …/pulls -f --method=PUT --new --method=GET`. Main stopped it by accident, on the
      `PUT` in the field's value. The enumeration did not show it, since its words held no GET
-     spelled as one word. Two false refusals were left as well, after an option with its value
-     attached: `gh api …/issues -XPOST --jq '"/pulls/"'` and `gh api …/pulls/9 -HAccept:x --jq '-1 #
-     filter'`. And a mutation in the query string passed behind such a new option, since the net
-     took `graphql?query=…` for a field.
+     spelled as one word. Three false refusals were left as well, after an option with its value
+     attached: `gh api …/issues -XPOST --jq '"/pulls/"'`, `gh api …/pulls/9 -HAccept:x --jq '-1 #
+     filter'`, and `gh api …/pulls/9 -i=false`, whose `f` read as a field. And a mutation in the
+     query string passed behind such a new option, since the net took `graphql?query=…` for a field.
    - *Options.* Accept the first as out of reach today, and list the others under What stays. Or
      read options in the net letter by letter, as the CLIs do.
    - *Taken.* The second, which is also the simpler rule. An option is one that takes the next word,
-     one that does not (a known boolean, `--name=value`, a short with its value attached), or
-     unknown. After an unknown one the next word is in doubt: if it is an option it skips nothing,
-     and a GET or HEAD it gives does not make the call a read. A word is a field only when its `=`
+     one that does not (a known boolean, or any option with its value attached: `--name=value`,
+     `-XPOST`, `-i=false`), or unknown. After an unknown one the next word is in doubt: if it is an
+     option it skips nothing, a GET or HEAD it gives does not make the call a read, and if it would
+     take the next word, that one is in doubt too. A word is a field only when its `=`
      stands before any `?`.
    - *Measured.* With `-XGET` and `-fa=b` added to the 16 words, up to six words: of 400,492 gated
      writes main misses 6,118, the form this replaces 5,542 (324 of which main stops), this form

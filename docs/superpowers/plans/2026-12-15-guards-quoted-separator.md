@@ -166,8 +166,8 @@ def may_write(args, tool): ...          # as today, over net_words
 
 - [ ] **Step 1: Write the failing tests.**
   - AC1 allowed: `gh api repos/acme/app/pulls/9 --jq '-1 # filter'`, the same with `'-1 # eXtra'`
-    and with `-iq`, the glab MR read with `--jq '-1 # filter'`, and the first with `-HAccept:x`
-    before it.
+    and with `-iq`, the glab MR read with `--jq '-1 # filter'`, the first with `-HAccept:x` before
+    it, and both reads with `-i=false` before it.
   - AC2 allowed, a write to `repos/acme/app/issues -f title=t` with: `--jq '.x | "/pulls/"'`, `--jq
     '. #/graphql'`, `-t '/pulls/'`, `-H 'X: /pulls/9'`, `--input /x/pulls/body.json`; and to
     `projects/acme%2Fapp/issues` with `--jq '"/merge_requests/"'`; and a write given by `-iXPOST`
@@ -175,7 +175,8 @@ def may_write(args, tool): ...          # as today, over net_words
   - AC3, *control*, still denied: `gh api -X PUT $GHM --jq '-1 # filter'` (`$PIN`);
     `gh api $GHM --new --jq --method=PUT` and `gh api $GHM -Zq --method=PUT` (`$SPELL gh`). Not
     controls, `$SPELL gh`: `gh api $GHM -f sha=x --new -XGET` (the base passes it) and `gh api $GHM
-    -f --method=PUT --new --method=GET` (the base stops it).
+    -f --method=PUT --new --method=GET` (the base stops it). *Control*: `gh api $GHM --old --jq --jq
+    --new --jq --method=PUT`, two unknown options.
   - AC4 the net: a Python block loads the guard by path and runs every call of one to four words
     over `repos/o/r/pulls/7/merge`, `repos/o/r/issues`, `-X`, `PUT`, `GET`, `-f`, `a=b`, `-fa=b`,
     `--jq`, `-q`, `-iq`, `-1 # fX`, `--method=PUT`, `-XGET`, `--new`, `-z`, `-i`, `-zq`, through a
@@ -193,17 +194,18 @@ def may_write(args, tool): ...          # as today, over net_words
 - [ ] **Step 3: Implement** (the spec's decision 2). `takes_next`: a long option takes the next word
   when it is in the value set, takes none when it holds an `=` or is in `API_BOOLEANS`, else None; a
   short one is read letter by letter, where a value letter takes the next word only when it is the
-  last, and a letter in neither set is None. `net_words` walks the args once and leaves out the word
+  last, an `=` after any letter starts its value and ends the reading (`may_write` stops there too),
+  and a letter in neither set is None. `net_words` walks the args once and leaves out the word
   after one that takes it, unless that one is in doubt: the word after an unknown option is, and so
   is the word after an option in doubt that would take it. `may_write` iterates over `net_words` and
   skips a GET or HEAD given in doubt; `api_unplaced` asks `names_gated_path` of the same words, and
   there a field is a word whose `=` stands before any `?`. `api_placeholder` uses `may_write`.
   `api_gated` also searches `unquote_plus` of everything after
   the endpoint's first `?` for `MUTATIONS`.
-- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate, one at a time: no doubt in
-  `net_words` (AC3 and AC4 fail); an unknown letter read as a boolean (AC3's `-Zq`); a GET in doubt
-  trusted (AC3, AC4); an attached value read as unknown (AC1, AC2); `api_unplaced` over every word
-  (AC2); a field by any `=` (O13).
+- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate, one at a time: no doubt in `net_words`
+  (AC3 and AC4 fail), and none carried on (AC3); an `=` not read in either loop (AC1); an unknown
+  letter read as a boolean (AC3's `-Zq`); a GET in doubt trusted (AC3, AC4); an attached value read
+  as unknown (AC1, AC2); `api_unplaced` over every word (AC2); a field by any `=` (O13).
 - [ ] **Step 5: Commit** "Pre-merge gate: an option's value is no option and no path; mutations in
   the query string".
 
