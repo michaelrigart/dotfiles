@@ -497,6 +497,12 @@ cat > b.md <<'EOF'
 glab api p/1 && glab api -X DELETE p/1
 EOF"
 expect allow "quoted: two here-documents, an apostrophe in one" "$BARE" "$HERE3"
+expect ask   "write: in a here-document inside another's substitution" "$BARE" 'cat <<A
+$(cat <<B
+$(glab api -X DELETE projects/1/labels/3)
+B
+)
+A'
 expect allow "quoted: one here-document"         "$BARE" "cat > a.md <<'EOF'
 glab api -X DELETE p/1
 EOF"

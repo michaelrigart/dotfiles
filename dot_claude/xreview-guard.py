@@ -795,8 +795,9 @@ def scan(cmd, sought, depth=0):
     nested.extend(b for b in lex(cmd, everywhere=True)[1] if b not in nested)
     for body in expanding:
         for flag in (False, True):
-            _, subs, _, body_unsure = lex(body, body=True, everywhere=flag)
+            _, subs, inner, body_unsure = lex(body, body=True, everywhere=flag)
             nested.extend(b for b in subs if b not in nested)
+            expanding.extend(b for b in inner if b not in expanding)   # read by this loop in turn
             unsure = unsure or body_unsure
     if unsure and any(crude(t, sought.crude) for t in (
             cmd, cmd.replace("\n", " "), cmd.replace("\\\n", "").replace("\n", " "))):
