@@ -36,9 +36,9 @@ a `--glab-api` mode that walks the command with the gate's `scan`. The push rule
 
 ## Review Focus
 
-1. A command that is a candidate for both rule 4 and rule 3: past the hook's 60 s nothing is
-   decided. Rule 4 has a ceiling of 30 s and rule 3 one of 20 s, which no environment value raises
-   (Task 1).
+1. A command that is a candidate for both rule 4 and rule 3: past the hook's 60 s the settings
+   refuse it, without a reason the agent can act on. Rule 4 has a ceiling of 30 s and rule 3 one of
+   20 s, which no environment value raises (Task 1).
 2. A large command that only mentions `glab` and `api`, a 200 KB here-document: decided at once, and
    refused, not passed, when the helper is missing (Task 1).
 3. A quoted `'>&'` or `'|'` after a push: an argument, not a redirection or a pipe, so the push is
@@ -260,10 +260,12 @@ every reading of the gate's `scan`.
 - [x] **Step 7: What its review added,** each with its rows and mutants. After a subcommand in
   `NEVER_PUSH`, `given_to` gives the words to no git from a quoted separator or a `{} +` on (the
   `find` rows). `command_string` drops any option letters with `git` right after them (the `env -S`
-  row). A quote after a `${` also calls `gate_tokens`, which returns None when `scan` is unsure;
+  row). A quote after a `${` also calls `gate_tokens`, which also says when `scan` is unsure;
   `could_push` then refuses, with a reason of its own, only a text in which `push`, `send-pack` or a
   push alias stands (the `${…}` rows). The front's selector edges get rows for a double quote, a
-  backslash, a tab and a line end.
+  backslash, a tab and a line end. From the whole-branch review: the gate's readings are searched
+  beside the command's own words when those hold an inert command too, a comment inside a command
+  string calls the gate, and `http-push` counts, as in the text search.
 
 ### Task 3: Proof, records
 

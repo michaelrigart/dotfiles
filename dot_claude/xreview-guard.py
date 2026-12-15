@@ -66,9 +66,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)               # the suites load this file by path
 from shell_words import PUNCT, is_operator, split_words  # noqa: E402
 
-# Claude Code treats a hook that outruns its timeout (60 s in the settings) as non-blocking,
-# so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists only so
-# the test suite can shorten it.
+# The settings make Claude Code block on a hook that outruns its 60 s, without a reason the agent
+# can act on, so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists
+# only so the test suite can shorten it.
 try:
     BUDGET = max(1, int(os.environ.get("XREVIEW_GUARD_BUDGET", "40")))
 except ValueError:

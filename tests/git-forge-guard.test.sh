@@ -561,9 +561,9 @@ except g.Unfinished:
 PY
 )
 if [ "$got" = "20 20 5 30.0 30.0 0.3 unfinished" ]; then
-  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks end within 50 s, whatever their variables say"
+  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks have limits of 50 s together, whatever their variables say"
 else
-  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks end within 50 s, whatever their variables say" "$got"
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks have limits of 50 s together, whatever their variables say" "$got"
 fi
 
 echo "== the deny texts =="
@@ -706,6 +706,7 @@ echo "== rule 4: a quoted separator, and a quoted selector =="
 expect deny "a push after a directory holding &"      "$R" "git -C '/x/R&D/repo' push origin main && echo done"
 expect deny "a push after a setting holding ;"        "$R" "git -c user.name='A;B' push --force origin x | cat"
 expect deny "the same in a nested shell"              "$R" "bash -c \"git -C '/x/R&D' push origin main\""
+expect deny "a subcommand that pushes after one"        "$R" "git -C '/x/R&D' http-push url main; ls"
 expect deny "a push alias after one"                  "$R" "git -C '/x/R&D' pom && echo done"
 expect deny "a quoted | after a push is a refspec"    "$R" "git push origin feat '|' tail"
 expect deny "and so is a quoted >&"                   "$R" "git push origin feat 2 '>&' 1"
@@ -743,6 +744,11 @@ D' push origin main # it's done"
 expect deny "two comments whose apostrophes pair"     "$R" "# it's a note
 git -C '/x/R&D' push origin main
 # it's done"
+expect deny "the same inside a nested shell"           "$R" "bash -c \"cd src # it's here
+git -C 'a&b' push origin main
+echo done # that's all\""
+expect deny "one such comment there, after an inert command" "$R" "echo hi; bash -c \"ls # it's
+git -C 'a&b' push origin main\""
 expect deny "quotes inside a quoted substitution"     "$R" 'echo "$(git -C "/x/R&D" push origin main)"'
 expect deny "an alias of another repository below a comment" "$R" "# it's a comment
 git -C $SHIP ship"
@@ -762,6 +768,7 @@ expect deny "one that rebase runs"                    "$R" "git status && git re
 expect deny "the same attached to its option"          "$R" "git status && git rebase --exec='git -C \"a&b\" push' main"
 expect deny "the same behind 65 flags"                "$R" "git status && git rebase $(printf -- '--quiet %.0s' {1..65})--exec='git -C \"a&b\" push' main"
 expect deny "a word beside one that git runs"         "$R" "git -C '/x/R&D' subtree --exec=x push --prefix a && ls"
+expect deny "and behind a quoted ; of its own"        "$R" "git -C '/x/R&D' subtree --prefix ';' push origin main; ls"
 expect deny "a sixth git in one command"              "$R" "git status && $(printf -- 'git rebase -x %.0s' {1..6})git -C 'a&b' push"
 expect deny "and to a short one"                      "$R" "git status && git rebase -ix'git -C \"a&b\" push' main"
 expect deny "and with an escaped git in it"           "$R" "git status && git rebase -x'\\git -C \"a&b\" push' main"

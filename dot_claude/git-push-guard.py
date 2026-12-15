@@ -79,8 +79,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from shell_words import PUNCT, Operator, is_operator, split_words  # noqa: E402
 
-# Claude Code treats a hook that outruns its timeout as non-blocking, so a slow helper
-# would let the push through. The helper therefore gives up first, and a give-up is a
+# The settings make Claude Code block on a hook that outruns its timeout, without a reason
+# the agent can act on. The helper therefore gives up first, and a give-up is a
 # deny: no single git call may take more than CALL_TIMEOUT, and the whole run may not
 # take more than BUDGET. PUSH_GUARD_BUDGET exists only so the test suite can shorten it.
 START = time.monotonic()
@@ -793,10 +793,11 @@ def names_push(tokens, names):
 
 
 def gate_tokens(cmd):
-    """The tokens of cmd and of all it runs (substitutions, nested shells, expanding
-    here-documents), as scan in the pre-merge gate beside this file reads them, an operator before
-    each reading and inert arguments dropped; None when scan is unsure how the shells read cmd. A
-    gate that cannot be loaded, fails or runs out of time ends the helper, and the front refuses."""
+    """(tokens, unsure): the tokens of cmd and of all it runs (substitutions, nested shells,
+    expanding here-documents), as scan in the pre-merge gate beside this file reads them, an
+    operator before each reading and inert arguments dropped, and whether scan is unsure how the
+    shells read cmd. A gate that cannot be loaded, fails or runs out of time ends the helper, and
+    the front refuses."""
     readings = []
     # No handler: the signal ends the helper.
     signal.setitimer(signal.ITIMER_REAL, max(0.001, BUDGET - (time.monotonic() - START)))
@@ -812,7 +813,7 @@ def gate_tokens(cmd):
         except gate.Unfinished:
             raise
         except gate.Deny:
-            return None
+            return [], True
         readings.append(tokens)
         if hidden:
             raise ValueError
@@ -822,7 +823,8 @@ def gate_tokens(cmd):
         sys.exit(1)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
-    return [t for tokens in readings for t in [Operator("\n")] + (live_tokens(tokens) or tokens)]
+    return [t for tokens in readings
+            for t in [Operator("\n")] + (live_tokens(tokens) or tokens)], False
 
 
 def could_push(cmd, tokens, cwd):
@@ -837,13 +839,14 @@ def could_push(cmd, tokens, cwd):
     bare = re.sub(r"[\\'\"]", "", cmd)                 # g'it' names git too
     if "git" not in bare:
         return False
-    read = []
-    if (not splits(cmd, tokens) or braced_quote(cmd)
-            or not all(pairs(t) for words in word_lists(tokens) for t in words)):
-        read = gate_tokens(cmd)
-        tokens = (tokens or []) + (read or [])
-    words = tokens if live is None else live
-    if names_push(words, {"push", "send-pack"}) or dash_push_word(tokens):
+    read, unsure = [], False
+    if (not splits(cmd, tokens) or braced_quote(cmd) or any(
+            t.startswith("#") or not pairs(t) for words in word_lists(tokens) for t in words)):
+        read, unsure = gate_tokens(cmd)
+    tokens = tokens or []
+    words = (tokens if live is None else live) + read  # where a push counts
+    tokens = tokens + read                             # where git and a repository may be named
+    if names_push(words, PUSHING_SUBCOMMANDS | {"push"}) or dash_push_word(tokens):
         return True
     if not any(GIT_WORD_RE.search(t) for t in (cmd, bare, "\n".join(tokens))):
         return False
@@ -868,7 +871,7 @@ def could_push(cmd, tokens, cwd):
             return True                     # a listing that fails cannot rule a push out
     if alias_text_hit(text, names) or names_push(words, names):
         return True
-    if read is None and any(name in bare for name in names | {"push", "send-pack"}):
+    if unsure and any(name in bare for name in names | {"push", "send-pack"}):
         raise Deny(UNSURE)
     return False
 

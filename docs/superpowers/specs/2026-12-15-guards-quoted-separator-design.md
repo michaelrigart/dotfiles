@@ -261,6 +261,10 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
   `GIT_DIR` names on its own, as on main. One that only two of them name together, or a `cd` and a
   `-C`, is missed outside the plain grammar, with a quoted separator or without (`git -C /x -C sub
   ship && ls`).
+- Where a quote in a command string pairs with the wrong one, as after a comment with an apostrophe,
+  rule 4 reads the string right only when it goes to a program the gate knows as a shell. The same
+  string given to `ssh` or `tmux` hides a push behind a quoted separator, as on main (`ssh h "ls #
+  it's ⏎ git -C 'a&b' push"`). So does a command held in a variable (`X="git -C 'a&b' push"; $X`).
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
 - The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
