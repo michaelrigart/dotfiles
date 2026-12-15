@@ -1339,6 +1339,11 @@ is "R6 a write the parse cannot place is denied, naming the canonical form" \
 is "R7 a read with an attached header value stays allowed" \
    "$(decision "$W" 'gh api -X GET repos/acme/app/pulls -HX-GitHub-Api-Version:2022-11-28') $(decision "$W" 'glab api -X GET projects/acme%2Fapp/merge_requests -HX-Custom:1')" \
    "allow allow"
+# glab's --jq takes a value (1.139): the word after it is the expression, never the endpoint or an
+# option, even when it ends as a GraphQL endpoint does or spells a method.
+is "R8 glab's --jq before the endpoint: a merge behind an expression ending in /graphql and a write behind one spelling a method are denied, an approved, pinned merge and a GraphQL query are allowed" \
+   "$(denies "$W" "glab api --jq '. #/graphql' -X PUT $GLM" "$PIN") $(denies "$W" "glab api --jq --method=GET $GLM -f sha=$REBASED" 'writes to an MR/PR path whose source, head or destination') $(decision "$W" "glab api --jq .iid -X PUT $GLM -f sha=$REBASED") $(decision "$W" "glab api --jq .data graphql -f query='query { currentUser { username } }'")" \
+   "1 1 allow allow"
 # glab's --placeholder fills a :name segment of the endpoint, so a write can spell merge_requests
 # through it and the path the gate reads does not name it. A writing call carrying it is denied
 # by name, wherever the option stands and whatever the path; a read passes.

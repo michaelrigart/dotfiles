@@ -27,7 +27,7 @@ set -uo pipefail
 
 PROCEDURE="read each new command's --help, then gate it, deny it or leave it, in the change that updates this pin"
 
-PIN_VERSIONS='glab 1.138.0
+PIN_VERSIONS='glab 1.139.0
 gh 2.107.0
 az 2.94.1, azure-devops 1.0.8'
 
@@ -53,7 +53,7 @@ view'
 
 PIN_GLAB_TOP='alias
 api
-artifact-registry
+artifact-central
 attestation
 auth
 changelog
@@ -162,6 +162,7 @@ PIN_GLAB_API_FLAGS='--field
 --hostname
 --include
 --input
+--jq
 --method
 --output
 --paginate
