@@ -371,13 +371,15 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
    - *Taken.* The second, judged on the command alone. A command is refused when it can spell a tool
      and a verb, or holds a `$'…'` string, which can spell any word and which the front cannot
      decode. Only the gate can tell a call from a mention. The call's description no longer counts:
-     one that named the bypass opened the gate when `jq` failed, and in the gate itself when the
-     payload was not JSON. With `jq` failing, every candidate is refused.
+     one that named the bypass opened the gate when `jq` failed, and in the gate itself when no
+     command could be read from the payload. With `jq` failing too, the front cannot tell the
+     description from the command, so it refuses on either.
    - *Not taken.* The gate searches text it cannot split in the same way, so `env -S'git merge x'`
      beside quotes it cannot read passes, as on main and as What stays accepts. Three drafts of a
      wider search each refused a harmless mention or missed another spelling.
    - *Cost.* While the gate cannot run, 27% of the recorded commands are refused instead of 10%:
      `git log --merges`, a commit message that says "new", and, as signed, any command with a `$'…'`
-     string (1.3% hold one and name no tool and verb). `chezmoi apply` still runs. With a working
-     gate no verdict changes, but for a payload that is not JSON.
+     string (1.3% hold one and name no tool and verb). `chezmoi apply` still runs, and in a terminal
+     no hook judges it. With a working gate no verdict changes, but for a payload from which no
+     command can be read (not JSON, or JSON of another shape): a bypass in it opens nothing.
    - *To reverse it.* Revert its commit, which brings the search back.
