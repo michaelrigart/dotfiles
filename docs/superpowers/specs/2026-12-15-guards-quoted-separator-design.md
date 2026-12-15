@@ -200,10 +200,11 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 
 - **A, the gate:** each `SEP` before the method on an unpinned merge is denied for the missing pin;
   the same for `git`, for another option than `--jq`, and inside `bash -c`. An approved, pinned
-  merge with a quoted separator is allowed.
+  merge with a quoted separator is allowed. A gated call that `\;` ends is refused, whatever the
+  next command's words say (decision 1).
 - **B, rule 3:** each plain write listed above asks, and so does each `SEP` before a field and a
-  `g'lab' api` write. A read followed by a line with `rm -f`, a here-document that shows a write,
-  and an apostrophe in a comment do not.
+  `g'lab' api` write, and a write that `\;` ends before a read. A read followed by a line with `rm
+  -f`, a here-document that shows a write, and an apostrophe in a comment do not.
 - **C, rule 4:** the two table rows, a nested `bash -c`, a push alias, and an alias of another
   repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes.
 - **D, false refusals:** every row of the table is allowed, and passes rule 3 when it is a read; the
@@ -270,10 +271,17 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
      gated when any of them is. Main judges the words up to the first such word, so no deny of
      main's can be lost. Rule 4 already works this way: its text search cuts at every separator, its
      word search at real ones only.
+   - *The bound.* Each reading parses the words again, so the work grows with the square of their
+     number. Past 32 such words after one tool word the gate refuses the command and rule 3 asks, at
+     once, as the gate does past its nesting limit. In the recorded commands no tool word has even
+     one after it.
    - *Cost.* Three false refusals, none of them in a recorded command. A read whose fields come
      before a value of separators only and its method after it (`gh api …/pulls -f state=open -t '|'
      -X GET`) stays refused, as on main. New are `find … -exec git merge --abort \;`, since
      `--abort` is no longer the only argument, and two calls in one `find` that are harmless apart
      and not when joined, such as a read of `…/pulls` and then a GraphQL query.
+   - *Tests.* Under A and B, a write that only the reading up to the quoted separator finds, for
+     each reader; under D, a read with 32 such words passes; and one with 10,000 is decided within
+     seconds.
    - *To reverse it.* Make `candidates` in `xreview-guard.py` stop at real operators only, and drop
      the test rows for `\;`.

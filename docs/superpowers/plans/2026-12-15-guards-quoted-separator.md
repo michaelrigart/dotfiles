@@ -58,8 +58,8 @@ classifier and runs the gate's file in a `--glab-api` mode that walks the comman
 **Files:**
 - Create: `dot_claude/shell_words.py`
 - Modify: `dot_claude/xreview-guard.py` (`PUNCT`, `dquote_escapes`, `tokenize`, `is_operator`,
-  `parse_plain`, the imports), `dot_claude/executable_xreview-guard.sh` (the last resort),
-  `.chezmoiignore`
+  `candidates`, `parse_plain`, the imports), `dot_claude/executable_xreview-guard.sh` (the last
+  resort), `.chezmoiignore`
 - Test: `tests/xreview-guard.test.sh`, `tests/claude-settings.test.sh` (the helper list),
   `tests/subjects/xreview-guard.tsv` (`own`), `tests/subjects/hook-path.tsv` (`-`)
 
@@ -99,14 +99,24 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
   - AB6 marks: `split_words("a '|' | b \\; ;")` is `["a","|","|","b",";",";"]` with `is_operator`
     `[F,F,T,F,F,T]`; `is_operator` with texts is true only for an operator of that text; with
     `escapes=True`, `"\$x"` in double quotes loses its backslash and without it keeps it.
+  - AB8 (the spec's decision 1) refused as no plain command, a gated call that only the reading up
+    to the quoted separator finds: `find . -exec gh api graphql -f query='mutation {
+    mergePullRequest … }' \; -exec gh api graphql -f query='{ viewer { login } }' \;`; `find . -exec
+    glab api projects/:id/merge_requests -f title=t \; -exec curl -X GET x \;`; `watch gh api
+    repos/acme/app/pulls -f title=t '|' curl -X GET x`; and the first with `--jq '|'` before
+    `graphql`. All but the last are *control*: the base cuts there. *Control*, allowed: two reads in
+    one `find`, and a glab read with 32 times `--jq '|'`. The same read with 10,000 is refused
+    within 5 s.
   - F21 after F20 the guard is moved back and `deployed 'git merge feature'` passes; then only
     `shell_words.py` is moved away and the reason holds `could not run`; then it is moved back.
   - F22 `fallback` denies a `git --namespace 'a⏎b' merge topic` (a real newline in the quotes) and
-    `$'\x67it' merge topic`; F23 it denies `git merge side` followed by a 200 KB comment; F24 it
-    denies `git mer\⏎ge side`, a verb only the joined reading holds, with a stub in front on
-    `PINNED_PATH` that makes `grep`, then `tr`, then `awk` exit 3.
+    `$'\x67it' merge topic`, and, *control*, allows `echo merge; git status`; F23 it denies `git
+    merge side` followed by a 200 KB comment; F24 it denies `git mer\⏎ge side`, a verb only the
+    joined reading holds, with a stub in front on `PINNED_PATH` that makes `grep`, then `tr`, then
+    `awk` exit 3.
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: AB1 to AB3, AB4's first row, AB5,
-  AB6 and F21 to F24 fail (AB5 and AB6 on the missing module), everything else passes.
+  AB6, AB8's `--jq '|'` rows that refuse and F21 to F24 fail (AB5 and AB6 on the missing module),
+  the rest passes.
 - [ ] **Step 3: Implement `shell_words.py`.** A single pass over the text with the state (word so
   far or None, quote character or None). Outside quotes a backslash takes the next character; inside
   double quotes it is dropped only before `"` and `\` (`escapes=True`: also `$` and `` ` ``); a
@@ -116,19 +126,22 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
   then import `is_operator` and `split_words`. `tokenize` returns
   `split_words(strip_redirections(text, digits), escapes)`. Delete `PUNCT`, `dquote_escapes`, the
   old `is_operator` and the `shlex` import. In `parse_plain` the leading and trailing newline and
-  the `&&` after `cd` ask `is_operator(t, ...)`.
+  the `&&` after `cd` ask `is_operator(t, ...)`. `candidates` yields, for each tool word, its words
+  up to the next `Operator` and up to each word made of `PUNCT` characters before it; past
+  `MAX_ENDS = 32` of those it raises `Deny(PLAIN)`.
 - [ ] **Step 5: The front's last resort.** A command holding `$'` is refused. Each of the two
-  readings (continuations joined, as written) becomes one line, newlines turned into blanks, before
-  the pattern is searched. A text tool that fails is a refusal, never "no match": a non-zero status
-  while the text is prepared, or a `grep` status other than 0 and 1. `grep` reads all its input (no
-  `-q`), since an early match ends `printf` with SIGPIPE.
+  readings (continuations joined, as written) becomes one line of its own, newlines turned into
+  blanks, before the pattern is searched. A text tool that fails is a refusal, never "no match": a
+  non-zero status while the text is prepared, or any status of the search but 1, SIGPIPE's after an
+  early match included.
 - [ ] **Step 6: Deploy it.** `!.claude/shell_words.py` in `.chezmoiignore`; the subject rows; the
   file in this suite's subject check and in the settings suite's helper list.
 - [ ] **Step 7: Run** `./tests/run.sh xreview-guard claude-settings hook-path missing-subject`.
   Expected: no `FAIL`, no `????`. Mutate, one at a time: an `Operator` for a quoted `'|'` (AB1
   fails); `\` dropped before every character in double quotes (AB5); each `is_operator(t, ...)` of
-  `parse_plain` back to a text comparison (its AB3 row); the front back to searching line by line
-  (F22), and to `grep -q` (F23).
+  `parse_plain` back to a text comparison (its AB3 row); `candidates` without the readings up to a
+  quoted separator, and without the limit (AB8); the front back to searching line by line (F22), its
+  two readings on one line (F22's control), and a failed search taken for a miss (F23, F24).
 - [ ] **Step 8: Commit** "Guards: one word splitter that marks real operators; the gate uses it".
 
 ### Task 2: The gate reads an option's value as a value, and the query string
@@ -216,9 +229,11 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   unless marked.
   - ask: `glab api` with `-XDELETE`, `-X=DELETE` and `-iXPUT` on `projects/1/labels/3`; `-X DELETE`
     on the line after `echo hi`, in `for i in 1; do …; done`, after `then`, in `{ …; }`, in `echo
-    "$(…)"`, in backticks, behind `timeout 5`; `glab -R x api …`, `glab` and `api` two blanks apart,
-    `glab 'api' …`, `g'lab' api …`, `$'\x67lab' api …`; and for each `SEP`, `glab api -H SEP
-    projects/1/issues -f title=x` (`'()'`, `'>'` and `$'\n'` are *control*: the base asks).
+    "$(…)"`, in backticks, behind `timeout 5`; `find . -exec glab api projects/1/issues -f title=x
+    \; -exec curl -X GET x \;`, whose words read to the end are a read; `glab -R x api …`, `glab`
+    and `api` two blanks apart, `glab 'api' …`, `g'lab' api …`, `$'\x67lab' api …`; and for each
+    `SEP`, `glab api -H SEP projects/1/issues -f title=x` (`'()'`, `'>'` and `$'\n'` are *control*:
+    the base asks).
   - allow: a read, newline, `rm -f x`; a read, newline, `grep -F a b`; `glab api projects/1 --jq '-1
     # filter'`; two here-documents, one holding `it's glab api -X DELETE p/1`, one `glab api p/1 &&
     glab api -X DELETE p/1`. *Control*: a here-document with the write alone; a read after `# it's a
@@ -258,7 +273,8 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 - [ ] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`. Mutate:
   `could_write` that returns False (the ask rows fail); `scan` given the raw text as one more nested
   string (the here-document controls fail); the ask printed at once (the deny-wins rows fail); the
-  fast path back to the text `glab api` (the two-blanks, `'api'` and `g'lab'` rows fail); either
+  fast path back to the text `glab api` (the two-blanks, `'api'` and `g'lab'` rows fail);
+  `candidates` without the readings up to a quoted separator (the `find` row fails); either
   limit without its ceiling (its row fails).
 - [ ] **Step 6: Commit** "Forge guard: glab api writes are read as the gate reads them".
 
@@ -300,8 +316,8 @@ the raw text must be read; `names_push(tokens, words, depth=0)`.
 - [ ] **Step 5: Run** `./tests/run.sh git-forge-guard`. Expected: no `FAIL`, "commands that cannot
   push never run the helper" included. Mutate, one at a time: `names_push` returns False (the rows
   with a quoted `&` or `;` fail); the front's old selector test (the `'-C'`, `-'C'` and `'cd'` rows
-  fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the quoted `'|'` and `'>&'` rows fail)
-  and of `inert_text` (the `rg '|'` row fails).
+  fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the
+  quoted `'|'` and `'>&'` rows fail) and of `inert_text` (the `rg '|'` row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 5: Proof, records
