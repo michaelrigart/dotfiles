@@ -3,7 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** In progress (branch `fix/xreview-guard-cli-glab-pin`)
+**Status:** Implemented (the pull request of branch `fix/xreview-guard-cli-glab-pin`). Completed
+2026-12-15: do not run this plan again. The steps under Finish run on this commit; the pull request
+holds their results.
 
 **Goal:** The pre-merge gate reads a `glab api` call with `--jq` as glab 1.139.0 does, and the
 canary's pin records that glab 1.139.0 was weighed.
@@ -46,7 +48,7 @@ value; `--jq` joins it. The canary's pin then moves to the names and version mea
 **Interfaces:** Produces: `GLAB_API_VALUE` containing `"--jq"`; `parse_api`, `may_write` and
 `api_placeholder` read it unchanged.
 
-- [ ] **Step 1: Test first.** After case R7 in `tests/xreview-guard.test.sh`, add:
+- [x] **Step 1: Test first.** After case R7 in `tests/xreview-guard.test.sh`, add:
 
 ```bash
 # glab's --jq takes a value (1.139): the word after it is the expression, never the endpoint or an
@@ -56,13 +58,13 @@ is "R8 glab's --jq before the endpoint: a merge behind an expression ending in /
    "1 1 allow allow"
 ```
 
-- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh` — expected: R8 alone FAILs, `got: 0 0 deny
+- [x] **Step 2: Run** `./tests/xreview-guard.test.sh` — expected: R8 alone FAILs, `got: 0 0 deny
   deny`.
-- [ ] **Step 3: Implement.** In `dot_claude/xreview-guard.py` add `"--jq"` to `GLAB_API_VALUE` after
+- [x] **Step 3: Implement.** In `dot_claude/xreview-guard.py` add `"--jq"` to `GLAB_API_VALUE` after
   `"--input"`, keeping lines within 100 columns. In the comment above `GH_API_VALUE`, `glab 1.130's`
   becomes `glab 1.139's`; gh's version stays.
-- [ ] **Step 4: Run** `./tests/xreview-guard.test.sh` — expected: every case passes, 570/570.
-- [ ] **Step 5: Commit** both files: "Pre-merge gate: glab api's --jq takes a value".
+- [x] **Step 4: Run** `./tests/xreview-guard.test.sh` — expected: every case passes, 570/570.
+- [x] **Step 5: Commit** both files: "Pre-merge gate: glab api's --jq takes a value".
 
 ### Task 2: The pin moves to glab 1.139.0
 
@@ -70,12 +72,12 @@ is "R8 glab's --jq before the endpoint: a merge behind an expression ending in /
 
 **Files:** `tests/xreview-guard-cli.test.sh`
 
-- [ ] **Step 1: See it fail.** Run `./tests/xreview-guard-cli.test.sh` — expected: exit 2, the two
+- [x] **Step 1: See it fail.** Run `./tests/xreview-guard-cli.test.sh` — expected: exit 2, the two
   `INCONCLUSIVE:` lines of the spec.
-- [ ] **Step 2: Move the pin.** `PIN_VERSIONS`: `glab 1.139.0`. `PIN_GLAB_TOP`: `artifact-central` in
+- [x] **Step 2: Move the pin.** `PIN_VERSIONS`: `glab 1.139.0`. `PIN_GLAB_TOP`: `artifact-central` in
   place of `artifact-registry`. `PIN_GLAB_API_FLAGS`: `--jq` after `--input`.
-- [ ] **Step 3: Run** it again — expected: exit 0, seven `PASS` lines.
-- [ ] **Step 4: Commit:** "Move the pre-merge gate's CLI pin to glab 1.139.0", the body naming the
+- [x] **Step 3: Run** it again — expected: exit 0, seven `PASS` lines.
+- [x] **Step 4: Commit:** "Move the pre-merge gate's CLI pin to glab 1.139.0", the body naming the
   outcome of each name: `artifact-central` (the renamed `artifact-registry`) left ungated, `--jq`
   read as an option with a value.
 

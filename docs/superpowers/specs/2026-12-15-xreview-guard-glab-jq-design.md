@@ -1,6 +1,6 @@
 # Pre-merge gate: read glab's new `--jq`, and move the CLI pin to glab 1.139.0
 
-**Status:** In progress (branch `fix/xreview-guard-cli-glab-pin`)
+**Status:** Implemented (the pull request of branch `fix/xreview-guard-cli-glab-pin`)
 
 **Sign-off:** Michael, 2026-12-15, in the line's own pane: "I sign the spec, I follow your
 recommendation. No limits, it needs to work properly", to this spec as presented at `1fe9262`, after
@@ -114,7 +114,7 @@ In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read the
 
 ### What stays
 
-Outside this change, and not for good: on Michael's word at sign-off ("No limits") both items below
+Outside this change, and not for good: on Michael's word at sign-off ("No limits") the items below
 are taken up in a line of their own, `fix/guards-quoted-separator`, with its own spec.
 
 **False refusals.** Two checks scan every word of the call, the jq expression included, and can
@@ -130,13 +130,18 @@ it still catches a call the parse gets wrong, as it caught most of the calls abo
 words the parse calls a jq value would make it trust the parse. gh's `--jq` has always behaved this
 way. The way out is another spelling of the expression, or piping to `jq`.
 
-**A quoted word made only of separators** (`'|'`, `';'`, a newline) before the method and endpoint.
+**A quoted word made only of separators** (`'|'`, `';'`, `'>'`, a newline) before the method and endpoint.
 The gate's and the forge guard's tokenizers drop the quotes, read the word as the end of the
 command, and see no write after it. It is older than this drift and not about `--jq` on glab: `gh api
 --jq '|' -X PUT <merge endpoint>` sends its write and passes the gate today. On glab 1.139.0 only
 the lone newline gets that far. Such a filter is always an error, so no agent writes one by mistake,
 and deliberate evasion is outside the gate's threat model (trust spec §2). Closing it means a
 tokenizer that keeps quoting, in two guards: a change of its own, if Michael wants it.
+
+**A GraphQL mutation in the endpoint's query string** (`graphql?query=mutation…`), found in the
+review of this change. `api_gated` looks for mutations in the fields only, for gh and glab alike. It
+is older than this drift. With `--jq` before such an endpoint the gate used to refuse the call, only
+because it misread it; now it passes, as the same call without `--jq` always has.
 
 ## Rejected
 
