@@ -104,6 +104,9 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     `100`, `x` and `0.3` and reads `BUDGET` 30, 30 and 0.3; and runs the mode with `scan` replaced
     by a 5 s sleep and the limit at 1: exit 1, nothing printed. Together the two checks then end
     within 50 s; a row that waits that long is not worth its time.
+  - the suite's row on quoted branch names parses the deny's command with `/usr/bin/python3`: the
+    `python3` on `PATH` may be a mise shim, whose warning inside the sandbox the row reads as
+    output.
   - the reader's own limits: `glab api projects/1` with 32 times `--jq '|'` passes; with 33, and
     with 10,000 within 5 s, it is denied with the reason that the check could not run; so is a read
     inside nine nested `$( )`, and inside eight it passes.
@@ -172,20 +175,21 @@ every reading of the gate's `scan`.
     line `# it's a comment`, and as the second line of `bash -c $'echo hi\n…'`; `bash -c $'…'` with
     a `\t` and with a `\x20` right before `push`, its path quoted by `\'` and holding an `&`; the
     push after `cat <<p'ush'⏎push`; `git -C '/x/R&D'` with `-c alias.p='push origin main' p && ls`,
-    with `subtree push --prefix a origin main # it's`, with `2>/dev/null push`, and with `config
-    alias.p 'push origin main' && git -C '/x/R&D' p`; `command git -C '/x/R&D' push origin main #
-    it's done`; `git submodule foreach git -C 'a&b' push # it's`; `git status && git rebase -x 'git
-    -C "a&b" push' main`, the same with `--exec='git -C "a&b" push'` and with `-ix'git -C "a&b"
-    push'`, and with `git ls-remote --upload-pa "sh -c 'git -C a\&b push'" .`; `git -C '/x/R&D' push
-    origin main⏎echo '` and the same as the string of a `bash -c` (the reason says the quotes do not
-    pair), and as the argument that `bash -c 'eval "$1"' _` is given. *Control*, all allowed: `cat
-    <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a
-    filter`, the same with `--grep 'git -C "a&b" push'`, that in a `for` loop, and with `--grep 'git
-    -C $SHIP status'`, a comment and `git ship` on the next line; below a comment that names `push`,
-    `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C
-    '/x/R&D' remote get-url push # it's local`, and the same with `config --default push --get a.b`;
-    `git -C . status && printf '%s\n' git $'pu\x73h'`; `git -C . log -1 --grep "it's git & push"
-    HEAD`; the alias defined as above and then `status # it's`.
+    with `subtree push --prefix a origin main # it's` and `subtree --exec=x push --prefix a && ls`,
+    with `2>/dev/null push`, and with `config alias.p 'push origin main' && git -C '/x/R&D' p`;
+    `command git -C '/x/R&D' push origin main # it's done`; `git submodule foreach git -C 'a&b'
+    push # it's`; `git status && git rebase -x 'git -C "a&b" push' main`, the same with `--exec='git -C
+    "a&b" push'`, also behind 65 times `--quiet`, and with `-ix'git -C "a&b" push'`, and with `git
+    ls-remote --upload-pa "sh -c 'git -C a\&b push'" .`; `git -C '/x/R&D' push origin main⏎echo '`
+    and the same as the string of a `bash -c` (the reason says the quotes do not pair), and as the
+    argument that `bash -c 'eval "$1"' _` is given. *Control*, all allowed: `cat <<'EOF'⏎it's a
+    note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter`, the same
+    with `--grep 'git -C "a&b" push'`, that in a `for` loop, and with `--grep 'git -C $SHIP
+    status'`, a comment and `git ship` on the next line; below a comment that names `push`, `git -C
+    . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D'
+    remote get-url push # it's local`, and the same with `config --default push --get a.b`; `git -C
+    . status && printf '%s\n' git $'pu\x73h'`; `git -C . log -1 --grep "it's git & push" HEAD`; the
+    alias defined as above and then `status # it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -202,12 +206,13 @@ every reading of the gate's `scan`.
   operator's text asks `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in `parse_plain`, the
   `>&` of `2>&1`, the split on `FLAT_OPS`. `given_to` reads each simple command from its first `git`
   word on, wherever that stands (`command git …`, `env A=1 git …`), and yields each word with that
-  git's `subcommand`, or with None before a git and, where `takes_command` says git runs an argument
-  (it looks at 64 words), after it. `command_string` gives the tokens of a word that holds a blank
-  and splits into more than one, without the option the word may be attached to (`--exec=…`, `-x…`,
-  `-O…`, `-u…`). `word_lists` yields the tokens, then those of each such word, to depth 4, but of
-  none given to a subcommand in `NEVER_PUSH`. `names_push`: in each list, a `subcommand` in `names`
-  is a hit, and so is a word in `names` given to one that is not in `NEVER_PUSH`. `NEVER_PUSH` is
+  git's `subcommand`, or with None before a git. After one whose subcommand is in `NEVER_PUSH` it is
+  None as well when `takes_command` says git runs one of its first 64 arguments, or when the command
+  is longer than that. `command_string` gives the tokens of a word that holds a blank and splits
+  into more than one, without the option the word may be attached to (`--exec=…`, `-x…`, `-O…`,
+  `-u…`). `word_lists` yields the tokens, then those of each such word, to depth 4, but of none
+  given to a subcommand in `NEVER_PUSH`. `names_push`: in each list, a `subcommand` in `names` is a
+  hit, and so is a word in `names` given to one that is not in `NEVER_PUSH`. `NEVER_PUSH` is
   `INERT_GIT_SUBCOMMANDS` and git's other subcommands whose arguments are never a push;
   `for-each-repo` is left out. After `config` a word `alias.…` whose next word matches `PUSHY_ALIAS`
   is a hit, in a lookup too. `subcommand` skips the options `parse_plain` knows, with their values,
@@ -241,10 +246,11 @@ every reading of the gate's `scan`.
   `--grep` rows fail), with the subcommand alone (the `subtree` and redirect rows fail), or starting
   over at each `git` (the `--grep git` row fails); `subcommand` taking an option's value for the
   word, or blind to a `-c` alias, or counting one that is not used (the rows with them fail); no
-  reading of `config`, any word after `config`, or `takes_command` not asked (their rows fail);
-  inert arguments kept in the gate's readings (the `printf` row fails); a gate that does not load
-  read as no words (the missing-gate row fails); no timer (the short-budget row fails); `ValueError`
-  read as no words, `hidden` ignored, or the words' quotes not asked (the unpaired rows fail).
+  reading of `config`, any word after `config`, `takes_command` not asked, or asked for any
+  subcommand, or a long command taken for data (their rows fail); inert arguments kept in the gate's
+  readings (the `printf` row fails); a gate that does not load read as no words (the missing-gate
+  row fails); no timer (the short-budget row fails); `ValueError` read as no words, `hidden`
+  ignored, or the words' quotes not asked (the unpaired rows fail).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
