@@ -172,13 +172,14 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
     with `subtree push --prefix a origin main # it's`, with `2>/dev/null push`, and with `config
     alias.p 'push origin main' && git -C '/x/R&D' p`; `command git -C '/x/R&D' push origin main #
     it's done`; `git submodule foreach git -C 'a&b' push # it's`; `git -C '/x/R&D' push origin
-    main⏎echo '` and the same as the string of a `bash -c` (the reason says the quotes do not pair).
-    *Control*, all allowed: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1
-    --grep 'push' HEAD # it's a filter`; below a comment that names `push`, `git -C . log -1 --grep
-    $'pu\x73h' HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url
-    push # it's local`, and the same with `config --default push --get a.b`; `git -C . status &&
-    printf '%s\n' git $'pu\x73h'`; `git -C . log -1 --grep "it's git & push" HEAD`; the alias
-    defined as above and then `status # it's`.
+    main⏎echo '` and the same as the string of a `bash -c` (the reason says the quotes do not pair),
+    and as the argument that `bash -c 'eval "$1"' _` is given. *Control*, all allowed: `cat
+    <<'EOF'⏎it's a note⏎'git & push'⏎EOF`; `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a
+    filter`; below a comment that names `push`, `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C .
+    log -1 --grep git $'pu\x73h' --`; `git -C '/x/R&D' remote get-url push # it's local`, and the
+    same with `config --default push --get a.b`; `git -C . status && printf '%s\n' git $'pu\x73h'`;
+    `git -C . log -1 --grep "it's git & push" HEAD`; the alias defined as above and then `status #
+    it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
