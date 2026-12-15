@@ -146,8 +146,9 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 - Test: `tests/git-forge-guard.test.sh`
 
 **Interfaces — produces:** `live_tokens(cmd, tokens)`, in place of `inert_text`: the tokens it
-keeps, or None when the raw text must be read; `word_lists(tokens, depth=0)`; `names_push(tokens,
-names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
+keeps, or None when the raw text must be read; `splits(cmd, tokens)`, its test of whether the tokens
+can be trusted; `word_lists(tokens, depth=0)`; `names_push(tokens, names)`; `lexed_tokens(cmd)`, the
+tokens of the gate's reading.
 
 - [ ] **Step 1: Write the failing tests.** `$R` is the suite's repository, `$SHIP` a new one whose
   own configuration holds the alias `ship = push origin main`. Each row fails on the base unless
@@ -161,8 +162,9 @@ names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
     git st`.
   - deny, decision 6: `git -C $'/x/it\'s R&D' push origin main`, the same with `pom`, `git $'-C'
     $SHIP ship`, `bash -c $'echo hi\ngit push origin main'`; `git -C '/x/R&D' push origin main #
-    it's done`, the same with a newline after the `&`, and inside `echo "$(…)"`; `git -C $SHIP ship`
-    after a line `# it's a comment`. *Control*: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF` passes.
+    it's done`, the same with a newline after the `&`, and between two comment lines with an
+    apostrophe each; `echo "$(git -C "/x/R&D" push origin main)"`; `git -C $SHIP ship` after a line
+    `# it's a comment`. *Control*: `cat <<'EOF'⏎it's a note⏎'git & push'⏎EOF` passes.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -181,12 +183,12 @@ names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
   later word in `names` is a hit. `could_push` asks it with `push` and `send-pack` beside
   `push_shape`, and with the aliases beside `alias_text_hit`, over `live_tokens` or, when that is
   None, all the tokens; it collects the selectors over `word_lists` and looks for `git` in cmd and
-  for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped. When `cmd` holds a
-  `$'` or does not split, and the text search found no push, `names_push` reads `lexed_tokens`
-  instead: the words of the text the gate's `lex` returns, an operator, then each substitution as a
-  word; the selectors and `dash_push_word` read both. A gate that cannot be loaded, or fails, ends
-  the helper with exit 1. `judge` raises `Deny(PLAIN)` for a push with an argument made only of
-  `PUNCT`.
+  for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped. `splits` is the test
+  `inert_text` opens with: quotes that pair, no comment, nothing of `UNSPLITTABLE`. When it fails
+  and the text search found no match, `could_push` adds `lexed_tokens` to the tokens, after an
+  operator: the words of the text the gate's `lex` returns, an operator, then each substitution as a
+  word. A gate that cannot be loaded, or fails, ends the helper with exit 1. `judge` raises
+  `Deny(PLAIN)` for a push with an argument made only of `PUNCT`.
 - [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -196,9 +198,10 @@ names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
   dropped (the C3 rows fail); the front's old selector test (the `'-C'`, `-'C'` and `'cd'` rows
   fail), and its literal `*git*` (the `g'it'` row fails); the text comparisons of `parse_plain` (the
   quoted `'|'` and `'>&'` rows fail) and of `live_tokens` (the `rg '|'` row fails); `lexed_tokens`
-  never called (the decision 6 rows fail), or without its substitutions (the `"$(…)"` row fails),
-  and here-document bodies kept in its text (the control fails); a gate that does not load read as
-  no words (the missing-gate row fails).
+  never called (the decision 6 rows fail), without its substitutions (the `"$(…)"` row fails), or
+  only for quotes that do not pair (the two-comments row fails), and here-document bodies kept in
+  its text (the control fails); a gate that does not load read as no words (the missing-gate row
+  fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
@@ -218,7 +221,7 @@ names)`; `lexed_tokens(cmd)`, the tokens of the gate's reading.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [ ] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 30 for decision 6; at most 615).
+  estimate (410, and 40 for decision 6; at most 615).
 - [ ] **Step 4: Run** `./tests/run.sh --changed` (`--changed=origin/fix/guards-quoted-separator`
   while stacked). Expected: no `FAIL`, no `????`.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
