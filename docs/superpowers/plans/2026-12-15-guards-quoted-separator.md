@@ -246,14 +246,15 @@ to F24. Task 3's steps run again on its commit.
   - F9, *control*: it allows `git status`, `ls -la` and a merge with the bypass on it.
   - F9b, *control*: it allows `chezmoi apply` described as "Restore the git merge guard", and so
     `echo ok` in ten nested `$(echo …)`.
-  - F10: with `jq` failing as well, a merge whose description names the bypass is denied.
+  - F10: a merge whose description names the bypass is denied, with `jq` working (*control*) and
+    failing, and so is one whose command is an object that holds both.
 - [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: D11b, F4, F8b, F8c and F10
   fail, no control.
 - [ ] **Step 3: Implement.** The front's fast-path test becomes `candidate`, on the payload. After
-  the helper's failure the payload becomes the command as `jq` prints it, in JSON; the bypass is
-  looked for in it, and a command that is no `candidate` goes on. The rest is denied, with no
-  search, and so is the whole payload when `jq` fails. In the gate, the branch for a
-  payload without a readable command reads no bypass.
+  the helper's failure the payload becomes the command as `jq -e '.tool_input.command | strings'`
+  prints it, in JSON; the bypass is looked for in it, and a command that is no `candidate` goes on.
+  The rest is denied, with no search, and so is the whole payload when `jq` fails or finds no
+  string. In the gate, the branch for a payload without a readable command reads no bypass.
 - [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: the command not taken out of the
   payload (F9b, F10), no bypass (F9), a failing `jq` read as no candidate (F10), a helper's failure
   allowed (F3, F8), the raw bypass back in the malformed branch (D11b). Replay the recorded commands

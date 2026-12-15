@@ -375,7 +375,8 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      because its description started the gate: with another description that command never reaches
      it. The call's description no longer counts: one that named the bypass opened the gate when
      `jq` failed, and in the gate itself when no command could be read from the payload. With `jq`
-     failing too, the front cannot tell the description from the command, so it refuses on either.
+     failing too, or a command that is no string, the front cannot tell the description from the
+     command, so it refuses on either.
    - *Not taken.* The gate searches text it cannot split in the same way, so `env -S'git merge x'`
      beside quotes it cannot read passes, as on main and as What stays accepts. Three drafts of a
      wider search each refused a harmless mention or missed another spelling.
