@@ -116,7 +116,7 @@ an option or a path. Both err towards refusing or asking; neither lets a write t
 
 | Expression | Effect |
 |---|---|
-| starts with `-` and holds an `f`, `F` or `X`, as `-1 # filter` | the gate refuses a read of an MR; the forge guard asks, as if it were a write |
+| starts with `-` and holds an `f`, `F` or `X`, as `-1 # filter` | the gate refuses a read of an MR; with an `f` or `F` the forge guard also asks, as if it were a write |
 | names `/merge_requests/`, `/pulls/` or `/merges/`, or ends in `/graphql`, on a write elsewhere | the gate refuses that write |
 
 They are left. The gate's net (`may_write`, `api_unplaced`) reads the raw words on purpose, so that
