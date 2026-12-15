@@ -146,7 +146,7 @@ module gets its own `.chezmoiignore` entry.
   bundle whose other letters are all known booleans (`-iq`, never `-Zq`). They do not skip it when
   the word before that option starts with `-` and is neither a known boolean, nor a `--name=value`,
   nor itself skipped: that word may be an option newer than the gate, and the known option its
-  value.
+  value. Decision 2 refines both conditions.
 - The known booleans are a new short set beside the two value sets. A name missing from it can only
   cause a refusal, never a miss.
 - `api_gated` searches a GraphQL endpoint's whole query string, percent-escapes and `+` decoded, for
@@ -167,10 +167,9 @@ method the model gives.
 The inline classifier goes. The forge guard runs the gate's file with `--glab-api` and the command
 on stdin, and gets `write`, `read` or `unparseable`, with today's meaning and wording to the agent.
 The helper walks the command with the gate's `scan`, which takes the test to apply as an argument: a
-`glab … api` call writes when the parse or the net says so, the two readings `api_placeholder`
-already combines. A write inside a substitution or a nested shell asks, and so does text `scan`
-cannot split when `glab` and `api` share a line of it. Running out of the gate's time limit, like
-any other failure of the check, is a deny.
+`glab … api` call writes when the net says so (decision 2). A write inside a substitution or a
+nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it.
+Running out of the gate's time limit, like any other failure of the check, is a deny.
 
 The fast path widens from the text `glab api` to the test the gate's front applies: both words
 anywhere in the payload, quotes, backslashes and line ends allowed between their letters (`g'lab'`),
@@ -190,9 +189,9 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
   ends allowed beside and between the characters: 229 more recorded commands start the helper, none
   with a new verdict.
 
-In the replay 3 recorded commands become denies, each a test of these guards written in this
-repository, and no deny is lost. Rules 1 and 2 match on text, where a quoted separator can only add
-a match, so they stay.
+Decision 3 adds two cases. In the replay 3 recorded commands become denies, each a test of these
+guards written in this repository, and no deny is lost. Rules 1 and 2 match on text, where a quoted
+separator can only add a match, so they stay.
 
 ## Tests
 
@@ -287,3 +286,52 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
      the gate's limit.
    - *To reverse it.* Make `candidates` in `xreview-guard.py` stop at real operators only, and drop
      the test rows for `\;`.
+
+2. **The net knows every form of a known option, and trusts no GET that may be a value**
+   (2026-12-15, the review of the second task).
+   - *What came up.* With an option newer than the gate that takes a value, a write main stops would
+     pass: `gh api …/pulls -f --method=PUT --new --method=GET`. Main stopped it by accident, on the
+     `PUT` in the field's value. The enumeration did not show it, since its words held no GET
+     spelled as one word. Two false refusals were left as well, after an option with its value
+     attached: `gh api …/issues -XPOST --jq '"/pulls/"'` and `gh api …/pulls/9 -HAccept:x --jq '-1 #
+     filter'`. And a mutation in the query string passed behind such a new option, since the net
+     took `graphql?query=…` for a field.
+   - *Options.* Accept the first as out of reach today, and list the others under What stays. Or
+     read options in the net letter by letter, as the CLIs do.
+   - *Taken.* The second, which is also the simpler rule. An option is one that takes the next word,
+     one that does not (a known boolean, `--name=value`, a short with its value attached), or
+     unknown. After an unknown one the next word is in doubt: if it is an option it skips nothing,
+     and a GET or HEAD it gives does not make the call a read. A word is a field only when its `=`
+     stands before any `?`.
+   - *Measured.* With `-XGET` and `-fa=b` added to the 16 words, up to six words: of 400,492 gated
+     writes main misses 6,118, the form this replaces 5,542 (324 of which main stops), this form
+     none. Over the recorded commands no verdict changes. Of 1.2 million random calls the two CLIs
+     accept, the net took no write for a read, so `api_placeholder` and rule 3 ask the net alone.
+   - *Cost.* A read with fields, an unknown option and then its GET is refused: `gh api …/pulls -f
+     state=open --new -XGET`. Not covered: a mutation in the query string behind an unknown option
+     that holds the endpoint's place, with no write option (it reaches the server as a GET; main
+     stops a few of these by accident), and an option's value that the shell or a wrapper splits
+     again (braces, `watch gh api --jq '. <endpoint>' -X PUT`).
+   - *To reverse it.* Restore `net_words` from the commit before, and its rows under AC and O13.
+3. **Rule 4: a separator as an argument of a push is refused, and a command string is read for
+   selectors too** (2026-12-15, the draft of the fourth task against the suite).
+   - *What came up.* Main denies `git push origin --delete done '|' tail` for its form. With the
+     `'|'` read as a refspec it became a delete of three branches, which rule 4 only asks about. And
+     `bash -c 'git -C /x ship'`, with `ship` a push alias of `/x`, passes on main: the helper reads
+     `-C` and `GIT_DIR` at the top level only.
+   - *Options.* Let the first become an ask, which the replay allows (no recorded command is one).
+     Or keep the deny. Leave the second to the accepted limit on aliases, or fix it as the mandate's
+     first expected decision says.
+   - *Taken.* A push with an argument made only of separators is refused as no plain push, whatever
+     the argument's place. The selectors are collected from the words of a command string as well,
+     and git's own name and `GIT_CONFIG` are looked for with quotes dropped (`g'it' -C /x ship`).
+   - *One row of the suite turns round.* `sh -c 'git -c "a;b" pom'` was pinned as allowed, among the
+     spellings rule 4 no longer hunts. A push alias behind a quoted separator in a nested shell is
+     what this spec's Tests C deny, so the row moves there and wants a deny. Two other rows keep
+     their deny and get the plain-push reason in place of the merged-delete one.
+   - *Measured.* Main against this form over 1,408 combinations of push commands, separators and
+     trailers: no deny becomes an ask. The 39 that become a pass run no push (`git status ';' git
+     push origin main`). Over the recorded commands the three denies named above stay the only
+     change.
+   - *To reverse it.* Drop the check in `judge`, and read `tokens` instead of `word_lists(tokens)`
+     in `could_push`.
