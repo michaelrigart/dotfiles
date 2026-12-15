@@ -136,8 +136,9 @@ esac
 #   push_word      the payload mentions "push" at all (cheap and broad);
 #   push_selector  it mentions git together with something that selects ANOTHER repository
 #                  or configuration (-C, --git-dir, --work-tree, -c, GIT_DIR, GIT_WORK_TREE,
-#                  GIT_CONFIG*, a cd). An alias defined there cannot be listed from here,
-#                  so the helper resolves it in the repository git would select;
+#                  GIT_CONFIG*, a cd), quoted or not (git '-C' /x). An alias defined there
+#                  cannot be listed from here, so the helper resolves it in the repository git
+#                  would select;
 #   push_alias     it names an alias that expands to a push (the dotfiles define
 #                  pom = push origin main), listed with ONE git call in the payload's cwd,
 #                  read from the raw JSON with a builtin match.
@@ -146,31 +147,31 @@ esac
 # selector or an alias: a push spelled so that none of them shows is not this guard's to find.
 push_word=0; push_selector=0; push_alias=0
 case "$payload" in *push*|*send-pack*) push_word=1 ;; esac
-case "$payload" in
-  *git*)
-    case "$payload" in
-      *" -C"*|*"--git-dir"*|*"--work-tree"*|*" -c"*|*GIT_DIR*|*GIT_WORK_TREE*|*GIT_CONFIG*|*"cd "*)
-        push_selector=1 ;;
-    esac
-    if [ "$push_selector" = 0 ]; then
-      pcwd=.
-      cwd_re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
-      [[ $payload =~ $cwd_re ]] && pcwd=${BASH_REMATCH[1]}
-      # git exits 1 for "no aliases", which is not a failure; sed failing is, and then the
-      # aliases cannot be told apart, so the payload counts as a possible push alias.
-      if aliases=$(git -C "$pcwd" config --get-regexp '^alias\.' 2>/dev/null | sed -n -E 's/^alias\.([^ ]+) .*(push|send-pack).*/\1/p'; exit "${PIPESTATUS[1]}"); then
-        while IFS= read -r a; do
-          [ -n "$a" ] || continue
-          case "$payload" in *"$a"*) push_alias=1; break ;; esac
-        done <<EOF
+if spells git; then
+  # -C and -c after, and cd before, a blank, a quote or a line end.
+  edge="([ ']|\\\\[\"\\\\nt])"
+  option="$edge-$g[Cc]"; change="c${g}d$edge"
+  if [[ $payload =~ $option || $payload =~ $change ]] \
+     || spells --git-dir --work-tree GIT_DIR GIT_WORK_TREE GIT_CONFIG; then
+    push_selector=1
+  else
+    pcwd=.
+    cwd_re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
+    [[ $payload =~ $cwd_re ]] && pcwd=${BASH_REMATCH[1]}
+    # git exits 1 for "no aliases", which is not a failure; sed failing is, and then the
+    # aliases cannot be told apart, so the payload counts as a possible push alias.
+    if aliases=$(git -C "$pcwd" config --get-regexp '^alias\.' 2>/dev/null | sed -n -E 's/^alias\.([^ ]+) .*(push|send-pack).*/\1/p'; exit "${PIPESTATUS[1]}"); then
+      while IFS= read -r a; do
+        [ -n "$a" ] || continue
+        case "$payload" in *"$a"*) push_alias=1; break ;; esac
+      done <<EOF
 $aliases
 EOF
-      else
-        push_alias=1
-      fi
+    else
+      push_alias=1
     fi
-    ;;
-esac
+  fi
+fi
 push_candidate=0
 [ "$push_word$push_selector$push_alias" = 000 ] || push_candidate=1
 

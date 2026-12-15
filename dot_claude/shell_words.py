@@ -1,4 +1,5 @@
-# The words and operators of shell text, for the pre-merge gate beside this file (xreview-guard.py).
+# The words and operators of shell text, for the pre-merge gate (xreview-guard.py) and the push
+# guard (git-push-guard.py) beside this file.
 # Spec: docs/superpowers/specs/2026-12-15-guards-quoted-separator-design.md.
 #
 # The words are shlex's (posix, punctuation_chars). shlex drops the quotes and so returns the same

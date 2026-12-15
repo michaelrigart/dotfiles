@@ -700,6 +700,118 @@ expect allow "a quoted # inside a push option"        "$R"   "git push --push-op
 expect allow "a # inside a word is not a comment"     "$R"   'git push -o ci.variable=A#1 origin feat'
 expect allow "a word containing push, no git"         "$R"   'ls pushed/'
 
+echo "== rule 4: a quoted separator, and a quoted selector =="
+# The spec of 2026-12-15 (guards, a quoted separator): in quotes it is an argument, so it neither
+# hides the push after it nor ends the push before it.
+expect deny "a push after a directory holding &"      "$R" "git -C '/x/R&D/repo' push origin main && echo done"
+expect deny "a push after a setting holding ;"        "$R" "git -c user.name='A;B' push --force origin x | cat"
+expect deny "the same in a nested shell"              "$R" "bash -c \"git -C '/x/R&D' push origin main\""
+expect deny "a push alias after one"                  "$R" "git -C '/x/R&D' pom && echo done"
+expect deny "a quoted | after a push is a refspec"    "$R" "git push origin feat '|' tail"
+expect deny "and so is a quoted >&"                   "$R" "git push origin feat 2 '>&' 1"
+expect deny "a quoted newline at the end is one too"  "$R" "git push origin feat '
+'"
+expect deny "a quoted && after cd ends nothing"       "$R" "cd . '&&' git push origin feat"
+expect deny "a push alias in a nested shell, behind a quoted ;" "$R" "sh -c 'git -c \"a;b\" pom'"
+expect allow "a quoted | is an argument of rg"        "$R" "rg '|' 'git push' docs"
+expect allow "and a push in a message is text"        "$R" "git commit -m 'a|b' -m 'git push'"
+# An alias that only another repository's configuration holds: the helper must start, and look there.
+SHIP="$TMP/other"; git init -q "$SHIP"; git -C "$SHIP" config alias.ship 'push origin main'
+expect deny "an alias of another repository, behind '-C'" "$R" "git '-C' $SHIP ship"
+expect deny "behind -'C'"                             "$R" "git -'C' $SHIP ship"
+expect deny "behind 'cd'"                             "$R" "'cd' $SHIP && git ship"
+expect deny "behind a quoted letter in git"           "$R" "g'it' -C $SHIP ship"
+expect deny "the same in a chain"                     "$R" "g'it' -C $SHIP ship && echo done"
+expect deny "in a nested shell"                       "$R" "bash -c 'git -C $SHIP ship'"
+expect deny "and with a quoted letter there"          "$R" "bash -c 'g\"it\" -C $SHIP ship'"
+expect deny "a quoted letter in GIT_CONFIG"           "$R" "env GIT_'CONFIG'_COUNT=1 git st"
+expect allow "a command there that pushes nothing"    "$R" "git '-C' $SHIP status && echo done"
+# Where a quote may pair with the wrong one, the gate's reading is searched too (decision 6).
+expect deny "a $'...' with an escaped quote"          "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+expect deny "the same before a push alias"            "$R" "git -C \$'/x/it\\'s R&D' pom"
+expect deny "a selector spelled in $'...'"            "$R" "git \$'-C' $SHIP ship"
+expect deny "a second line inside $'...'"             "$R" "bash -c \$'echo hi\\ngit push origin main'"
+expect deny "a tab before the verb inside $'...'"      "$R" "bash -c \$'git -C \\'/x/R&D\\'\\tpush origin main'"
+expect deny "and a blank spelled in hex"               "$R" "bash -c \$'git\\x20-C \\'/x/R&D\\'\\x20push origin main'"
+expect deny "a comment with an apostrophe after it"   "$R" "git -C '/x/R&D' push origin main # it's done"
+expect deny "and a quoted value of two lines"         "$R" "git -C '/x/R&
+D' push origin main # it's done"
+expect deny "two comments whose apostrophes pair"     "$R" "# it's a note
+git -C '/x/R&D' push origin main
+# it's done"
+expect deny "quotes inside a quoted substitution"     "$R" 'echo "$(git -C "/x/R&D" push origin main)"'
+expect deny "an alias of another repository below a comment" "$R" "# it's a comment
+git -C $SHIP ship"
+expect deny "a substitution in an expanding here-document" "$R" "cat <<EOF
+it's
+\$(git -C '/x/R&D' push origin main)
+EOF"
+expect deny "an alias of another repository inside $'...'" "$R" "bash -c \$'echo hi\\ngit -C $SHIP ship'"
+expect deny "a here-document whose end is the verb"   "$R" "cat <<p'ush'
+push
+git -C '/x/R&D' push origin main # it's done"
+expect deny "an alias defined beside a quoted &"       "$R" "git -C '/x/R&D' -c alias.p='push origin main' p && ls"
+expect deny "a command that is not git's own"         "$R" "git -C '/x/R&D' subtree push --prefix a origin main # it's"
+expect deny "one behind a wrapper"                    "$R" "command git -C '/x/R&D' push origin main # it's done"
+expect deny "a push alias that config defines"        "$R" "git -C '/x/R&D' config alias.p 'push origin main' && git -C '/x/R&D' p"
+expect deny "one that rebase runs"                    "$R" "git status && git rebase -x 'git -C \"a&b\" push' main"
+expect deny "the same attached to its option"          "$R" "git status && git rebase --exec='git -C \"a&b\" push' main"
+expect deny "the same behind 65 flags"                "$R" "git status && git rebase $(printf -- '--quiet %.0s' {1..65})--exec='git -C \"a&b\" push' main"
+expect deny "a word beside one that git runs"         "$R" "git -C '/x/R&D' subtree --exec=x push --prefix a && ls"
+expect deny "a sixth git in one command"              "$R" "git status && $(printf -- 'git rebase -x %.0s' {1..6})git -C 'a&b' push"
+expect deny "and to a short one"                      "$R" "git status && git rebase -ix'git -C \"a&b\" push' main"
+expect deny "and one that ls-remote runs"             "$R" "git status && git ls-remote --upload-pa \"sh -c 'git -C a\\&b push'\" ."
+expect deny "a push that submodule runs"              "$R" "git submodule foreach git -C 'a&b' push # it's"
+has_reason "quotes that never pair"                   "do not pair" "$R" "git -C '/x/R&D' push origin main
+echo '"
+has_reason "nor inside a nested shell"                "do not pair" "$R" "bash -c \"git -C '/x/R&D' push origin main
+echo '\""
+expect deny "nor in what a nested shell evals"       "$R" "bash -c 'eval \"\$1\"' _ \"git -C '/x/R&D' push origin main
+echo '\""
+expect allow "a message with an apostrophe is fine"  "$R" "git -C . log -1 --grep \"it's git & push\" HEAD"
+expect deny "a redirect before the verb"              "$R" "git -C '/x/R&D' 2>/dev/null push origin main"
+expect allow "an option's value that is the verb"     "$R" "git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter"
+expect allow "a whole command as that value"          "$R" "git -C '/x/R&D' log --grep 'git -C \"a&b\" push' HEAD # it's a filter"
+expect allow "the same behind 65 others"              "$R" "git -C '/x/R&D' log $(printf -- '--grep=%s ' {1..65})--grep 'git -C \"a&b\" push' HEAD # it's a filter"
+SECONDS=0
+expect allow "a command full of gits"                 "$R" "git -C . status && $(/usr/bin/python3 -c 'print("git rebase -x " * 14000)')"
+if [ "$SECONDS" -lt 10 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "and it is decided in under 10 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and it is decided in under 10 s" "$SECONDS"
+fi
+expect allow "the same in a loop"                     "$R" "for i in 1; do git -C . log --grep 'git -C \"a&b\" push'; done"
+expect allow "a repository named in such a value"     "$R" "git -C '/x/R&D' log --grep 'git -C $SHIP status' HEAD # note
+git ship"
+expect allow "the same in escapes, below a comment"   "$R" "# push history
+git -C . log -1 --grep \$'pu\\x73h' HEAD"
+expect allow "git as an option's value"              "$R" "git -C . log -1 --grep git \$'pu\\x73h' --"
+expect allow "a default that config reads"           "$R" "git -C '/x/R&D' config --default push --get a.b # it's a lookup"
+expect allow "both words as arguments of printf"     "$R" "git -C . status && printf '%s\n' git \$'pu\\x73h'"
+expect allow "a remote that has the verb's name"     "$R" "git -C '/x/R&D' remote get-url push # it's local"
+expect allow "an alias defined and not used"          "$R" "git -C '/x/R&D' -c alias.p='push origin main' status # it's"
+expect allow "a here-document that mentions one"      "$R" "cat <<'EOF'
+it's a note
+'git & push'
+EOF"
+expect deny "a quoted GIT_CONFIG in a chain"          "$R" "env GIT_'CONFIG'_COUNT=1 git st && ls"
+# The helper needs the word splitter beside it, and for such text the gate's file.
+STAGED4="$TMP/staged4"; mkdir -p "$STAGED4"
+cp "$GUARD" "$STAGED4/git-forge-guard.sh"
+cp "$SRC/dot_claude/git-push-guard.py" "$SRC/dot_claude/shell_words.py" "$STAGED4/"
+SAVED_GUARD=$GUARD; GUARD="$STAGED4/git-forge-guard.sh"
+expect allow "with the word splitter beside the helper a push goes ahead" "$R" 'git push origin feat'
+has_reason "text only the gate reads is refused without the gate" "the push check could not run" "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+# A gate that hangs: without a limit of its own the walk ends in the message of a git call.
+printf '%s\n' 'import time' 'Sought = lambda *a: None' 'def scan(*a):' '    time.sleep(6)' '    return [], False' \
+  > "$STAGED4/xreview-guard.py"
+export PUSH_GUARD_BUDGET=2
+has_reason "and when the gate's walk outruns the budget" "the push check could not run" "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+unset PUSH_GUARD_BUDGET
+rm -f "$STAGED4/shell_words.py"
+has_reason "without it the push is refused" "could not run" "$R" 'git push origin feat'
+GUARD=$SAVED_GUARD
+
 echo "== rule 4: text in the arguments of an inert command is data =="
 # Outside the plain grammar the guard reads the command text, but the arguments of a tool
 # that never runs them (a commit message, a file name, a search pattern) are not counted.
@@ -1136,9 +1248,9 @@ expect deny  "C3 a glob in a --push-option value"                       "$DEL" "
 expect deny  "C3 brackets around a quoted blank in an -o value"         "$DEL" "$C3_DONE -o ci.variable=X=[ab' '] origin --delete done"
 has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$C3_DONE -o ci.variable=X=[ab' '] origin --delete done"
 expect deny  "C3 a quoted operator"                                     "$DEL" "$PINNED '|' tail"
-has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$PINNED '|' tail"
+has_reason   "C3 and the reason is the plain-command one" "$PLAIN_REASON" "$DEL" "$PINNED '|' tail"
 expect deny  "C3 an escaped pipe"                                       "$DEL" "$PINNED 2>&1 \\| tail"
-has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$PINNED 2>&1 \\| tail"
+has_reason   "C3 and the reason is the plain-command one" "$PLAIN_REASON" "$DEL" "$PINNED 2>&1 \\| tail"
 expect deny  "C3 an escaped redirect and pipe"                          "$DEL" "$PINNED 2 \\>\\& 1 \\| tail"
 # bash cannot hold a NUL in a variable, so this payload is written with a JSON \u0000 escape.
 C3_NUL=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s -o ci.variable=X=a\\u0000 origin --delete done"}}' "$DEL" "$C3_DONE" \
@@ -1702,7 +1814,6 @@ expect allow "a glob git word"                                   "$R" '/usr/bin/
 expect allow "a built git word: a variable"                      "$R" '$G push origin main'
 helper_says silent "dynamic_git_word: a default-valued push word, straight to the helper" "$R" \
   'git ${X:-pu}sh origin main'
-expect allow "a nested shell string: an alias behind a quoted ;" "$R" "sh -c 'git -c \"a;b\" pom'"
 helper_says ask "PUSH_GUARD_LITERAL=0 is ignored: a force push to a feature branch asks" "$R" \
   'git push --force origin feat' PUSH_GUARD_LITERAL=0
 # What holds the literal words git and push in one segment keeps the plain-push deny.
