@@ -2,7 +2,9 @@
 
 **Status:** In progress (branch `fix/xreview-guard-cli-glab-pin`)
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-15, in the line's own pane: "I sign the spec, I follow your
+recommendation. No limits, it needs to work properly", to this spec as presented at `1fe9262`, after
+the spec review approved it in its third round (`xr-1797329049-d4724d37`).
 
 **Size:** about 3 lines of non-test code, all in `dot_claude/xreview-guard.py`. One increment.
 Safety boundary: the pre-merge gate.
@@ -111,6 +113,9 @@ In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read the
 | a GraphQL query with no mutation, expression `.data` | allowed | denied |
 
 ### What stays
+
+Outside this change, and not for good: on Michael's word at sign-off ("No limits") both items below
+are taken up in a line of their own, `fix/guards-quoted-separator`, with its own spec.
 
 **False refusals.** Two checks scan every word of the call, the jq expression included, and can
 mistake part of it for an option or a path:
