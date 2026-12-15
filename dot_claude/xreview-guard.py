@@ -60,7 +60,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)               # the suites load this file by path
-from shell_words import is_operator, split_words  # noqa: E402
+from shell_words import PUNCT, is_operator, split_words  # noqa: E402
 
 # Claude Code treats a hook that outruns its timeout (60 s in the settings) as non-blocking,
 # so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists only so
@@ -244,6 +244,10 @@ class Deny(Exception):
     """A gated command that must be refused, carrying the reason the agent reads."""
 
 
+class Unfinished(Deny):
+    """The guard stopped at a limit of its own before it had read the whole command."""
+
+
 def decision(reason):
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
@@ -259,6 +263,7 @@ METACHARS = " \t\n;&|()<>"
 TOOLS = {"git", "glab", "gh", "az"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MAX_NESTING = 8
+MAX_ENDS = 32                          # quoted separators read as an end, after one tool word
 # The words after which a command starts, as after an operator.
 COMMAND_KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "{", "!", "time"}
 # The escapes of an ANSI-C $'...' string, as bash and zsh decode them.
@@ -726,14 +731,20 @@ def candidates(tokens):
     word may be a command word - after a wrapper (timeout 30, caffeinate -i, find -exec,
     xargs), a zsh precommand modifier (noglob, repeat 1), a keyword (coproc, function f {) or
     an assignment (A+=1) - so the gate never tries to tell which word runs. Whether the command
-    is plain is parse_plain's question."""
-    out, end = [], len(tokens)
+    is plain is parse_plain's question. A quoted separator is an argument (gh api --jq '|'), but
+    the program that gets it may end a command there (find -exec ... \\;), so the words before each
+    are yielded too. Raises Unfinished past MAX_ENDS of those."""
+    ends = [len(tokens)]
     for k in range(len(tokens) - 1, -1, -1):
         if is_operator(tokens[k]):
-            end = k
+            ends = [k]
+        elif tokens[k] and all(c in PUNCT for c in tokens[k]):
+            ends.append(k)
         elif tool_name(tokens[k]) in TOOLS:
-            out.append(tokens[k:end])
-    return out[::-1]
+            if len(ends) > MAX_ENDS + 1:
+                raise Unfinished(PLAIN)
+            for end in ends:
+                yield tokens[k:end]
 
 
 def shell_strings(tokens):
@@ -769,11 +780,10 @@ def scan(cmd, depth=0):
     first. A third, bash 3.2 reading (lex naive) adds its substitutions, and a gated verb only
     its text puts in command position is hidden from the others. A fourth reads redirection
     descriptors as zsh does, one digit at most: a command holding a gated verb whose words differ
-    between that reading and the first is hidden. Nesting deeper than MAX_NESTING counts as
-    hidden. Raises ValueError when cmd has unbalanced quotes, and Deny when lex is unsure of it
-    (in the command or in an expanding here-document body) and it mentions a gated verb, read
-    as written, with its newlines flattened, or with its continuations joined first and then
-    its newlines flattened."""
+    between that reading and the first is hidden. Raises ValueError when cmd has unbalanced
+    quotes, Unfinished past MAX_NESTING levels, and Deny when lex is unsure of it (in the command
+    or in an expanding here-document body) and it mentions a gated verb, read as written, with its
+    newlines flattened, or with its continuations joined first and then its newlines flattened."""
     text, nested, expanding, unsure = lex(cmd)
     nested.extend(b for b in lex(cmd, everywhere=True)[1] if b not in nested)
     for body in expanding:
@@ -812,7 +822,7 @@ def scan(cmd, depth=0):
     nested.extend(strings)
     for inner in nested:
         if depth >= MAX_NESTING:
-            return tokens, True
+            raise Unfinished(PLAIN)
         try:
             inner_tokens, inner_hidden = scan(inner, depth + 1)
         except ValueError:
@@ -2521,7 +2531,7 @@ def crude(text):
 
 
 def on_alarm(signum, frame):
-    raise Deny(TIMED_OUT)
+    raise Unfinished(TIMED_OUT)
 
 
 def load_ledger():

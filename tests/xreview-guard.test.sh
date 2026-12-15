@@ -707,6 +707,7 @@ is "F11 while a mention of merges stays allowed" "$(fallback 'git log --merges')
 is "F22 a quoted newline between the tool and the verb, and a tool spelled in \$'...', are denied" \
    "$(fallback "git --namespace 'a
 b' merge topic") $(fallback "\$'\\x67it' merge topic")" "deny deny"
+is "F22b while the words in the other order stay allowed" "$(fallback 'echo merge; git status')" allow
 is "F23 and a merge before 200 KB of text" \
    "$(fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
 # A text tool that fails has found nothing, which is no miss. Each stub fails one of them.
@@ -1403,6 +1404,19 @@ is "AB3c approved merges with a quoted operator where a plain command has a real
 is "AB4 approved merges holding a quoted separator are allowed" \
    "$(decision "$W" "git merge -m ';' feature") $(decision "$W" "gh api --jq '|' -X PUT $GHM -f sha=$REBASED")" \
    "allow allow"
+# find's -exec, tmux and watch end a command at a quoted separator, so the words before one are read
+# as a command too: a later method or query is another command's.
+GATEDQ="-f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"
+is "AB8 a gated call that a quoted separator ends is refused, whatever the next command says" \
+   "$(denies "$W" "find . -exec gh api graphql $GATEDQ \\; -exec gh api graphql -f query='{ viewer { login } }' \\;" "$SHAPE") $(denies "$W" "find . -exec glab api projects/:id/merge_requests -f title=t \\; -exec curl -X GET x \\;" "$SHAPE") $(denies "$W" "watch gh api repos/acme/app/pulls -f title=t '|' curl -X GET x" "$SHAPE") $(denies "$W" "find . -exec gh api --jq '|' graphql $GATEDQ \\; -exec gh api graphql -f query=x \\;" "$SHAPE")" "1 1 1 1"
+is "AB8b and two reads are allowed" \
+   "$(decision "$W" "find . -exec gh api repos/acme/app/pulls \\; -exec gh api repos/acme/app/issues \\;")" allow
+jqs() { /usr/bin/python3 -c "import sys; print('glab api projects/1/merge_requests' + \" --jq '|'\" * int(sys.argv[1]))" "$1"; }
+payload "$W" "$(jqs 10000)" > "$ROOT/separators.json"
+read -r verdict ms < <(timed "$ROOT/separators.json")
+is "AB8c a read with 32 quoted separators passes, one with 33 is refused, one with 10,000 within seconds" \
+   "$(decision "$W" "$(jqs 32)") $(decision "$W" "$(jqs 33)") $verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" \
+   "allow deny deny fast"
 # The splitter's words are shlex's, for every string of up to four of these characters, and only an
 # unquoted separator is an operator.
 cat > "$ROOT/words.py" <<'PY'

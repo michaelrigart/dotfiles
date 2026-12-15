@@ -88,22 +88,24 @@ fi
 # The helper could not run at all. FAIL DIRECTION IS CLOSED for a command that may propose or
 # merge: glab/gh with mr, pr or api, git with merge, or az with repos and pr, as whole words in
 # that order, anywhere in the command: a newline between them may be a quoted one. The text is
-# read with quotes and backslashes dropped, both with every backslash-newline joined and without,
-# so neither a fused redirection (git>log merge), a continuation (git \<newline>merge) nor a
-# backtick hides the verb. The az words are read without regard to case. A $'...' string can spell
-# any word and is not decoded here, so a command holding one is refused, and so is every command
-# when a text tool fails: that is no miss. Anything else is allowed.
+# read with quotes and backslashes dropped, once with every backslash-newline joined and once
+# without, each reading on a line of its own, so neither a fused redirection (git>log merge), a
+# continuation (git \<newline>merge) nor a backtick hides the verb. The az words are read without
+# regard to case. A $'...' string can spell any word and is not decoded here, so a command holding
+# one is refused, and so is every command when a text tool fails: that is no miss. Anything else is
+# allowed.
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=$payload
 case "$cmd" in *XREVIEW_GUARD=off*) exit 0 ;; esac
 crude='\b(glab|gh)\b.*\b(mr|pr|api)\b|\bgit\b.*\bmerge\b'
 crude_az='\baz\b.*\brepos\b.*\bpr\b'
 refuse=0
 case "$cmd" in *"\$'"*) refuse=1 ;; esac
-joined=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }') || refuse=1
-text=$(printf '%s\n' "$joined" "$cmd" | tr -d "'\"\\\\" | tr '\n' ' ') || refuse=1
-# grep exits 1 for no match. It reads all its input (no -q): an early match would end printf with
-# SIGPIPE.
-finds() { printf '%s\n' "$text" | grep "$@" >/dev/null; [ $? -ne 1 ]; }
+joined=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr '\n' ' ') || refuse=1
+written=$(printf '%s\n' "$cmd" | tr '\n' ' ') || refuse=1
+text=$(printf '%s\n' "$joined" "$written" | tr -d "'\"\\\\") || refuse=1
+# Only grep's 1 means no match. Any other status is a find: a failure, and the SIGPIPE an early
+# match gives printf.
+finds() { printf '%s\n' "$text" | grep -q "$@"; [ $? -ne 1 ]; }
 if [ "$refuse" = 1 ] || finds -E "$crude" || finds -Ei "$crude_az"; then
   reason="Pre-merge gate: the gate's check could not run ($helper exited $rc), so this command, which may propose or merge a change, is refused. Restore the helper (chezmoi apply)."
   printf '%s' "$reason" | jq -Rs \
