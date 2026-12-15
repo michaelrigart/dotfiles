@@ -81,9 +81,12 @@ is "R8 glab's --jq before the endpoint: a merge behind an expression ending in /
 
 ### Finish
 
-- [ ] `./tests/run.sh --changed` on the committed branch: no `FAIL`, no `????` row; keep its
-  `needs: heavy` lines for the PR.
-- [ ] Task review of Task 1 (a safety boundary), final whole-branch review, then Codex's pre-merge
-  review of `origin/main...fix/xreview-guard-cli-glab-pin`.
-- [ ] Spec and plan `Implemented` in the final pre-merge commit; push; PR against `main`, assigned
-  to Michael, merge state with `--boundary`.
+- [ ] Task review of Task 1 (a safety boundary), then the final whole-branch review. Fix what they
+  find.
+- [ ] Final pre-merge commit: the spec reads `Implemented`, this plan `Implemented` with its boxes
+  ticked.
+- [ ] On that commit, `./tests/run.sh --changed`: no `FAIL`, no `????` row; keep its `needs: heavy`
+  lines for the PR.
+- [ ] Codex's pre-merge review of `origin/main...fix/xreview-guard-cli-glab-pin` on the same commit.
+  Any later commit needs a new test run and a new round.
+- [ ] Push that head; PR against `main`, assigned to Michael, merge state with `--boundary`.
