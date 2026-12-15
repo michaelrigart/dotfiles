@@ -105,8 +105,8 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
     glab api projects/:id/merge_requests -f title=t \; -exec curl -X GET x \;`; `watch gh api
     repos/acme/app/pulls -f title=t '|' curl -X GET x`; and the first with `--jq '|'` before
     `graphql`. All but the last are *control*: the base cuts there. *Control*, allowed: two reads in
-    one `find`, and a glab read with 32 times `--jq '|'`. The same read with 10,000 is refused
-    within 5 s.
+    one `find`, and a glab read with 32 times `--jq '|'`. The same read with 33 is refused, and with
+    10,000 within 5 s.
   - F21 after F20 the guard is moved back and `deployed 'git merge feature'` passes; then only
     `shell_words.py` is moved away and the reason holds `could not run`; then it is moved back.
   - F22 `fallback` denies a `git --namespace 'a⏎b' merge topic` (a real newline in the quotes) and
@@ -128,7 +128,7 @@ def split_words(text, escapes=False): ...  # str and Operator items; ValueError 
   old `is_operator` and the `shlex` import. In `parse_plain` the leading and trailing newline and
   the `&&` after `cd` ask `is_operator(t, ...)`. `candidates` yields, for each tool word, its words
   up to the next `Operator` and up to each word made of `PUNCT` characters before it; past
-  `MAX_ENDS = 32` of those it raises `Deny(PLAIN)`.
+  `MAX_ENDS = 32` of those it raises `Unfinished(PLAIN)`, a `Deny`.
 - [ ] **Step 5: The front's last resort.** A command holding `$'` is refused. Each of the two
   readings (continuations joined, as written) becomes one line of its own, newlines turned into
   blanks, before the pattern is searched. A text tool that fails is a refusal, never "no match": a
@@ -216,7 +216,7 @@ GATED = Sought(gated_anywhere, CRUDE)
 GLAB_WRITE = Sought(glab_api_writes, GLAB_API)  # GLAB_API = \bglab\b[^\n]*\bapi\b
 def scan(cmd, sought, depth=0): ...
 def crude(text, pattern=CRUDE): ...
-class TimedOut(Deny): ...
+class Unfinished(Deny): ...                     # Task 1's; the alarm and the nesting limit raise it too
 ```
 
 `GLAB_API_BUDGET = min(BUDGET, 20)`; in the push guard `BUDGET` is at most 30.0 whatever
@@ -253,15 +253,19 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     `100`, `x` and `0.3` and reads `BUDGET` 30, 30 and 0.3; and runs the mode with `scan` replaced
     by a 5 s sleep and the limit at 1: exit 1, nothing printed. Together the two checks then end
     within 50 s; a row that waits that long is not worth its time.
+  - the reader's own limits: `glab api projects/1` with 32 times `--jq '|'` passes; with 33, and
+    with 10,000 within 5 s, it is denied with the reason that the check could not run; so is a read
+    inside nine nested `$( )`, and inside eight it passes.
 - [ ] **Step 2: Run** `./tests/git-forge-guard.test.sh`. Expected: the rows above fail but for the
   controls, and every row the suite already had passes, the moved ones included once they are
   staged with the old front's own failure (they fail until Step 4).
-- [ ] **Step 3: The helper's mode.** `scan` takes `sought` and hands it down; every
-  `gated_anywhere` in it becomes `sought.seen` and every `crude(x)` `crude(x, sought.crude)`.
+- [ ] **Step 3: The helper's mode.** `scan` takes `sought` and hands it down; every `gated_anywhere`
+  in it becomes `sought.seen` and every `crude(x)` `crude(x, sought.crude)`.
   `glab_api_writes(tokens)`: some candidate of tool `glab` has `api` after options alone, and
   `could_write` of the words around it. The mode sets the alarm to `GLAB_API_BUDGET`, returns
   `unparseable` on `ValueError` when `crude(cmd, GLAB_API)` matches (else `read`) and on `Deny`, and
-  exits 1 on `TimedOut`. It reads no bypass.
+  exits 1 on `Unfinished`, which the alarm, the nesting limit and `MAX_ENDS` raise. It reads no
+  bypass.
 - [ ] **Step 4: The shell.** `spells` with the gap pattern of `executable_xreview-guard.sh`;
   `glab_api=1` when the payload holds `$'` or spells both words; it makes the payload a candidate.
   Rule 3 runs `"$py" -I "$helper" --glab-api` with `$py` chosen as rule 4 chooses it, in place of
@@ -275,7 +279,8 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   string (the here-document controls fail); the ask printed at once (the deny-wins rows fail); the
   fast path back to the text `glab api` (the two-blanks, `'api'` and `g'lab'` rows fail);
   `candidates` without the readings up to a quoted separator (the `find` row fails); either
-  limit without its ceiling (its row fails).
+  limit without its ceiling (its row fails); `Unfinished` read as `unparseable` (the rows on the
+  reader's own limits fail).
 - [ ] **Step 6: Commit** "Forge guard: glab api writes are read as the gate reads them".
 
 ### Task 4: Rule 4 sees a push behind a quoted separator

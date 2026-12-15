@@ -272,16 +272,18 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
      main's can be lost. Rule 4 already works this way: its text search cuts at every separator, its
      word search at real ones only.
    - *The bound.* Each reading parses the words again, so the work grows with the square of their
-     number. Past 32 such words after one tool word the gate refuses the command and rule 3 asks, at
-     once, as the gate does past its nesting limit. In the recorded commands no tool word has even
-     one after it.
+     number. Past 32 such words after one tool word both guards refuse the command, at once. A
+     reader that stops at a limit of its own has not read the command, so rule 3 treats this limit
+     and the gate's nesting limit as it treats the time limit: a deny, never an ask. In the recorded
+     commands no tool word has even one such word after it.
    - *Cost.* Three false refusals, none of them in a recorded command. A read whose fields come
      before a value of separators only and its method after it (`gh api …/pulls -f state=open -t '|'
      -X GET`) stays refused, as on main. New are `find … -exec git merge --abort \;`, since
      `--abort` is no longer the only argument, and two calls in one `find` that are harmless apart
      and not when joined, such as a read of `…/pulls` and then a GraphQL query.
    - *Tests.* Under A and B, a write that only the reading up to the quoted separator finds, for
-     each reader; under D, a read with 32 such words passes; and one with 10,000 is decided within
-     seconds.
+     each reader. Under D, and for each guard, a read with 32 such words passes, one with 33 is
+     refused, and one with 10,000 is refused within seconds. Rule 3 refuses a command nested past
+     the gate's limit.
    - *To reverse it.* Make `candidates` in `xreview-guard.py` stop at real operators only, and drop
      the test rows for `\;`.
