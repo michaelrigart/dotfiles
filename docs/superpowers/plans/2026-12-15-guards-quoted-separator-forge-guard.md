@@ -284,7 +284,8 @@ every reading of the gate's `scan`.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [x] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 135 for decision 6; at most 615).
+  estimate (410, and 135 for decision 6; at most 615). It is 623: 8 over the 615, which is half
+  again over the 410 alone, and under half again over both (817), so no split.
 - [x] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`. One `????` stays:
   `xreview-guard-cli` pins glab 1.139.0, and 1.140.0 was installed on 2026-12-15 (its pin is not in
   May touch).
