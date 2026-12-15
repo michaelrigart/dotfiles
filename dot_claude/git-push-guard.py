@@ -225,6 +225,9 @@ DEFAULT_DENY = ("Push guard: the default branch is Michael's; push the branch an
 TIMED_OUT = "Push guard: the push check timed out, so the push is refused. Retry the push."
 UNPAIRED = ("Push guard: the quotes of this command do not pair, so the guard cannot tell whether "
             "it pushes. Fix the quotes and run it again.")
+UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by a "
+          "line continuation, so the guard cannot tell whether it pushes. Rewrite that part, or run "
+          "it in a call of its own.")
 
 
 class Deny(Exception):
@@ -519,6 +522,8 @@ NEVER_PUSH = INERT_GIT_SUBCOMMANDS | {
 # whole command is then read raw. A here-document, a backtick, $( ), <( ), >( ) and $'..'
 # (split_words does not know it, so a quote inside could hide a push).
 UNSPLITTABLE = re.compile(r"<<|`|\$\(|<\(|>\(|\$'")
+# A quote inside ${...}: inside double quotes it may end the word for the shell and not here.
+BRACED_QUOTE = re.compile(r"\$\{[^}]*['\"]")
 # Options that make an inert tool run one of its arguments or write a file: rg --pre, fd
 # -x/-X/--exec, sort --compress-program and -o/--output (getopt_long takes any prefix, so
 # every --c* and --o* counts, and -o anywhere in a bundle), printf -v (assigns text a later
@@ -675,15 +680,15 @@ def live_tokens(tokens):
     return out
 
 
-# An option with its value attached: --exec=<command>, and git's -x, -O and -u.
-ATTACHED = re.compile(r"^-(-[A-Za-z-]+=|[A-Za-z]*[xOu])")
+# An option with its value attached: --exec=<command>, and -x, env's -S and the like before git.
+ATTACHED = re.compile(r"^-(-[A-Za-z-]+=|[A-Za-z]+?(?=git\b))")
 
 
 def command_string(t):
     """The words of token t when it, or the option value attached in it, may itself be a command
     (bash -c 'git ...', --exec='git ...'), else none."""
     value = ATTACHED.sub("", t)
-    if is_operator(t) or not any(c.isspace() for c in value):
+    if not any(c.isspace() for c in value):
         return []
     try:
         inner = tokenize(value)
@@ -698,6 +703,11 @@ def pairs(text):
         return tokenize(text) is not None
     except ValueError:
         return False
+
+
+def separator(word):
+    """Is word made of separators only? An argument so spelled is a quoted one, as find's \\;."""
+    return bool(word) and all(c in PUNCT for c in word)
 
 
 def rest_of_command(tokens, k):
@@ -731,7 +741,8 @@ def subcommand(words):
 def given_to(tokens):
     """(index, word, subcommand) of each word: the subcommand of the git it is given to, else None.
     Each simple command is read from its first git word on, wherever that stands. Where a subcommand
-    that never pushes runs one of its arguments, they are given to no git: a command again."""
+    that never pushes runs one of its arguments, they are given to no git: a command again. So are
+    the words after a quoted separator or a {} +, which end a command for find."""
     sub, gits = None, 0
     for k, t in enumerate(tokens):
         if starts_command(t):
@@ -747,6 +758,8 @@ def given_to(tokens):
                 sub = None
         elif not is_operator(t):
             yield k, t, sub
+            if sub in NEVER_PUSH and (separator(t) or tokens[k - 1:k + 1] == ["{}", "+"]):
+                sub = None
 
 
 def word_lists(tokens, depth=0):
@@ -777,8 +790,8 @@ def names_push(tokens, names):
 def gate_tokens(cmd):
     """The tokens of cmd and of all it runs (substitutions, nested shells, expanding
     here-documents), as scan in the pre-merge gate beside this file reads them, an operator before
-    each reading and inert arguments dropped. A gate that cannot be loaded, fails or runs out of
-    time ends the helper, and the front refuses."""
+    each reading and inert arguments dropped; None when scan is unsure how the shells read cmd. A
+    gate that cannot be loaded, fails or runs out of time ends the helper, and the front refuses."""
     readings = []
     # No handler: the signal ends the helper.
     signal.setitimer(signal.ITIMER_REAL, max(0.001, BUDGET - (time.monotonic() - START)))
@@ -789,7 +802,12 @@ def gate_tokens(cmd):
         spec.loader.exec_module(gate)
         # Nothing is ever seen: each reading is kept, and scan goes on to the next. So hidden
         # means text inside cmd that names git and whose quotes do not pair.
-        tokens, hidden = gate.scan(cmd, gate.Sought(readings.append, GIT_WORD_RE))
+        try:
+            tokens, hidden = gate.scan(cmd, gate.Sought(readings.append, GIT_WORD_RE))
+        except gate.Unfinished:
+            raise
+        except gate.Deny:
+            return None
         readings.append(tokens)
         if hidden:
             raise ValueError
@@ -797,7 +815,8 @@ def gate_tokens(cmd):
         raise Deny(UNPAIRED)
     except Exception:
         sys.exit(1)
-    signal.setitimer(signal.ITIMER_REAL, 0)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
     return [t for tokens in readings for t in [Operator("\n")] + (live_tokens(tokens) or tokens)]
 
 
@@ -813,8 +832,11 @@ def could_push(cmd, tokens, cwd):
     bare = re.sub(r"[\\'\"]", "", cmd)                 # g'it' names git too
     if "git" not in bare:
         return False
-    if not splits(cmd, tokens) or not all(pairs(t) for words in word_lists(tokens) for t in words):
-        tokens = (tokens or []) + gate_tokens(cmd)
+    read = []
+    if (not splits(cmd, tokens) or BRACED_QUOTE.search(cmd)
+            or not all(pairs(t) for words in word_lists(tokens) for t in words)):
+        read = gate_tokens(cmd)
+        tokens = (tokens or []) + (read or [])
     words = tokens if live is None else live
     if names_push(words, {"push", "send-pack"}) or dash_push_word(tokens):
         return True
@@ -839,7 +861,11 @@ def could_push(cmd, tokens, cwd):
             raise
         except Exception:
             return True                     # a listing that fails cannot rule a push out
-    return alias_text_hit(text, names) or names_push(words, names)
+    if alias_text_hit(text, names) or names_push(words, names):
+        return True
+    if read is None and any(name in bare for name in names | {"push", "send-pack"}):
+        raise Deny(UNSURE)
+    return False
 
 
 def runs_command_string(sub, args):
@@ -893,7 +919,7 @@ def judge(s, session, text=False):
                    "Push with git push <remote> <branch>, or push by hand.")
     if sub != "push":
         return None                                    # a plain git command that does not push
-    if any(a and all(c in PUNCT for c in a) for a in args):
+    if any(separator(a) for a in args):
         raise Deny(PLAIN)                              # a quoted separator, likely meant as one
     if s["unknown"]:
         raise Deny(UNSUPPORTED.format("the git option " + s["unknown"][0] + " on the push invocation"))

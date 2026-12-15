@@ -719,7 +719,11 @@ expect allow "and a push in a message is text"        "$R" "git commit -m 'a|b' 
 SHIP="$TMP/other"; git init -q "$SHIP"; git -C "$SHIP" config alias.ship 'push origin main'
 expect deny "an alias of another repository, behind '-C'" "$R" "git '-C' $SHIP ship"
 expect deny "behind -'C'"                             "$R" "git -'C' $SHIP ship"
-expect deny "behind 'cd'"                             "$R" "'cd' $SHIP && git ship"
+expect deny "behind \"cd\""                           "$R" "\"cd\" $SHIP && git ship"
+expect deny "behind an escaped -C"                    "$R" "git \\-C $SHIP ship"
+expect deny "after a tab"                             "$R" $'git\t-C '"$SHIP ship"
+expect deny "on a line of its own"                    "$R" "git \\
+-C $SHIP ship"
 expect deny "behind a quoted letter in git"           "$R" "g'it' -C $SHIP ship"
 expect deny "the same in a chain"                     "$R" "g'it' -C $SHIP ship && echo done"
 expect deny "in a nested shell"                       "$R" "bash -c 'git -C $SHIP ship'"
@@ -762,6 +766,11 @@ expect deny "a sixth git in one command"              "$R" "git status && $(prin
 expect deny "and to a short one"                      "$R" "git status && git rebase -ix'git -C \"a&b\" push' main"
 expect deny "and one that ls-remote runs"             "$R" "git status && git ls-remote --upload-pa \"sh -c 'git -C a\\&b push'\" ."
 expect deny "a push that submodule runs"              "$R" "git submodule foreach git -C 'a&b' push # it's"
+expect deny "one in find's second command"            "$R" "find . -exec git status \\; -exec git -C '/x/R&D' push origin main \\;"
+expect deny "the same after {} +"                     "$R" "find . -exec git add {} + -exec git -C '/x/R&D' push origin main \\;"
+expect deny "one attached to env -S"                  "$R" "env -S\"git -C 'a&b' push\""
+has_reason "quotes inside a quoted \${...} around one" "inside a double-quoted" "$R" "echo \"\${x:-\"it's\"}\"; git -C '/x/R&D' push origin main; echo \"\${x:-\"it's\"}\""
+expect allow "and one where nothing could be a push"  "$R" "cd . && b=\$(git branch --show-current); echo \"\${b:-'detached'}\""
 has_reason "quotes that never pair"                   "do not pair" "$R" "git -C '/x/R&D' push origin main
 echo '"
 has_reason "nor inside a nested shell"                "do not pair" "$R" "bash -c \"git -C '/x/R&D' push origin main

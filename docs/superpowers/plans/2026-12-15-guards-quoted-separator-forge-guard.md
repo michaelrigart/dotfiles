@@ -73,7 +73,7 @@ class Unfinished(Deny): ...                     # increment 1's; the alarm and t
 prints `write`, `read` or `unparseable` and exits 0; any other exit is a failure of the check. In
 the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 
-- [ ] **Step 1: Write the failing tests** in the rule 3 section (`$BARE`), with this suite's own
+- [x] **Step 1: Write the failing tests** in the rule 3 section (`$BARE`), with this suite's own
   `SEPS`, the nine of increment 1, and a check that the loop ran nine times. Each row fails on the
   base unless marked.
   - ask: `glab api` with `-XDELETE`, `-X=DELETE` and `-iXPUT` on `projects/1/labels/3`; `-X DELETE`
@@ -83,8 +83,8 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     and `api` two blanks apart, `glab 'api' …`, `g'lab' api …`, `$'\x67lab' api …`; and for each
     `SEP`, `glab api -H SEP projects/1/issues -f title=x` (`'()'`, `'>'` and `$'\n'` are *control*:
     the base asks).
-  - allow: a read, newline, `rm -f x`; a read, newline, `grep -F a b`; `glab api projects/1 --jq
-    '-1 # filter'`; `glab api projects/1/issues -X GET -f state=opened`, and `glab api graphql -X GET -f
+  - allow: a read, newline, `rm -f x`; a read, newline, `grep -F a b`; `glab api projects/1 --jq '-1
+    # filter'`; `glab api projects/1/issues -X GET -f state=opened`, and `glab api graphql -X GET -f
     'query={ viewer { login } }'` (without the GET it asks, *control*); two here-documents, one
     holding `it's glab api -X DELETE p/1`, one `glab api p/1 && glab api -X DELETE p/1`. *Control*:
     a here-document with the write alone; a read after `# it's a comment`; a 200 KB here-document
@@ -110,10 +110,10 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   - the reader's own limits: `glab api projects/1` with 32 times `--jq '|'` passes; with 33, and
     with 10,000 within 5 s, it is denied with the reason that the check could not run; so is a read
     inside nine nested `$( )`, and inside eight it passes.
-- [ ] **Step 2: Run** `./tests/git-forge-guard.test.sh`. Expected: the rows above fail but for the
+- [x] **Step 2: Run** `./tests/git-forge-guard.test.sh`. Expected: the rows above fail but for the
   controls, and every row the suite already had passes, the moved ones included once they are
   staged with the old front's own failure (they fail until Step 4).
-- [ ] **Step 3: The helper's mode.** `scan` takes `sought` and hands it down; every `gated_anywhere`
+- [x] **Step 3: The helper's mode.** `scan` takes `sought` and hands it down; every `gated_anywhere`
   in it becomes `sought.seen` and every `crude(x)` `crude(x, sought.crude)`; `main` passes `GATED`,
   so the gate's verdicts stay as they are. Rule 3 reads options only, never the endpoint, so the
   gate's rule on an endpoint's `#fragment` has no counterpart here.
@@ -122,7 +122,7 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   `unparseable` on `ValueError` when `crude(cmd, GLAB_API)` matches (else `read`) and on `Deny`, and
   exits 1 on `Unfinished`, which the alarm, the nesting limit and `MAX_ENDS` raise. It reads no
   bypass.
-- [ ] **Step 4: The shell.** `spells` with the gap pattern of `executable_xreview-guard.sh`;
+- [x] **Step 4: The shell.** `spells` with the gap pattern of `executable_xreview-guard.sh`;
   `glab_api=1` when the payload holds `$'` or spells both words; it makes the payload a candidate.
   Rule 3 runs `"$py" -I "$helper" --glab-api` with `$py` chosen as rule 4 chooses it, in place of
   the inline program and the `python3` check; a non-zero exit or an unknown verdict is a deny. **Its
@@ -130,14 +130,14 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   wider match would otherwise turn such a deny into an ask. It replaces a held rule 4 ask, as it
   does today, and `allow` releases it, after `FORGE_GUARD=off` too. The messages to the agent stay,
   but for "Restore python3", which becomes the helper (`chezmoi apply`).
-- [ ] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`. Mutate:
+- [x] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`. Mutate:
   `glab_api_writes` that returns False (the ask rows fail); `scan` given the raw text as one more
   nested string (the here-document controls fail); the ask printed at once (the deny-wins rows
   fail); the fast path back to the text `glab api` (the two-blanks, `'api'` and `g'lab'` rows fail);
   `candidates` without the readings up to a quoted separator (the `find` row fails); either limit
   without its ceiling (its row fails); `Unfinished` read as `unparseable` (the rows on the reader's
   own limits fail).
-- [ ] **Step 6: Commit** "Forge guard: glab api writes are read as the gate reads them".
+- [x] **Step 6: Commit** "Forge guard: glab api writes are read as the gate reads them".
 
 ### Task 2: Rule 4 sees a push behind a quoted separator
 
@@ -149,7 +149,7 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
   `dot_claude/shell_words.py` (its header)
 - Test: `tests/git-forge-guard.test.sh`
 
-**Interfaces — produces:** `live_tokens(cmd, tokens)`, in place of `inert_text`: the tokens it
+**Interfaces — produces:** `live_tokens(tokens)`, in place of `inert_text`: the tokens it
 keeps, or None when the raw text must be read; `splits(cmd, tokens)`, its test of whether the tokens
 can be trusted; `command_string(t)`, the words of a token that may be a command; `word_lists(tokens,
 depth=0)`; `takes_command(sub, args)`, the part of `inert_git` that tells whether git runs an
@@ -157,7 +157,7 @@ argument; `given_to(tokens)`, each word with the git subcommand it is given to; 
 names)`; `subcommand(words)`, the word after git's own options; `gate_tokens(cmd)`, the tokens of
 every reading of the gate's `scan`.
 
-- [ ] **Step 1: Write the failing tests.** `$R` is the suite's repository, `$SHIP` a new one whose
+- [x] **Step 1: Write the failing tests.** `$R` is the suite's repository, `$SHIP` a new one whose
   own configuration holds the alias `ship = push origin main`. Each row fails on the base unless
   marked.
   - deny: `git -C '/x/R&D/repo' push origin main && echo done`; `git -c user.name='A;B' push
@@ -177,8 +177,8 @@ every reading of the gate's `scan`.
     push after `cat <<p'ush'⏎push`; `git -C '/x/R&D'` with `-c alias.p='push origin main' p && ls`,
     with `subtree push --prefix a origin main # it's` and `subtree --exec=x push --prefix a && ls`,
     with `2>/dev/null push`, and with `config alias.p 'push origin main' && git -C '/x/R&D' p`;
-    `command git -C '/x/R&D' push origin main # it's done`; `git submodule foreach git -C 'a&b'
-    push # it's`; `git status && git rebase -x 'git -C "a&b" push' main`, the same with `--exec='git -C
+    `command git -C '/x/R&D' push origin main # it's done`; `git submodule foreach git -C 'a&b' push
+    # it's`; `git status && git rebase -x 'git -C "a&b" push' main`, the same with `--exec='git -C
     "a&b" push'`, also behind 65 times `--quiet`, `git status && ` with six times `git rebase -x`
     and then `git -C 'a&b' push`, and with `-ix'git -C "a&b" push'`, and with `git ls-remote
     --upload-pa "sh -c 'git -C a\&b push'" .`; `git -C '/x/R&D' push origin main⏎echo '` and the
@@ -202,8 +202,8 @@ every reading of the gate's `scan`.
     denied (`could not run`), as it is with a gate there whose `scan` sleeps 6 s, then returns no
     words, and `PUSH_GUARD_BUDGET=2` (a git call that runs out of time says `timed out`); without
     `shell_words.py` the first is too.
-- [ ] **Step 2: Run** the suite. Expected: the rows above fail but for the control.
-- [ ] **Step 3: The helper.** Import as the gate does, and name this file in the header of
+- [x] **Step 2: Run** the suite. Expected: the rows above fail but for the control.
+- [x] **Step 3: The helper.** Import as the gate does, and name this file in the header of
   `shell_words.py`; `tokenize` is `split_words(cmd.replace("\\\n", " "))`. Every comparison with an
   operator's text asks `is_operator(t, ...)`: the newline, `&&`, `;` and `|` in `parse_plain`, the
   `>&` of `2>&1`, the split on `FLAT_OPS`. `given_to` reads each simple command from its first `git`
@@ -235,10 +235,10 @@ every reading of the gate's `scan`.
   exit 1, and `signal.setitimer`, set to what is left of `BUDGET` and with no handler, ends it too
   (the budget may be a fraction, which `signal.alarm` refuses). `judge` raises `Deny(PLAIN)` for a
   push with an argument made only of `PUNCT`.
-- [ ] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
+- [x] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
-- [ ] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`, "commands
+- [x] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`, "commands
   that cannot push never run the helper" included. Mutate, one at a time: `names_push` returns False
   (the rows with a quoted `&` or `;` fail); `command_string` always empty, or blind to an attached
   value; the check in `judge` dropped (the C3 rows fail); the front's old selector test (the `'-C'`,
@@ -256,7 +256,14 @@ every reading of the gate's `scan`.
   `printf` row fails); a gate that does not load read as no words (the missing-gate row fails); no
   timer (the short-budget row fails); `ValueError` read as no words, `hidden` ignored, or the words'
   quotes not asked (the unpaired rows fail).
-- [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
+- [x] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
+- [x] **Step 7: What its review added,** each with its rows and mutants. After a subcommand in
+  `NEVER_PUSH`, `given_to` gives the words to no git from a quoted separator or a `{} +` on (the
+  `find` rows). `command_string` drops any option letters with `git` right after them (the `env -S`
+  row). A quote inside `${…}` also calls `gate_tokens`, which returns None when `scan` is unsure;
+  `could_push` then refuses, with a reason of its own, only a text that holds a push word or a push
+  alias (the two `${…}` rows). The front's selector edges get rows for a double quote, a backslash,
+  a tab and a line end.
 
 ### Task 3: Proof, records
 
@@ -264,17 +271,17 @@ every reading of the gate's `scan`.
 
 **Files:** the spec (Status, measured counts if they moved), this plan (Status, checkboxes)
 
-- [ ] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through all three
+- [x] **Step 1: Replay** the recorded commands, sandboxed and from the scratchpad, through all three
   readers: the gate's verdict (clear, hidden, judged, not plain, unparseable), since Task 1 changes
   its `scan` and `crude`; rule 3's verdict; rule 4's `parse_plain` and `could_push` with the aliases
   stubbed. Twice: against the guards of `5c51e93`, `main` before increment 1, for the signed
   done-when, and against increment 1's. Expected: no gate verdict lost in either; rule 3's lost asks
   all reads (the live text of each holds no write); rule 4's lost denies none. A lost one that is
   not false goes back to its task (the spec's decision 3).
-- [ ] **Step 2: Render** `.claude/shell_words.py`, the gate's file and both forge guard files with
+- [x] **Step 2: Render** `.claude/shell_words.py`, the gate's file and both forge guard files with
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
-- [ ] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
+- [x] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
   estimate (410, and 135 for decision 6; at most 615).
 - [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge

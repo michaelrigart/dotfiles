@@ -173,8 +173,9 @@ on stdin, and gets `write`, `read` or `unparseable`, with today's meaning and wo
 The helper walks the command with the gate's `scan`, which takes the test to apply as an argument: a
 `glab … api` call writes when the net says so (decision 2), so fields with an explicit GET, which
 glab sends as a query string, no longer ask. A write inside a substitution or a
-nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it.
-Running out of the gate's time limit, like any other failure of the check, is a deny.
+nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it, or
+that it is unsure of (a quote inside `"${…}"`) when both stand anywhere in it. Running out of the
+gate's time limit, like any other failure of the check, is a deny.
 
 The fast path widens from the text `glab api` to the test the gate's front applies: both words
 anywhere in the payload, quotes, backslashes and line ends allowed between their letters (`g'lab'`),
@@ -182,12 +183,12 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
 
 ### Rule 4
 
-- `parse_plain`, `flat_list` and `inert_text` ask `is_operator`, so a quoted separator is an
-  argument.
+- `parse_plain`, `flat_list` and `live_tokens` (`inert_text` on main) ask `is_operator`, so a quoted
+  separator is an argument.
 - `could_push` keeps its text search, which cuts the text at every separator, quoted or not, and
   adds one over the words: a word naming git whose subcommand is `push`, `send-pack` or a push
   alias. After `log`, `remote` and git's other subcommands that never push, no word counts; after
-  any other word a later one counts too, as in `git subtree push`. It looks at what `inert_text`
+  any other word a later one counts too, as in `git subtree push`. It looks at what `live_tokens`
   leaves over, and into a word that is itself a command string, as in `bash -c "git -C 'a&b' push
   …"`.
 - The front starts the helper when git and a repository selector (`-C`, `--git-dir`, `cd` and the
@@ -433,22 +434,25 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      gate's `scan`. Take `git` only where a command starts, which would miss `timeout 5 git …` and
      `sudo -u x git …`; main's text search sees those. Or only the commands rule 4 already calls
      unsplittable.
-   - *Taken.* The last: a command with a here-document, a substitution, a `$'…'` or a comment, or
-     whose quotes, or those of a string in it, do not pair. Rule 4 searches most such commands' raw
-     text today, since it does not trust its own words. When that finds no push, it now also walks
-     the command with the gate's `scan`, as rule 3 does, keeps the words of each reading `scan`
-     makes (the command, its substitutions, nested shells, expanding here-documents), drops the
-     arguments of inert commands from them as it does from its own (`printf`), and searches them
-     beside its own. What it looks for there is git's subcommand, found past git's own options, as
-     the plain grammar does: after `log`, `remote` or another whose arguments are never a push no
-     word counts, `git` itself or a whole command included, unless git runs that argument, apart or
-     attached to its option (`rebase -x`, `--exec=…`, `bisect run`, `submodule foreach`,
-     `--upload-pack`). A push alias that `-c` or `git config` defines counts. After a word that is
-     no subcommand git brings (`subtree`, `lfs`, a variable) each later one counts, as the text
-     search has it. This only adds a search, so no deny is lost. When the gate's file cannot be
-     loaded, or the walk fails or takes longer than rule 4's 30 s, the command is refused. So is one
-     whose quotes do not pair, or that runs a string naming git whose quotes do not: `bash -c` runs
-     the lines before such a quote.
+   - *Taken.* The last: a command with a here-document, a substitution, a `$'…'`, a comment or a
+     quote inside `${…}`, or whose quotes, or those of a string in it, do not pair. Rule 4 searches
+     most such commands' raw text today, since it does not trust its own words. When that finds no
+     push, it now also walks the command with the gate's `scan`, as rule 3 does, keeps the words of
+     each reading `scan` makes (the command, its substitutions, nested shells, expanding
+     here-documents), drops the arguments of inert commands from them as it does from its own
+     (`printf`), and searches them beside its own. What it looks for there is git's subcommand,
+     found past git's own options, as the plain grammar does: after `log`, `remote` or another whose
+     arguments are never a push no word counts, `git` itself or a whole command included, unless git
+     runs that argument, apart or attached to its option (`rebase -x`, `--exec=…`, `bisect run`,
+     `submodule foreach`, `--upload-pack`), and only up to a quoted separator or a `{} +`, which may
+     end its command (`find … -exec git status \; -exec git … push`). A push alias that `-c` or `git
+     config` defines counts. After a word that is no subcommand git brings (`subtree`, `lfs`, a
+     variable) each later one counts, as the text search has it. This only adds a search, so no deny
+     is lost. When the gate's file cannot be loaded, or the walk fails or takes longer than rule 4's
+     30 s, the command is refused. So is one whose quotes do not pair, or that runs a string naming
+     git whose quotes do not: `bash -c` runs the lines before such a quote. One that `scan` is
+     unsure of (a quote inside `"${…}"`) is refused only when its text also holds a push word or a
+     push alias.
    - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
      not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 3 s for 200
      KB.
