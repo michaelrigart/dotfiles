@@ -131,10 +131,9 @@ backslash of `\$` and `` \` `` inside double quotes, which replaces the gate's `
 rewrite. A prototype gave the same words as `shlex` on all 119,165 commands.
 
 The gate and the push rule import it and delete their own copies. A guard that cannot load it exits
-non-zero. The forge guard already denies every candidate then. The gate's front looks for a tool and
-its verb on one line and cannot decode `$'…'`, so a quoted newline between them, or `$'\x67it'`,
-would pass: it now looks across lines, and refuses any candidate that holds a `$'…'` string. The
-module gets its own `.chezmoiignore` entry.
+non-zero. The forge guard already denies every candidate then. The gate's front searched the text
+for a tool and its verb instead, which misses spellings; it now refuses all it would hand over
+(decision 5). The module gets its own `.chezmoiignore` entry.
 
 ### The gate
 
@@ -361,3 +360,21 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      meets the done-when for its own guard, and both together meet all of it.
    - *Cost.* Two merges and two applies, and rule 3's and rule 4's misses stay until the second.
    - *To reverse it.* Merge the second pull request into the first one's branch before merging that.
+5. **With the gate unrunnable, its front refuses every command it would hand over** (2026-12-15, the
+   pre-merge review).
+   - *What came up.* When `xreview-guard.py` cannot run, and a missing `shell_words.py` is now one
+     more way to that, the front searched the text for a tool and its verb as whole words. `env
+     -S'git merge x'` reads `-Sgit merge x` without its quotes and passed. So it does on main, with
+     the gate missing.
+   - *Options.* Widen the search for this spelling too (six commits changed it before); or
+     refuse every command that reached the helper, as the forge guard does.
+   - *Taken.* The second. The front's fast path has already found that the command can spell a tool
+     and a verb, and only the gate can tell a call from a mention. The bypass is still honoured,
+     read from the command alone: with `jq` failing, one named in the call's description opened the
+     gate. The gate's own search, for text its grammar cannot read (`env -S'git merge x'; echo
+     "${x:-"a'"}"`, which the shells run), takes an `S` before the tool. That is not widened
+     further: refusing all such text would refuse ungated commands while nothing is broken.
+   - *Cost.* Only while the gate cannot run: 27% of the recorded commands are refused instead of
+     10%, such as `git log --merges` and a commit message that says "new". `chezmoi apply` still
+     runs. With a working gate no recorded command changes.
+   - *To reverse it.* Revert its commit, which brings the search back.

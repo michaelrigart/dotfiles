@@ -1,6 +1,6 @@
 # Guards: a quoted separator is a word — Implementation Plan
 
-**Status:** Completed (increment 1; the pull request is Step 7 of Task 3)
+**Status:** In progress
 
 > **For agentic workers:** this plan is run by the line's own session, task by task, each with its
 > own commit and a task review on `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -226,3 +226,29 @@ def may_write(args, tool): ...          # as today, over net_words
 - [ ] **Step 7: The PR.** Done when all of these hold for one head: the
   approval is for it, the suite ran on it, it is pushed, and the PR is open against `main`, assigned
   to Michael, with its merge state from `merge-state … --boundary`.
+
+### Task 4: The front refuses what nothing has read (decision 5)
+
+Added by the pre-merge review. It replaces the search of Task 1's Step 5 and rows F8 to F11 and F22
+to F24. Task 3's steps run again on its commit.
+
+**Files:** `dot_claude/executable_xreview-guard.sh`, `dot_claude/xreview-guard.py`,
+`tests/xreview-guard.test.sh`.
+
+**Depends on:** Task 1.
+
+- [ ] **Step 1: Write the failing tests.**
+  - D6b: with a working gate, `env -S'git merge side'; echo "${x:-"a'"}"` is denied.
+  - F4: a helper that exits 3 denies `git commit -m "a new test"` too.
+  - F8: with the helper missing, `fallback` denies the merges of F8 to F10 and F22 to F24, `env
+    -S'git merge topic'`, `env -Sgit\ merge\ topic`, `git log --merges` and `echo merge; git
+    status`.
+  - F9, *control*: it allows `git status`, `ls -la` and a merge with the bypass on it.
+  - F10: with `jq` failing as well, a merge whose description names the bypass is denied.
+- [ ] **Step 2: Run** `./tests/xreview-guard.test.sh`. Expected: D6b, F4, F8 and F10 fail.
+- [ ] **Step 3: Implement.** In the front, after the helper's failure: the command through `jq`,
+  empty when `jq` fails; the bypass looked for in it; then the deny, with no search. In the gate,
+  `CRUDE` takes `(?:\b|S)` before each tool.
+- [ ] **Step 4: Run** the suite. Expected: no `FAIL`. Mutate: the bypass looked for in the payload
+  (F10 fails), each `S` out of `CRUDE` that a row can reach (D6b).
+- [ ] **Step 5: Commit** "Pre-merge gate: with its check unrunnable, refuse all it would have read".
