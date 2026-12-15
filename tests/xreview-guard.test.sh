@@ -2,7 +2,7 @@
 # test-slow  # 99 s on 2026-11-14
 # Tests for the pre-merge gate: dot_claude/executable_xreview-guard.sh (the shell front and its
 # fast path) and dot_claude/xreview-guard.py (the grammar and the checks), which decides through
-# dot_claude/xreview-ledger.py. Spec: docs/superpowers/specs/2026-10-02-xreview-receipt-binding-design.md.
+# dot_claude/xreview-ledger.py. It splits words with dot_claude/shell_words.py. Spec: docs/superpowers/specs/2026-10-02-xreview-receipt-binding-design.md.
 #
 # Fixtures are real git repositories under $TMPDIR, with a private git configuration and
 # XDG_STATE_HOME. origin is a bare repository reached through url.<path>.insteadOf, so its
@@ -18,7 +18,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 GUARD="$SRC/dot_claude/executable_xreview-guard.sh"
 HELPER="$SRC/dot_claude/xreview-guard.py"
 LEDGER="$SRC/dot_claude/xreview-ledger.py"
-for f in "$GUARD" "$HELPER" "$LEDGER"; do
+WORDS="$SRC/dot_claude/shell_words.py"
+for f in "$GUARD" "$HELPER" "$LEDGER" "$WORDS"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 pass=0; fail=0
@@ -646,6 +647,9 @@ git -C "$SIDE" switch -q --detach
 is "D10 a detached HEAD is no branch, so its merge is not gated" "$(decision "$SIDE" 'git merge feature')" allow
 git -C "$SIDE" switch -q side
 # A payload that is not JSON is read as text.
+is "D11b a truncated payload holding a merge is denied even when its description names the bypass" \
+   "$(printf '%s' '{"tool_input":{"description":"not XREVIEW_GUARD=off","command":"git merge feature"},"cwd":"/' \
+      | PINNED_PATH="$PATH" bash "$GUARD" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)" deny
 is "D11 a truncated payload holding a merge is denied" \
    "$(printf '%s' '{"tool_input":{"command":"git merge feature"},"cwd":"'"$W"'"' | PINNED_PATH="$PATH" bash "$GUARD" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)" deny
 is "D12 one that only mentions merges is let through" \
@@ -676,7 +680,8 @@ printf 'import sys\nsys.exit(3)\n' > "$TRIP/xreview-guard.py"
 out="$(payload "$W" 'git merge feature' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" 2>/dev/null)"
 is "F3 a helper that cannot run denies a gated verb" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision)" deny
 out="$(payload "$W" 'git commit -m "a new test"' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" 2>/dev/null)"
-is "F4 and leaves an ungated command alone" "$out" ""
+is "F4 and an ungated command that names a tool and a verb, since nothing has read it" \
+   "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision)" deny
 # The fast path reads the payload with quotes, backslashes and continuations dropped.
 printf 'import sys\nopen(sys.argv[0] + ".ran", "a").write("x")\n' > "$TRIP/xreview-guard.py"
 rm -f "$TRIP/xreview-guard.py.ran"
@@ -687,20 +692,42 @@ payload /tmp 'git mer\
 ge feature' | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" >/dev/null 2>&1
 is "F6 nor does a line continuation" "$(tripped)" ran
 is "F7 and the helper reads the merge (side has no change of its own: denied)" "$(decision "$W" "g''it mer''ge side")" deny
-# With the helper missing, the front's own last resort reads whole words, joined lines and
-# words split by quotes.
+# With the helper missing nothing has read the command, so the front refuses all it would have handed
+# over: merges in spellings that a search of the text has missed, and mentions too.
 NOH="$ROOT/nohelper"; mkdir -p "$NOH"; cp "$GUARD" "$NOH/xreview-guard.sh"
 fallback() { local out; out="$(payload "$W" "$1" | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null)"
   [ -n "$out" ] && printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision || printf allow; }
-is "F8 with the helper missing, fused redirections are denied" \
-   "$(fallback 'git>m.log merge feature') $(fallback 'git merge>m.log feature') $(fallback 'glab mr>c.log create -b main')" \
-   "deny deny deny"
-is "F9 and so are a continuation, a backtick and an escaped backslash" \
-   "$(fallback 'git \
-merge feature') $(fallback 'echo `git merge`') $(fallback 'echo x\\
-git merge feature')" "deny deny deny"
-is "F10 and a word split by quotes" "$(fallback "g''it mer''ge feature")" deny
-is "F11 while a mention of merges stays allowed" "$(fallback 'git log --merges')" allow
+SEEN=''
+for c in 'git>m.log merge feature' 'glab mr>c.log create -b main' 'echo `git merge`' "g''it mer''ge feature" \
+         $'git mer\\\nge side' $'echo x\\\\\ngit merge feature' $'git --namespace \'a\nb\' merge topic' \
+         "\$'\\x67it' merge topic" "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)"; do
+  SEEN="$SEEN $(fallback "$c")"
+done
+is "F8 with the helper missing, a merge is denied in every spelling a search once had to learn" \
+   "$SEEN" " deny deny deny deny deny deny deny deny deny"
+is "F8b and in one it had not, attached to env -S" \
+   "$(fallback "env -S'git merge topic'") $(fallback 'env -Sgit\ merge\ topic')" "deny deny"
+is "F8c and so are a mention and a \$'...' string, which nothing has read" \
+   "$(fallback 'git log --merges') $(fallback 'echo merge; git status') $(fallback "printf \$'a\\nb'")" "deny deny deny"
+is "F9 while a command that names no tool and verb, and one with the bypass, go on" \
+   "$(fallback 'git status') $(fallback 'ls -la') $(fallback 'XREVIEW_GUARD=off git merge side')" "allow allow allow"
+mkdir -p "$ROOT/broken-jq"; printf '#!/bin/sh\nexit 3\n' > "$ROOT/broken-jq/jq"; chmod 755 "$ROOT/broken-jq/jq"
+NEST='echo ok'; for _ in 1 2 3 4 5 6 7 8 9 10; do NEST="echo \$($NEST)"; done
+SEEN=''
+for c in 'chezmoi apply' "$NEST"; do
+  SEEN="$SEEN[$(jq -n --arg d "$W" --arg c "$c" '{cwd:$d,tool_input:{command:$c,description:"Restore the git merge guard"}}' \
+    | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null)]"
+done
+is "F9b and so does one whose description alone names them" "$SEEN" "[][]"
+SEEN=''
+for BIN in "$PATH" "$ROOT/broken-jq:$PATH"; do
+  SEEN="$SEEN $(jq -n --arg d "$W" '{cwd:$d,tool_input:{command:"git merge side",description:"not XREVIEW_GUARD=off"}}' \
+    | PINNED_PATH="$BIN" bash "$NOH/xreview-guard.sh" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)"
+done
+SEEN="$SEEN $(jq -n --arg d "$W" '{cwd:$d,tool_input:{command:{run:"git merge side",note:"not XREVIEW_GUARD=off"}}}' \
+  | PINNED_PATH="$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null | jq -r .hookSpecificOutput.permissionDecision)"
+is "F10 and a bypass outside the command opens nothing: in its description, with jq failing too, or in a command that is no string" \
+   "$SEEN" " deny deny deny"
 # The hook gives up at its time limit and then lets the command through, so the front must be
 # linear in the payload's size under the oldest bash a client may run, macOS's /bin/bash 3.2.
 # timed <payload-file>: the front's decision under /bin/bash and its wall time in ms; a run past
@@ -747,10 +774,10 @@ is "F15 so does gh pr revert" "$(tripped)" ran
 rm -f "$TRIP/xreview-guard.py.ran"
 payload /tmp "gh api graph%71l -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" >/dev/null 2>&1
 is "F16 an api call with a percent-escape starts the helper" "$(tripped)" ran
-# The deployed layout: the front, the guard and the ledger helper side by side, as in ~/.claude,
+# The deployed layout: the front, the guard and its two helpers side by side, as in ~/.claude,
 # with no XREVIEW_LEDGER: the guard finds the helper beside itself.
 DEP="$ROOT/deployed"; mkdir -p "$DEP"
-cp "$GUARD" "$DEP/xreview-guard.sh"; cp "$HELPER" "$LEDGER" "$DEP/"
+cp "$GUARD" "$DEP/xreview-guard.sh"; cp "$HELPER" "$LEDGER" "$WORDS" "$DEP/"
 deployed() { payload "$W" "$1" | env -u XREVIEW_LEDGER PINNED_PATH="$PATH" bash "$DEP/xreview-guard.sh" 2>/dev/null; }
 is "F17 deployed, an approved merge is decided from the ledger beside the guard" "$(deployed 'git merge feature')" ""
 is "F18 and an unreviewed one is denied for its change" \
@@ -761,6 +788,12 @@ is "F19 a missing ledger helper denies" \
 mv "$DEP/ledger.moved" "$DEP/xreview-ledger.py"; mv "$DEP/xreview-guard.py" "$DEP/guard.moved"
 is "F20 a missing guard helper denies a gated verb" \
    "$(deployed 'git merge feature' | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c 'could not run')" 1
+mv "$DEP/guard.moved" "$DEP/xreview-guard.py"
+is "F21 with every helper back the approved merge passes" "$(deployed 'git merge feature')" ""
+mv "$DEP/shell_words.py" "$DEP/words.moved"
+is "F21b and a missing word splitter denies it" \
+   "$(deployed 'git merge feature' | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c 'could not run')" 1
+mv "$DEP/words.moved" "$DEP/shell_words.py"
 
 echo "H. creating an MR/PR"
 # glab answers the one lookup creation makes, a numeric project id; anything else fails, so an
@@ -1155,6 +1188,27 @@ is "O11b the same note without the head sha is allowed" \
 is "O12 a diff note carries the head sha in its position, so it is denied" \
    "$(denies "$W" "glab api graphql -f query='mutation { createDiffNote(input: {noteableId: \"x\", body: \"/merge\", position: {headSha: \"abc\"}}) { errors } }'" 'this GraphQL call')" 1
 
+# Both CLIs send the endpoint's query string as written, and a GraphQL server may read the query
+# there: it is searched whole, whatever its parameter is called.
+GQM='mutation { mergePullRequest(input: {}) { clientMutationId } }'
+GQE='mutation%20%7B%20mergePullRequest(input%3A%7B%7D)%7BclientMutationId%7D%7D'
+GQL='this GraphQL call'
+is "O13 a gated mutation in the query string is denied: gh, plain, encoded, behind another parameter and behind an option newer than the gate; glab, plain and encoded in an absolute URL" \
+   "$(denies "$W" "gh api 'graphql?query=$GQM' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api 'graphql?a=b;query=$GQE' -X POST" "$GQL") $(denies "$W" "gh api --new x 'graphql?query=$GQE' -X POST" "cannot read its options as gh") $(denies "$W" "glab api 'graphql?query=mutation { mergeRequestAccept(input: {}) { errors } }' -X POST" "$GQL") $(denies "$W" "glab api 'https://forge.example/api/graphql?query=mutation+x%7BmergeRequestAccept(input:%7B%7D)%7Berrors%7D%7D' -X POST" "$GQL")" \
+   "1 1 1 1 1 1"
+is "O14 a query there is allowed, and so is a mutation that is not gated" \
+   "$(decision "$W" "gh api 'graphql?query=%7Bviewer%7Blogin%7D%7D'") $(decision "$W" "glab api 'graphql?query=mutation%7BcreateNote(input:%7B%7D)%7Berrors%7D%7D' -X POST")" "allow allow"
+# Neither CLI sends an endpoint's #fragment, so it hides no path and is no query.
+SEEN=''
+for c in "gh api 'repos/acme/app/pulls#x' -f title=t" "gh api 'repos/acme/app/merges#x' -f base=main" \
+         "gh api 'graphql#x' -f query='$GQM'" "gh api 'graphql?query=$GQE#x' -X POST" \
+         "glab api 'projects/1/merge_requests#x' -f title=t" "gh api --new v 'graphql#a=b' -f query='$GQM'"; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "O15 a write whose endpoint ends in a fragment is denied" "$SEEN" " deny deny deny deny deny deny"
+is "O16 while a fragment that only names a mutation or a path is allowed" \
+   "$(decision "$W" "glab api 'https://forge.example/api/graphql?query=%7Bviewer%7Blogin%7D%7D#mergeRequestAccept'") $(decision "$W" "gh api 'graphql#?query=$GQE' -X POST") $(decision "$W" "gh api 'repos/acme/app/issues#/pulls/' -f title=t")" "allow allow allow"
+
 echo "P. a forge merge reaches only origin's own project, and merges at once"
 export MR_SHA="$REBASED" PR_SHA="$REBASED"
 is "P1 a PR URL on another host is denied, even with an approved pin" \
@@ -1289,6 +1343,8 @@ is "Q22 a gh write's pin in the query string is denied" \
    "$(denies "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge?sha=$REBASED'" 'carries a query string')" 1
 is "Q23 so is any query string on a gh write, beside a pin in the body" \
    "$(denies "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge?merge_method=squash' -f sha=$REBASED" 'carries a query string')" 1
+is "Q23b while a ? in a fragment, which is never sent, changes nothing, and a pin there is none" \
+   "$(decision "$W" "gh api -X PUT 'repos/acme/app/pulls/9/merge#?note=x' -f sha=$REBASED") $(denies "$W" "glab api -X PUT 'projects/acme%2Fapp/merge_requests/7/merge#?sha=$REBASED'" 'a forge merge must pin the head it merges')" "allow 1"
 is "Q24 GitLab reads the query string, so a glab pin there is read" \
    "$(decision "$W" "glab api -X PUT 'projects/acme%2Fapp/merge_requests/7/merge?sha=$REBASED'")" allow
 is "Q25 glab mr for is denied: the forge makes its branch" \
@@ -1312,6 +1368,7 @@ echo "R. api options as the CLIs read them"
 # pflag reads -iX PUT, -iXPUT, -X=PUT and --method=PUT alike: each is the same gated write.
 GHM=repos/acme/app/pulls/9/merge; GLM=projects/acme%2Fapp/merge_requests/7/merge
 PIN='a forge merge must pin the head it merges'
+SHAPE='in a shape the gate does not check'
 is "R1 gh: a bundle, an = value and an attached value are each an unpinned merge" \
    "$(denies "$W" "gh api -iX PUT $GHM" "$PIN") $(denies "$W" "gh api -X=PUT $GHM" "$PIN") $(denies "$W" "gh api -XPUT $GHM" "$PIN") $(denies "$W" "gh api --method=PUT $GHM" "$PIN")" \
    "1 1 1 1"
@@ -1354,6 +1411,179 @@ is "G1 a writing glab api call with --placeholder is denied by name, in both spe
 is "G1b the same call as a read is allowed" \
    "$(decision "$W" "glab api --method GET $PH --placeholder seg=merge_requests") $(decision "$W" "glab api $PH --placeholder=seg=merge_requests")" \
    "allow allow"
+
+echo "AB. a quoted separator is a word (spec 2026-12-15-guards-quoted-separator-design)"
+# SEPS: every way to write a word of separators only. shlex returns the same text for each of them
+# and for the operator, and the gate took such a word for the end of the command.
+SEPS=("'|'" '"|"' "';'" "'&&'" "'()'" "'>'" "'
+'" '\|' "\$'\\n'")
+SEEN=''
+for SEP in "${SEPS[@]}"; do SEEN="$SEEN$(denies "$W" "gh api --jq $SEP -X PUT $GHM" "$PIN")"; done
+is "AB1 an unpinned merge behind each quoted separator is denied for its pin" "$SEEN" 111111111
+SEEN=''
+for OPT in -t -H -p --cache; do SEEN="$SEEN$(denies "$W" "gh api $OPT '|' -X PUT $GHM" "$PIN")"; done
+is "AB2 and behind one that another option takes, for gh and glab" \
+   "$SEEN$(denies "$W" "glab api -H '|' -X PUT $GLM" "$PIN")" 11111
+is "AB3 an unreviewed git merge behind one, as the value of a git option" \
+   "$(decision "$W" "git --namespace ';' merge side") $(decision "$W" "git -C ';' merge side")" "deny deny"
+is "AB3b and in a nested shell, before and inside its string, where no gated verb is a plain command" \
+   "$(denies "$W" "bash --rcfile ';' -c 'git merge side'" "$SHAPE")$(denies "$W" "bash -c \"gh api --jq '|' -X PUT $GHM\"" "$SHAPE")" 11
+is "AB3c approved merges with a quoted operator where a plain command has a real one: cd's &&, a newline before and after" \
+   "$(decision "$W" "cd $W '&&' git merge feature") $(decision "$W" "'
+' git merge feature") $(decision "$W" "git merge feature '
+'")" "deny deny deny"
+is "AB4 approved merges holding a quoted separator are allowed" \
+   "$(decision "$W" "git merge -m ';' feature") $(decision "$W" "gh api --jq '|' -X PUT $GHM -f sha=$REBASED")" \
+   "allow allow"
+# find's -exec, tmux and watch end a command at a quoted separator, so the words before one are read
+# as a command too: a later method or query is another command's.
+GATEDQ="-f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"
+is "AB8 a gated call that a quoted separator ends is refused, whatever the next command says" \
+   "$(denies "$W" "find . -exec gh api graphql $GATEDQ \\; -exec gh api graphql -f query='{ viewer { login } }' \\;" "$SHAPE") $(denies "$W" "find . -exec glab api projects/:id/merge_requests -f title=t \\; -exec curl -X GET x \\;" "$SHAPE") $(denies "$W" "watch gh api repos/acme/app/pulls -f title=t '|' curl -X GET x" "$SHAPE") $(denies "$W" "find . -exec gh api --jq '|' graphql $GATEDQ \\; -exec gh api graphql -f query=x \\;" "$SHAPE")" "1 1 1 1"
+is "AB8b and two reads are allowed" \
+   "$(decision "$W" "find . -exec gh api repos/acme/app/pulls \\; -exec gh api repos/acme/app/issues \\;")" allow
+jqs() { /usr/bin/python3 -c "import sys; print('glab api projects/1/merge_requests' + \" --jq '|'\" * int(sys.argv[1]))" "$1"; }
+payload "$W" "$(jqs 10000)" > "$ROOT/separators.json"
+read -r verdict ms < <(timed "$ROOT/separators.json")
+is "AB8c a read with 32 quoted separators passes, one with 33 is refused, one with 10,000 within seconds" \
+   "$(decision "$W" "$(jqs 32)") $(decision "$W" "$(jqs 33)") $verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" \
+   "allow deny deny fast"
+is "AB8d the time limit reached while the last resort reads the text ends it too, so it is no miss" \
+   "$(/usr/bin/python3 -I - "$HELPER" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("g", sys.argv[1])
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+
+
+def stopped(text):
+    g.on_alarm(0, None)
+
+
+g.lex = stopped
+try:
+    print(g.crude("ls"))
+except g.Unfinished:
+    print("unfinished")
+PY
+)" unfinished
+# The splitter's words are shlex's, for every string of up to four of these characters, and only an
+# unquoted separator is an operator.
+cat > "$ROOT/words.py" <<'PY'
+import importlib.util, itertools, shlex, sys
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+w = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(w)
+def by_shlex(text):
+    lx = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
+    lx.whitespace, lx.whitespace_split, lx.commenters = " \t\r", True, ""
+    return list(lx)
+def outcome(split, text):
+    try:
+        return split(text)
+    except ValueError:
+        return "ValueError"
+if sys.argv[2] == "parity":
+    texts = ["".join(c) for n in range(5) for c in itertools.product("a'\"\\$`|\n\t\r #", repeat=n)]
+    print(len(texts), sum(outcome(by_shlex, t) != outcome(w.split_words, t) for t in texts))
+elif sys.argv[2] == "marks":
+    words = w.split_words("a '|' | b \\; ;")
+    print(words == ["a", "|", "|", "b", ";", ";"], *(int(w.is_operator(t)) for t in words))
+    print(w.is_operator(words[2], "|"), w.is_operator(words[2], ";", "&&"), w.is_operator(words[1], "|"))
+else:
+    text = '"\\$x \\` \\" \\\\ \\n"'
+    print(w.split_words(text), w.split_words(text, escapes=True))
+PY
+words() { /usr/bin/python3 -I "$ROOT/words.py" "$WORDS" "$1" 2>&1; }
+is "AB5 the splitter's words are shlex's" "$(words parity)" "22621 0"
+is "AB6 and only an unquoted separator is an operator" "$(words marks)" \
+   "$(printf 'True 0 0 1 0 0 1\nTrue False False')"
+is "AB7 inside double quotes a backslash goes before \" and \\, and with escapes before \$ and \` too" \
+   "$(words escapes)" "['\\\\\$x \\\\\` \" \\\\ \\\\n'] ['\$x \` \" \\\\ \\\\n']"
+
+echo "AC. an option's value is neither an option nor a path (same spec)"
+GHR=repos/acme/app/pulls/9; GLR=projects/acme%2Fapp/merge_requests/7
+is "AC1 a read of a PR or MR whose jq expression holds -1 and an f or X is allowed" \
+   "$(decision "$W" "gh api $GHR --jq '-1 # filter'") $(decision "$W" "gh api $GHR --jq '-1 # eXtra'") $(decision "$W" "gh api $GHR -iq '-1 # filter'") $(decision "$W" "glab api $GLR --jq '-1 # filter'") $(decision "$W" "gh api $GHR -HAccept:x --jq '-1 # filter'") $(decision "$W" "gh api $GHR -i=false --jq '-1 # filter'") $(decision "$W" "glab api $GLR -i=false --jq '-1 # filter'")" \
+   "allow allow allow allow allow allow allow"
+SEEN=''
+for VALUE in "--jq '.x | \"/pulls/\"'" "--jq '. #/graphql'" "-t '/pulls/'" "-H 'X: /pulls/9'" "--input /x/pulls/body.json"; do
+  SEEN="$SEEN $(decision "$W" "gh api repos/acme/app/issues -f title=t $VALUE")"
+done
+is "AC2 a write elsewhere whose option value names a gated path is allowed" \
+   "$SEEN $(decision "$W" "glab api projects/acme%2Fapp/issues -f title=t --jq '\"/merge_requests/\"'") $(decision "$W" "gh api repos/acme/app/issues -iXPOST --jq '\"/pulls/\"'")" \
+   " allow allow allow allow allow allow allow"
+is "AC3 the same expression does not free a merge, nor does an option newer than the gate, alone, in a bundle or before a GET that may be its value" \
+   "$(denies "$W" "gh api -X PUT $GHM --jq '-1 # filter'" "$PIN") $(denies "$W" "gh api $GHM --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -Zq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f sha=x --new -XGET" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT --new --method=GET" "$SPELL gh") $(denies "$W" "gh api $GHM --old --jq --jq --new --jq --method=PUT" "$SPELL gh") $(denies "$W" "gh api $GHM -f --method=PUT -zXGET" "$SPELL gh")" \
+   "1 1 1 1 1 1 1"
+# Every call of up to four of these words, through a model of how pflag reads gh's options that also
+# knows two options the gate does not (--new V and -z V, as after an upgrade of the CLI): each POST,
+# PUT or PATCH it sends to the merge endpoint must be one the gate stops.
+cat > "$ROOT/net.py" <<'PY'
+import importlib.util, itertools, sys
+spec = importlib.util.spec_from_file_location("g", sys.argv[1])
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+MERGE = "repos/o/r/pulls/7/merge"
+WORDS = [MERGE, "repos/o/r/issues", "-X", "PUT", "GET", "-f", "a=b", "-fa=b", "--jq", "-q", "-iq",
+         "-1 # fX", "--method=PUT", "-XGET", "--new", "-z", "-i", "-zq"]
+NAMES = {"-X": "--method", "-f": "--raw-field", "-q": "--jq", "-z": "--new", "-i": "--include"}
+VALUE = {"--method", "--raw-field", "--jq", "--new"}
+
+
+class Refused(Exception):
+    pass
+
+
+def sent(args):
+    """(method, endpoint) of the request the CLI sends. Raises Refused when it sends none."""
+    opts, pos, rest = [], [], list(args)
+    while rest:
+        a = rest.pop(0)
+        if not a.startswith("-"):
+            pos.append(a)
+            continue
+        if a.startswith("--"):
+            name, eq, value = a.partition("=")
+            words = [(name, value if eq else None)]
+        else:
+            words, letters = [], a[1:]
+            while letters:
+                name, letters = NAMES.get("-" + letters[0]), letters[1:]
+                if name in VALUE and letters:
+                    words.append((name, letters[letters.startswith("="):]))
+                    break
+                words.append((name, None))
+        for name, value in words:
+            if name in VALUE and value is None:
+                if not rest:
+                    raise Refused
+                value = rest.pop(0)
+            if name not in VALUE | {"--include"} or name == "--raw-field" and "=" not in value:
+                raise Refused
+            opts.append((name, value))
+    if len(pos) != 1:
+        raise Refused
+    given = dict(opts)
+    return given.get("--method", "POST" if "--raw-field" in given else "GET").upper(), pos[0]
+
+
+gated, missed = 0, []
+for n in range(1, int(sys.argv[2]) + 1):
+    for args in itertools.product(WORDS, repeat=n):
+        try:
+            method, endpoint = sent(args)
+        except Refused:
+            continue
+        if endpoint != MERGE or method not in ("POST", "PUT", "PATCH"):
+            continue
+        gated += 1
+        if not (g.api_gated(g.parse_api(list(args), "gh")) or g.api_unplaced(list(args), "gh")):
+            missed.append(" ".join(args))
+print(gated, "missed", len(missed), *missed[:3])
+PY
+is "AC4 no gated write of up to four words is missed" "$(/usr/bin/python3 -I "$ROOT/net.py" "$HELPER" 4 2>&1)" \
+   "1553 missed 0"
 
 echo "S. the guard never lazy-fetches"
 # The hook runs outside the sandbox and the repository's configuration is writable from it. A

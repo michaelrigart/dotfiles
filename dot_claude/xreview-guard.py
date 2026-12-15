@@ -52,12 +52,15 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import signal
 import stat
 import subprocess
 import sys
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlsplit
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)               # the suites load this file by path
+from shell_words import PUNCT, is_operator, split_words  # noqa: E402
 
 # Claude Code treats a hook that outruns its timeout (60 s in the settings) as non-blocking,
 # so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists only so
@@ -67,7 +70,6 @@ try:
 except ValueError:
     BUDGET = 40
 CALL_TIMEOUT = 8.0
-HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER_PATH = os.environ.get("XREVIEW_LEDGER") or os.path.join(HERE, "xreview-ledger.py")
 
 TAIL = ("\n\nDo not bypass this on your own judgement. Only if Michael has asked, in this "
@@ -242,6 +244,10 @@ class Deny(Exception):
     """A gated command that must be refused, carrying the reason the agent reads."""
 
 
+class Unfinished(Deny):
+    """The guard stopped at a limit of its own before it had read the whole command."""
+
+
 def decision(reason):
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
@@ -251,13 +257,13 @@ def decision(reason):
 
 
 # ------------------------------------------------------------------ tokens
-PUNCT = ";&|()<>\n"
 # A here-document operator, << or <<- (not the here-string <<<); its delimiter word follows.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*")
 METACHARS = " \t\n;&|()<>"
 TOOLS = {"git", "glab", "gh", "az"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MAX_NESTING = 8
+MAX_ENDS = 32                          # quoted separators read as an end, after one tool word
 # The words after which a command starts, as after an operator.
 COMMAND_KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "{", "!", "time"}
 # The escapes of an ANSI-C $'...' string, as bash and zsh decode them.
@@ -701,49 +707,11 @@ def strip_redirections(cmd, digits=BASH_DIGITS):
     return "".join(out)
 
 
-def dquote_escapes(text):
-    """text with each \\$ and \\` inside double quotes written as "\\$" and "\\`" (out of the
-    quotes and back in), so shlex drops the backslash as the shells do. Quoting is tracked as
-    strip_redirections tracks it: nothing is special inside '...', and elsewhere a backslash
-    takes the next character with it."""
-    out, i, n, quoting = [], 0, len(text), None
-    while i < n:
-        c = text[i]
-        if quoting == "'":
-            quoting = None if c == "'" else quoting
-            out.append(c)
-            i += 1
-        elif c == "\\" and i + 1 < n:
-            if quoting == '"' and text[i + 1] in "$`":
-                out.append('"' + text[i:i + 2] + '"')
-            else:
-                out.append(text[i:i + 2])
-            i += 2
-        else:
-            if c == quoting:
-                quoting = None
-            elif quoting is None and c in "'\"":
-                quoting = c
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
 def tokenize(text, digits=BASH_DIGITS, escapes=False):
-    """The words and operator tokens of lexed text, its redirections dropped. escapes=True also
-    reads a double-quoted \\$ or \\` as the shells do, without its backslash. Raises ValueError
-    on unbalanced quotes."""
-    text = strip_redirections(text, digits)
-    lx = shlex.shlex(dquote_escapes(text) if escapes else text, posix=True,
-                     punctuation_chars=PUNCT)
-    lx.whitespace = " \t\r"          # a newline separates commands; it is not a blank
-    lx.whitespace_split = True
-    lx.commenters = ""
-    return list(lx)
-
-
-def is_operator(tok):
-    return bool(tok) and all(c in PUNCT for c in tok)
+    """The words and Operators of lexed text, its redirections dropped. escapes=True also reads a
+    double-quoted \\$ or \\` as the shells do, without its backslash. Raises ValueError on
+    unbalanced quotes."""
+    return split_words(strip_redirections(text, digits), escapes)
 
 
 def command_name(word):
@@ -763,14 +731,20 @@ def candidates(tokens):
     word may be a command word - after a wrapper (timeout 30, caffeinate -i, find -exec,
     xargs), a zsh precommand modifier (noglob, repeat 1), a keyword (coproc, function f {) or
     an assignment (A+=1) - so the gate never tries to tell which word runs. Whether the command
-    is plain is parse_plain's question."""
-    out, end = [], len(tokens)
+    is plain is parse_plain's question. A quoted separator is an argument (gh api --jq '|'), but
+    the program that gets it may end a command there (find -exec ... \\;), so the words before each
+    are yielded too. Raises Unfinished past MAX_ENDS of those."""
+    ends = [len(tokens)]
     for k in range(len(tokens) - 1, -1, -1):
         if is_operator(tokens[k]):
-            end = k
+            ends = [k]
+        elif tokens[k] and all(c in PUNCT for c in tokens[k]):
+            ends.append(k)
         elif tool_name(tokens[k]) in TOOLS:
-            out.append(tokens[k:end])
-    return out[::-1]
+            if len(ends) > MAX_ENDS + 1:
+                raise Unfinished(PLAIN)
+            for end in ends:
+                yield tokens[k:end]
 
 
 def shell_strings(tokens):
@@ -806,11 +780,10 @@ def scan(cmd, depth=0):
     first. A third, bash 3.2 reading (lex naive) adds its substitutions, and a gated verb only
     its text puts in command position is hidden from the others. A fourth reads redirection
     descriptors as zsh does, one digit at most: a command holding a gated verb whose words differ
-    between that reading and the first is hidden. Nesting deeper than MAX_NESTING counts as
-    hidden. Raises ValueError when cmd has unbalanced quotes, and Deny when lex is unsure of it
-    (in the command or in an expanding here-document body) and it mentions a gated verb, read
-    as written, with its newlines flattened, or with its continuations joined first and then
-    its newlines flattened."""
+    between that reading and the first is hidden. Raises ValueError when cmd has unbalanced
+    quotes, Unfinished past MAX_NESTING levels, and Deny when lex is unsure of it (in the command
+    or in an expanding here-document body) and it mentions a gated verb, read as written, with its
+    newlines flattened, or with its continuations joined first and then its newlines flattened."""
     text, nested, expanding, unsure = lex(cmd)
     nested.extend(b for b in lex(cmd, everywhere=True)[1] if b not in nested)
     for body in expanding:
@@ -849,7 +822,7 @@ def scan(cmd, depth=0):
     nested.extend(strings)
     for inner in nested:
         if depth >= MAX_NESTING:
-            return tokens, True
+            raise Unfinished(PLAIN)
         try:
             inner_tokens, inner_hidden = scan(inner, depth + 1)
         except ValueError:
@@ -894,13 +867,16 @@ MUTATIONS = re.compile(r"\b(mergeRequestCreate|mergeRequestUpdate|mergeRequestAc
                        r"createDiffNote)\b")
 NAMES_MR_PATH = re.compile(r"(^|/)(merge_requests|pulls|merges)(/|$)")
 # The api options that take a value, per CLI (gh 2.102's and glab 1.139's --help), and -R/--repo,
-# which glab takes before api, after it and after the endpoint. Every other option is a boolean.
+# which glab takes before api, after it and after the endpoint. The parse reads every other option
+# as a boolean; the net (net_words) trusts only API_BOOLEANS to be one.
 GH_API_VALUE = {"-F", "--field", "-H", "--header", "--hostname", "--input", "-q", "--jq", "-X",
                 "--method", "-p", "--preview", "-f", "--raw-field", "-t", "--template", "--cache",
                 "-R", "--repo"}
 GLAB_API_VALUE = {"-F", "--field", "--form", "-H", "--header", "--hostname", "--input", "--jq",
                   "-X", "--method", "--output", "--placeholder", "-f", "--raw-field", "-R",
                   "--repo"}
+API_BOOLEANS = {"-i", "--include", "--paginate", "--silent", "--slurp", "--verbose",
+                "--allow-escape-sequences"}
 API_FIELD = {"-f": False, "--raw-field": False, "-F": True, "--field": True, "--form": True}
 API_WRITE_FIELDS = ("--field", "--raw-field", "--input", "--form")
 READ_METHODS = ("GET", "HEAD")
@@ -983,15 +959,13 @@ def parse_api(args, tool):
 
 
 def endpoint_parts(endpoint):
-    """(path, query fields) of an api endpoint, a scheme and host and an api/v3 or api/v4
-    prefix dropped."""
-    if "://" in endpoint:
-        parts = urlsplit(endpoint)
-        path, query = parts.path, parts.query
-    else:
-        path, _, query = endpoint.partition("?")
+    """(path, query string) of an api endpoint, a scheme and host and an api/v3 or api/v4 prefix
+    dropped, and the #fragment, which neither CLI sends: gh api 'repos/o/r/pulls#x' posts to pulls."""
+    path, _, query = endpoint.partition("#")[0].partition("?")
+    if "://" in path:
+        path = urlsplit(path).path
     path = re.sub(r"^api/v[34]/", "", path.strip("/"))
-    return path, dict(parse_qsl(query, keep_blank_values=True))
+    return path, query
 
 
 def is_graphql(endpoint):
@@ -1000,40 +974,76 @@ def is_graphql(endpoint):
 
 
 def api_gated(call):
-    """A GraphQL call carrying one of MUTATIONS, or a query the gate cannot read; or a POST,
-    PUT or PATCH to a path naming merge_requests, pulls or merges (a branch merged with no
-    PR). The path is read with its percent-escapes decoded, as a forge's router may read it:
+    """A GraphQL call carrying one of MUTATIONS, in a field or anywhere in the endpoint's query
+    string, or a query the gate cannot read; or a POST, PUT or PATCH to a path naming
+    merge_requests, pulls or merges (a branch merged with no PR). The path and the query string
+    are read with their percent-escapes decoded, as a forge's router may read them:
     m%65rge_requests names merge_requests."""
-    endpoint = call["endpoint"] or ""
-    if is_graphql(endpoint):
-        return call["body"] or bool(MUTATIONS.search(" ".join(call["fields"].values())))
-    path, _ = endpoint_parts(endpoint)
+    path, query = endpoint_parts(call["endpoint"] or "")
+    if is_graphql(call["endpoint"] or ""):
+        texts = list(call["fields"].values()) + [unquote_plus(query)]
+        return call["body"] or bool(MUTATIONS.search(" ".join(texts)))
     return call["method"] in ("POST", "PUT", "PATCH") and bool(NAMES_MR_PATH.search(unquote(path)))
 
 
 def names_gated_path(word):
     """Does a word name an MR/PR, merges or graphql path, percent-escapes decoded? A key=value
-    word (a field) does not."""
-    if word.startswith("-") or re.match(r"[^/]*=", word):
+    word (a field) does not, unless the = stands in a query string or a fragment."""
+    if word.startswith("-") or re.match(r"[^/?#]*=", word):
         return False
     path = unquote(endpoint_parts(word)[0])
     return bool(NAMES_MR_PATH.search(path)) or path.split("/")[-1] == "graphql"
 
 
+def takes_next(word, takes_value):
+    """Is the word after this one its value? None for an option the gate does not know, which may be
+    newer than the gate and take one."""
+    if word.startswith("--"):
+        return word in takes_value or (False if "=" in word or word in API_BOOLEANS else None)
+    if word.startswith("-"):
+        for k, letter in enumerate(word[1:], 2):
+            if "-" + letter in takes_value:
+                return k == len(word)                  # -iq, and not -iqX, -XPUT or -X=PUT
+            if word[k:k + 1] == "=":
+                return False                           # -i=false
+            if "-" + letter not in API_BOOLEANS:
+                return None
+    return False
+
+
+def net_words(args, tool):
+    """[(word, the word after it, doubt)] of an api call's words, without those that are an
+    option's value. doubt: the word may be the value of an unknown option before it (--new --jq
+    --method=PUT), so if it is an option it skips nothing, and an option that would take the next
+    word leaves that one in doubt too."""
+    takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
+    out, value, doubt = [], False, False
+    for k, a in enumerate(args):
+        if value:
+            value = False
+            continue
+        out.append((a, args[k + 1] if k + 1 < len(args) else "", doubt))
+        takes = takes_next(a, takes_value)
+        value = bool(takes) and not doubt
+        doubt = takes is None or bool(takes) and doubt
+    return out
+
+
 def may_write(args, tool):
-    """Could the call write, read from its words alone, whatever the order of its options: a
-    method word other than GET or HEAD in any spelling (-X, a short bundle holding X,
+    """Could the call write, read from its words alone (net_words), whatever the order of its
+    options: a method word other than GET or HEAD in any spelling (-X, a short bundle holding X,
     --method), or, with no method word, a field or input flag, which makes the CLIs default to
-    POST. A short bundle is read as pflag reads it: its letters are flags until a value-taking
-    one, whose value is the rest of the word (-HX-Api-Version:1 is a header)."""
+    POST. A GET or HEAD that may be another option's value (doubt) is no method word. A short
+    bundle is read as pflag reads it: its letters are flags until a value-taking one, whose value
+    is the rest of the word (-HX-Api-Version:1 is a header), or an =, which starts a value."""
     takes_value = GLAB_API_VALUE if tool == "glab" else GH_API_VALUE
     methods, fields = [], False
-    for k, a in enumerate(args):
-        after = args[k + 1] if k + 1 < len(args) else ""
+    for a, after, doubt in net_words(args, tool):
+        method = None
         if a.startswith("--"):
             name, eq, value = a.partition("=")
             if name == "--method":
-                methods.append(value if eq else after)
+                method = value if eq else after
             elif name in API_WRITE_FIELDS:
                 fields = True
         elif a.startswith("-") and len(a) > 1:
@@ -1041,9 +1051,12 @@ def may_write(args, tool):
                 if letter in "fF":
                     fields = True
                 elif letter == "X":
-                    methods.append(a[j + 1:].lstrip("=") or after)
-                if "-" + letter in takes_value:
+                    method = a[j + 1:].lstrip("=") or after
+                if "-" + letter in takes_value or a[j + 1:j + 2] == "=":
                     break
+                doubt = doubt or "-" + letter not in API_BOOLEANS     # -zXGET: XGET may be -z's
+        if method is not None and not (doubt and method.upper() in READ_METHODS):
+            methods.append(method)
     if methods:
         return any(m.upper() not in READ_METHODS for m in methods)
     return fields
@@ -1053,7 +1066,7 @@ def api_unplaced(args, tool):
     """A net beside the parse: the words name a gated path and may write to it, but the parse
     does not read the call as a gated write (api_gated), so it cannot be checked. A call the
     parse reads as GraphQL is left to its mutations."""
-    if not (any(names_gated_path(a) for a in args) and may_write(args, tool)):
+    if not (any(names_gated_path(a) for a, _, _ in net_words(args, tool)) and may_write(args, tool)):
         return False
     call = parse_api(args, tool)
     return not is_graphql(call["endpoint"] or "") and not api_gated(call)
@@ -1063,12 +1076,8 @@ def api_placeholder(args, tool):
     """A glab api call that may write and carries --placeholder, which fills a :name segment of
     the endpoint, so the path the gate reads need not name the path glab reaches. Whatever the
     path says, wherever the option stands, in either spelling (--placeholder x=y,
-    --placeholder=x=y). Only a call that both readings take for a read passes: the parse
-    (parse_api, as glab reads it) and the words alone (may_write), since a method word inside a
-    field's value (-f --method=GET) fools the second."""
-    if tool != "glab":
-        return False
-    if parse_api(args, tool)["method"] in READ_METHODS and not may_write(args, tool):
+    --placeholder=x=y)."""
+    if tool != "glab" or not may_write(args, tool):
         return False
     return any(name == "--placeholder" for name, _ in api_options(args, GLAB_API_VALUE)[0])
 
@@ -1203,12 +1212,12 @@ def parse_plain(tokens, cwd):
     """The gated verb of a plain command - [cd <literal path> &&] [sudo] <verb> - with the
     directory it runs in; None when the command is anything else."""
     t = list(tokens)
-    while t and t[-1] == "\n":
+    while t and is_operator(t[-1], "\n"):
         t.pop()
-    while t and t[0] == "\n":
+    while t and is_operator(t[0], "\n"):
         t.pop(0)
     i = 0
-    if len(t) >= 3 and t[0] == "cd" and t[2] == "&&" and not is_operator(t[1]):
+    if len(t) >= 3 and t[0] == "cd" and is_operator(t[2], "&&") and not is_operator(t[1]):
         target = os.path.expanduser(t[1])
         # zsh reads -0, +0 and -q as directory-stack entries or options, not as paths.
         if not literal(target) or target[:1] in ("-", "+"):
@@ -2501,11 +2510,11 @@ def judge_api(shape, ledger):
         raise Deny(LITERAL.format("the api endpoint", endpoint))
     if call["body"]:
         raise Deny(UNRESOLVED_API.format(tool))
-    if tool == "gh" and "?" in endpoint:
+    if tool == "gh" and "?" in endpoint.partition("#")[0]:
         raise Deny(QUERY_STRING.format(endpoint))
     host = check_api_host(shape["cwd"], tool, call)
     path, query = endpoint_parts(endpoint)
-    fields = dict(query)
+    fields = dict(parse_qsl(query, keep_blank_values=True))
     fields.update(call["fields"])
     if tool == "glab":
         m = GITLAB_MR.match(path)
@@ -2552,13 +2561,15 @@ def crude(text):
         return re.sub(r"[\\'\"]", "", t)
     try:
         lexed = lex(text)[0]
-    except Exception:                                  # crude is the fallback; it never fails
+    except Unfinished:
+        raise
+    except Exception:                                  # crude is the fallback; only a limit ends it
         lexed = ""
     return any(CRUDE.search(flat(t)) for t in (text.replace("\\\n", ""), text, lexed))
 
 
 def on_alarm(signum, frame):
-    raise Deny(TIMED_OUT)
+    raise Unfinished(TIMED_OUT)
 
 
 def load_ledger():
@@ -2583,9 +2594,10 @@ def main():
         cmd = payload.get("tool_input", {}).get("command") or ""
         cwd = payload.get("cwd") or os.getcwd()
     except (ValueError, AttributeError):
-        # A payload that is not JSON is read as text, its JSON escapes undone roughly.
+        # A payload that is not JSON, or not a hook's, is read as text, its JSON escapes undone
+        # roughly. It opens nothing: a bypass in it may stand outside the command.
         text = raw.replace("\\\\", "\0").replace("\\n", "\n").replace("\\t", "\t")
-        if "XREVIEW_GUARD=off" not in raw and crude(text.replace("\0", "\\")):
+        if crude(text.replace("\0", "\\")):
             print(decision(MALFORMED))
         return
     # The bypass is read from the command, the only place a model can write it.

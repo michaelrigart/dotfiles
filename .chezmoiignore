@@ -78,6 +78,7 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/worktree-guard.sh
 !.claude/xreview-guard.sh
 !.claude/xreview-guard.py
+!.claude/shell_words.py
 !.claude/xreview-ledger.py
 !.claude/xreview-packet.py
 !.claude/xreview-apply-guard.sh
