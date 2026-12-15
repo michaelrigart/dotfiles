@@ -17,7 +17,7 @@
 #     used, and the result must report no denied tool call.
 #
 # With --if-due, the way the schedule starts it every morning, it stops at once when a run has already
-# succeeded since Monday; without it, it always runs.
+# succeeded since Monday; without it, it always runs. last-run records which of the two started a run.
 #
 # Overrides (tests and the live suite; launchd sets none): WEEKLY_RESEARCH_CONFIG, _STATE, _INBOX,
 # _TODAY (YYYY-MM-DD), _TIMEOUT (seconds), _MODEL, _BUDGET, _PATH.
@@ -59,8 +59,8 @@ jsonl=$state/logs/$today.jsonl
 proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
-run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
-vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""
+run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""; probe=""
+vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
 fetched=0; nrows=0
 
 sanitize() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '[:cntrl:]' | cut -c1-300; }
@@ -86,8 +86,8 @@ week_done() {
 write_last_run() { # write_last_run <result> <reason> <cost> <note> <failures in a row>
   local last_ok=$prev_ok
   [ "$1" != ok ] || last_ok=$today
-  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\nlast_ok=%s\n' \
-      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5" "$last_ok"; } > "$state/last-run.tmp" \
+  { printf 'date=%s\nresult=%s\nreason=%s\ncost=%s\nnote=%s\nvault=%s\nfailures_in_row=%s\nlast_ok=%s\nstarted=%s\n' \
+      "$today" "$1" "$2" "$3" "$4" "$vault_state" "$5" "$last_ok" "$started"; } > "$state/last-run.tmp" \
     && mv "$state/last-run.tmp" "$state/last-run"
 }
 
@@ -275,6 +275,7 @@ cleanup() {
   if [ -n "$timer" ]; then kill "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; fi
   if [ -n "$wdog" ]; then kill "$wdog" 2>/dev/null; wait "$wdog" 2>/dev/null; fi
   stop_proxy
+  [ -z "$probe" ] || rm -f "$probe"
   if [ -n "$run" ]; then
     local f
     for f in prompt stream port port.tmp timedout claude.err proxy.err rows ids body seen seen.raw seen.head \
@@ -291,6 +292,11 @@ status_report() {
   local v
   if [ ! -r "$state/last-run" ]; then printf 'weekly-research: no run yet\n'; exit 1; fi
   printf 'last run: %s\n' "$(sanitize "$(last_get date)")"
+  case $(last_get started) in
+    schedule) printf 'started: by the schedule\n' ;;
+    hand) printf 'started: by hand\n' ;;
+    *) printf 'started: unknown\n' ;;
+  esac
   printf 'result: %s\n' "$(sanitize "$(last_get result)")"
   v=$(sanitize "$(last_get reason)"); [ -z "$v" ] || printf 'reason: %s\n' "$v"
   printf 'cost: %s\n' "$(sanitize "$(last_get cost)")"
@@ -307,7 +313,7 @@ if_due=0
 case "$#:${1:-}" in
   0:) ;;
   1:--status) status_report ;;
-  1:--if-due) if_due=1 ;;
+  1:--if-due) if_due=1; started=schedule ;;
   *) refuse "usage: weekly-research [--status | --if-due]" ;;
 esac
 
@@ -337,10 +343,20 @@ trap cleanup EXIT
 trap 'fail_run "interrupted by a signal"' INT TERM HUP
 mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot create the folders under $state"
 
-# --- the vault probe: the inbox must take a write before the model costs anything -------------
-if printf '%s\n' "$today" > "$inbox/.weekly-research-last-run" 2>/dev/null; then vault_state=writable
-else vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; fi
+# --- the vault probe: both folders must take a new file before the model costs anything ----------
+# takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
+# creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
+# create, but not a new file. mktemp makes the file under a name no file had, and this one assignment records it:
+# bash runs a trapped signal's handler only once the command it waits on has completed, so the cleanup removes
+# the file after a signal too, and never removes a file this run did not make.
+takes_new_file() {
+  probe=$(mktemp "$1/.weekly-research-probe.XXXXXX" 2>/dev/null) || { probe=""; return 1; }
+  rm -f "$probe" && probe=""
+}
+takes_new_file "$inbox" || { vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
+takes_new_file "$queue" || { vault_state="not writable"; fail_run "the vault's Queue folder is not writable: $queue"; }
+vault_state=writable
 
 # --- what the run needs -------------------------------------------------------------------
 claude_bin=$(command -v claude) || fail_run "claude not found on PATH"

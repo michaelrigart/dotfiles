@@ -413,6 +413,11 @@ one fixed hidden file in the vault inbox (`.weekly-research-last-run`). A run th
 it is a failed run, recorded in the failures folder; `--status` reads that record. So a
 permission lost later (a macOS update, a moved vault) shows in `--status` and in the missing
 date, and step 4 applies again.
+Note, 2026-12-14 (branch `fix/weekly-research-launcher`): the probe now creates a hidden file of
+its own in the inbox and in `Queue`, and removes each at once, so no date is written there any more
+and a lost permission shows in `--status` and the failure record alone. macOS 27.2 refuses a job
+launchd started an overwrite of a vault file it did not create, never a new file, and the run only
+creates files. The old `.weekly-research-last-run` is left in the inbox, unused.
 
 **Open check at the first run:** that `--max-budget-usd` binds on a subscription login as it
 does on an API key. The first note's `cost_usd` shows the cost; the wall clock binds either

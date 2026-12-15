@@ -179,3 +179,11 @@ is urgent: until step 2 fenrir keeps its Monday run.
    `rm -f ~/.local/state/weekly-research/last-run; launchctl kickstart gui/$(id -u)/be.netronix.weekly-research`
 5. About five minutes later, `weekly-research --status` should say today's date, `result: ok` and
    `vault inbox: writable`. Then refresh hercules' Little Snitch backup (README), which can wait.
+
+Note, 2026-12-14 (branch `fix/weekly-research-launcher`): macOS never asks in step 4. On hercules
+(macOS 27.2) it refuses a job launchd started an overwrite of a vault file the job did not create,
+with no prompt and no setting, so every scheduled run failed at the vault probe; a run from a
+terminal worked, and step 5 passed on one. New files are allowed, and the run only creates them, so
+the probe now creates a file of its own in the inbox and in `Queue`, and removes each at once.
+`--status` also says whether the schedule started the last run, and the checklist's verify
+requires it.

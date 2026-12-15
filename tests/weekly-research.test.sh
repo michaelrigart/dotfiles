@@ -79,7 +79,7 @@ pwd -P > "$D/claude.cwd"
 ls -A > "$D/claude.cwdlist"
 printf '%s\n' "$$" > "$D/claude.pid"
 cat > "$D/claude.stdin"
-cat "$(cat "$D/inbox-path")/.weekly-research-last-run" > "$D/claude.probe" 2>/dev/null
+ls -A "$(cat "$D/inbox-path")" > "$D/claude.inbox" 2>/dev/null
 port=${HTTPS_PROXY##*:}
 if [[ $(cat "$D/mode") != offline* ]] && (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
 asst='{"type":"assistant","message":{"content":[{"type":"text","text":"Fetching"}]}}'
@@ -529,8 +529,10 @@ ok "the proxy log file exists" test -f "$ST/logs/$TODAY.proxy.log"
 ok "the proxy is gone" port_closed "$(port_of)"
 ok "nothing is left in the state folder but the products" is "$(ls "$ST" | tr '\n' ' ')" "failures last-run lock logs notes state.tsv "
 ok "no failure record from a good run" absent "$ST/failures/$TODAY.txt"
-ok "the vault probe file holds the date" is "$(cat "$INBOX/.weekly-research-last-run")" "$TODAY"
-ok "the probe ran before claude started" is "$(cat "$SD/claude.probe")" "$TODAY"
+ok "last-run: started by hand, without the flag" is "$(lr started)" hand
+ok "the vault probe leaves nothing in the inbox but the note" is "$(ls -A "$INBOX" | tr '\n' ' ')" "$TODAY-weekly-research.md "
+ok "and had removed its file before claude started" is "$(cat "$SD/claude.inbox")" ""
+ok "the Queue folder holds only the run's item" is "$(ls -A "$QUEUE" | tr '\n' ' ')" "$TODAY Weekly research.md "
 ok "the body holds a proposal, so the inbox gets the note whole" cmp -s "$NOTE" "$INBOX/$TODAY-weekly-research.md"
 ok "the note is private" is "$(stat -f %Lp "$NOTE" 2>/dev/null || stat -c %a "$NOTE")" 600
 
@@ -754,6 +756,58 @@ ok "a read-only inbox: vault=not writable" is "$(lr vault)" "not writable"
 ok "a read-only inbox: osascript was called" test -s "$SD/osascript.args"
 ok "a read-only inbox: claude never started" absent "$SD/claude.argv"
 INB=$INBOX
+# macOS refuses a launchd job an overwrite of a vault file it did not create, never a new file.
+printf 'old\n' > "$INBOX/.weekly-research-last-run"; chmod 444 "$INBOX/.weekly-research-last-run"
+stub_reset; run
+ok "an inbox whose existing files refuse writes still takes the run" is "$(lr result)/$(lr vault)" ok/writable
+ok "and the old probe file is left as it was" is "$(cat "$INBOX/.weekly-research-last-run")" old
+rm -f "$INBOX/.weekly-research-last-run"
+chmod 555 "$QUEUE"; run; chmod 755 "$QUEUE"
+failed "a Queue folder that takes no new file"
+ok "a Queue folder that takes no new file: vault=not writable" is "$(lr vault)" "not writable"
+ok "a Queue folder that takes no new file: the reason names it" has "$ST/failures/$TODAY.txt" "Queue folder is not writable"
+ok "a Queue folder that takes no new file: claude never started" absent "$SD/claude.argv"
+# Stubs for a probe that does not end at once: an rm that, the first time it is given the probe's file, leaves
+# it there and fails (rm.mode refuse), after a TERM to the wrapper (term: a signal between the probe's create and
+# its removal); and a mktemp that makes the probe's file and sends the wrapper a TERM before it returns the name
+# (mkterm: a signal while the probe is made). The wrapper runs in the background, so its own pid is known.
+mkdir -p "$T/rmstub"
+cat > "$T/rmstub/rm" <<EOF
+#!/usr/bin/env bash
+case \$(cat "$T/rm.mode") in refuse|term) ;; *) exec /bin/rm "\$@" ;; esac
+for a; do case \$a in *.weekly-research-probe.*)
+  [ -e "$T/rm.refused" ] && continue
+  : > "$T/rm.refused"; ls -A "\${a%/*}" > "$T/rm.dir"
+  [ "\$(cat "$T/rm.mode")" != term ] || { kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; }
+  exit 1 ;; esac; done
+exec /bin/rm "\$@"
+EOF
+cat > "$T/rmstub/mktemp" <<EOF
+#!/usr/bin/env bash
+case "\$*:\$(cat "$T/rm.mode")" in
+  *.weekly-research-probe.*:mkterm)
+    f=\$(/usr/bin/mktemp "\$@") || exit 1
+    ls -A "\${f%/*}" > "$T/rm.dir"; kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; printf '%s\n' "\$f" ;;
+  *) exec /usr/bin/mktemp "\$@" ;;
+esac
+EOF
+chmod 755 "$T/rmstub/rm" "$T/rmstub/mktemp"
+for mode in refuse term mkterm; do
+  printf '%s\n' "$mode" > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir"
+  fresh; clear_records; PATHW="$T/rmstub:$PATHV"; wrenv
+  # env runs the wrapper in its own process, so $! is the wrapper's pid; written before the probe can need it.
+  env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" >"$T/out" 2>"$T/err" </dev/null & echo "$!" > "$T/wrapper.pid"
+  wait "$!"; rc=$?
+  failed "$mode: a probe file the run did not remove at once"
+  ok "$mode: the file was there when the stub ran" test "$(grep -c '^\.weekly-research-probe\.' "$T/rm.dir")" = 1
+  ok "$mode: and the run's exit removed it" is "$(ls -A "$INBOX" | grep -c weekly-research-probe)" 0
+  [ "$mode" = refuse ] || ok "$mode: the run records the signal" is "$(lr reason)" "interrupted by a signal"
+done
+PATHW=$PATHV
+# The cleanup removes only the run's own file: a probe an earlier run left behind stays.
+: > "$INBOX/.weekly-research-probe.earlier"; stub_reset; run
+ok "a good run leaves an earlier run's probe file alone" is "$(lr result):$(ls -A "$INBOX" | grep -c weekly-research-probe)" ok:1
+rm -f "$INBOX/.weekly-research-probe.earlier"
 stub_reset; PATHW=$PATH_NOCLAUDE run
 ok "osascript is not called for a failure that is not the vault" absent "$SD/osascript.args"
 PATHW=$PATHV
@@ -1194,7 +1248,15 @@ ok "the note's path" has "$T/out" "note: $ST/notes/$TODAY.md"
 ok "the vault inbox is writable" has "$T/out" "vault inbox: writable"
 ok "no failures" has "$T/out" "failures in a row: 0"
 ok "no reason line" lacks "$T/out" "reason:"
+ok "started by hand" has "$T/out" "started: by hand"
 ok "it starts nothing" absent "$SD/claude.argv"
+fresh; wra --if-due >/dev/null 2>&1 </dev/null; wstatus --status
+ok "after a run the flag started: started by the schedule" has "$T/out" "started: by the schedule"
+printf 'date=%s\nresult=ok\nfailures_in_row=0\n' "$TODAY" > "$ST/last-run"; wstatus --status
+ok "a record from before the field: started unknown" has "$T/out" "started: unknown"
+printf 'started=elsewhere\n' >> "$ST/last-run"; wstatus --status
+ok "and so is a value it does not know" has "$T/out" "started: unknown"
+fresh; go
 hold_lock "$ST/lock"; wstatus --status; release_lock
 ok "it takes no lock: it answers while a run holds it" rc_is 0
 printf '%s\n' noinit > "$SD/mode"; go
@@ -1286,7 +1348,7 @@ last_ok() {
   for d in 01 02 03 04 05 06 07 08 09 10; do : > "$ST/logs/2026-10-$d.jsonl"; done
   printf 'date=%s\nresult=ok\nfailures_in_row=0\nlast_ok=%s\n' "$1" "$1" > "$ST/last-run"
 }
-snap() { find "$ST" | sort; cat "$ST/last-run" "$INBOX/.weekly-research-last-run"; }
+snap() { find "$ST" "$INBOX" | sort; cat "$ST/last-run"; }
 # idle <label>: the flag leaves everything as it is.
 idle() {
   snap > "$T/snap-before"; due; snap > "$T/snap-after"
@@ -1298,6 +1360,7 @@ TODAY=2026-11-23
 fresh; due
 runs "before any run"
 ok "a good run records its date as the last good one" is "$(lr last_ok)" 2026-11-23
+ok "and that the flag started it" is "$(lr started)" schedule
 last_ok 2026-11-23
 TODAY=2026-11-23; idle "a good run this Monday, asked the same day"
 TODAY=2026-11-24; idle "a good run this Monday, asked on Tuesday"
@@ -1308,6 +1371,10 @@ TODAY=2026-11-23; fresh; go
 TODAY=2026-11-24; printf '%s\n' noinit > "$SD/mode"; go
 ok "a failed run after a good one is recorded as failed" is "$(lr result)" failed
 ok "and keeps the last good run's date" is "$(lr last_ok)" 2026-11-23
+ok "a failed run records how it started too" is "$(lr started)" hand
+TODAY=2026-11-24; fresh; due
+ok "and so does a failed run the flag started" is "$(lr result)/$(lr started)" failed/schedule
+stub_reset; TODAY=2026-11-23; fresh; go; TODAY=2026-11-24; printf '%s\n' noinit > "$SD/mode"; go
 TODAY=2026-11-25; idle "a good run this week and a failed one after it"
 TODAY=2026-11-23; fresh; go
 ok "a failed run alone has no last good run" is "$(lr result)/$(lr last_ok)" failed/
