@@ -374,12 +374,11 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      The bypass is read from the command alone. One in the call's description opened the gate when
      `jq` failed, and in the gate itself when the payload was not JSON; there it now opens nothing.
      The gate's own search, for text its grammar cannot read (`env -S'git merge x'; echo
-     "${x:-"a'"}"`, which the shells run), takes a tool that ends an option word such as `-S`. It is
-     not widened further: refusing all such text would refuse ungated commands while nothing is
-     broken.
+     "${x:-"a'"}"`, which the shells run), takes a tool attached to `env`'s `-S`. It is not widened
+     further: refusing all such text would refuse ungated commands while nothing is broken.
    - *Cost.* While the gate cannot run, 27% of the recorded commands are refused instead of 10%:
-     `git log --merges`, a commit message that says "new", and, as before this decision, any command
-     with a `$'…'` string. `chezmoi apply` still runs. With a working gate, a quoted mention of
-     `-Sgit merge` in text the grammar cannot read is refused, as one of `git merge` is; no recorded
-     command changes.
+     `git log --merges`, a commit message that says "new", and, as signed, any command with a `$'…'`
+     string (1.3% hold one and name no tool and verb). `chezmoi apply` still runs. With a working
+     gate, a quoted mention of `env -S'git merge x'` in text the grammar cannot read is refused, as
+     one of `git merge x` is today; no recorded command changes.
    - *To reverse it.* Revert its commit, which brings the search back.
