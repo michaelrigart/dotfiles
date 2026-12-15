@@ -2,7 +2,7 @@
 # test-slow  # 99 s on 2026-11-14
 # Tests for the pre-merge gate: dot_claude/executable_xreview-guard.sh (the shell front and its
 # fast path) and dot_claude/xreview-guard.py (the grammar and the checks), which decides through
-# dot_claude/xreview-ledger.py. Spec: docs/superpowers/specs/2026-10-02-xreview-receipt-binding-design.md.
+# dot_claude/xreview-ledger.py. It splits words with dot_claude/shell_words.py. Spec: docs/superpowers/specs/2026-10-02-xreview-receipt-binding-design.md.
 #
 # Fixtures are real git repositories under $TMPDIR, with a private git configuration and
 # XDG_STATE_HOME. origin is a bare repository reached through url.<path>.insteadOf, so its
@@ -18,7 +18,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 GUARD="$SRC/dot_claude/executable_xreview-guard.sh"
 HELPER="$SRC/dot_claude/xreview-guard.py"
 LEDGER="$SRC/dot_claude/xreview-ledger.py"
-for f in "$GUARD" "$HELPER" "$LEDGER"; do
+WORDS="$SRC/dot_claude/shell_words.py"
+for f in "$GUARD" "$HELPER" "$LEDGER" "$WORDS"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 pass=0; fail=0
@@ -701,6 +702,23 @@ merge feature') $(fallback 'echo `git merge`') $(fallback 'echo x\\
 git merge feature')" "deny deny deny"
 is "F10 and a word split by quotes" "$(fallback "g''it mer''ge feature")" deny
 is "F11 while a mention of merges stays allowed" "$(fallback 'git log --merges')" allow
+# A quoted newline is a word's own, so the tool and its verb can stand on two lines; and a $'...'
+# string can spell either of them. The front decodes neither.
+is "F22 a quoted newline between the tool and the verb, and a tool spelled in \$'...', are denied" \
+   "$(fallback "git --namespace 'a
+b' merge topic") $(fallback "\$'\\x67it' merge topic")" "deny deny"
+is "F23 and a merge before 200 KB of text" \
+   "$(fallback "git merge side # $(head -c 200000 /dev/zero | tr '\0' a)")" deny
+# A text tool that fails has found nothing, which is no miss. Each stub fails one of them.
+SEEN=''
+for TOOL in grep tr awk; do
+  mkdir -p "$ROOT/broken-$TOOL"; printf '#!/bin/sh\nexit 3\n' > "$ROOT/broken-$TOOL/$TOOL"
+  chmod 755 "$ROOT/broken-$TOOL/$TOOL"
+  SEEN="$SEEN $(payload "$W" 'git mer\
+ge side' | PINNED_PATH="$ROOT/broken-$TOOL:$PATH" bash "$NOH/xreview-guard.sh" 2>/dev/null \
+    | jq -r .hookSpecificOutput.permissionDecision)"
+done
+is "F24 and a continued merge whose text a failing grep, tr or awk could not check" "$SEEN" " deny deny deny"
 # The hook gives up at its time limit and then lets the command through, so the front must be
 # linear in the payload's size under the oldest bash a client may run, macOS's /bin/bash 3.2.
 # timed <payload-file>: the front's decision under /bin/bash and its wall time in ms; a run past
@@ -747,10 +765,10 @@ is "F15 so does gh pr revert" "$(tripped)" ran
 rm -f "$TRIP/xreview-guard.py.ran"
 payload /tmp "gh api graph%71l -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" | PINNED_PATH="$PATH" bash "$TRIP/xreview-guard.sh" >/dev/null 2>&1
 is "F16 an api call with a percent-escape starts the helper" "$(tripped)" ran
-# The deployed layout: the front, the guard and the ledger helper side by side, as in ~/.claude,
+# The deployed layout: the front, the guard and its two helpers side by side, as in ~/.claude,
 # with no XREVIEW_LEDGER: the guard finds the helper beside itself.
 DEP="$ROOT/deployed"; mkdir -p "$DEP"
-cp "$GUARD" "$DEP/xreview-guard.sh"; cp "$HELPER" "$LEDGER" "$DEP/"
+cp "$GUARD" "$DEP/xreview-guard.sh"; cp "$HELPER" "$LEDGER" "$WORDS" "$DEP/"
 deployed() { payload "$W" "$1" | env -u XREVIEW_LEDGER PINNED_PATH="$PATH" bash "$DEP/xreview-guard.sh" 2>/dev/null; }
 is "F17 deployed, an approved merge is decided from the ledger beside the guard" "$(deployed 'git merge feature')" ""
 is "F18 and an unreviewed one is denied for its change" \
@@ -761,6 +779,12 @@ is "F19 a missing ledger helper denies" \
 mv "$DEP/ledger.moved" "$DEP/xreview-ledger.py"; mv "$DEP/xreview-guard.py" "$DEP/guard.moved"
 is "F20 a missing guard helper denies a gated verb" \
    "$(deployed 'git merge feature' | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c 'could not run')" 1
+mv "$DEP/guard.moved" "$DEP/xreview-guard.py"
+is "F21 with every helper back the approved merge passes" "$(deployed 'git merge feature')" ""
+mv "$DEP/shell_words.py" "$DEP/words.moved"
+is "F21b and a missing word splitter denies it" \
+   "$(deployed 'git merge feature' | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c 'could not run')" 1
+mv "$DEP/words.moved" "$DEP/shell_words.py"
 
 echo "H. creating an MR/PR"
 # glab answers the one lookup creation makes, a numeric project id; anything else fails, so an
@@ -1312,6 +1336,7 @@ echo "R. api options as the CLIs read them"
 # pflag reads -iX PUT, -iXPUT, -X=PUT and --method=PUT alike: each is the same gated write.
 GHM=repos/acme/app/pulls/9/merge; GLM=projects/acme%2Fapp/merge_requests/7/merge
 PIN='a forge merge must pin the head it merges'
+SHAPE='in a shape the gate does not check'
 is "R1 gh: a bundle, an = value and an attached value are each an unpinned merge" \
    "$(denies "$W" "gh api -iX PUT $GHM" "$PIN") $(denies "$W" "gh api -X=PUT $GHM" "$PIN") $(denies "$W" "gh api -XPUT $GHM" "$PIN") $(denies "$W" "gh api --method=PUT $GHM" "$PIN")" \
    "1 1 1 1"
@@ -1354,6 +1379,63 @@ is "G1 a writing glab api call with --placeholder is denied by name, in both spe
 is "G1b the same call as a read is allowed" \
    "$(decision "$W" "glab api --method GET $PH --placeholder seg=merge_requests") $(decision "$W" "glab api $PH --placeholder=seg=merge_requests")" \
    "allow allow"
+
+echo "AB. a quoted separator is a word (spec 2026-12-15-guards-quoted-separator-design)"
+# SEPS: every way to write a word of separators only. shlex returns the same text for each of them
+# and for the operator, and the gate took such a word for the end of the command.
+SEPS=("'|'" '"|"' "';'" "'&&'" "'()'" "'>'" "'
+'" '\|' "\$'\\n'")
+SEEN=''
+for SEP in "${SEPS[@]}"; do SEEN="$SEEN$(denies "$W" "gh api --jq $SEP -X PUT $GHM" "$PIN")"; done
+is "AB1 an unpinned merge behind each quoted separator is denied for its pin" "$SEEN" 111111111
+SEEN=''
+for OPT in -t -H -p --cache; do SEEN="$SEEN$(denies "$W" "gh api $OPT '|' -X PUT $GHM" "$PIN")"; done
+is "AB2 and behind one that another option takes, for gh and glab" \
+   "$SEEN$(denies "$W" "glab api -H '|' -X PUT $GLM" "$PIN")" 11111
+is "AB3 an unreviewed git merge behind one, as the value of a git option" \
+   "$(decision "$W" "git --namespace ';' merge side") $(decision "$W" "git -C ';' merge side")" "deny deny"
+is "AB3b and in a nested shell, before and inside its string, where no gated verb is a plain command" \
+   "$(denies "$W" "bash --rcfile ';' -c 'git merge side'" "$SHAPE")$(denies "$W" "bash -c \"gh api --jq '|' -X PUT $GHM\"" "$SHAPE")" 11
+is "AB3c approved merges with a quoted operator where a plain command has a real one: cd's &&, a newline before and after" \
+   "$(decision "$W" "cd $W '&&' git merge feature") $(decision "$W" "'
+' git merge feature") $(decision "$W" "git merge feature '
+'")" "deny deny deny"
+is "AB4 approved merges holding a quoted separator are allowed" \
+   "$(decision "$W" "git merge -m ';' feature") $(decision "$W" "gh api --jq '|' -X PUT $GHM -f sha=$REBASED")" \
+   "allow allow"
+# The splitter's words are shlex's, for every string of up to four of these characters, and only an
+# unquoted separator is an operator.
+cat > "$ROOT/words.py" <<'PY'
+import importlib.util, itertools, shlex, sys
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+w = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(w)
+def by_shlex(text):
+    lx = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
+    lx.whitespace, lx.whitespace_split, lx.commenters = " \t\r", True, ""
+    return list(lx)
+def outcome(split, text):
+    try:
+        return split(text)
+    except ValueError:
+        return "ValueError"
+if sys.argv[2] == "parity":
+    texts = ["".join(c) for n in range(5) for c in itertools.product("a'\"\\$`|\n\t\r #", repeat=n)]
+    print(len(texts), sum(outcome(by_shlex, t) != outcome(w.split_words, t) for t in texts))
+elif sys.argv[2] == "marks":
+    words = w.split_words("a '|' | b \\; ;")
+    print(words == ["a", "|", "|", "b", ";", ";"], *(int(w.is_operator(t)) for t in words))
+    print(w.is_operator(words[2], "|"), w.is_operator(words[2], ";", "&&"), w.is_operator(words[1], "|"))
+else:
+    text = '"\\$x \\` \\" \\\\ \\n"'
+    print(w.split_words(text), w.split_words(text, escapes=True))
+PY
+words() { /usr/bin/python3 -I "$ROOT/words.py" "$WORDS" "$1" 2>&1; }
+is "AB5 the splitter's words are shlex's" "$(words parity)" "22621 0"
+is "AB6 and only an unquoted separator is an operator" "$(words marks)" \
+   "$(printf 'True 0 0 1 0 0 1\nTrue False False')"
+is "AB7 inside double quotes a backslash goes before \" and \\, and with escapes before \$ and \` too" \
+   "$(words escapes)" "['\\\\\$x \\\\\` \" \\\\ \\\\n'] ['\$x \` \" \\\\ \\\\n']"
 
 echo "S. the guard never lazy-fetches"
 # The hook runs outside the sandbox and the repository's configuration is writable from it. A

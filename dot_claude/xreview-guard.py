@@ -52,12 +52,15 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import signal
 import stat
 import subprocess
 import sys
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)               # the suites load this file by path
+from shell_words import is_operator, split_words  # noqa: E402
 
 # Claude Code treats a hook that outruns its timeout (60 s in the settings) as non-blocking,
 # so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists only so
@@ -67,7 +70,6 @@ try:
 except ValueError:
     BUDGET = 40
 CALL_TIMEOUT = 8.0
-HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER_PATH = os.environ.get("XREVIEW_LEDGER") or os.path.join(HERE, "xreview-ledger.py")
 
 TAIL = ("\n\nDo not bypass this on your own judgement. Only if Michael has asked, in this "
@@ -251,7 +253,6 @@ def decision(reason):
 
 
 # ------------------------------------------------------------------ tokens
-PUNCT = ";&|()<>\n"
 # A here-document operator, << or <<- (not the here-string <<<); its delimiter word follows.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*")
 METACHARS = " \t\n;&|()<>"
@@ -701,49 +702,11 @@ def strip_redirections(cmd, digits=BASH_DIGITS):
     return "".join(out)
 
 
-def dquote_escapes(text):
-    """text with each \\$ and \\` inside double quotes written as "\\$" and "\\`" (out of the
-    quotes and back in), so shlex drops the backslash as the shells do. Quoting is tracked as
-    strip_redirections tracks it: nothing is special inside '...', and elsewhere a backslash
-    takes the next character with it."""
-    out, i, n, quoting = [], 0, len(text), None
-    while i < n:
-        c = text[i]
-        if quoting == "'":
-            quoting = None if c == "'" else quoting
-            out.append(c)
-            i += 1
-        elif c == "\\" and i + 1 < n:
-            if quoting == '"' and text[i + 1] in "$`":
-                out.append('"' + text[i:i + 2] + '"')
-            else:
-                out.append(text[i:i + 2])
-            i += 2
-        else:
-            if c == quoting:
-                quoting = None
-            elif quoting is None and c in "'\"":
-                quoting = c
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
 def tokenize(text, digits=BASH_DIGITS, escapes=False):
-    """The words and operator tokens of lexed text, its redirections dropped. escapes=True also
-    reads a double-quoted \\$ or \\` as the shells do, without its backslash. Raises ValueError
-    on unbalanced quotes."""
-    text = strip_redirections(text, digits)
-    lx = shlex.shlex(dquote_escapes(text) if escapes else text, posix=True,
-                     punctuation_chars=PUNCT)
-    lx.whitespace = " \t\r"          # a newline separates commands; it is not a blank
-    lx.whitespace_split = True
-    lx.commenters = ""
-    return list(lx)
-
-
-def is_operator(tok):
-    return bool(tok) and all(c in PUNCT for c in tok)
+    """The words and Operators of lexed text, its redirections dropped. escapes=True also reads a
+    double-quoted \\$ or \\` as the shells do, without its backslash. Raises ValueError on
+    unbalanced quotes."""
+    return split_words(strip_redirections(text, digits), escapes)
 
 
 def command_name(word):
@@ -1203,12 +1166,12 @@ def parse_plain(tokens, cwd):
     """The gated verb of a plain command - [cd <literal path> &&] [sudo] <verb> - with the
     directory it runs in; None when the command is anything else."""
     t = list(tokens)
-    while t and t[-1] == "\n":
+    while t and is_operator(t[-1], "\n"):
         t.pop()
-    while t and t[0] == "\n":
+    while t and is_operator(t[0], "\n"):
         t.pop(0)
     i = 0
-    if len(t) >= 3 and t[0] == "cd" and t[2] == "&&" and not is_operator(t[1]):
+    if len(t) >= 3 and t[0] == "cd" and is_operator(t[2], "&&") and not is_operator(t[1]):
         target = os.path.expanduser(t[1])
         # zsh reads -0, +0 and -q as directory-stack entries or options, not as paths.
         if not literal(target) or target[:1] in ("-", "+"):
