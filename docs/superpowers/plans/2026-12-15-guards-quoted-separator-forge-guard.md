@@ -176,8 +176,8 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
     `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter`; below a comment that names `push`,
     `git -C . log -1 --grep $'pu\x73h' HEAD`; `git -C . log -1 --grep git $'pu\x73h' --`; `git -C
     '/x/R&D' remote get-url push # it's local`, the same with `config --default push --get a.b` and
-    with `config --get alias.p 'push'`; `git -C . status && printf '%s\n' git $'pu\x73h'`; the alias
-    defined as above and then `status # it's`.
+    with `config --get --local alias.p 'push'`; `git -C . status && printf '%s\n' git $'pu\x73h'`;
+    the alias defined as above and then `status # it's`.
   - allow: `rg '|' 'git push' docs`; *control*: `git commit -m 'a|b' -m 'git push'`, and `git '-C'
     $SHIP status && echo done`.
   - the suite's own rows that change (decision 3): `sh -c 'git -c "a;b" pom'` moves here from the
@@ -198,15 +198,15 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   later word of that command is in `names`. `NEVER_PUSH` is `INERT_GIT_SUBCOMMANDS` and git's other
   subcommands whose arguments are never a push; `for-each-repo` is left out. Two of them are read
   further: after `config` a word `alias.…` whose next word matches `PUSHY_ALIAS` is a hit, unless
-  the word right before it is `--get`, `--get-all`, `--unset` or `--unset-all`, and after `bisect
-  run` and `submodule foreach` the words are a command again. `subcommand` skips the options
-  `parse_plain` knows, with their values, at most 64 words; it returns an option it does not know as
-  the word, and `push` for an alias that a `-c` before it defines as a push. `could_push` asks it
-  with `push` and `send-pack` beside `push_shape`, and with the aliases beside `alias_text_hit`,
-  over `live_tokens` or, when that is None, all the tokens; it collects the selectors over
-  `word_lists` and looks for `git` in cmd and for both `git` and `GIT_CONFIG` in cmd with quotes and
-  backslashes dropped. `splits` is the test `inert_text` opens with: quotes that pair, no comment,
-  nothing of `UNSPLITTABLE`. When it fails, the text search found no match and `git` is in the text,
+  `--get`, `--get-all`, `--unset` or `--unset-all` comes before it, and after `bisect run` and
+  `submodule foreach` the words are a command again. `subcommand` skips the options `parse_plain`
+  knows, with their values, at most 64 words; it returns an option it does not know as the word, and
+  `push` for an alias that a `-c` before it defines as a push. `could_push` asks it with `push` and
+  `send-pack` beside `push_shape`, and with the aliases beside `alias_text_hit`, over `live_tokens`
+  or, when that is None, all the tokens; it collects the selectors over `word_lists` and looks for
+  `git` in cmd and for both `git` and `GIT_CONFIG` in cmd with quotes and backslashes dropped.
+  `splits` is the test `inert_text` opens with: quotes that pair, no comment, nothing of
+  `UNSPLITTABLE`. When it fails, the text search found no match and `git` is in the text,
   `could_push` adds `gate_tokens`, which loads the gate's file, runs `scan` with a `Sought` that
   never finds and keeps each token list it is shown, drops the arguments of inert commands from each
   with `live_tokens` (whose test of the text moves to `splits`), and puts an operator before each
@@ -229,9 +229,9 @@ the word after git's own options; `gate_tokens(cmd)`, the tokens of every readin
   `subtree` and redirect rows fail), or starting over at each `git` (the `--grep git` row fails);
   `subcommand` taking an option's value for the word, or blind to a `-c` alias, or counting one that
   is not used (the rows with them fail); no reading of `config` or of `foreach`, any word after
-  `config`, a lookup read as a definition, or a lookup word found anywhere (their rows fail); inert
-  arguments kept in the gate's readings (the `printf` row fails); a gate that does not load read as
-  no words (the missing-gate row fails); no timer (the short-budget row fails).
+  `config`, a lookup read as a definition, or any word that starts like one read as a lookup (their
+  rows fail); inert arguments kept in the gate's readings (the `printf` row fails); a gate that does
+  not load read as no words (the missing-gate row fails); no timer (the short-budget row fails).
 - [ ] **Step 6: Commit** "Push guard: a push behind a quoted separator or selector is seen".
 
 ### Task 3: Proof, records
