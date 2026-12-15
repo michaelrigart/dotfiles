@@ -51,8 +51,8 @@ without it come along, and the pin moves to glab 1.139.0.
   2. A review finds another glab 1.139.0 `api` option the gate misreads: I fix it here, the same
      way, with a test.
   3. gh or az moves past its pin while this runs: I leave that pin, and say so in the PR.
-  4. A review asks for the remaining false refusals (What stays) to be removed: I decline, for the
-     reason given there.
+  4. A review asks for anything under What stays to be fixed here: I decline, for the reasons given
+     there.
 
 ## What was measured (2026-12-15)
 
@@ -67,8 +67,9 @@ groups match. The two that differ:
 The other `glab api` options that take a value are the ones in `GLAB_API_VALUE`.
 
 How glab reads it, measured against a local stub server on a labels endpoint: `--jq X <endpoint>`,
-`--jq=X <endpoint>` and `<endpoint> --jq X` all send the request to `<endpoint>`. The expression
-runs on the response, so a call with a bad expression has already written when glab reports it.
+`--jq=X <endpoint>` and `<endpoint> --jq X` all send the request to `<endpoint>`. glab refuses a
+syntax error before it sends; an unknown function or a blank expression (a lone newline) is reported
+only after the write.
 
 How the gate reads it today. `--jq=X`, and `--jq X` after the endpoint, are read right. Before the
 endpoint, the expression becomes the endpoint:
@@ -84,7 +85,7 @@ mutation check, and an endpoint whose last path segment is `graphql` counts as o
 that ends that way is contrived, and the comment form is valid jq that glab runs.
 
 The forge guard (`executable_git-forge-guard.sh`, rule 3) also reads `glab api`. It looks for write
-flags among all the words and never reads an endpoint, so `--jq` hides no write from it.
+flags among all the words and never reads an endpoint, so the misreading above does not reach it.
 
 ## Design
 
@@ -111,8 +112,8 @@ In section R of `tests/xreview-guard.test.sh` ("api options as the CLIs read the
 
 ### What stays
 
-Two checks scan every word of the call, the jq expression included, and can mistake part of it for
-an option or a path. Both err towards refusing or asking; neither lets a write through.
+**False refusals.** Two checks scan every word of the call, the jq expression included, and can
+mistake part of it for an option or a path:
 
 | Expression | Effect |
 |---|---|
@@ -123,6 +124,14 @@ They are left. The gate's net (`may_write`, `api_unplaced`) reads the raw words 
 it still catches a call the parse gets wrong, as it caught most of the calls above; skipping the
 words the parse calls a jq value would make it trust the parse. gh's `--jq` has always behaved this
 way. The way out is another spelling of the expression, or piping to `jq`.
+
+**A quoted word made only of separators** (`'|'`, `';'`, a newline) before the method and endpoint.
+The gate's and the forge guard's tokenizers drop the quotes, read the word as the end of the
+command, and see no write after it. It is older than this drift and not about `--jq` on glab: `gh api
+--jq '|' -X PUT <merge endpoint>` sends its write and passes the gate today. On glab 1.139.0 only
+the lone newline gets that far. Such a filter is always an error, so no agent writes one by mistake,
+and deliberate evasion is outside the gate's threat model (trust spec §2). Closing it means a
+tokenizer that keeps quoting, in two guards: a change of its own, if Michael wants it.
 
 ## Rejected
 
