@@ -368,17 +368,16 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      the gate missing.
    - *Options.* Widen the search for this spelling too (six commits changed it before); or
      refuse every command that reached the helper, as the forge guard does.
-   - *Taken.* The second. What reaches the helper can spell a tool and a verb, or holds a `$'…'`
-     string, which can spell any word and which the front cannot decode. Only the gate can tell a
-     call from a mention.
-     The bypass is read from the command alone. One in the call's description opened the gate when
-     `jq` failed, and in the gate itself when the payload was not JSON; there it now opens nothing.
-     The gate's own search, for text its grammar cannot read (`env -S'git merge x'; echo
-     "${x:-"a'"}"`, which the shells run), takes a tool attached to `env`'s `-S`. It is not widened
-     further: refusing all such text would refuse ungated commands while nothing is broken.
+   - *Taken.* The second, judged on the command alone. A command is refused when it can spell a tool
+     and a verb, or holds a `$'…'` string, which can spell any word and which the front cannot
+     decode. Only the gate can tell a call from a mention. The call's description no longer counts:
+     one that named the bypass opened the gate when `jq` failed, and in the gate itself when the
+     payload was not JSON. With `jq` failing, every candidate is refused.
+   - *Not taken.* The gate searches text it cannot split in the same way, so `env -S'git merge x'`
+     beside quotes it cannot read passes, as on main and as What stays accepts. Three drafts of a
+     wider search each refused a harmless mention or missed another spelling.
    - *Cost.* While the gate cannot run, 27% of the recorded commands are refused instead of 10%:
      `git log --merges`, a commit message that says "new", and, as signed, any command with a `$'…'`
      string (1.3% hold one and name no tool and verb). `chezmoi apply` still runs. With a working
-     gate, a quoted mention of `env -S'git merge x'` in text the grammar cannot read is refused, as
-     one of `git merge x` is today; no recorded command changes.
+     gate no verdict changes, but for a payload that is not JSON.
    - *To reverse it.* Revert its commit, which brings the search back.
