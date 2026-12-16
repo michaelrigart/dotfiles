@@ -2041,9 +2041,10 @@ for c in "$GHC --draft --body {b,--draft=false}" "$GHC --draft --body {b}" "$GHC
 done
 is "AA13 gh with --draft: a word holding { } * ? [ \$ or a backtick, a body from a substitution included, is denied, naming the draft and the reason" \
    "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
-is "AA13a an unquoted substitution word-splits into words the gate cannot read as a plain command: denied" \
-   "$(decision "$W" "$GHC --draft --body \$(cat f)") $(decision "$W" "$GLC --draft --description \$(cat f)") $(decision "$W" "$GHC --draft --body \`cat f\`") $(decision "$W" "$GLC --draft --description \`cat f\`")" \
-   "deny deny deny deny"
+QUOTEW='backticks in double quotes'
+is "AA13a an unquoted substitution word-splits into words the gate cannot read as a plain command: denied, and the reason says to quote it" \
+   "$(for c in "$GHC --draft --body \$(cat f)" "$GLC --draft --description \$(cat f)" "$GHC --draft --body \`cat f\`" "$GLC --draft --description \`cat f\`"; do printf '%s/%s ' "$(decision "$W" "$c")" "$(denies "$W" "$c" "$QUOTEW")"; done)" \
+   "deny/1 deny/1 deny/1 deny/1 "
 is "AA13b gh with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
    "$(shellcase "$W" "$GHC --draft extra" "$STRAYW") $(shellcase "$W" "$GHC extra --draft" "$STRAYW") $(shellcase "$W" "$GHC --draft -- --draft=false" "$STRAYW")" \
    "deny/1/1 deny/1/1 deny/1/1"
@@ -2163,7 +2164,9 @@ for c in "$AZO --draft --title {x,--draft=false}" "$AZO --draft --title {x}" "$A
 done
 is "AA15 az with --draft: a brace, glob, bracket or substitution word, but a description's whole \$(cat <path>), is denied, naming the draft and the reason" \
    "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
-is "AA15a an unquoted substitution word-splits: denied" "$(decision "$AZ" "$AZO --draft --description \$(cat f)") $(decision "$AZ" "$AZO --draft --description \`cat f\`")" "deny deny"
+is "AA15a an unquoted substitution word-splits: denied, and the reason says to quote it" \
+   "$(for c in "$AZO --draft --description \$(cat f)" "$AZO --draft --description \`cat f\`"; do printf '%s/%s ' "$(decision "$AZ" "$c")" "$(denies "$AZ" "$c" "$QUOTEW")"; done)" \
+   "deny/1 deny/1 "
 is "AA15b az with --draft: an option with more values than it takes is denied, naming the draft and the reason" \
    "$(shellcase "$AZ" "$AZO --draft --title a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft --squash a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft true yes" "$STRAYW")" "deny/1/1 deny/1/1 deny/1/1"
 is "AA15c az with --draft: only --description=\"\$(cat <path>)\" is allowed, as are several plain description or label values: az reads a separate-word value that looks like an option as an option" \

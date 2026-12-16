@@ -176,7 +176,8 @@ elif sys.argv[2] == "expansions":
 
   In AA13, AA14 and AA15 drop the cell whose value is an unquoted `` `cat f` ``, with one
   `deny/1/1` of the expected text, and the words "an unquoted or" from AA14's label. Add that
-  command to AA13a (gh and glab) and AA15a (az), beside the `$(cat f)` one: `deny` each.
+  command to AA13a (gh and glab) and AA15a (az), beside the `$(cat f)` one: `deny` each, with the
+  new clause, "backticks in double quotes", in the reason.
 
 - [x] **Step 2: See them fail.** `./tests/xreview-guard.test.sh`: AD1 prints `0` and 21 commands,
   AD1b allows both, AD2 prints `12` and the two backtick commands, AD2d allows all seven, AD6 ends in a
@@ -253,9 +254,9 @@ expect deny  "a push beside text that only the reading past a substitution doubt
 
   | Guards | Gate suite | Forge suite |
   |---|---|---|
-  | main's | AD1 (0 of 21), AD1b (0 of 2), AD2 (12 of 14, not the two with backticks), AD2d (0 of 7), AD6 | the first five write rows, the push after a quoted & |
-  | form A | AD1 (18 of 21, not the three with a substitution for options), AD1b (1 of 2, the second), AD2 (0 of 14), AD2c (2 of 5, the here-documents), AD3 (0 of 6), AD6 | the two writes ending in `-X GET`, the push beside doubted text |
-  | form D | AD2 (0 of 14), AD2c (as form A), AD3 (0 of 6) | the two writes ending in `-X GET`, the push beside doubted text |
+  | main's | AA13a and AA15a (the reason), AD1 (0 of 21), AD1b (0 of 2), AD2 (12 of 14, not the two with backticks), AD2d (0 of 7), AD6 | the first five write rows, the push after a quoted & |
+  | form A | AA13a and AA15a (the reason), AD1 (18 of 21, not the three with a substitution for options), AD1b (1 of 2, the second), AD2 (0 of 14), AD2c (2 of 5, the here-documents), AD3 (0 of 6), AD6 | the two writes ending in `-X GET`, the push beside doubted text |
+  | form D | AA13a and AA15a (the reason), AD2 (0 of 14), AD2c (as form A), AD3 (0 of 6) | the two writes ending in `-X GET`, the push beside doubted text |
 
 - [x] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
 
@@ -278,7 +279,7 @@ expect deny  "a push beside text that only the reading past a substitution doubt
 **Depends on:** Task 2
 
 - [x] Preview: `command chezmoi --source <checkout> cat` of both deployed files equals the source.
-- [ ] `./tests/run.sh --changed`: no `FAIL` and no `????` row; totals reported as passed/total.
+- [ ] `./tests/run.sh --changed`: no `FAIL` and no `????` row; totals as passed/total, in the pull request.
 - [x] `change-facts`; final review by `sp-architect` on the whole range; fixes in the same branch.
 - [x] This plan's Status `Implemented`, the spec's `Implemented` with the PR.
 - [ ] Pre-merge review of `origin/main...fix/guards-unquoted-substitution`, publish the branch, PR

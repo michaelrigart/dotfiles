@@ -185,8 +185,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   `git stash $(x) && git status`, `f() { git status; }`.
 
 Three rows for drafts (AA13 to AA15) pin that an unquoted backtick is refused with the draft's own
-reason. It is now refused earlier, as no plain command, like `$(…)`. So that cell leaves them for
-rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
+reason. It is now refused earlier, as no plain command, like `$(…)`. So that cell moves to AA13a and
+AA15a, beside the one for `$(…)`, and both check that the reason says to quote it.
 
 ## What stays
 
