@@ -5,7 +5,7 @@
 **Sign-off:** Michael, 2026-12-16, in the line's pane: "go"
 
 **Size:** about 85 lines of non-test code, added plus deleted, over two files, from a working draft
-of 77 (built: 131, decision 4). One increment. Safety boundary: the pre-merge gate and the forge
+of 77 (built: 119). One increment. Safety boundary: the pre-merge gate and the forge
 guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -111,17 +111,19 @@ when the caller asks for that, and returns that word as an `Expansion`, a `str` 
   reviewed or not. The new walk can only add refusals: what it makes of a command lets none through.
   The refusal's text gains one clause: put a `$(…)` or backticks in double quotes.
 - **Arithmetic.** For the new walk `lex` also takes the text of an unquoted `$((…))` out, leaving
-  `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
-- **Where the new walk fails, main's result stands.** The new walk may be unsure of a command that
-  main's walk reads (a quote in a double-quoted `${…}` after a substitution), or find a quote that
-  does not pair. Then what main's walk found is kept, and the command is refused or asked about.
+  `$(())`; one that does not close as `))` is none, and keeps its text. Arithmetic runs nothing but
+  the substitutions in it, which `lex` lists either way.
+- **Where the new walk fails, main's result stands.** When only the new walk is unsure of a command
+  (a quote in a double-quoted `${…}` after a substitution) or finds a quote that does not pair, the
+  command is refused or asked about.
 - **Here-documents.** The shell takes a substitution in a delimiter whole (`cat <<$(x)`); main reads
-  the delimiter as `$`, and takes every line up to a `$` for text. In the new walk such a body stays
-  and is read as commands, since the shells differ on where it ends: for `<<$(x  y)` bash 5.3 looks
-  for the line `$(x y)`, bash 3.2 and zsh for the line as written.
-- **Options.** A word that begins with an unquoted `$(…)` or backticks may expand to options or to
-  nothing. `skip_options` and `only_options` read past it as past an option. It is still a word
-  everywhere else, so it can be an option's value.
+  the delimiter as `$`, and takes every line up to a `$` for text. The shells differ on where such a
+  body ends: for `<<$(x  y)` bash 5.3 looks for the line `$(x y)`, bash 3.2 and zsh for the line as
+  written. So the new walk is unsure of such a command, and it is refused, or asked about, when its
+  text names what the reader looks for.
+- **Options.** A word that begins with an unquoted substitution counts as an option: `$(…)` or
+  backticks may expand to options or to nothing. `skip_options` and `only_options` read past it. It
+  is still a word everywhere else, so it can be an option's value.
 - **Redirections.** In the new walk `skip_word` keeps such a group in a redirection's target, so
   `> $(mktemp)` is dropped whole and what follows it is read.
 
@@ -141,12 +143,16 @@ $(echo log) merge`); a GraphQL read after options from a substitution (`gh api $
 -f query='{ viewer { login } }'`), whose endpoint is then unknown; and what main already refuses
 wrongly when no substitution stands before it, such as a command with over 32 quoted separators.
 
-And one kind for the gate, rule 3 and rule 4 alike: the body of a here-document whose delimiter
-holds an unquoted substitution counts as part of the command. So a write it only mentions is refused
-or asked about, and so is a command with an apostrophe in that body, as any command whose quotes do
-not pair is today: `glab api projects/1/issues <<$(x)` with `it's` in its body makes rule 3 ask. No
-recorded command has such a delimiter, and under a plain or a quoted one nothing changes. Rule 4
-also refuses a command that names git when only the new walk is unsure of it, push or no push.
+A call that main's gate refuses with a literal number or a quoted substitution, and passed with an
+unquoted one, is refused too: `gh api repos/o/r/pulls/$(cat n)/comments -f body=x`, a comment. Rule
+3 asks about the same call with glab, which it does today for a literal number.
+
+And one kind for the gate, rule 3 and rule 4 alike: a command with a here-document whose delimiter
+holds an unquoted substitution, when its text names what the reader looks for, be it a write or not:
+`git` and `merge`, or `gh` or `glab` with `pr`, `mr` or `api`, for the gate; `glab api` for rule 3;
+`git` for rule 4. No recorded command has such a delimiter, and under a plain or a quoted one nothing
+changes. Rule 4 also refuses any other command that names git and that only the new walk is unsure
+of, push or no push.
 
 ## Tests
 
@@ -154,7 +160,10 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 
 - **A, the gate sees it:** every gate row of the table; each form alone and glued to text (`-R$(x)`,
   `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)--no-pager`); behind `timeout` and in a nested shell; and
-  `echo $(( $(git -C $(x) merge side) ))`, a merge in arithmetic that only the new walk can find.
+  `echo $(( $(git -C $(x) merge side) ))`, a merge in arithmetic that only the new walk can find;
+  an `-X PUT` after a redirection to `$(mktemp)`; a merge after a `\$(d)` that only a nested shell
+  expands; one after `${x:-$((1))}`; and one after a substitution that only bash 3.2, or only zsh,
+  runs (`$(echo ${x//)/}`, `12>x`).
 - **B, reviewed and still refused:** a creation (glab) and a merge (git) with each form among the
   arguments, or as a redirection's target. The same two with the substitution quoted are allowed.
 - **C, rule 3:** a write after each form asks; `glab api projects/$(x)/issues` does not, with `-X
@@ -162,14 +171,16 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 - **D, rule 4:** the table's row is denied.
 - **E, both readings:** refused, as on main: `gh api repos/o/r/pulls -f title=x $(x) -X GET`, the
   same with `$((1))` in the title and no `$(x)`, a GraphQL mutation with a second `query` field
-  after the substitution, `$(x)git merge side` and `$(x)bash -c "echo \$(git merge side)"`. Rule 3
+  after the substitution, `$(x)git merge side`, `$(x)bash -c "echo \$(git merge side)"`, and the
+  first again inside `bash -c '…'`, where the outer words of both walks are the same. Rule 3
   still asks about the first with glab, and about `glab api projects/1/issues -f title=x > $(x) -X
   GET`. Also an approved merge after `cd <(x)/..`, one with an unreviewed merge in its target (`>
   $((…))` that is no arithmetic) and an unreviewed one before a here-document that leaves a quote
   unpaired. And for rule 4, a push with its word in `$'\x70…'` beside text that only the new walk is
   unsure of. Form D passes each of them.
 - **G, only the new walk sees it:** a merge after a here-document whose delimiter holds `$(x)`,
-  `<(x)` or a pair of backticks, and after a `$((` that is no arithmetic.
+  `<(x)` or a pair of backticks, with an apostrophe in its body too, and after a `$((` that is no
+  arithmetic.
 - **F, no false refusal:** `git log $(x) merge`, `diff <(git show a) <(git show b) && echo merge`,
   `git stash $(x) && git status`, `f() { git status; }`.
 
@@ -186,9 +197,10 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
 - Options held in a variable: `git $FLAGS merge side` passes, as on main.
 - A substitution that gives git an option and leaves its value outside (`git $(echo -C) /x merge
   y`).
-- A here-document whose delimiter holds a blank inside `${…}` (`<<${x y}`) or quotes inside a quoted
-  substitution (`<<"$(echo "a b")"`): the reader ends the delimiter early and takes what follows for
-  its body, as on main. Neither is an unquoted substitution.
+- A here-document whose delimiter holds a blank inside `${…}` (`<<${x y}`), quotes inside a quoted
+  substitution (`<<"$(echo "a b")"`) or a `$` before its quotes (`<<$'E'`): the reader looks for
+  another line than the shell and takes what follows for the body, as on main. None of them is an
+  unquoted substitution.
 - zsh's other parentheses in a word: `=(…)`, `${(Q)x}`, a glob's `*(/)`. No recorded command has one
   after a forge tool.
 
@@ -231,13 +243,10 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
    would have passed: a reviewed merge with `2> >(tee log)` or `> $(mktemp)` stays refused, as today,
    and passes with the target in double quotes or a plain file. To reverse: have `scan` return the
    new walk's words and `parse_plain` refuse an `Expansion`.
-3. **A here-document whose delimiter holds a substitution is read as commands** (the same review).
-   `cat <<$(x)` hid a merge after the body, on main too. It is the Mandate's first expected decision.
-   Options: take the delimiter whole and skip the body, or read the body. Taken: the second. The
-   first hides a command wherever the shells end the body elsewhere than the guard does, and they
-   differ among themselves; the second costs a false refusal nobody has met (New refusals). To
-   reverse: drop the `whole` tests in `heredoc_word`.
-4. **The increment stays one at 131 lines** (2026-12-16), over one and a half times the estimate of
-   85, where the rules ask for a split. The lines over it are the fixes of the code reviews, all in
-   `scan` and `heredoc_word`. Options: split them off, or keep one increment. Taken: the second,
-   since without them the first half would lose refusals main has. Nothing to reverse.
+3. **A here-document whose delimiter holds a substitution makes the guards unsure** (code reviews,
+   2026-12-16). `cat <<$(x)` hid a merge after the body, on main too. It is the Mandate's first
+   expected decision. Options: take the delimiter whole and skip the body; read the body as
+   commands; or refuse the command when it names a write. Taken: the third. The first hides a
+   command wherever the shells end the body elsewhere than the guard does. The second was built
+   first, and an apostrophe in the body could still hide what followed. The third costs a false
+   refusal nobody has met (New refusals). To reverse: drop `EXPANDED_END` and its one use.
