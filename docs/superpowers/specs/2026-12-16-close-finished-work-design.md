@@ -64,8 +64,8 @@ sandbox on notes a sandboxed agent can write, so it is a safety boundary.
   1. After action 2, the trial: it reads notes, MRs and cards and writes nothing, unsandboxed:
      `/Users/michael/.local/share/chezmoi-feat-close-on-merge/dot_local/bin/executable_queue-merge
      close --dry-run`
-  2. Once the tool passes its suite, in the 13 notes under `## Notes to update` in this line's own queue
-     note (private, so not named here; the sha256 of that section's `- ` lines, each ending in a
+  2. Once the tool passes its suite, in the 13 notes under `## Notes to update` in this line's own
+     queue note (private, so not named here; the sha256 of that section's `- ` lines, each ending in a
      newline, is `71209a8d7516e9f20dbf87b64bfb08f00175639dfe3cbe9b3a6fe623c3b3cca0`):
      add `PR` and `Card` as listed. The four listed as done while their MR was still open also get
      `State: closing`, `Owner: michael` and `Next: "Merge <url>"`, merged by then or not, and an
@@ -165,14 +165,17 @@ note can do is move a card to Done, which an agent can already do directly.
 
 ## Tests
 
-`queue-merge` against stubs of the four CLIs, one case per row of the table above, and: two
-increments sharing a card (first merge keeps it, second closes it); an item note closing in the
-same pass as its last line; a returned line holding its item note; a card already completed; a
-step ticked, and a linked MR merged, between two passes, with and without an MR; each read and write failing; the note, or
-a second note naming the card, changed while the card is read (no `cards done`); a second pass that
-changes nothing; a GitLab host other than `gitlab.com` never asked; a malformed card URL never
-used; `--dry-run` leaving every file byte for byte and calling no `cards done`; `set` on safe,
-`check first` and `hold`, and from safe to `hold`; `clear` on a `closing` note; `finish`; `--last`.
+`queue-merge` against stubs of the four CLIs, one case per row of the table above, and:
+- two increments sharing a card (first merge keeps it, second closes it); an item note closing in
+  the same pass as its last line; a returned line holding its item note; a card already completed;
+- a step ticked, and a linked MR merged, between two passes, with and without an MR of its own;
+- each read and write failing; the note, or a second note naming the card, changed while the card
+  is read (no `cards done`); a second pass that changes nothing;
+- a GitLab host other than `gitlab.com` never asked; a malformed card URL never used; `--dry-run`
+  leaving every file byte for byte and calling no `cards done`;
+- `set` on safe, `check first` and `hold`, and from safe to `hold`; `clear` on a `closing` note;
+  `finish`; `--last`.
+
 `session-close`: returns under a second with a slow stub, the stub still finishes, the pane is
 passed with and without `HC_TERMINAL_ID`, a broken payload is silent. `hook-path` covers the new
 hook by itself. `mandate`: a `closing` note lets `end pr` through.
