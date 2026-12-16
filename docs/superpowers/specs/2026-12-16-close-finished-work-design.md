@@ -217,3 +217,7 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
   in six came too early.
 - Scanning Basecamp for cards no note names (colleagues' own work); a lock shared by both Macs.
 - A separate tool: it would repeat `queue-merge`'s note and forge code.
+
+## Actions performed
+
+- Action 2, the update of the 13 notes: started 2026-12-16 23:26.
