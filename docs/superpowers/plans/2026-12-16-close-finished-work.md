@@ -5,7 +5,7 @@
 **Goal:** when Michael closes a Claude session, finished work closes by itself: its queue note goes
 to `done` and its card moves to Done, once merged when it has an MR.
 
-**Architecture:** `queue-merge` gains the state `closing` (written by `set` and the new `finish`) and
+**Architecture:** `queue-merge` gains the state `closing` (written by `set` and a new `finish`) and
 the pass `close`, which reads the queue folder, asks the forges and Basecamp, and closes what is
 finished. A `SessionEnd` hook records the ended pane and starts that pass in the background. The
 skills say who writes what.
@@ -146,11 +146,14 @@ note with a `Line` or a `Pane`.
   close the card: <card url>`; `Waits for <mr url>, linked on its card`; `Card not closed: <what
   failed>; tried again when a session closes`. A forge that fails on the note's own `PR`, or a `PR`
   it may not ask, changes nothing in the note and is only logged.
-- Before a note closes, the folder is read again after the last forge or Basecamp read: the note's
-  every byte must be as it was first read, no open note may have it as its `Item`, and every note
-  must be readable where it has a `Card` or no `Item`. Before `cards done`, also no open note may
-  name the card. Otherwise nothing is done until the next pass. An open note that named the card
-  from the start only keeps the card where it is: this note closes without a Basecamp call.
+- **One rule for anything that changes meanwhile.** `standing(root, entry)` is what a decision
+  rests on, from one reading of the folder: the note's every byte, the open note that has it as its
+  `Item` (or none), whether another open note names its card, and the unreadable note that stops it
+  (or none). The pass takes it before it asks a forge or Basecamp, decides on it, and takes it again
+  right before its first write or `cards done`. When the two differ in anything, it does nothing
+  with that note until the next pass, which starts from the new situation.
+- So a card that is shared, before and after, stays where it is and the note closes without a
+  Basecamp call; a card that is not shared is checked and moved.
 - Closed without merging: `State: waiting-on-michael`, `Owner: michael`, `Next: Not merged: drop it
   or redo it? (<url>)`, row emptied.
 - `--dry-run` takes no lock and creates nothing. A note it would close counts as closed for the
@@ -179,9 +182,11 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
      (exit 1, no JSON, another id), `cards done` (exit 1, `ok` false), a linked MR's read, the
      note's write (folder mode 555), another note that cannot be read.
   9. A GitLab host other than `gitlab.com` and a `PR` that is not a URL: no call, note unchanged.
-  10. While `cards show` runs, the note changes, or a second open note that names the card
-      appears: no `cards done`, the note is not written. While the PR of an item note without a
-      card is read, an open note with it as `Item` appears: the item note is not written.
+  10. Something changes during a read, and that pass writes nothing and calls no `cards done`, while
+      the next one does what the new situation asks. During `cards show`: the note itself; a second
+      open note that names the card appears. During the PR read: an open note with this one as its
+      `Item` appears (no card involved); the only other note that named the card goes to `done`,
+      and the next pass moves the card.
   11. `Card` values that are not card links (`;id`, another host, a to-do link, `../`): no Basecamp
       call; the note stays and says so.
   12. A linked open MR escaped in the HTML and present in both fields: found, read once.
@@ -198,7 +203,7 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
 - [ ] **Step 2: run the suite:** the new cases FAIL (`usage`).
 - [ ] **Step 3: implement `cmd_close(qdir, dry) -> int`** and its helpers in `queue-merge`.
 - [ ] **Step 4: run the suite:** `failed: 0`. Then the revert check on the guards that matter most:
-  with the second read before `cards done` removed, test 10 fails; with the host limit removed,
+  with the second `standing` removed, test 10 fails; with the host limit removed,
   test 9 fails.
 - [ ] **Step 5: commit:** `queue-merge: close finished notes and their cards`.
 
@@ -276,7 +281,8 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
   first, and skip and list it when it no longer fits its line: one of the four that is no longer
   `done`, one of the others that is no longer open, a `PR` or `Card` that holds something else.
   Then add `PR` and `Card`, and for the four also `State`, `Owner` and `Next`, with `settle`'s rule
-  (the note is unchanged since it was read). Compare each note before and after: no other line differs.
+  (the note is unchanged since it was read). Compare each note before and after: no other line
+  differs.
   Write the notes for after-merge steps. Commit the outcome, in counts only: the list is private.
 - [ ] **Step 3: action 1, the trial,** with "started" committed before it and the outcome after it.
   Read its output against the notes: each line is what the spec's table says for that note.
