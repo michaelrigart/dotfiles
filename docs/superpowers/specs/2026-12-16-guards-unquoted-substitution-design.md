@@ -5,7 +5,8 @@
 **Sign-off:** Michael, 2026-12-16, in the line's pane: "go"
 
 **Size:** about 85 lines of non-test code, added plus deleted, over two files, from a working draft
-of 77. One increment. Safety boundary: the pre-merge gate and the forge guard.
+of 77 (built: 131, decision 4). One increment. Safety boundary: the pre-merge gate and the forge
+guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
 
@@ -111,6 +112,9 @@ when the caller asks for that, and returns that word as an `Expansion`, a `str` 
   The refusal's text gains one clause: put a `$(…)` or backticks in double quotes.
 - **Arithmetic.** For the new walk `lex` also takes the text of an unquoted `$((…))` out, leaving
   `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
+- **Where the new walk fails, main's result stands.** The new walk may be unsure of a command that
+  main's walk reads (a quote in a double-quoted `${…}` after a substitution), or find a quote that
+  does not pair. Then what main's walk found is kept, and the command is refused or asked about.
 - **Here-documents.** The shell takes a substitution in a delimiter whole (`cat <<$(x)`); main reads
   the delimiter as `$`, and takes every line up to a `$` for text. In the new walk such a body stays
   and is read as commands, since the shells differ on where it ends: for `<<$(x  y)` bash 5.3 looks
@@ -121,8 +125,9 @@ when the caller asks for that, and returns that word as an `Expansion`, a `str` 
 - **Redirections.** In the new walk `skip_word` keeps such a group in a redirection's target, so
   `> $(mktemp)` is dropped whole and what follows it is read.
 
-Rule 3 runs the gate's walk and needs no change. Rule 4 searches every reading the walk makes of a
-command with a substitution, so it gets the new ones beside main's, and needs none either.
+Rule 3 runs the gate's walk and needs no change. Rule 4 searches every reading the walks make of a
+command with a substitution, so it gets the new ones beside main's. Its own file needs no change: a
+doubt of the new walk reaches it as a refusal, not as an error that drops main's readings.
 
 ### What passes now
 
@@ -140,7 +145,8 @@ And one kind for the gate, rule 3 and rule 4 alike: the body of a here-document 
 holds an unquoted substitution counts as part of the command. So a write it only mentions is refused
 or asked about, and so is a command with an apostrophe in that body, as any command whose quotes do
 not pair is today: `glab api projects/1/issues <<$(x)` with `it's` in its body makes rule 3 ask. No
-recorded command has such a delimiter, and under a plain or a quoted one nothing changes.
+recorded command has such a delimiter, and under a plain or a quoted one nothing changes. Rule 4
+also refuses a command that names git when only the new walk is unsure of it, push or no push.
 
 ## Tests
 
@@ -153,7 +159,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   arguments, or as a redirection's target. The same two with the substitution quoted are allowed.
 - **C, rule 3:** a write after each form asks; `glab api projects/$(x)/issues` does not, with `-X
   GET -f state=opened` or without.
-- **D, rule 4:** the table's row is denied.
+- **D, rule 4:** the table's row is denied, and so is, as on main, a push with its word in `$'\x70…'`
+  beside text that only the new walk is unsure of; forms A and D pass that one.
 - **E, both readings:** refused, as on main: `gh api repos/o/r/pulls -f title=x $(x) -X GET`, the
   same with `$((1))` in the title and no `$(x)`, a GraphQL mutation with a second `query` field
   after the substitution, `$(x)git merge side` and `$(x)bash -c "echo \$(git merge side)"`. Rule 3
@@ -161,8 +168,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   GET`. Also an approved merge after `cd <(x)/..`, one with an unreviewed merge in its target (`>
   $((…))` that is no arithmetic) and an unreviewed one before a here-document that leaves a quote
   unpaired. Form D passes each of them.
-- **G, only the new walk sees it:** a merge after a here-document whose delimiter is `$(x)` or a pair
-  of backticks, and after a `$((` that is no arithmetic.
+- **G, only the new walk sees it:** a merge after a here-document whose delimiter holds `$(x)`,
+  `<(x)` or a pair of backticks, and after a `$((` that is no arithmetic.
 - **F, no false refusal:** `git log $(x) merge`, `diff <(git show a) <(git show b) && echo merge`,
   `git stash $(x) && git status`, `f() { git status; }`.
 
@@ -179,6 +186,9 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
 - Options held in a variable: `git $FLAGS merge side` passes, as on main.
 - A substitution that gives git an option and leaves its value outside (`git $(echo -C) /x merge
   y`).
+- A here-document whose delimiter holds a blank inside `${…}` (`<<${x y}`) or quotes inside a quoted
+  substitution (`<<"$(echo "a b")"`): the reader ends the delimiter early and takes what follows for
+  its body, as on main. Neither is an unquoted substitution.
 - zsh's other parentheses in a word: `=(…)`, `${(Q)x}`, a glob's `*(/)`. No recorded command has one
   after a forge tool.
 
@@ -226,4 +236,8 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
    Options: take the delimiter whole and skip the body, or read the body. Taken: the second. The
    first hides a command wherever the shells end the body elsewhere than the guard does, and they
    differ among themselves; the second costs a false refusal nobody has met (New refusals). To
-   reverse: drop the `whole` test in `heredoc_word`.
+   reverse: drop the `whole` tests in `heredoc_word`.
+4. **The increment stays one at 131 lines** (2026-12-16), over one and a half times the estimate of
+   85, where the rules ask for a split. The lines over it are the fixes of the code reviews, all in
+   `scan` and `heredoc_word`. Options: split them off, or keep one increment. Taken: the second,
+   since without them the first half would lose refusals main has. Nothing to reverse.

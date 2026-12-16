@@ -122,11 +122,12 @@ done
 is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny"
 SEEN=''
 for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
+         $'cat <<a<(x)\na<(x)\ngit merge side\na' \
          $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
-   "$SEEN" " deny deny deny"
+   "$SEEN" " deny deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
@@ -164,7 +165,7 @@ elif sys.argv[2] == "expansions":
   command to AA13a (gh and glab) and AA15a (az), beside the `$(cat f)` one: `deny` each.
 
 - [ ] **Step 2: See them fail.** `./tests/xreview-guard.test.sh`: AD1 prints `0` and 18 commands,
-  AD2 prints `12` and the two backtick commands, AD2d allows all three, AD6 ends in a Python error (no
+  AD2 prints `12` and the two backtick commands, AD2d allows all four, AD6 ends in a Python error (no
   `whole`). AD2b, AD2c, AD3 to AD5 and the AA rows pass, as main decides those so already. Nothing
   else fails.
 
@@ -178,10 +179,12 @@ elif sys.argv[2] == "expansions":
     substitutions in the text are in `subs` already, so nothing is added there.
   - `tokenize` and `strip_redirections` hand `whole` down; with it, in `skip_word`, an unquoted
     `EMPTIED` group does not end a redirection's target.
-  - `heredoc_word`: with `whole`, None for a delimiter with an unquoted `$(` or backtick in it.
+  - `heredoc_word`: with `whole`, None for a delimiter with an unquoted `$(`, `<(`, `>(` or backtick.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
     says so, or when the two walks' tokens differ, in text or in type, and either's hold what is
-    sought. A `ValueError` of the whole walk never drops what the cut one found: it is then hidden.
+    sought. An error of the whole walk never drops what the cut one found: after a `Deny` of its own
+    (not `Unfinished`), or a `ValueError` when the cut tokens hold what is sought, `scan` returns the
+    cut tokens and `hidden` true.
   - `walk` passes `whole` to the two `lex` calls whose text it reads, to every `tokenize` call and
     to itself. So `walk(…, whole=False)` is main's `scan`, unchanged at every level.
   - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading` starting with `$()` or a
@@ -223,6 +226,8 @@ EOF
 expect allow "read: a path with a substitution"     "$BARE" 'glab api projects/$(cat id)/issues'
 expect allow "read: the same with fields and a GET" "$BARE" 'glab api projects/$(cat id)/issues -X GET -f state=opened'
 expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' -C \$(cat d) push origin main"
+expect deny  "a push beside text that only the reading past a substitution doubts" "$R" \
+  "git \$'\\x70ush' origin main; bash \$(x) -c 'git status \"\${x\"y\"}\"'"
 ```
 
 - [ ] **Step 2: They pass here:** `./tests/git-forge-guard.test.sh`: `failed: 0`.
@@ -235,9 +240,9 @@ expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' 
 
   | Guards | Gate suite | Forge suite |
   |---|---|---|
-  | main's | AD1 (0 of 18), AD2 (12 of 14, not the two with backticks), AD2d (0 of 3), AD6 | the first five write rows, the last row |
-  | form A | AD1 (15 of 18, not the three with a substitution for options), AD2 (0 of 14), AD2c (1 of 4, the first here-document), AD3 (0 of 5), AD6 | the two writes ending in `-X GET` |
-  | form D | AD2 (0 of 14), AD2c (as form A), AD3 (0 of 5) | the two writes ending in `-X GET` |
+  | main's | AD1 (0 of 18), AD2 (12 of 14, not the two with backticks), AD2d (0 of 4), AD6 | the first five write rows, the push after a quoted & |
+  | form A | AD1 (15 of 18, not the three with a substitution for options), AD2 (0 of 14), AD2c (1 of 4, the first here-document), AD3 (0 of 5), AD6 | the two writes ending in `-X GET`, the push beside doubted text |
+  | form D | AD2 (0 of 14), AD2c (as form A), AD3 (0 of 5) | the two writes ending in `-X GET`, the push beside doubted text |
 
 - [ ] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
 
