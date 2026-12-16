@@ -151,8 +151,8 @@ never into the PR:
   step due after the merge or a generic reminder.
 - **Without the tool** (not installed, or it exits 2 and you cannot fix the call), the state is
   `check first` and `Check by hand` says why. Never write `safe to merge` yourself.
-- **`hold`** means do not merge yet, with the reason: stacked on an open PR, waiting for his
-  manual test, waiting for another repository's MR.
+- **`hold`** means do not merge yet, with the reason: stacked on an open PR, waiting for his manual
+  test, waiting for another repository's MR, a review still owed.
 - **In a run under a mandate,** write `Decisions made without you` and `Parked for you` among the
   closing fields, after merge-state's output and before `After merge`: what was decided without
   Michael, and what is parked for him, each left out when empty. Pass the parked steps due before

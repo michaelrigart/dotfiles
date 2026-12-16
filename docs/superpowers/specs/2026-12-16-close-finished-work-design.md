@@ -223,14 +223,14 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 ## Decisions made without you
 
 1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
-   skill text included, it is about 540 lines against about 290 (`queue-merge` 377 against 190,
-   skill text 114 against 55, the hook 40 against 25), past the half again at which a run splits.
-   Options: (a) split it, the tool first, then the hook, the settings and the skills; (b) keep
-   one. Taken: (b). The state, the pass and the hook are only useful together; split, the first
-   part would change nothing Michael sees, and he would merge and apply twice on both Macs, with a
-   second review in between. The whole is still near the few hundred lines an increment aims for.
-   To reverse: close the pull request and say so; `queue-merge` and its suite then go first, the
-   rest in a second one.
+   skill text included, it is about 550 lines against about 290 (`queue-merge` about 380 against
+   190, skill text about 120 against 55, the hook 40 against 25), past the half again at which a
+   run splits. Options: (a) split it, the tool first, then the hook, the settings and the skills;
+   (b) keep one. Taken: (b). The state, the pass and the hook are only useful together; split, the
+   first part would change nothing Michael sees, and he would merge and apply twice on both Macs,
+   with a second review in between. The whole is still near the few hundred lines an increment
+   aims for. To reverse: close the pull request and say so; `queue-merge` and its suite then go
+   first, the rest in a second one.
 2. **A headless session is not a close.** `claude -p`, as `review` runs it, ends with the same
    event and inherits the terminal of the session that started it, so it would close that
    session's notes while it is still open. Options: (a) unset the terminal in `review`, outside
@@ -242,14 +242,15 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    left `waiting-on-michael` while its PR merged, or for an item note that `--last` set to
    `closing` when the work is then dropped: the pass would move its card. Options: (a) leave both
    to Michael; (b) a command for each. Taken: (b), with the commands there are: `set` with `check
-   first` on the held note, and `clear`, which now also takes back a `closing` item note. So
-   `done` is also set by hand for dropped work, and a restart line's note exists before the old
-   one goes to `done`. What becomes of the item of a dropped line is Michael's answer, and its
-   note waits on him until then, which `--last` leaves alone: two review rounds each found a case
-   that rules for the agent had missed. Built in review rounds (from `248314e` and `7faa04f` on)
-   and recorded here afterwards. To reverse, all together: drop those sentences from the `queue`
-   skill and their pins, the `closing` case from `clear`, the `waiting-on-michael` case from
-   `--last`, and the tests of both cases.
+   first` on the held note, and `clear`, which now also takes back a `closing` item note. A review
+   still owed counts as a `hold`, so its note waits too. `done` is also set by hand for dropped
+   work, and a restart line's note exists before the old one goes to `done`. What becomes of the
+   item of a dropped line is Michael's answer, and its note waits on him until then, which
+   `--last` leaves alone: two review rounds each found a case that rules for the agent had missed.
+   Built in review rounds (from `248314e` and `7faa04f` on) and recorded here afterwards. To
+   reverse, all together: drop those sentences from the `queue` skill and their pins, the
+   `closing` case from `clear`, the `waiting-on-michael` case from `--last`, and the tests of both
+   cases.
 
 ## Actions performed
 
