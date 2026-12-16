@@ -41,6 +41,7 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
   still a command, still an option. Pinned by AD3 and AD1.
 - A single-quoted `'$()'` and an escaped `\$()` read as before: AB5 and AB6 hold the splitter to
   shlex's words, and the existing rows pass unchanged but for the three draft cells of Task 1.
+- Arithmetic in the innermost of eight nested commands: allowed, as today. Pinned in Task 2.
 - A draft whose description is `"$(cat <file>)"` and whose output goes to a file named with a
   `$((…))`: allowed, as today. Pinned by AA14c.
 
@@ -57,7 +58,8 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
 
 - `EMPTIED`, a compiled pattern matching one substitution whose body has been taken out: `$(())`,
   `$()`, `<()`, `>()` or a pair of backticks.
-- `class Expansion(str)`: a word holding an unquoted `EMPTIED` group.
+- `class Expansion(str)`: a word holding an unquoted `EMPTIED` group, and `class Leading(Expansion)`:
+  one with no text before its first such group.
 - `split_words(text, escapes=False, whole=True)`: with `whole`, an unquoted group joins the word it
   touches and that word is returned as an `Expansion`; `whole=False` is main's behaviour, unchanged.
   A run of separators ends where a group starts: `;<()` is the Operator `;`, then an `Expansion`.
@@ -66,7 +68,8 @@ In `xreview-guard.py`:
 
 - `scan(cmd, sought) -> (tokens, hidden)`, as its callers use it (rules 3 and 4 pass no `depth`),
   and `walk(cmd, sought, whole, depth=0)`, main's `scan` under a new name.
-- `class Arithmetic(str)`: the text of a `$((…))` among the substitutions `lex` returns.
+- `class Arithmetic(str)`: the text of a `$((…))` among the substitutions `lex` returns. It is read
+  like them, but is no nested command, so `walk` reads it at its own depth.
 
 - [ ] **Step 1: The tests first.** Before `echo "S. the guard never lazy-fetches"` add:
 
@@ -123,16 +126,17 @@ gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
 EOF
 )" 5
 SEEN=''
-for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }'; do
+for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
-is "AD4 commands that merge and propose nothing are allowed" "$SEEN" " allow allow allow allow"
+is "AD4 commands that merge and propose nothing are allowed, one whose literal '\$()' is git's subcommand too" "$SEEN" \
+   " allow allow allow allow allow"
 payload "$W" "git log $(/usr/bin/python3 -c 'print("$(date) " * 5000)') merge" > "$ROOT/substitutions.json"
 read -r verdict ms < <(timed "$ROOT/substitutions.json")
 is "AD5 so is one with 5,000 substitutions, within seconds" \
    "$verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" "allow fast"
-is "AD6 the splitter keeps an unquoted substitution in its word and marks the word, right after a separator too; cut, it ends the word" \
-   "$(words expansions)" "$(printf '%s\n' 's:a O:; E:<() E:x$()y s:$() s:f O:() E:$(()) E:``' 's:x$ O:() s:y')"
+is "AD6 the splitter keeps an unquoted substitution in its word and marks the word, one that begins with it (L) apart from the rest (E), right after a separator too; cut, it ends the word" \
+   "$(words expansions)" "$(printf '%s\n' 's:a O:; L:<() E:x$()y s:$() s:f O:() L:$(()) L:``' 's:x$ O:() s:y')"
 ```
 
   In the splitter's `words.py` (section AB) add the mode AD6 reads:
@@ -168,11 +172,11 @@ elif sys.argv[2] == "expansions":
     unquoted `EMPTIED` group does not end a redirection's target.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
     says so, or when the cut tokens hold what is sought and the whole ones do not.
-  - `walk` passes `whole` to every `tokenize` call and to itself.
-  - `option_like(word)`: starts with `-` and is not `-`, or is an `Expansion` starting with `$()` or
-    a pair of backticks. `skip_options` and `only_options` use it. The first group may be a quoted
-    one, as in `"$(x)"$(y)`: that word may be an option too. So a literal `'$()'` glued before an
-    unquoted group is refused with it, a word no program here takes before its subcommand.
+  - `walk` passes `whole` to every `tokenize` call and to itself. An `Arithmetic` is walked at the
+    same `depth`, any other nested text one deeper; past `MAX_NESTING` it raises as today.
+  - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading` starting with `$()` or a
+    pair of backticks. `skip_options` and `only_options` use it. A word that begins with a literal or
+    a quoted substitution is none, as the spec says.
   - `parse_plain` returns None when any word is an `Expansion`, as for an operator.
   - `PLAIN` gains, after "wrapper or nested shell": ", and with any $(...) or backticks in double
     quotes".
@@ -208,6 +212,8 @@ glab api projects/1/issues -f title=x > $(x) -X GET
 EOF
 expect allow "read: a path with a substitution"     "$BARE" 'glab api projects/$(cat id)/issues'
 expect allow "read: the same with fields and a GET" "$BARE" 'glab api projects/$(cat id)/issues -X GET -f state=opened'
+DEEP="$(nest3 8)"; SUM='projects/$((1+1))'
+expect allow "read: eight substitutions deep, arithmetic in the last" "$BARE" "${DEEP/projects\/1/$SUM}"
 expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' -C \$(cat d) push origin main"
 ```
 
