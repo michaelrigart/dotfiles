@@ -234,8 +234,9 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 2. **A headless session is not a close.** `claude -p`, as `review` runs it, ends with the same
    event and inherits the terminal of the session that started it, so it would close that
    session's notes while it is still open. Options: (a) unset the terminal in `review`, outside
-   `May touch`; (b) have the hook skip headless sessions. Taken: (b). To reverse: remove that line
-   from the hook.
+   `May touch`; (b) have the hook skip headless sessions. Taken: (b), because it keeps the rule in
+   one place, for every headless session. It was built first (`dce6811`, in a review round) and
+   recorded here only afterwards. To reverse: remove that line from the hook.
 
 ## Actions performed
 
