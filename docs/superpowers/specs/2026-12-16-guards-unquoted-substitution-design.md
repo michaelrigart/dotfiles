@@ -133,10 +133,14 @@ Nothing that main stops (decision 2).
 None in the recorded commands. By design: a reviewed merge or creation whose unquoted backticks
 would expand to one harmless word; a command whose options-to-be turn out to be a subcommand (`git
 $(echo log) merge`); a GraphQL read after options from a substitution (`gh api $(cat flags) graphql
--f query='{ viewer { login } }'`), whose endpoint is then unknown; a line that names a gated verb in
-the body of a here-document whose delimiter holds an unquoted substitution (no recorded command has
-such a delimiter; quoted, `<<'EOF'`, the body is never read); and what main already refuses wrongly
-when no substitution stands before it, such as a command with over 32 quoted separators.
+-f query='{ viewer { login } }'`), whose endpoint is then unknown; and what main already refuses
+wrongly when no substitution stands before it, such as a command with over 32 quoted separators.
+
+And one kind for the gate, rule 3 and rule 4 alike: the body of a here-document whose delimiter
+holds an unquoted substitution counts as part of the command. So a write it only mentions is refused
+or asked about, and so is a command with an apostrophe in that body, as any command whose quotes do
+not pair is today: `glab api projects/1/issues <<$(x)` with `it's` in its body makes rule 3 ask. No
+recorded command has such a delimiter, and under a plain or a quoted one nothing changes.
 
 ## Tests
 
