@@ -3,7 +3,7 @@
 > **For agentic workers:** run this with the `plan-run` skill. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** when Michael closes a Claude session, finished work closes by itself: its queue note goes
-to `done` and its Basecamp card moves to Done, once merged when it has an MR.
+to `done` and its card moves to Done, once merged when it has an MR.
 
 **Architecture:** `queue-merge` gains the state `closing` (written by `set` and the new `finish`) and
 the pass `close`, which reads the queue folder, asks the forges and Basecamp, and closes what is
@@ -69,8 +69,8 @@ holds the table of cases, the reasons and the mandate.
 - `call(cmd)` runs with `cwd="/"`.
 - `link(value) -> str`: the note name a `[[name]]`, `[[name|alias]]` or `[[folder/name#head]]`
   links, `""` for anything else.
-- `stamp() -> str`: UTC as `2026-12-16T21:39:02Z`. `PANE`: matches `<id> <stamp>`, the id of
-  `[A-Za-z0-9._/-]`.
+- `stamp() -> str`: the epoch time with six decimals, `1797457512.123456`, so two sessions of one
+  terminal never share one. `PANE`: matches `<id> <stamp>`, the id of `[A-Za-z0-9._/-]`.
 - Command line: `set [--last] <note> <pr-url> <head> <merge-line>`, `finish [--last] <note>`,
   `clear <note>`, `sync`.
 
@@ -96,6 +96,10 @@ note with a `Line` or a `Pane`.
   `MergeCommand` only. Section 3's "byte for byte unchanged" cases of `set` on a note without the
   keys become: `PR`, `State`, `Owner`, `Next` as in the table, no `Merge`, `Head` or `MergeCommand`
   key added, every other byte kept. The `sync` and `clear` cases also assert that `PR` stays.
+  Section 7's `clear` on a note without the keys, and every later byte comparison after a `clear`
+  (the comment, CRLF, folded and quoted-key cases), allow exactly `State: doing` and `Owner: agent`.
+  The fixtures that use `clear` to build what `sync` should find already written (`m2.md`, `m3.md`)
+  empty the three values themselves.
 - [ ] **Step 2: add a section for the new behaviour.** One case per row of the table, read back with
   `val`: both safe lines; `check first: suite 9/10`; `hold: waiting for "A"; then check first: x`
   from `doing` and from `closing`, its `Next` being `Hold: waiting for "A" (<url>)`; an open PR at
@@ -130,8 +134,10 @@ note with a `Line` or a `Pane`.
   `Note.odd` names, or an unreadable `State`, `Item`, `PR`, `Card` or `Pane`) is named. While there
   is one, a `closing` note that has a `Card`, or no `Item`, stays, with `Next: Not closed: "<name>"
   cannot be read`: that note might name the same card or be one of its lines.
-- A pane has ended when a file in `ended/` has the same id and a stamp at or after the note's.
-- Another open note names a card when the card's id stands as a whole number in its `Card`.
+- A pane has ended when a file in `ended/` has the same id and a stamp after the note's.
+- Another open note names a card when the number after `/cards/` in its `Card` is that card's id.
+- Only the ended files read when the pass began may go, and only after a second reading of the
+  folder in which every note could be read and no `closing` note without a `PR` matches them.
 - `status` other than `active`, or `completed` true, means nothing is done to the card. An answer
   whose `id`, `completed`, `status` or `steps` is not of the expected kind is a failure.
 - A linked MR is each distinct URL of the three patterns in the unescaped `content` and
@@ -156,7 +162,8 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
   1. One case per row of the spec's table, for GitHub, GitLab and Azure where it has a `PR`; notes
      in `doing`, `todo`, `waiting-on-michael` and `done` with a merged `PR` stay byte for byte.
   2. Two increments share a card: the first merge closes its note without any Basecamp call, the
-     second calls `cards done 789 --in 456` once.
+     second calls `cards done 789 --in 456` once. An open note with card 321 in bucket 789 does not
+     hold card 789.
   3. An item note with the card closes in the same pass as its last line; it waits while another
      line with that `Item` is `doing` or `waiting-on-michael`, with and without a merged `PR`.
   4. The same with an accented name, the link in the other Unicode form.
@@ -175,8 +182,10 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
       call; the note stays and says so.
   12. A linked open MR escaped in the HTML and present in both fields: found, read once.
   13. A second pass over everything above changes no byte and makes no `cards done`.
-  14. Ended panes: a stamp before the note's does not match; a matched file is removed once its
-      note closed, and an unmatched one too; a malformed file closes nothing.
+  14. Ended panes: a stamp before the note's, or equal to it, does not match; a matched file is
+      removed once its note closed, and an unmatched one too; it survives a pass in which the note
+      it matches cannot be read, and closes that note at the next one; a malformed file closes
+      nothing.
   15. `--dry-run` over a folder with every case: every file byte for byte as it was, `ended/` too,
       no `lock` made, no `cards done`, and it names the item note as one it would close.
   16. Over the suite's whole call log: every `basecamp` line is one of the two calls with digits
@@ -198,12 +207,13 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
 `dot_claude/modify_private_settings.json`, `.chezmoiignore`, `tests/claude-settings.test.sh`,
 `tests/subjects/hook-path.tsv`.
 
-The hook pins `PATH` as the others do, with `umask 077`. It writes `<hostname -s>/$HC_TERMINAL_ID
-<stamp>`, or the payload's `session_id` when there is no `HC_TERMINAL_ID`, to a new file in
-`~/.local/state/queue-merge/ended/`; an id with a character outside `[A-Za-z0-9._/-]` is not
-written. Then it starts, in the background, from `/`, deaf to HUP and with no open descriptor of the
-session: `$HOME/.local/bin/queue-merge close`, output appended to `close.log`, then that log cut to
-its last 500 lines in place. It prints nothing and exits 0 whatever happens.
+The hook pins `PATH` as the others do, with `umask 077`. To a new file in
+`~/.local/state/queue-merge/ended/` it writes `<hostname -s>/$HC_TERMINAL_ID <stamp>` (the stamp is
+bash 5's `EPOCHREALTIME`, with a point whatever the locale), or the payload's `session_id` when
+there is no `HC_TERMINAL_ID`; an id with a character outside `[A-Za-z0-9._/-]` is not written. Then
+it starts, in the background, from `/`, deaf to HUP and with no open descriptor of the session:
+`$HOME/.local/bin/queue-merge close`, output appended to `close.log`, then that log cut to its last
+500 lines in place. It prints nothing and exits 0 whatever happens.
 
 - [ ] **Step 1: write `tests/session-close.test.sh`,** with a `queue-merge` stub in the temporary
   `HOME` that sleeps 2 s, then records its arguments and directory: the hook returns in under a
@@ -275,5 +285,8 @@ its last 500 lines in place. It prints nothing and exits 0 whatever happens.
 - [ ] **Step 1:** write the after-merge item of the spec in the queue (no `Item`, no `Card`).
 - [ ] **Step 2:** run the hook once as it will run, with a scratch `HOME` and `QUEUE_DIR` and the
   stubs, and read `close.log`; run `change-facts origin/main...HEAD` and compare with the estimate.
-- [ ] **Step 3:** `./tests/run.sh --changed`; the final whole-branch review (`sp-architect`) and the
-  pre-merge review; then the spec's `Status: Implemented`, the push and the PR.
+- [ ] **Step 3:** commit the spec's `Status: Implemented` and this plan's ticked steps.
+- [ ] **Step 4:** on that commit: `./tests/run.sh --changed`, the final whole-branch review
+  (`sp-architect`) and the pre-merge review. A fix is a new commit and gets all three again.
+- [ ] **Step 5:** push and open the PR; its number goes in the PR and the queue, not in a commit
+  after the review.
