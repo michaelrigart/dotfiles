@@ -1,5 +1,8 @@
 # Closing a session closes its finished work: implementation plan
 
+**Status:** Implemented (the pull request of branch `feat/close-on-merge`). Completed: do not run it
+again.
+
 > **For agentic workers:** run this with the `plan-run` skill. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** when Michael closes a Claude session, finished work closes by itself: its queue note goes
@@ -92,7 +95,7 @@ merge. `finish` needs no `Line` (an item worked on without a line has none) and 
 a `PR`, and a session with neither `HC_TERMINAL_ID` nor `CLAUDE_CODE_SESSION_ID`. `clear` accepts a
 note with a `Line` or a `Pane`.
 
-- [ ] **Step 1: change the tests that pin the old rule.** `cleared()` checks `Merge`, `Head` and
+- [x] **Step 1: change the tests that pin the old rule.** `cleared()` checks `Merge`, `Head` and
   `MergeCommand` only. Section 3's "byte for byte unchanged" cases of `set` on a note without the
   keys become: `PR`, `State`, `Owner`, `Next` as in the table, no `Merge`, `Head` or `MergeCommand`
   key added, every other byte kept. The `sync` and `clear` cases also assert that `PR` stays.
@@ -100,7 +103,7 @@ note with a `Line` or a `Pane`.
   (the comment, CRLF, folded and quoted-key cases), allow exactly `State: doing` and `Owner: agent`.
   The fixtures that use `clear` to build what `sync` should find already written (`m2.md`, `m3.md`)
   empty the three values themselves.
-- [ ] **Step 2: add a section for the new behaviour.** One case per row of the table, read back with
+- [x] **Step 2: add a section for the new behaviour.** One case per row of the table, read back with
   `val`: both safe lines; `check first: suite 9/10`; `hold: waiting for "A"; then check first: x`
   from `doing` and from `closing`, its `Next` being `Hold: waiting for "A" (<url>)`; an open PR at
   another head and a forge that fails (exit 2) giving `Check, then merge <url>`; `finish` with
@@ -111,10 +114,10 @@ note with a `Line` or a `Pane`.
   failing (a `gh` hook that replaces the note) leaves the item `closing`, and the same call again
   completes it; an `Item` that links no note: exit 2, nothing written; an empty `Item`: the note
   itself is written; a `done` item note is unchanged.
-- [ ] **Step 3: run `./tests/queue-merge.test.sh`:** the new cases FAIL, the rest pass.
-- [ ] **Step 4: implement,** the docstring and `USAGE` included.
-- [ ] **Step 5: run it again:** `failed: 0`.
-- [ ] **Step 6: commit:** `queue-merge: keep finished work in closing until its merge`.
+- [x] **Step 3: run `./tests/queue-merge.test.sh`:** the new cases FAIL, the rest pass.
+- [x] **Step 4: implement,** the docstring and `USAGE` included.
+- [x] **Step 5: run it again:** `failed: 0`.
+- [x] **Step 6: commit:** `queue-merge: keep finished work in closing until its merge`.
 
 ### Task 2: the pass, `queue-merge close [--dry-run]`
 
@@ -163,7 +166,7 @@ note with a `Line` or a `Pane`.
 stub, and a helper that runs a pass and one that writes an ended pane. Each asserts the note's
 `State` and `Next` and the calls in the stub's log:
 
-- [ ] **Step 1: write them.**
+- [x] **Step 1: write them.**
   1. One case per row of the spec's table, for GitHub, GitLab and Azure where it has a `PR`; notes
      in `doing`, `todo`, `waiting-on-michael` and `done` with a merged `PR` stay byte for byte.
   2. Two increments share a card: the first merge closes its note without any Basecamp call, the
@@ -200,12 +203,12 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
   16. Over the suite's whole call log: every `basecamp` line is one of the two calls with digits
       only; no line of a `close` names `gitlab.example.com`; every command ran in `/` (the stub
       logs its directory).
-- [ ] **Step 2: run the suite:** the new cases FAIL (`usage`).
-- [ ] **Step 3: implement `cmd_close(qdir, dry) -> int`** and its helpers in `queue-merge`.
-- [ ] **Step 4: run the suite:** `failed: 0`. Then the revert check on the guards that matter most:
+- [x] **Step 2: run the suite:** the new cases FAIL (`usage`).
+- [x] **Step 3: implement `cmd_close(qdir, dry) -> int`** and its helpers in `queue-merge`.
+- [x] **Step 4: run the suite:** `failed: 0`. Then the revert check on the guards that matter most:
   with the second `standing` removed, test 10 fails; with the host limit removed,
   test 9 fails.
-- [ ] **Step 5: commit:** `queue-merge: close finished notes and their cards`.
+- [x] **Step 5: commit:** `queue-merge: close finished notes and their cards`.
 
 ### Task 3: the hook
 
@@ -224,7 +227,7 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
 `$HOME/.local/bin/queue-merge close`, output appended to `close.log`, then that log cut to its last
 500 lines in place. It prints nothing and exits 0 whatever happens.
 
-- [ ] **Step 1: write `tests/session-close.test.sh`,** with a `queue-merge` stub in the temporary
+- [x] **Step 1: write `tests/session-close.test.sh`,** with a `queue-merge` stub in the temporary
   `HOME` that sleeps 2 s, then records its arguments and directory: the hook returns in under a
   second with exit 0 and no output; the stub finishes after it, called with `close`, from `/`; the
   ended file holds the pane and a stamp, with `HC_TERMINAL_ID` and with only `session_id`; a broken
@@ -232,15 +235,15 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
   pass; a missing `queue-merge` is silent; a log of 600 lines ends at 500, the stub's output last;
   the file the hook wrote is one the real `queue-merge close` accepts (the source's tool, an empty
   queue folder: the ended file is gone afterwards).
-- [ ] **Step 2: pin the registration** in section N of `tests/claude-settings.test.sh`: one
+- [x] **Step 2: pin the registration** in section N of `tests/claude-settings.test.sh`: one
   `SessionEnd` entry, matcher `prompt_input_exit|logout|other`, command `/opt/homebrew/bin/bash
   $HOME/.claude/hooks/session-close.sh`, timeout 10. Add the hook to `tests/subjects/hook-path.tsv`
   (`bash`, `-`) and the new suite's own map (`own,guard`).
-- [ ] **Step 3: run `./tests/run.sh session-close claude-settings hook-path`:** the new cases FAIL.
-- [ ] **Step 4: implement** the hook, its settings entry and `!.claude/hooks/session-close.sh`.
-- [ ] **Step 5: run them again:** every suite passes, and `command chezmoi --source <checkout> cat
+- [x] **Step 3: run `./tests/run.sh session-close claude-settings hook-path`:** the new cases FAIL.
+- [x] **Step 4: implement** the hook, its settings entry and `!.claude/hooks/session-close.sh`.
+- [x] **Step 5: run them again:** every suite passes, and `command chezmoi --source <checkout> cat
   ~/.claude/hooks/session-close.sh` prints the hook.
-- [ ] **Step 6: commit:** `Close finished work when a session ends`.
+- [x] **Step 6: commit:** `Close finished work when a session ends`.
 
 ### Task 4: the skills, the checklist row and the pins
 
@@ -249,13 +252,13 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
 **Files:** modify the four skills, `tests/fixtures/agent-instructions/rules.tsv`,
 `.scripts/machine-checklist.tsv`, `tests/mandate.test.sh`.
 
-- [ ] **Step 1: change the pins first** (`rules.tsv`): `q-prop-state`, `q-prop-pr`,
+- [x] **Step 1: change the pins first** (`rules.tsv`): `q-prop-state`, `q-prop-pr`,
   `q-merge-writer`, `q-line-note`, `q-queue-merge`, `q-basecamp`, `ar-end`, `wl-check-live`,
   `mr-basecamp-card`, and new rows for `Card`, `Pane`, finished work without an MR, and leftover
   work in `queue`. In `tests/mandate.test.sh`, Q3's loop also covers `closing`.
-- [ ] **Step 2: run `./tests/run.sh agent-instructions mandate provisioning`:** the changed pins and
+- [x] **Step 2: run `./tests/run.sh agent-instructions mandate provisioning`:** the changed pins and
   the two `basecamp-login` cases FAIL; `closing` already passes in `mandate`.
-- [ ] **Step 3: edit the skills** to say what the spec's Skills section lists, and:
+- [x] **Step 3: edit the skills** to say what the spec's Skills section lists, and:
   - `queue`: the properties table gains `Card` and `Pane`; `PR` stays once the MR is open; `Merge`,
     `PR`, `Head`, `MergeCommand` and `Pane` are written only by `queue-merge`; `State: closing` and
     `done` are written by `set`, `finish` and the pass; a restart line's predecessor is the one
@@ -264,19 +267,19 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
     none, `queue-merge clear` first when the note has a merge row, then the state; leftover work
     gets its own item before the PR opens.
   - `wt-line`, Check before listing: the same, shorter.
-- [ ] **Step 4: add the row** `basecamp-login` right after `forge-logins` in
+- [x] **Step 4: add the row** `basecamp-login` right after `forge-logins` in
   `.scripts/machine-checklist.tsv`: machines `all`, by `you`, step `basecamp auth login, in the
   desktop login`, verify `/usr/bin/timeout 10 basecamp auth status --json 2>/dev/null |
   /usr/bin/jq -e '.data.authenticated == true' >/dev/null`.
-- [ ] **Step 5: run them again, with `machine-check` and `agent-skills`:** all pass.
-- [ ] **Step 6: commit:** `Skills: finished work closes by itself`.
+- [x] **Step 5: run them again, with `machine-check` and `agent-skills`:** all pass.
+- [x] **Step 6: commit:** `Skills: finished work closes by itself`.
 
 ### Task 5: the two pre-authorised actions
 
 **Depends on:** Tasks 1 to 4, and their reviews.
 
-- [ ] **Step 1: run `./tests/queue-merge.test.sh`** on the commit: `failed: 0`.
-- [ ] **Step 2: action 2.** Commit "started" under `## Actions performed` in the spec. Check the
+- [x] **Step 1: run `./tests/queue-merge.test.sh`** on the commit: `failed: 0`.
+- [x] **Step 2: action 2.** Commit "started" under `## Actions performed` in the spec. Check the
   digest as the mandate says. For each listed note, read its current properties and the MR's state
   first, and skip and list it when it no longer fits its line: one of the four that is no longer
   `done`, one of the others that is no longer open, a `PR` or `Card` that holds something else.
@@ -284,9 +287,9 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
   (the note is unchanged since it was read). Compare each note before and after: no other line
   differs.
   Write the notes for after-merge steps. Commit the outcome, in counts only: the list is private.
-- [ ] **Step 3: action 1, the trial,** with "started" committed before it and the outcome after it.
+- [x] **Step 3: action 1, the trial,** with "started" committed before it and the outcome after it.
   Read its output against the notes: each line is what the spec's table says for that note.
-- [ ] **Step 4:** a common shape it cannot read, or a CLI that answers otherwise: a failing test in
+- [x] **Step 4:** a common shape it cannot read, or a CLI that answers otherwise: a failing test in
   `tests/queue-merge.test.sh` first, then the fix. The action is not run again: the fix is proven
   against a fixture of the same shape.
 
@@ -294,11 +297,11 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
 
 **Depends on:** Task 5.
 
-- [ ] **Step 1:** write the after-merge item of the spec in the queue (no `Item`, no `Card`).
-- [ ] **Step 2:** run the hook once as it will run, with a scratch `HOME` and `QUEUE_DIR` and the
+- [x] **Step 1:** write the after-merge item of the spec in the queue (no `Item`, no `Card`).
+- [x] **Step 2:** run the hook once as it will run, with a scratch `HOME` and `QUEUE_DIR` and the
   stubs, and read `close.log`; run `change-facts origin/main...HEAD` and compare with the estimate.
-- [ ] **Step 3:** commit the spec's `Status: Implemented` and this plan's ticked steps.
-- [ ] **Step 4:** on that commit: `./tests/run.sh --changed`, the final whole-branch review
+- [x] **Step 3:** commit the spec's `Status: Implemented` and this plan's ticked steps.
+- [x] **Step 4:** on that commit: `./tests/run.sh --changed`, the final whole-branch review
   (`sp-architect`) and the pre-merge review. A fix is a new commit and gets all three again.
-- [ ] **Step 5:** push and open the PR; its number goes in the PR and the queue, not in a commit
+- [x] **Step 5:** push and open the PR; its number goes in the PR and the queue, not in a commit
   after the review.

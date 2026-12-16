@@ -1,6 +1,6 @@
 # Closing a session closes its finished work: queue notes and cards
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/close-on-merge`
 
 **Sign-off:** Michael, 2026-12-16, in the line's own pane: "I follow your recommendations", to the
 question whether he signs this spec, the update of the 13 notes and the read-only trial included,
@@ -142,7 +142,9 @@ closes the note. `--dry-run` makes the same reads and prints what it would do, w
 **The hook.** `dot_claude/hooks/executable_session-close.sh`, registered for `SessionEnd` with
 matcher `prompt_input_exit|logout|other`. It pins `PATH`, writes the ended pane (`HC_TERMINAL_ID`,
 else the payload's session id), starts `queue-merge close` in the background from `/`, and exits 0
-at once, silently. The pass logs to `close.log` beside `ended/`, kept to its last 500 lines.
+at once, silently. The pass logs to `close.log` beside `ended/`, kept to its last 500 lines. A
+headless session (`claude -p`, as `review` runs it) inherits the terminal of the session that
+started it, so the hook leaves it alone.
 
 **Skills.**
 - `queue`: the new state, `Card` and `Pane`; a line's note is `closing` from its PR to the merge;
@@ -220,9 +222,10 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 
 ## Actions performed
 
-- Action 2, the update of the 13 notes: started 2026-12-16 23:26. Done: the digest matched, 13 of 13 notes
-  still fitted their line and were written, none skipped, and only the planned properties differ.
-  One of the four had merged meanwhile. Three notes hold what the four left for after their merge.
+- Action 2, the update of the 13 notes: started 2026-12-16 23:26. Done: the digest matched, 13 of 13
+  notes still fitted their line and were written, none skipped, and only the planned properties
+  differ. One of the four had merged meanwhile. Three notes hold what the four left for after their
+  merge.
 - Action 1, the trial: started 2026-12-16 23:26. Done, exit 0: it read every note, and of the four
   `closing` ones it would close the one whose PR has merged, left two whose MR is open and one that
   waits for its next increment, as the table says. The merged one's card was already done or
