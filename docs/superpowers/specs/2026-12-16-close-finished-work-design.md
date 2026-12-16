@@ -223,8 +223,8 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 ## Decisions made without you
 
 1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
-   skill text included, it is 533 lines against about 290 (`queue-merge` 371 against 190, skill
-   text 109 against 55, the hook 40 against 25), past the half again at which a run splits.
+   skill text included, it is 538 lines against about 290 (`queue-merge` 375 against 190, skill
+   text 110 against 55, the hook 40 against 25), past the half again at which a run splits.
    Options: (a) split it, the tool first, then the hook, the settings and the skills; (b) keep
    one. Taken: (b). The state, the pass and the hook are only useful together; split, the first
    part would change nothing Michael sees, and he would merge and apply twice on both Macs, with a
@@ -237,6 +237,15 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    `May touch`; (b) have the hook skip headless sessions. Taken: (b), because it keeps the rule in
    one place, for every headless session. It was built first (`dce6811`, in a review round) and
    recorded here only afterwards. To reverse: remove that line from the hook.
+3. **Held, dropped and restarted work.** The signed design has no way out for a note that a `hold`
+   left `waiting-on-michael` while its PR merged, or for an item note that `--last` set to
+   `closing` when the work is then dropped: the pass would move its card. Options: (a) leave both
+   to Michael; (b) a command for each. Taken: (b), with the commands there are: `set` with `check
+   first` on the held note, and `clear`, which now also takes back a `closing` item note. So
+   `done` is also set by hand for dropped work, and a restart line's note exists before the old
+   one goes to `done`. Built in a review round (`248314e`, `7faa04f`) and recorded here
+   afterwards. To reverse: drop those sentences from the `queue` skill and the `closing` case from
+   `clear`.
 
 ## Actions performed
 
