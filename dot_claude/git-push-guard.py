@@ -6,7 +6,7 @@
 # must ask or be denied, and nothing when the command may go ahead.
 #
 # It judges a push only when the WHOLE command is a plain push, by this grammar over the
-# shlex tokens (nothing else may be left over):
+# shell words (nothing else may be left over):
 #
 #   [cd <literal path> (&& | ;)]
 #   [VAR=value ...]
@@ -22,9 +22,15 @@
 # alone. Any other command that could run git push (git and push in its text, or git and a
 # push alias) is a silent deny asking for the push as a plain command. could_push reads the
 # command text as a superset, except that the arguments of provably inert commands (rg, cat,
-# echo, git commit, ...: see inert_text) are data and do not count, so a commit message or a
+# echo, git commit, ...: see live_tokens) are data and do not count, so a commit message or a
 # file name that mentions a push is no push. Nothing else is parsed: no control structures,
 # subshells, heredocs, evaluators or chains.
+#
+# The text ends a command at a separator inside quotes too (git -C '/x/R&D' push), so could_push
+# also looks for git's subcommand in the words of the command (names_push). Where these words may
+# not be the shell's (a substitution, a here-document, a comment, quotes that do not pair), it
+# takes those of the pre-merge gate, xreview-guard.py beside this file, as well (gate_tokens).
+# Spec: docs/superpowers/specs/2026-12-15-guards-quoted-separator-design.md, decision 6.
 #
 # Secrets: a push that would ask is scanned by secret-scan (dot_config/git/hooks, deployed to
 # ~/.config/git/hooks) before the ask is returned, so a secret is a deny, which beats an ask.
@@ -59,6 +65,7 @@
 # rule names only the plain form.
 #
 # Written for /usr/bin/python3 (3.9): no match statements, no X | Y type unions.
+import importlib.util
 import json
 import os
 import re
@@ -68,16 +75,23 @@ import subprocess
 import sys
 import time
 
-# Claude Code treats a hook that outruns its timeout as non-blocking, so a slow helper
-# would let the push through. The helper therefore gives up first, and a give-up is a
-# deny: no single git call may take more than CALL_TIMEOUT, and the whole run may not
-# take more than BUDGET. PUSH_GUARD_BUDGET exists only so the test suite can shorten it.
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from shell_words import PUNCT, Operator, is_operator, split_words  # noqa: E402
+
+# The settings make Claude Code block on a hook that outruns its timeout, without a reason
+# the agent can act on. The helper therefore gives up first, and a give-up is a
+# deny: no single git call may take more than CALL_TIMEOUT or run past BUDGET, and an alarm
+# ends the whole run at LIMIT, a second later, so that a call's own reason comes first.
+# With the 2 s of the front's alias listing that is 30 s for rule 4. PUSH_GUARD_BUDGET exists
+# only so the test suite can shorten them.
 START = time.monotonic()
 CALL_TIMEOUT = 5.0
 try:
-    BUDGET = float(os.environ.get("PUSH_GUARD_BUDGET", "30"))
+    BUDGET = min(27.0, float(os.environ.get("PUSH_GUARD_BUDGET", "27")))
 except ValueError:
-    BUDGET = 30.0
+    BUDGET = 27.0
+LIMIT = max(BUDGET, 0) + 1
 # Environment for the object lookups that must stay local: lazy fetch off, so a remote that
 # config marks a promisor is never asked for a missing object (that would run its
 # uploadpack, vcs and credential settings, unsandboxed). Replacement objects, grafts and the
@@ -87,7 +101,6 @@ LOCAL_ENV = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1",
                  GIT_GRAFT_FILE=os.devnull)
 LOCAL_OPTS = ("-c", "core.commitGraph=false")
 
-PUNCT =";&|()<>\n"
 # Canonical text (spec 2026-10-28, section 2, canonical text), the only text in which a merged,
 # pinned delete passes silently: the raw command, with at most one trailing newline removed
 # and then its leading and trailing spaces stripped (canonical), is git push and its arguments
@@ -213,6 +226,13 @@ PLAIN = ("Push guard: this command may run git push in a shape the guard does no
 DEFAULT_DENY = ("Push guard: the default branch is Michael's; push the branch and open a merge "
                 "request or pull request.")
 TIMED_OUT = "Push guard: the push check timed out, so the push is refused. Retry the push."
+NO_CONFIG = ("Push guard: git could not read its configuration, so this command, which may push, "
+             "is refused. See what `{} config --list` says, or push by hand.")
+UNPAIRED = ("Push guard: the quotes of this command do not pair, so the guard cannot tell whether "
+            "it pushes. Fix the quotes and run it again.")
+UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by "
+          "a line continuation, so the guard cannot tell whether it pushes. Rewrite that part, or "
+          "run it in a call of its own.")
 
 
 class Deny(Exception):
@@ -230,16 +250,13 @@ def decision(kind, reason):
 
 # ------------------------------------------------------------------ the grammar
 def tokenize(cmd):
-    """Shell words and operator tokens. Raises ValueError on unbalanced quotes."""
-    lx = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=PUNCT)
-    lx.whitespace = " \t\r"          # a newline separates commands; it is not a blank
-    lx.whitespace_split = True
-    lx.commenters = ""
-    return list(lx)
+    """Shell words and operator tokens (split_words). Raises ValueError on unbalanced quotes."""
+    return split_words(cmd.replace("\\\n", " "))
 
 
-def is_operator(tok):
-    return bool(tok) and all(c in PUNCT for c in tok)
+def stderr_joined(tokens, i):
+    """Is 2>&1 at tokens[i]?"""
+    return tokens[i:i + 3] == ["2", ">&", "1"] and is_operator(tokens[i + 1])
 
 
 def substitutes(tok):
@@ -263,12 +280,12 @@ def parse_plain(tokens, cwd):
     """The one git invocation of a plain command, as the grammar in the header allows it,
     as a dict; or None when the command is anything else."""
     t = list(tokens)
-    while t and t[-1] == "\n":
+    while t and is_operator(t[-1], "\n"):
         t.pop()
     n, i, cd_used = len(t), 0, False
     if any(substitutes(x) or x.startswith("#") for x in t):
         return None
-    if n >= 3 and t[0] == "cd" and t[2] in ("&&", ";") and not is_operator(t[1]):
+    if n >= 3 and t[0] == "cd" and is_operator(t[2], "&&", ";") and not is_operator(t[1]):
         target = os.path.expanduser(t[1])
         if "$" in target or target == "-":
             return None
@@ -320,12 +337,12 @@ def parse_plain(tokens, cwd):
     if dynamic(t[i]):
         return None                                    # git ${X:-push} origin main
     sub, args, i = t[i], [], i + 1
-    while i < n and not is_operator(t[i]) and t[i:i + 3] != ["2", ">&", "1"]:
+    while i < n and not is_operator(t[i]) and not stderr_joined(t, i):
         args.append(t[i])
         i += 1
-    if t[i:i + 3] == ["2", ">&", "1"]:
+    if stderr_joined(t, i):
         i += 3
-    if i < n and t[i] == "|":
+    if i < n and is_operator(t[i], "|"):
         if i + 1 >= n or t[i + 1] not in TAILS:
             return None
         i += 2
@@ -345,11 +362,13 @@ class Repo:
     def __init__(self, cwd, repo_opts):
         self.base = ["git", "-C", cwd] + list(repo_opts)
 
-    def run(self, *args, env=None, long=False, raw=False):
+    def run(self, *args, env=None, long=False, raw=False, unset=False):
         """stdout of a git query, or None when git fails. env replaces the environment; long
         lifts the per-call limit to what is left of the budget (a patch listing of a large
         push). Output is decoded leniently: git can print any bytes. raw returns the bytes as
         git wrote them, for a patch listing: text mode also turns every CR into a line break.
+        unset is for a lookup git ends with exit 1 when nothing is set: after any other failure
+        the answer is unknown, and that refuses.
         Lazy fetch is always off (GIT_NO_LAZY_FETCH): a promisor remote that config names
         would otherwise run its uploadpack, unsandboxed, for a missing object."""
         remaining = BUDGET - (time.monotonic() - START)
@@ -364,12 +383,16 @@ class Repo:
         except subprocess.TimeoutExpired:
             raise Deny(TIMED_OUT)
         except OSError:
-            return None
-        return p.stdout if p.returncode == 0 else None
+            p = None
+        if p is not None and p.returncode == 0:
+            return p.stdout
+        if unset and (p is None or p.returncode != 1):
+            raise Deny(NO_CONFIG.format(" ".join(shell_word(w) for w in self.base)))
+        return None
 
     def config(self, key):
         """A config value, or None when the key is not set."""
-        out = self.run("config", "--get", key)
+        out = self.run("config", "--get", key, unset=True)
         return None if out is None else out.strip()
 
     def has_ref(self, ref):
@@ -403,8 +426,9 @@ def expand_alias(repo, sub, args, depth=0):
 
 def push_aliases(cwd, selector):
     """Names of the aliases that expand to a push, in cwd or the repository a -C or
-    --git-dir selector names."""
-    out = Repo(cwd, selector).run("config", "--get-regexp", r"^alias\.") or ""
+    --git-dir selector names: none when that cannot be read, since the command may make the
+    directory itself or name it in a variable."""
+    out = Repo(cwd, selector).run("config", "--get-regexp", r"^alias\.", unset=not selector) or ""
     names = set()
     for line in out.splitlines():
         name, _, value = line.partition(" ")
@@ -461,16 +485,12 @@ def outside_grammar(cmd):
 def probe_refuses(tokens, cmd, cwd):
     """Would the grammar have denied or asked for cmd, had it been judged as written? A
     command outside the grammar keeps every refusal main gave it, as the plain-push deny.
-    A parse that fails says nothing: the path after it decides. A judge that fails, with a
-    shape in hand, refuses, as main's internal-error deny did."""
-    shape = None
+    A parse or a judge that fails refuses."""
     try:
         shape = parse_plain(tokens, cwd)
         return shape is not None and bool(judge(shape, cwd, canonical(cmd)))
-    except Deny:
-        return True
     except Exception:
-        return shape is not None
+        return True
 
 
 # Tools that never execute their arguments: what follows the command word is data, so a
@@ -490,9 +510,25 @@ INERT_GIT_SUBCOMMANDS = {
 # stash is inert only for these actions: stash list takes log options and stash show diff
 # options, both with --output=<file>.
 INERT_STASH_ACTIONS = {"push", "save", "pop", "apply", "drop", "clear", "branch"}
+# The subcommands whose arguments are never a push, unless git runs one (takes_command); no alias
+# can replace one. Left out are for-each-repo, whose arguments git runs as its own, and any that
+# git does not bring (subtree, lfs).
+NEVER_PUSH = INERT_GIT_SUBCOMMANDS | {
+    "am", "annotate", "apply", "archive", "bisect", "blame", "bundle", "cat-file", "check-attr",
+    "check-ignore", "check-ref-format", "checkout", "cherry", "cherry-pick", "clean", "clone",
+    "commit-graph", "commit-tree", "config", "count-objects", "describe", "diff", "diff-files",
+    "diff-index", "diff-tree", "fast-export", "fetch", "fetch-pack", "for-each-ref",
+    "format-patch", "fsck", "gc", "grep", "hash-object", "help", "init", "log", "ls-files",
+    "ls-remote", "ls-tree", "merge", "merge-base", "merge-tree", "name-rev", "notes",
+    "pack-refs", "patch-id", "prune", "pull", "range-diff", "read-tree", "rebase", "reflog",
+    "refs", "remote", "repack", "replace", "rerere", "reset", "rev-list", "revert", "shortlog",
+    "show", "show-branch", "show-ref", "sparse-checkout", "stage", "submodule", "symbolic-ref",
+    "update-index", "update-ref", "var", "verify-commit", "verify-tag", "version",
+    "whatchanged", "worktree", "write-tree",
+}
 # Text that the tokenizer cannot be trusted to split, or that nests a command in a word: the
 # whole command is then read raw. A here-document, a backtick, $( ), <( ), >( ) and $'..'
-# (shlex does not know it, so a quote inside could hide a push).
+# (split_words does not know it, so a quote inside could hide a push).
 UNSPLITTABLE = re.compile(r"<<|`|\$\(|<\(|>\(|\$'")
 # Options that make an inert tool run one of its arguments or write a file: rg --pre, fd
 # -x/-X/--exec, sort --compress-program and -o/--output (getopt_long takes any prefix, so
@@ -553,6 +589,14 @@ def flat_list(tokens):
     return True
 
 
+def takes_command(sub, args):
+    """Does git subcommand sub run, or plant, a command given in args?"""
+    return (runs_command_string(sub, args) or any(exec_long_option(a) for a in args)
+            or sub == "grep" and any(GREP_PAGER_BUNDLE.match(a) for a in args)
+            or sub in ("clone", "fetch", "pull", "ls-remote")
+            and any(UPLOAD_PACK_BUNDLE.match(a) for a in args))
+
+
 def inert_git(args):
     """Are the arguments after a git command word data? Only for a builtin that is neither
     a push nor a command runner, with no -c or --config-env (config can name a command git
@@ -572,18 +616,9 @@ def inert_git(args):
     if i >= n or is_operator(args[i]) or dynamic(args[i]):
         return False
     sub, rest = args[i], args[i + 1:]
-    if sub not in INERT_GIT_SUBCOMMANDS or runs_command_string(sub, rest):
+    if sub not in INERT_GIT_SUBCOMMANDS or takes_command(sub, rest):
         return False
-    if sub == "stash" and (not rest or rest[0] not in INERT_STASH_ACTIONS):
-        return False
-    if any(exec_long_option(a) for a in rest):
-        return False
-    if sub == "grep" and any(GREP_PAGER_BUNDLE.match(a) for a in rest):
-        return False
-    if sub in ("clone", "fetch", "pull", "ls-remote") and any(
-            UPLOAD_PACK_BUNDLE.match(a) for a in rest):
-        return False
-    return True
+    return sub != "stash" or bool(rest) and rest[0] in INERT_STASH_ACTIONS
 
 
 def inert_command(seg):
@@ -605,22 +640,31 @@ def inert_command(seg):
     return None
 
 
-def inert_text(cmd, tokens):
-    """The text could_push matches push_shape and alias_text_hit against: cmd with the
-    arguments of provably inert simple commands dropped. Everything that can execute or
-    re-parse text stays: a command the tokenizer cannot split reliably (unbalanced quotes,
-    here-document, backtick, $( ), <( ), >( ), $'..', a # comment), every command word that is
-    not inert, and a pipeline that feeds any non-inert command (it may run its stdin).
+def splits(cmd, tokens):
+    """Are tokens surely the words the shell makes of cmd? Not with unbalanced quotes, a comment
+    or what UNSPLITTABLE names: there a quote may pair with the wrong one."""
+    return tokens is not None and not UNSPLITTABLE.search(cmd) and not any(
+        t.startswith("#") for t in tokens)
+
+
+def braced_quote(cmd):
+    """Does a quote follow a ${? Inside "${...}" it may end the word for the shell and not here."""
+    inside = cmd.partition("${")[2]
+    return "'" in inside or '"' in inside
+
+
+def live_tokens(tokens):
+    """tokens with the arguments of provably inert simple commands dropped, or None when nothing
+    can be. Everything that can execute or re-parse text stays: every command word that is not
+    inert, and a pipeline that feeds any non-inert command (it may run its stdin).
     It redacts only a flat list of simple commands (see flat_list): a group, a loop, a
     newline, a background job, |&, or a redirect to anything but /dev/null or a descriptor
-    returns the raw text, as does a shell keyword in command position."""
-    if tokens is None or UNSPLITTABLE.search(cmd) or any(t.startswith("#") for t in tokens):
-        return cmd
+    returns None, as does a shell keyword in command position."""
     if not flat_list(tokens):
-        return cmd
+        return None
     segs, ops = [[]], []
     for t in tokens:
-        if t in FLAT_OPS:
+        if is_operator(t, *FLAT_OPS):
             ops.append(t)
             segs.append([])
         else:
@@ -628,10 +672,10 @@ def inert_text(cmd, tokens):
     for s in segs:
         words = command_words(s)
         if any(t in SHELL_KEYWORDS for t in (s[:words[0] + 1] if words else s)):
-            return cmd
+            return None
     cut = [inert_command(s) for s in segs]
     if all(c is None for c in cut):
-        return cmd                                     # nothing dropped: read the raw text
+        return None
     start = 0
     while start < len(segs):                           # a pipeline: segments joined by |
         end = start
@@ -645,31 +689,182 @@ def inert_text(cmd, tokens):
         out.extend(seg if cut[i] is None else seg[:cut[i]])
         if i < len(ops):
             out.append(ops[i])
-    return " ".join(out)
+    return out
+
+
+# An option with its value attached: --exec=<command>, git's -x, -O and -u, and any other letters
+# with git right after them (env -S).
+ATTACHED = re.compile(r"^-(-[A-Za-z-]+=|[A-Za-z]*[xOu]|[A-Za-z]+?(?=git\b))")
+
+
+def command_string(t):
+    """The words of token t when it, or the option value attached in it, may itself be a command
+    (bash -c 'git ...', --exec='git ...'), else none."""
+    value = ATTACHED.sub("", t)
+    if not any(c.isspace() for c in value):
+        return []
+    try:
+        inner = tokenize(value)
+    except ValueError:
+        return []
+    return inner if len(inner) > 1 else []
+
+
+def pairs(text):
+    """Do the quotes in text pair?"""
+    try:
+        return tokenize(text) is not None
+    except ValueError:
+        return False
+
+
+def separator(word):
+    """Is word made of separators only? An argument so spelled is a quoted one, as find's \\;."""
+    return bool(word) and all(c in PUNCT for c in word)
+
+
+def rest_of_command(tokens, k):
+    """The tokens after tokens[k], to the end of its simple command."""
+    out = []
+    for i in range(k + 1, len(tokens)):
+        if starts_command(tokens[i]):
+            break
+        out.append(tokens[i])
+    return out
+
+
+def subcommand(words):
+    """The word after git's own options, for a git with the arguments words; "push" for a push alias
+    one of them defines. An option it does not know is returned as that word."""
+    inline, i = set(), 0
+    while i < len(words):
+        w = words[i]
+        if w in ("-C", "-c") or w in GIT_LONG_OPTS_WITH_VALUE:
+            name, _, value = " ".join(words[i + 1:i + 2]).partition("=")
+            if w == "-c" and name.startswith("alias.") and PUSHY_ALIAS.search(value):
+                inline.add(name[len("alias."):])
+            i += 2
+        elif w in GIT_FLAGS or w.split("=", 1)[0] in GIT_LONG_OPTS_WITH_VALUE:
+            i += 1
+        else:
+            return "push" if w in inline else w
+    return ""
+
+
+def given_to(tokens):
+    """(index, word, subcommand) of each word: the subcommand of the git it is given to, else None.
+    Each simple command is read from its first git word on, wherever that stands. Where a subcommand
+    that never pushes runs one of its arguments, they are given to no git: a command again. So are
+    the words after a quoted separator or a {} +, which end a command for find."""
+    sub, gits = None, 0
+    for k, t in enumerate(tokens):
+        if starts_command(t):
+            sub, gits = None, 0
+        elif sub is None and os.path.basename(t) == "git":
+            gits += 1
+            # Each git reads to the end of its command, so only five do. Without args the
+            # subcommand is "", and every later word counts.
+            args = rest_of_command(tokens, k) if gits < 6 else []
+            sub = subcommand(args)
+            yield k, t, sub
+            if sub in NEVER_PUSH and takes_command(sub, args):
+                sub = None
+        elif not is_operator(t):
+            yield k, t, sub
+            if sub in NEVER_PUSH and (separator(t) or tokens[k - 1:k + 1] == ["{}", "+"]):
+                sub = None
+
+
+def word_lists(tokens, depth=0):
+    """tokens, and the words of each word that may itself be a command string (bash -c 'git ...'),
+    to four levels. An argument of a git subcommand that never pushes is none."""
+    yield tokens
+    for _, t, sub in given_to(tokens):
+        inner = command_string(t) if depth < 4 and sub not in NEVER_PUSH else []
+        if inner:
+            yield from word_lists(inner, depth + 1)
+
+
+def names_push(tokens, names):
+    """Does git, here or in a command string, get one of names as its subcommand, or a push alias to
+    define? After a subcommand that never pushes no other word counts; after any other word, each
+    later one does. The search of the text ends a command at a quoted separator (git -C '/x/R&D'
+    push); this does not."""
+    for words in word_lists(tokens):
+        for k, t, sub in given_to(words):
+            if sub in names or sub is not None and sub not in NEVER_PUSH and t in names:
+                return True
+            if sub == "config" and t.startswith("alias.") and PUSHY_ALIAS.search(
+                    " ".join(words[k + 1:k + 2])):
+                return True
+    return False
+
+
+def gate_tokens(cmd):
+    """(tokens, unsure): the tokens of cmd and of all it runs (substitutions, nested shells,
+    expanding here-documents), as scan in the pre-merge gate beside this file reads them, an
+    operator before each reading and inert arguments dropped, and whether scan is unsure how the
+    shells read cmd. A gate that cannot be loaded, fails or runs out of time ends the helper, and
+    the front refuses."""
+    readings = []
+    try:
+        path = os.path.join(HERE, "xreview-guard.py")
+        spec = importlib.util.spec_from_file_location("gate", path)
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        # Nothing is ever seen: each reading is kept, and scan goes on to the next. So hidden
+        # means text inside cmd that names git and whose quotes do not pair.
+        try:
+            tokens, hidden = gate.scan(cmd, gate.Sought(readings.append, GIT_WORD_RE))
+        except gate.Unfinished:
+            raise
+        except gate.Deny:
+            return [], True
+        readings.append(tokens)
+        if hidden:
+            raise ValueError
+    except ValueError:                                 # bash -c runs the lines before such a quote
+        raise Deny(UNPAIRED)
+    except Exception:
+        sys.exit(1)
+    return [t for tokens in readings
+            for t in [Operator("\n")] + (live_tokens(tokens) or tokens)], False
 
 
 def could_push(cmd, tokens, cwd):
     """For a command outside the grammar: could it run git push? git and push in one segment
-    of its text, git and a push alias (from cwd, or a repository a -C, --git-dir or GIT_DIR in
-    it names), git-push by name, or git under a GIT_CONFIG override. The text is cmd without
-    the arguments of provably inert commands (inert_text); no shape is parsed."""
-    text = inert_text(cmd, tokens)
+    of its text or in one of its simple commands, git and a push alias (from cwd, or a repository
+    a -C, --git-dir or GIT_DIR in it names), git-push by name, or git under a GIT_CONFIG override.
+    The arguments of provably inert commands do not count (live_tokens); no shape is parsed."""
+    live = live_tokens(tokens) if splits(cmd, tokens) else None
+    text = cmd if live is None else " ".join(live)
     if push_shape(text):
         return True
-    if tokens and dash_push_word(tokens):
-        return True
-    if not re.search(r"\bgit\b", cmd):
+    bare = re.sub(r"[\\'\"]", "", cmd)                 # g'it' names git too
+    if "git" not in bare:
         return False
-    if "GIT_CONFIG" in cmd:
+    read, unsure = [], False
+    if (not splits(cmd, tokens) or braced_quote(cmd) or any(
+            t.startswith("#") or not pairs(t) for words in word_lists(tokens) for t in words)):
+        read, unsure = gate_tokens(cmd)
+    tokens = tokens or []
+    words = (tokens if live is None else live) + read  # where a push counts
+    tokens = tokens + read                             # where git and a repository may be named
+    if names_push(words, PUSHING_SUBCOMMANDS | {"push"}) or dash_push_word(tokens):
+        return True
+    if not any(GIT_WORD_RE.search(t) for t in (cmd, bare, "\n".join(tokens))):
+        return False
+    if "GIT_CONFIG" in bare:
         return True
     selectors = {()}                                   # a set: each one costs a git call
-    for k, tok in enumerate(tokens or []):
-        if tok in ("-C", "--git-dir") and k + 1 < len(tokens):
-            selectors.add((tok, os.path.expanduser(tokens[k + 1])))
-        elif tok.startswith("--git-dir="):
-            selectors.add((tok,))
-        elif tok.startswith("GIT_DIR="):
-            selectors.add(("--git-dir=" + tok.split("=", 1)[1],))
+    for inner in word_lists(tokens):
+        for k, tok in enumerate(inner):
+            if tok in ("-C", "--git-dir") and k + 1 < len(inner):
+                selectors.add((tok, os.path.expanduser(inner[k + 1])))
+            elif tok.startswith("--git-dir="):
+                selectors.add((tok,))
+            elif tok.startswith("GIT_DIR="):
+                selectors.add(("--git-dir=" + tok.split("=", 1)[1],))
     names = set()
     for sel in sorted(selectors):
         try:
@@ -678,7 +873,11 @@ def could_push(cmd, tokens, cwd):
             raise
         except Exception:
             return True                     # a listing that fails cannot rule a push out
-    return alias_text_hit(text, names)
+    if alias_text_hit(text, names) or names_push(words, names):
+        return True
+    if unsure and any(name in bare for name in names | {"push", "send-pack"}):
+        raise Deny(UNSURE)
+    return False
 
 
 def runs_command_string(sub, args):
@@ -732,6 +931,8 @@ def judge(s, session, text=False):
                    "Push with git push <remote> <branch>, or push by hand.")
     if sub != "push":
         return None                                    # a plain git command that does not push
+    if any(separator(a) for a in args):
+        raise Deny(PLAIN)                              # a quoted separator, likely meant as one
     if s["unknown"]:
         raise Deny(UNSUPPORTED.format("the git option " + s["unknown"][0] + " on the push invocation"))
     # The shell runs the substitution where it is, not in the repository -C or a cd
@@ -804,7 +1005,7 @@ def recursing_submodules(repo):
     means on-demand, whatever an earlier push.recurseSubmodules says. Only a false value, or
     check for push.recurseSubmodules, is taken as not recursing; an unreadable value is."""
     out = repo.run("config", "-z", "--get-regexp",
-                   r"^(push\.recursesubmodules|submodule\.recurse)$") or ""
+                   r"^(push\.recursesubmodules|submodule\.recurse)$", unset=True) or ""
     decider = None
     for entry in out.split("\0"):
         if not entry:
@@ -1175,7 +1376,8 @@ def evaluate(cwd, assigns, repo_opts, config_opts, args, session, bare=False, wr
     if repo.config("remote.pushDefault") is not None:
         raise Deny(UNSUPPORTED.format("remote.pushDefault"))
     # git sends these when the command line names no push option.
-    for value in (repo.run("config", "-z", "--get-all", "push.pushOption") or "").split("\0"):
+    options = repo.run("config", "-z", "--get-all", "push.pushOption", unset=True) or ""
+    for value in options.split("\0"):
         if value:
             push_option(value, " (from push.pushOption)")
     # --recurse-submodules is not a modelled option, so parse_push already refuses it.
@@ -1321,12 +1523,9 @@ def evaluate(cwd, assigns, repo_opts, config_opts, args, session, bare=False, wr
 
 
 def main():
-    try:
-        payload = json.load(sys.stdin)
-        cmd = payload.get("tool_input", {}).get("command") or ""
-        cwd = payload.get("cwd") or os.getcwd()
-    except (ValueError, AttributeError):
-        return
+    payload = json.load(sys.stdin)                     # unreadable: the helper ends here
+    cmd = payload.get("tool_input", {}).get("command") or ""
+    cwd = payload.get("cwd") or os.getcwd()
     if not cmd:
         return
     shape = None
@@ -1353,14 +1552,14 @@ def main():
         print(decision("deny", str(d)))
         return
     except Exception as e:                             # a bug here must not open the gate
-        # A plain git command may be an alias push (git pom): it fails closed as well.
-        if shape is not None or push_shape(cmd):
-            print(decision("deny", "Push guard: internal error ({}: {}), so the push is "
-                                   "refused. Push by hand.".format(type(e).__name__, e)))
+        print(decision("deny", "Push guard: internal error ({}: {}), so this command, which may "
+                               "push, is refused. Push by hand.".format(type(e).__name__, e)))
         return
     if reason:
         print(decision("ask", reason))
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)      # ends the helper, whatever it is doing
+    signal.setitimer(signal.ITIMER_REAL, LIMIT)
     main()

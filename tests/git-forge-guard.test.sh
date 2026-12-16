@@ -404,6 +404,7 @@ EOF"
 expect allow "quoted: python literal"   "$BARE" 'python3 -c '"'"'cmd = "glab api p/1 -X DELETE"'"'"''
 # Fail direction is INVERTED for rule 3: doubt asks, it does not allow.
 expect ask   "unparseable asks"         "$BARE" 'glab api "unbalanced'
+expect ask   "a quote inside \${...}, where the shells differ, asks" "$BARE" 'glab api "projects/${P:-"1"}/labels/3" -X DELETE'
 expect ask   "the bypass does not lift rule 3" "$BARE" 'FORGE_GUARD=off glab api -X DELETE "projects/1"'
 
 # reason <cwd> <command> -> the permissionDecisionReason, or nothing on allow
@@ -443,6 +444,133 @@ lacks_reason() {
     *) pass=$((pass + 1)); printf '  ok   %s\n' "$label" ;;
   esac
 }
+
+echo "== rule 3: a call is read as the pre-merge gate reads it =="
+# The spec of 2026-12-15 (guards, a quoted separator). Each write runs wherever it stands and
+# however its words and options are spelled.
+D3="-X DELETE projects/1/labels/3"
+while IFS='~' read -r label cmd; do
+  expect ask "write: $label" "$BARE" "$(printf '%b' "$cmd")"
+done <<EOF
+-X joined to its value~glab api -XDELETE projects/1/labels/3
+-X=, joined by an equals sign~glab api -X=DELETE projects/1/labels/3
+-X in a bundle~glab api -iXPUT projects/1/labels/3
+on a later line~echo hi\nglab api $D3
+in a loop~for i in 1; do glab api $D3; done
+after then~if true; then glab api $D3; fi
+in a group~{ glab api $D3; }
+in a substitution~echo "\$(glab api $D3)"
+in backticks~echo \`glab api $D3\`
+behind timeout~timeout 5 glab api $D3
+ended by find's quoted separator, before a GET~find . -exec glab api projects/1/issues -f title=x ';' -exec curl -X GET x ';'
+an option before api~glab -R x api $D3
+two blanks before api~glab  api $D3
+a quoted api~glab 'api' $D3
+a quoted letter in glab~g'lab' api $D3
+EOF
+expect ask "write: glab spelled in \$'...'" "$BARE" "\$'\\x67lab' api $D3"
+SEPS=("'|'" '"|"' "';'" "'&&'" "'()'" "'>'" "'
+'" '\|' "\$'\\n'")
+RAN=0
+for SEP in "${SEPS[@]}"; do
+  RAN=$((RAN + 1))
+  expect ask "write: after a quoted separator, $(printf '%q' "$SEP")" "$BARE" "glab api -H $SEP projects/1/issues -f title=x"
+done
+if [ "$RAN" -eq 9 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "all nine separators ran"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "all nine separators ran" "$RAN"
+fi
+# What another command or a value says is not the call's.
+expect allow "read: rm -f on the next line"      "$BARE" 'glab api projects/1
+rm -f x'
+expect allow "read: grep -F on the next line"    "$BARE" 'glab api projects/1
+grep -F a b'
+expect allow "read: a jq expression with -1 and an f" "$BARE" "glab api projects/1 --jq '-1 # filter'"
+expect allow "read: fields with an explicit GET" "$BARE" 'glab api projects/1/issues -X GET -f state=opened'
+expect allow "read: a GraphQL query with one" "$BARE" "glab api graphql -X GET -f 'query={ viewer { login } }'"
+expect ask "write: a GraphQL query without one" "$BARE" "glab api graphql -f 'query={ viewer { login } }'"
+HERE3="cat > a.md <<'EOF'
+it's glab api -X DELETE p/1
+EOF
+cat > b.md <<'EOF'
+glab api p/1 && glab api -X DELETE p/1
+EOF"
+expect allow "quoted: two here-documents, an apostrophe in one" "$BARE" "$HERE3"
+expect ask   "write: in a here-document inside another's substitution" "$BARE" 'cat <<A
+$(cat <<B
+$(glab api -X DELETE projects/1/labels/3)
+B
+)
+A'
+expect allow "quoted: one here-document"         "$BARE" "cat > a.md <<'EOF'
+glab api -X DELETE p/1
+EOF"
+expect allow "read: after a comment with an apostrophe" "$BARE" "# it's a comment
+glab api projects/1"
+SECONDS=0
+expect allow "quoted: a 200 KB here-document"    "$BARE" "cat > a.md <<'EOF'
+$(/usr/bin/python3 -c 'print("glab api -X DELETE p/1, it is said\n" * 5700)')
+EOF"
+if [ "$SECONDS" -lt 5 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "and it is decided in under 5 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and it is decided in under 5 s" "$SECONDS"
+fi
+# Rule 3's ask is held: a deny of rules 1 and 2 wins over it, whatever the order.
+ATTRIB3="git commit -m 'x
+
+Co-authored-by: Claude'"
+has_reason "a write beside an attribution is denied for the attribution" \
+           "Agent attribution is not allowed" "$BARE" "$ATTRIB3 && glab api -X DELETE p/1"
+has_reason "and so is one the old text match missed" \
+           "Agent attribution is not allowed" "$BARE" "$ATTRIB3 && glab api -XDELETE p/1"
+has_reason "a write beside a bare MR body is denied for the template" \
+           "Only if Michael has asked, in this" "$HEADS" 'glab mr create --description "freeform" && glab api -X DELETE p/1'
+# The gate stops at limits of its own. What it has not read to the end is refused, never asked about.
+UNREAD="the glab api read/write check could not run"
+jqs3() { /usr/bin/python3 -c "import sys; print('glab api projects/1' + \" --jq '|'\" * int(sys.argv[1]))" "$1"; }
+nest3() { local c='glab api projects/1' i; for (( i = 0; i < $1; i++ )); do c="echo \$($c)"; done; printf '%s' "$c"; }
+expect allow "read: 32 quoted separators" "$BARE" "$(jqs3 32)"
+has_reason   "33 are refused" "$UNREAD" "$BARE" "$(jqs3 33)"
+SECONDS=0
+has_reason   "and so are 10,000" "$UNREAD" "$BARE" "$(jqs3 10000)"
+if [ "$SECONDS" -lt 5 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "within 5 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "within 5 s" "$SECONDS"
+fi
+expect allow "read: eight substitutions deep" "$BARE" "$(nest3 8)"
+has_reason   "nine are refused" "$UNREAD" "$BARE" "$(nest3 9)"
+# Rules 3 and 4 run one after the other inside one hook, whose own time limit is 60 s.
+got=$(/usr/bin/python3 - "$SRC/dot_claude/xreview-guard.py" "$SRC/dot_claude/git-push-guard.py" <<'PY'
+import importlib.util, os, sys, time
+
+
+def load(path, var, value):
+    os.environ[var] = value
+    spec = importlib.util.spec_from_file_location("m", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+gates = [load(sys.argv[1], "XREVIEW_GUARD_BUDGET", v) for v in ("40", "x", "5")]
+pushes = [load(sys.argv[2], "PUSH_GUARD_BUDGET", v) for v in ("100", "x", "0.3")]
+print(*[g.GLAB_API_BUDGET for g in gates], *[p.LIMIT for p in pushes], end=" ")
+g = gates[0]
+g.GLAB_API_BUDGET, g.scan = 1, lambda *a: time.sleep(5)
+try:
+    print(g.glab_api("glab api projects/1"))
+except g.Unfinished:
+    print("unfinished")
+PY
+)
+if [ "$got" = "20 20 5 28.0 28.0 1.3 unfinished" ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks have limits of 48 s together, whatever their variables say"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks have limits of 48 s together, whatever their variables say" "$got"
+fi
 
 echo "== the deny texts =="
 # FORGE_GUARD=off is Michael's to grant: the template deny names it only for that case. The
@@ -577,6 +705,142 @@ expect deny  "a quoted token starting with # is outside the grammar" "$R" "git p
 expect allow "a quoted # inside a push option"        "$R"   "git push --push-option='ci.variable=A#1' origin feat"
 expect allow "a # inside a word is not a comment"     "$R"   'git push -o ci.variable=A#1 origin feat'
 expect allow "a word containing push, no git"         "$R"   'ls pushed/'
+
+echo "== rule 4: a quoted separator, and a quoted selector =="
+# The spec of 2026-12-15 (guards, a quoted separator): in quotes it is an argument, so it neither
+# hides the push after it nor ends the push before it.
+expect deny "a push after a directory holding &"      "$R" "git -C '/x/R&D/repo' push origin main && echo done"
+expect deny "a push after a setting holding ;"        "$R" "git -c user.name='A;B' push --force origin x | cat"
+expect deny "the same in a nested shell"              "$R" "bash -c \"git -C '/x/R&D' push origin main\""
+expect deny "a subcommand that pushes after one"        "$R" "git -C '/x/R&D' http-push url main; ls"
+expect deny "a push alias after one"                  "$R" "git -C '/x/R&D' pom && echo done"
+expect deny "a quoted | after a push is a refspec"    "$R" "git push origin feat '|' tail"
+expect deny "and so is a quoted >&"                   "$R" "git push origin feat 2 '>&' 1"
+expect deny "a quoted newline at the end is one too"  "$R" "git push origin feat '
+'"
+expect deny "a quoted && after cd ends nothing"       "$R" "cd . '&&' git push origin feat"
+expect deny "a push alias in a nested shell, behind a quoted ;" "$R" "sh -c 'git -c \"a;b\" pom'"
+expect allow "a quoted | is an argument of rg"        "$R" "rg '|' 'git push' docs"
+expect allow "and a push in a message is text"        "$R" "git commit -m 'a|b' -m 'git push'"
+# An alias that only another repository's configuration holds: the helper must start, and look there.
+SHIP="$TMP/other"; git init -q "$SHIP"; git -C "$SHIP" config alias.ship 'push origin main'
+expect deny "an alias of another repository, behind '-C'" "$R" "git '-C' $SHIP ship"
+expect deny "behind -'C'"                             "$R" "git -'C' $SHIP ship"
+expect deny "behind \"cd\""                           "$R" "\"cd\" $SHIP && git ship"
+expect deny "behind an escaped -C"                    "$R" "git \\-C $SHIP ship"
+expect deny "after a tab"                             "$R" $'git\t-C '"$SHIP ship"
+expect deny "on a line of its own"                    "$R" "git \\
+-C $SHIP ship"
+expect deny "behind a quoted letter in git"           "$R" "g'it' -C $SHIP ship"
+expect deny "the same in a chain"                     "$R" "g'it' -C $SHIP ship && echo done"
+expect deny "in a nested shell"                       "$R" "bash -c 'git -C $SHIP ship'"
+expect deny "and with a quoted letter there"          "$R" "bash -c 'g\"it\" -C $SHIP ship'"
+expect deny "a quoted letter in GIT_CONFIG"           "$R" "env GIT_'CONFIG'_COUNT=1 git st"
+expect allow "a command there that pushes nothing"    "$R" "git '-C' $SHIP status && echo done"
+# Where a quote may pair with the wrong one, the gate's reading is searched too (decision 6).
+expect deny "a $'...' with an escaped quote"          "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+expect deny "the same before a push alias"            "$R" "git -C \$'/x/it\\'s R&D' pom"
+expect deny "a selector spelled in $'...'"            "$R" "git \$'-C' $SHIP ship"
+expect deny "a second line inside $'...'"             "$R" "bash -c \$'echo hi\\ngit push origin main'"
+expect deny "a tab before the verb inside $'...'"      "$R" "bash -c \$'git -C \\'/x/R&D\\'\\tpush origin main'"
+expect deny "and a blank spelled in hex"               "$R" "bash -c \$'git\\x20-C \\'/x/R&D\\'\\x20push origin main'"
+expect deny "a comment with an apostrophe after it"   "$R" "git -C '/x/R&D' push origin main # it's done"
+expect deny "and a quoted value of two lines"         "$R" "git -C '/x/R&
+D' push origin main # it's done"
+expect deny "two comments whose apostrophes pair"     "$R" "# it's a note
+git -C '/x/R&D' push origin main
+# it's done"
+expect deny "the same inside a nested shell"           "$R" "bash -c \"cd src # it's here
+git -C 'a&b' push origin main
+echo done # that's all\""
+expect deny "one such comment there, after an inert command" "$R" "echo hi; bash -c \"ls # it's
+git -C 'a&b' push origin main\""
+expect deny "quotes inside a quoted substitution"     "$R" 'echo "$(git -C "/x/R&D" push origin main)"'
+expect deny "an alias of another repository below a comment" "$R" "# it's a comment
+git -C $SHIP ship"
+expect deny "a substitution in an expanding here-document" "$R" "cat <<EOF
+it's
+\$(git -C '/x/R&D' push origin main)
+EOF"
+expect deny "an alias of another repository inside $'...'" "$R" "bash -c \$'echo hi\\ngit -C $SHIP ship'"
+expect deny "a here-document whose end is the verb"   "$R" "cat <<p'ush'
+push
+git -C '/x/R&D' push origin main # it's done"
+expect deny "an alias defined beside a quoted &"       "$R" "git -C '/x/R&D' -c alias.p='push origin main' p && ls"
+expect deny "a command that is not git's own"         "$R" "git -C '/x/R&D' subtree push --prefix a origin main # it's"
+expect deny "one behind a wrapper"                    "$R" "command git -C '/x/R&D' push origin main # it's done"
+expect deny "a push alias that config defines"        "$R" "git -C '/x/R&D' config alias.p 'push origin main' && git -C '/x/R&D' p"
+expect deny "one that rebase runs"                    "$R" "git status && git rebase -x 'git -C \"a&b\" push' main"
+expect deny "the same attached to its option"          "$R" "git status && git rebase --exec='git -C \"a&b\" push' main"
+expect deny "the same behind 65 flags"                "$R" "git status && git rebase $(printf -- '--quiet %.0s' {1..65})--exec='git -C \"a&b\" push' main"
+expect deny "a word beside one that git runs"         "$R" "git -C '/x/R&D' subtree --exec=x push --prefix a && ls"
+expect deny "and behind a quoted ; of its own"        "$R" "git -C '/x/R&D' subtree --prefix ';' push origin main; ls"
+expect deny "a sixth git in one command"              "$R" "git status && $(printf -- 'git rebase -x %.0s' {1..6})git -C 'a&b' push"
+expect deny "and to a short one"                      "$R" "git status && git rebase -ix'git -C \"a&b\" push' main"
+expect deny "and with an escaped git in it"           "$R" "git status && git rebase -x'\\git -C \"a&b\" push' main"
+expect deny "and one that ls-remote runs"             "$R" "git status && git ls-remote --upload-pa \"sh -c 'git -C a\\&b push'\" ."
+expect deny "a push that submodule runs"              "$R" "git submodule foreach git -C 'a&b' push # it's"
+expect deny "one in find's second command"            "$R" "find . -exec git status \\; -exec git -C '/x/R&D' push origin main \\;"
+expect deny "the same after {} +"                     "$R" "find . -exec git add {} + -exec git -C '/x/R&D' push origin main \\;"
+expect deny "one attached to env -S"                  "$R" "env -S\"git -C 'a&b' push\""
+has_reason "quotes inside a quoted \${...} around one" "inside a double-quoted" "$R" "echo \"\${x:-\"it's\"}\"; git -C '/x/R&D' push origin main; echo \"\${x:-\"it's\"}\""
+has_reason "and quotes after a nested \${...}" "inside a double-quoted" "$R" "echo \"\${x:-\${y}\"it's\"}\"; git -C '/x/R&D' push origin main; echo \"\${x:-\${y}\"it's\"}\""
+expect allow "and one where nothing could be a push"  "$R" "cd . && b=\$(git branch --show-current); echo \"\${b:-'detached'}\""
+has_reason "quotes that never pair"                   "do not pair" "$R" "git -C '/x/R&D' push origin main
+echo '"
+has_reason "nor inside a nested shell"                "do not pair" "$R" "bash -c \"git -C '/x/R&D' push origin main
+echo '\""
+expect deny "nor in what a nested shell evals"       "$R" "bash -c 'eval \"\$1\"' _ \"git -C '/x/R&D' push origin main
+echo '\""
+expect allow "a message with an apostrophe is fine"  "$R" "git -C . log -1 --grep \"it's git & push\" HEAD"
+expect deny "a redirect before the verb"              "$R" "git -C '/x/R&D' 2>/dev/null push origin main"
+expect allow "an option's value that is the verb"     "$R" "git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter"
+expect allow "a whole command as that value"          "$R" "git -C '/x/R&D' log --grep 'git -C \"a&b\" push' HEAD # it's a filter"
+expect allow "the same behind 65 others"              "$R" "git -C '/x/R&D' log $(printf -- '--grep=%s ' {1..65})--grep 'git -C \"a&b\" push' HEAD # it's a filter"
+SECONDS=0
+expect allow "a command full of gits"                 "$R" "git -C . status && $(/usr/bin/python3 -c 'print("git rebase -x " * 14000)')"
+expect deny "one full of \${, none closed"            "$R" "git -C '/x/R&D' push origin main; echo $(/usr/bin/python3 -c 'print("\\${" * 60000)')"
+if [ "$SECONDS" -lt 10 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "and both are decided in under 10 s"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "and both are decided in under 10 s" "$SECONDS"
+fi
+expect allow "the same in a loop"                     "$R" "for i in 1; do git -C . log --grep 'git -C \"a&b\" push'; done"
+expect allow "a repository named in such a value"     "$R" "git -C '/x/R&D' log --grep 'git -C $SHIP status' HEAD # note
+git ship"
+expect allow "the same in escapes, below a comment"   "$R" "# push history
+git -C . log -1 --grep \$'pu\\x73h' HEAD"
+expect allow "git as an option's value"              "$R" "git -C . log -1 --grep git \$'pu\\x73h' --"
+expect allow "a default that config reads"           "$R" "git -C '/x/R&D' config --default push --get a.b # it's a lookup"
+expect allow "both words as arguments of printf"     "$R" "git -C . status && printf '%s\n' git \$'pu\\x73h'"
+expect allow "a remote that has the verb's name"     "$R" "git -C '/x/R&D' remote get-url push # it's local"
+expect allow "an alias defined and not used"          "$R" "git -C '/x/R&D' -c alias.p='push origin main' status # it's"
+expect allow "a here-document that mentions one"      "$R" "cat <<'EOF'
+it's a note
+'git & push'
+EOF"
+has_reason "nine substitutions deep"                  "the push check could not run" "$R" "$(printf 'echo $(%.0s' {1..9})git -C . status$(printf ')%.0s' {1..9})"
+expect deny "a quoted GIT_CONFIG in a chain"          "$R" "env GIT_'CONFIG'_COUNT=1 git st && ls"
+# The helper needs the word splitter beside it, and for such text the gate's file.
+STAGED4="$TMP/staged4"; mkdir -p "$STAGED4"
+cp "$GUARD" "$STAGED4/git-forge-guard.sh"
+cp "$SRC/dot_claude/git-push-guard.py" "$SRC/dot_claude/shell_words.py" "$STAGED4/"
+SAVED_GUARD=$GUARD; GUARD="$STAGED4/git-forge-guard.sh"
+expect allow "with the word splitter beside the helper a push goes ahead" "$R" 'git push origin feat'
+has_reason "text only the gate reads is refused without the gate" "the push check could not run" "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+# A gate that hangs: without a limit of its own the walk ends in the message of a git call.
+printf '%s\n' 'import time' 'Sought = lambda *a: None' 'def scan(*a):' '    time.sleep(6)' '    return [], False' \
+  > "$STAGED4/xreview-guard.py"
+export PUSH_GUARD_BUDGET=2
+has_reason "and when the gate's walk outruns the budget" "the push check could not run" "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+export PUSH_GUARD_BUDGET=0.3
+printf '%s\n' 'import time' '_split = split_words' 'def split_words(*a, **k):' '    time.sleep(4)' '    return _split(*a, **k)' \
+  >> "$STAGED4/shell_words.py"
+has_reason "nor may any other part of the check outrun it" "the push check could not run" "$R" "git -C . log --oneline && echo done"
+unset PUSH_GUARD_BUDGET
+rm -f "$STAGED4/shell_words.py"
+has_reason "without it the push is refused" "could not run" "$R" 'git push origin feat'
+GUARD=$SAVED_GUARD
 
 echo "== rule 4: text in the arguments of an inert command is data =="
 # Outside the plain grammar the guard reads the command text, but the arguments of a tool
@@ -893,7 +1157,7 @@ QUOTE_TIP=$(git -C "$DQ" rev-parse "o'brien"); SEMI_TIP=$(git -C "$DQ" rev-parse
 QCMD="git push origin --delete \"o'brien\" 'a;b'"
 QREASON=$(reason "$DQ" "$QCMD")
 QPINNED=${QREASON##*so Michael runs it: }
-QGOT=$(python3 -I -c 'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$QPINNED" 2>&1)
+QGOT=$(/usr/bin/python3 -I -c 'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$QPINNED" 2>&1)
 QWANT=$(printf '%s\n' git push "--force-with-lease=o'brien:$QUOTE_TIP" "--force-with-lease=a;b:$SEMI_TIP" origin --delete "o'brien" "a;b")
 if [ "$QGOT" = "$QWANT" ]; then
   pass=$((pass + 1)); printf '  ok   %s\n' "the deny's command parses to the intended argv for quote and semicolon names"
@@ -1014,9 +1278,9 @@ expect deny  "C3 a glob in a --push-option value"                       "$DEL" "
 expect deny  "C3 brackets around a quoted blank in an -o value"         "$DEL" "$C3_DONE -o ci.variable=X=[ab' '] origin --delete done"
 has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$C3_DONE -o ci.variable=X=[ab' '] origin --delete done"
 expect deny  "C3 a quoted operator"                                     "$DEL" "$PINNED '|' tail"
-has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$PINNED '|' tail"
+has_reason   "C3 and the reason is the plain-command one" "$PLAIN_REASON" "$DEL" "$PINNED '|' tail"
 expect deny  "C3 an escaped pipe"                                       "$DEL" "$PINNED 2>&1 \\| tail"
-has_reason   "C3 and the deny names the plain form" "$PLAIN_NOTE" "$DEL" "$PINNED 2>&1 \\| tail"
+has_reason   "C3 and the reason is the plain-command one" "$PLAIN_REASON" "$DEL" "$PINNED 2>&1 \\| tail"
 expect deny  "C3 an escaped redirect and pipe"                          "$DEL" "$PINNED 2 \\>\\& 1 \\| tail"
 # bash cannot hold a NUL in a variable, so this payload is written with a JSON \u0000 escape.
 C3_NUL=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s -o ci.variable=X=a\\u0000 origin --delete done"}}' "$DEL" "$C3_DONE" \
@@ -1580,7 +1844,6 @@ expect allow "a glob git word"                                   "$R" '/usr/bin/
 expect allow "a built git word: a variable"                      "$R" '$G push origin main'
 helper_says silent "dynamic_git_word: a default-valued push word, straight to the helper" "$R" \
   'git ${X:-pu}sh origin main'
-expect allow "a nested shell string: an alias behind a quoted ;" "$R" "sh -c 'git -c \"a;b\" pom'"
 helper_says ask "PUSH_GUARD_LITERAL=0 is ignored: a force push to a feature branch asks" "$R" \
   'git push --force origin feat' PUSH_GUARD_LITERAL=0
 # What holds the literal words git and push in one segment keeps the plain-push deny.
@@ -1646,6 +1909,7 @@ PLAINR="in a shape the guard does not check"
 expect_raw deny  "I a lone low surrogate in a -C selector inside sh -c" "$(rawpayload "sh -c '$G -C \\\"/nx/x"'\udc00'"\\\" pom'")" "$PLAINR"
 expect_raw deny  "I a lone low surrogate in a -C selector, outside the grammar" "$(rawpayload "$G -C '/nx/x"'\udc00'"' pom \$'--verbose'")" "$PLAINR"
 expect_raw deny  "I a lone low surrogate in a -c value, probe judge fails" "$(rawpayload "$G -c 'a.b=x;"'\udc00'"' pom \$'--verbose'")" "$PLAINR"
+expect_raw deny  "a byte that is no UTF-8, which jq replaces, after a push" "$(rawpayload "$G $P origin feat # "$'\xff')"
 expect_raw deny  "jq a reversed surrogate pair after a force push to main" "$(rawpayload "$G $P --force origin main # "'\udc00\ud800')" "$UNREAD"
 expect_raw allow "jq a lone surrogate with no push trigger is silent"  "$(rawpayload 'echo hi # \ud800')"
 expect_raw deny  "jq a lone surrogate in a commit command (rules 1-2) is refused" "$(rawpayload "$G commit -m x # "'\ud800')" "$UNREAD_FORGE"
@@ -1715,7 +1979,8 @@ def run(cmd, patch):
 
 
 print("exception, push shape", run("git push origin main", {"parse_plain": boom}))
-print("exception, no push shape", run("git status", {"parse_plain": boom}))
+print("exception, no push shape", run("git -C . log --oneline && echo done", {"live_tokens": boom}))
+print("exception, the probe cannot parse", run("git -C . log $'x'", {"parse_plain": boom, "could_push": lambda *a: False}))
 print("N7 probe skipped when could_push denies", run("git pu" + "sh origin main $'x'", {"probe_refuses": boom}))
 PY
 )
@@ -1728,7 +1993,8 @@ while IFS='|' read -r label want; do
   fi
 done <<'EOF'
 exception, push shape|deny/internal
-exception, no push shape|silent
+exception, no push shape|deny/internal
+exception, the probe cannot parse|deny/plain
 N7 probe skipped when could_push denies|deny/plain
 EOF
 if [ -x /bin/bash ]; then
@@ -1744,7 +2010,7 @@ else
 fi
 
 # R12 (D): the git-then-push and git-then-alias searches are linear. A 160 KB line of git words once
-# held the hook past its 60 s timeout, which is non-blocking, so a padded push went through.
+# held the hook past its 60 s timeout, which did not block then, so a padded push went through.
 PADLINE="echo $(awk 'BEGIN { for (i = 0; i < 27000; i++) printf "git x " }')"
 t0=$SECONDS
 expect allow "R12 a 160 KB line of git words, then a glob push is silent" "$R" "$PADLINE
@@ -1809,7 +2075,7 @@ expect allow "an alias to submodule, chained"         "$ALIASES" 'git fetch && g
 expect deny  "an alias to submodule foreach that pushes" "$ALIASES" 'git sub foreach git push origin main'
 
 echo "== rule 4: a slow helper is a deny, never a pass =="
-# Claude Code lets a hook that outruns its timeout through, so the helper gives up first.
+# A hook that outruns its timeout blocks without a useful reason, so the helper gives up first.
 # PUSH_GUARD_BUDGET shortens its total budget for these cases only.
 SLOWBIN="$TMP/slowbin"; mkdir -p "$SLOWBIN"
 printf '#!/bin/sh\nsleep 1\nPATH="%s"; export PATH\nexec git "$@"\n' "$REALPATH" > "$SLOWBIN/git"
@@ -1823,6 +2089,34 @@ expect deny  "a git call slower than the budget is a deny" "$R" 'git push origin
 export PATH=$SAVED_PATH
 unset PUSH_GUARD_BUDGET
 expect allow "with the default budget the same push goes ahead" "$R" 'git push origin feat'
+# The front lists the aliases with one git call. A listing that hangs or fails is not "no aliases":
+# the helper looks again, and refuses when git cannot tell it either.
+LOOKBIN="$TMP/lookbin"; mkdir -p "$LOOKBIN"
+lookgit() { # lookgit <what config does>
+  printf '#!/bin/sh\nPATH="%s"; export PATH\ncase " $* " in *" config "*) %s ;; esac\nexec git "$@"\n' "$REALPATH" "$1" > "$LOOKBIN/git"
+  chmod 755 "$LOOKBIN/git"
+}
+SAVED_PATH=$PATH; export PATH="$LOOKBIN:$PATH"
+lookgit 'trap "" TERM; exec sleep 20'
+SECONDS=0
+has_reason   "an alias listing that hangs"            "timed out" "$R" 'git lp'
+if [ "$SECONDS" -lt 15 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "is cut off"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "is cut off" "$SECONDS"
+fi
+lookgit 'exit 128'
+has_reason   "an alias listing that fails"            "could not read its configuration" "$R" 'git lp'
+has_reason   "in a chain"                             "could not read its configuration" "$R" 'git add -A && git lp'
+has_reason   "in another repository, which the deny names" "git -C $TMP -C $R config --list" "$TMP" "git -C $R lp"
+expect allow "no alias can stand for a builtin"       "$R" 'git status'
+lookgit 'exit 1'
+expect allow "no alias at all"                        "$R" 'git st'
+export PATH=$SAVED_PATH
+expect allow "a directory the command makes itself"   "$R" 'mkdir -p /nx/new && git -C /nx/new log'
+# The front reads the directory from the raw payload, where a quote in its name is escaped.
+ODD="$TMP/a\"b"; cp -R "$R" "$ODD"
+expect deny  "an alias in a directory with a quote in its name" "$ODD" 'git lp && ls'
 
 echo "== rule 4 costs nothing on commands that do not push =="
 # The helper is where the time goes (python plus a dozen git calls). A tripwire helper
@@ -2156,28 +2450,34 @@ expect_refused "a payload jq cannot read: a commit is refused" "$JQFAIL" 'git co
 expect_quiet   "a jq that cannot read: ls stays silent"         "$JQFAIL" 'ls -la'
 expect_quiet   "a jq that cannot read: git status stays silent" "$JQFAIL" 'git status'
 
-# Rule 3 reads python3's verdict. A python3 that is missing or broken is an internal failure, so
-# the call is denied (JSON, exit 0), never asked. The classifier's own `unparseable` verdict is a
-# doubt about the command, so it still asks.
-mkdir -p "$FCSTUBS/nopy" "$FCSTUBS/pyfail" "$FCSTUBS/pyjunk"
-cat > "$FCSTUBS/nopy/jq" <<EOF
-#!/bin/sh
-PATH="$STUBBASE" exec "$REALJQ" "\$@"
-EOF
-printf '#!/bin/sh\nexit 3\n' > "$FCSTUBS/pyfail/python3"
-printf '#!/bin/sh\necho banana\nexit 0\n' > "$FCSTUBS/pyjunk/python3"
-chmod 755 "$FCSTUBS/nopy/jq" "$FCSTUBS/pyfail/python3" "$FCSTUBS/pyjunk/python3"
+# Rule 3 runs the pre-merge gate's file beside it. One that is missing or broken is an internal
+# failure, so the call is denied (JSON, exit 0), never asked. The gate's own `unparseable` verdict
+# is a doubt about the command, so it still asks.
 GWRITE='glab api -X DELETE projects/1'
 PYNEEDLE="the glab api read/write check could not run"
-expect_refused "python3 missing: a glab api write is denied, not asked" "$FCSTUBS/nopy:/bin" "$GWRITE" "$PYNEEDLE" 0
-expect_refused "python3 missing: even a glab api read is denied" "$FCSTUBS/nopy:/bin" 'glab api projects/1' "$PYNEEDLE" 0
-expect_refused "a classifier that exits 3: a glab api write is denied, not asked" "$FCSTUBS/pyfail:$PATH" "$GWRITE" "$PYNEEDLE" 0
-expect_refused "a classifier that prints nothing it knows: denied" "$FCSTUBS/pyjunk:$PATH" "$GWRITE" "$PYNEEDLE" 0
+STAGED3="$TMP/staged3"; mkdir -p "$STAGED3"
+cp "$GUARD" "$STAGED3/git-forge-guard.sh"
+cp "$SRC/dot_claude/xreview-guard.py" "$SRC/dot_claude/shell_words.py" "$STAGED3/"
+SAVED_GUARD=$GUARD; GUARD="$STAGED3/git-forge-guard.sh"
+expect_quiet   "with its helpers beside it, a glab api read passes" "$PATH" 'glab api projects/1'
+expect ask     "and a write asks" "$BARE" "$GWRITE"
+rm -f "$STAGED3/shell_words.py"
+expect_refused "the word splitter missing: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+expect_refused "the word splitter missing: even a glab api read is denied" "$PATH" 'glab api projects/1' "$PYNEEDLE" 0
+rm -f "$STAGED3/xreview-guard.py"
+expect_refused "the gate missing: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+expect_refused "the gate missing: even a glab api read is denied" "$PATH" 'glab api projects/1' "$PYNEEDLE" 0
+expect_quiet   "the gate missing: ls stays silent" "$PATH" 'ls -la'
+printf 'import sys\nsys.exit(3)\n' > "$STAGED3/xreview-guard.py"
+expect_refused "a gate that exits 3: a glab api write is denied, not asked" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+printf 'print("banana")\n' > "$STAGED3/xreview-guard.py"
+expect_refused "a gate that prints nothing it knows: denied" "$PATH" "$GWRITE" "$PYNEEDLE" 0
+GUARD=$SAVED_GUARD
 fc_run "$PATH" 'glab api "unbalanced'
 if [ "$fc_rc" -eq 0 ] && printf '%s' "$fc_out" | jq -e '.hookSpecificOutput.permissionDecision=="ask"' >/dev/null 2>&1; then
-  pass=$((pass + 1)); printf '  ok   %s\n' "a command the classifier cannot tokenize still asks"
+  pass=$((pass + 1)); printf '  ok   %s\n' "a command the gate cannot split still asks"
 else
-  fail=$((fail + 1)); printf '  FAIL %s (rc %s, stdout: %s)\n' "a command the classifier cannot tokenize still asks" "$fc_rc" "$fc_out"
+  fail=$((fail + 1)); printf '  FAIL %s (rc %s, stdout: %s)\n' "a command the gate cannot split still asks" "$fc_rc" "$fc_out"
 fi
 expect_quiet   "a read-only glab api call falls through" "$PATH" 'glab api projects/1'
 

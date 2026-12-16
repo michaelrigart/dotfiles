@@ -219,6 +219,12 @@ EOF')" deny
 is "B30 so does a tab-stripped <<-EOF body" "$(decision "$W" "cat <<-EOF
 ${TAB}\$(git merge feature)
 ${TAB}EOF")" deny
+is "B30b so does one inside a substitution of another" "$(decision "$W" 'cat <<A
+$(cat <<B
+$(git merge feature-x)
+B
+)
+A')" deny
 is "B31 the rest of an unquoted body is data" "$(decision "$W" 'cat > notes.md <<EOF
 git merge feature
 on $(date +%F)

@@ -1,12 +1,14 @@
 # Guards: a quoted separator is a word, and an option's value is not an option
 
-**Status:** In progress (branch `fix/guards-quoted-separator`)
+**Status:** Implemented — pull request #110 (increment 1) and the pull request from branch
+`fix/forge-guard-quoted-separator` (increment 2)
 
 **Sign-off:** Michael, 2026-12-15, asked whether he signs the spec as it stands, the query-string
 item included: "go"
 
 **Size:** signed at about 340 lines of non-test code, added plus deleted, over five files, in one
-increment; with every part written it is about 680, in two increments (Increments, decision 4).
+increment; with every part written it was about 680, in two increments (Increments, decision 4),
+and as merged it is about 1020, decision 6 and what the reviews added included.
 Safety boundary: the pre-merge gate and the forge guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -171,9 +173,11 @@ method the model gives.
 The inline classifier goes. The forge guard runs the gate's file with `--glab-api` and the command
 on stdin, and gets `write`, `read` or `unparseable`, with today's meaning and wording to the agent.
 The helper walks the command with the gate's `scan`, which takes the test to apply as an argument: a
-`glab … api` call writes when the net says so (decision 2). A write inside a substitution or a
-nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it.
-Running out of the gate's time limit, like any other failure of the check, is a deny.
+`glab … api` call writes when the net says so (decision 2), so fields with an explicit GET, which
+glab sends as a query string, no longer ask. A write inside a substitution or a
+nested shell asks, and so does text `scan` cannot split when `glab` and `api` share a line of it, or
+that it is unsure of (a quote inside `"${…}"`) when both stand anywhere in it. Running out of the
+gate's time limit, like any other failure of the check, is a deny.
 
 The fast path widens from the text `glab api` to the test the gate's front applies: both words
 anywhere in the payload, quotes, backslashes and line ends allowed between their letters (`g'lab'`),
@@ -181,21 +185,27 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
 
 ### Rule 4
 
-- `parse_plain`, `flat_list` and `inert_text` ask `is_operator`, so a quoted separator is an
-  argument.
+- `parse_plain`, `flat_list` and `live_tokens` (`inert_text` on main) ask `is_operator`, so a quoted
+  separator is an argument.
 - `could_push` keeps its text search, which cuts the text at every separator, quoted or not, and
-  adds one over the words: a word naming git, then `push`, `send-pack` or a push alias as a word of
-  its own, in the same simple command. It looks at what `inert_text` leaves over, and into a word
-  that is itself a command string, as in `bash -c "git -C 'a&b' push …"`.
+  adds one over the words: a word naming git whose subcommand is `push`, `send-pack` or a push
+  alias. After `log`, `remote` and git's other subcommands that never push, no word counts; after
+  any other word a later one counts too, as in `git subtree push`. It looks at what `live_tokens`
+  leaves over, and into a word that is itself a command string, as in `bash -c "git -C 'a&b' push
+  …"`.
 - The front starts the helper when git and a repository selector (`-C`, `--git-dir`, `cd` and the
   like) may hide a push alias, but it wants them bare, so `git '-C' /x <alias>` passes. It now
   matches git and every selector as the gate's front matches its words, quotes, backslashes and line
-  ends allowed beside and between the characters: 229 more recorded commands start the helper, none
-  with a new verdict.
+  ends allowed beside and between the characters: 217 more recorded commands start the helper and
+  pass, and one is denied (below).
+- A check that fails or outruns its 30 s refuses the command. The front's listing of the aliases
+  has 2 s of them; when it fails, the helper looks again, and refuses when git cannot read its
+  configuration there either.
 
-Decision 3 adds two cases. In the replay 3 recorded commands become denies, each a test of these
-guards written in this repository, and no deny is lost. Rules 1 and 2 match on text, where a quoted
-separator can only add a match, so they stay.
+Decisions 3 and 6 add to this. In the replay 12 recorded commands become denies, and no deny is
+lost: 4 written in this repository to test or to quote these guards, and 8 whose quotes do not pair,
+which neither bash nor zsh parses. Rules 1 and 2 match on text, where a quoted separator can only
+add a match, so they stay.
 
 ## Tests
 
@@ -207,9 +217,15 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   next command's words say (decision 1).
 - **B, rule 3:** each plain write listed above asks, and so does each `SEP` before a field and a
   `g'lab' api` write, and a write that `\;` ends before a read. A read followed by a line with `rm
-  -f`, a here-document that shows a write, and an apostrophe in a comment do not.
+  -f`, fields with an explicit GET, a here-document that shows a write, and an apostrophe in a
+  comment do not.
 - **C, rule 4:** the two table rows, a nested `bash -c`, a push alias, and an alias of another
-  repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes.
+  repository behind `'-C'`, `-'C'` or `'cd'` are denied; `rg '|' 'git push' docs` passes. Denied too
+  are a push after a `$'…'` string with an escaped quote, one on the second line of a `$'…'` command
+  string, and one after a quoted `&` beside comments with an apostrophe, behind a wrapper
+  (`command`), inside a quoted substitution or inside one in an expanding here-document (decision
+  6). `push` as the value of an option, a path or a remote is no push, in letters or in escapes:
+  `git -C '/x/R&D' log -1 --grep 'push' HEAD # it's a filter` passes.
 - **D, false refusals:** every row of the table is allowed, and passes rule 3 when it is a read; the
   same expression does not free a real write to the merge endpoint.
 - **E, the net:** the enumeration for calls of up to four words, unknown options and bundles
@@ -227,17 +243,38 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - The accepted limits of the trust spec §7 and the 2026-11-14 spec §5: aliases, variables, `eval`,
   scripts, `env -S`'s own escapes.
 - Rule 3 asks about GraphQL queries as it does today (34 of the 193 recorded calls it reads as
-  writes). Telling a query from a mutation would loosen a danger gate on its reading of the query
-  text: a change of its own.
-- A push word or alias that is itself broken by quotes (`pu''sh`) or spelled in `$'…'` does not
-  start rule 4's helper: "a push spelled so that none of them shows is not this guard's to find"
-  (its front's header). Covering the first would deny 15 recorded commands that only named the
-  guard's own file.
+  writes), but for one with an explicit GET, on which GitLab runs no mutation. Telling a query from
+  a mutation would loosen a danger gate on its reading of the query text: a change of its own.
+- A push word or alias that is itself broken by quotes (`pu''sh`) or spelled in `$'…'` is not
+  hunted, and does not start rule 4's helper: "a push spelled so that none of them shows is not this
+  guard's to find" (its front's header). Covering the first would deny 15 recorded commands that
+  only named the guard's own file.
+- Rule 4 denies on doubt, as its header says. Outside the plain grammar it still refuses a harmless
+  command in which, as far as it reads, git could be given `push` or a push alias as its subcommand:
+  after a subcommand git does not bring (`git subtree add --prefix push …`), in any argument of a
+  git that is told to run a command (`git ls-remote --upload-pack=x . 'git push'`), where git's name
+  is an argument of a program it does not know, or of any in a loop or a group, where the output of
+  `printf` or `echo` goes to one, which may be a shell, or where a push word follows an alias's key
+  in `git config`, as the pattern of a lookup too (`config --get alias.p push`). It also refuses one
+  that gives a `bash -c` string an argument which names git and whose quotes do not pair (`bash -c
+  'git log --grep "$1"' _ "it's git"`): the string may run its argument (`eval "$1"`). Main refuses
+  on the text alike (`git -C . log -- push && ls`, `printf '%s' git push | sed -n 1p`). Of the
+  recorded commands only those under Rule 4 are newly refused.
+- Rule 4 looks a push alias up in the current directory and in each one a `-C`, `--git-dir` or
+  `GIT_DIR` names on its own, as on main. One that only two of them name together, or a `cd` and a
+  `-C`, is missed outside the plain grammar, with a quoted separator or without (`git -C /x -C sub
+  ship && ls`). There, a directory in which git cannot read its configuration counts as one
+  without aliases of its own, since the command may make it itself or name it in a variable.
+- Where a quote in a command string pairs with the wrong one, as after a comment with an apostrophe,
+  rule 4 reads the string right only when it goes to a program the gate knows as a shell. The same
+  string given to `ssh` or `tmux` hides a push behind a quoted separator, as on main (`ssh h "ls #
+  it's ⏎ git -C 'a&b' push"`). So does a command held in a variable (`X="git -C 'a&b' push"; $X`).
 - For text they cannot split (27 recorded commands), the gate and rule 3 read line by line, as the
   gate does today: across lines the gate would falsely refuse 2 of them.
-- The gate takes any word that names a tool for a possible command, an option's value too, since it
-  never tries to tell which word runs: `gh api -t 'git' merge` is refused. One recorded command has
-  such a value, and it passes.
+- The gate, and rule 3 with it, takes any word that names a tool for a possible command, an option's
+  value too, since it never tries to tell which word runs: `gh api -t 'git' merge` is refused, and
+  `glab api -X GET --hostname glab api -f a=b` asks. One recorded command has such a value, and it
+  passes.
 - An unquoted mention of a write (`echo glab api -X POST x`) now asks, as the gate denies one. No
   recorded command holds one.
 
@@ -260,12 +297,13 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 
 ## Increments
 
-1. **The pre-merge gate,** about 270 lines: the splitter, and the gate reading quoted separators,
-   options' values and the query string (Tests A, D to F for the gate, G for `shell_words.py`).
-   `main` works with it alone: the forge guard loads none of it and stays as it is.
-2. **The forge guard,** about 410 lines: rule 3 through the gate's file, rule 4 on the splitter
-   (Tests B, C, D for rule 3, the rest of G). It builds on increment 1 and sets this spec
-   `Implemented`.
+1. **The pre-merge gate,** about 270 lines, 327 as built: the splitter, and the gate reading quoted
+   separators, options' values and the query string (Tests A, D to F for the gate, G for
+   `shell_words.py`). `main` works with it alone: the forge guard loads none of it and stays as it
+   is.
+2. **The forge guard,** about 410 lines and 135 for decision 6, 689 as built: rule 3 through the
+   gate's file, rule 4 on the splitter (Tests B, C, D for rule 3, the rest of G). It builds on
+   increment 1 and sets this spec `Implemented`.
 
 Until the second merges, rules 3 and 4 keep the misses under What was measured, as `main` has them.
 
@@ -353,8 +391,7 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      their deny and get the plain-push reason in place of the merged-delete one.
    - *Measured.* Main against this form over 1,408 combinations of push commands, separators and
      trailers: no deny becomes an ask. The 39 that become a pass run no push (`git status ';' git
-     push origin main`). Over the recorded commands the three denies named above stay the only
-     change.
+     push origin main`). Over the recorded commands the 3 denies named above were the only change.
    - *To reverse it.* Drop the check in `judge`, and read `tokens` instead of `word_lists(tokens)`
      in `could_push`.
 4. **Two increments instead of one** (2026-12-15, the third task measured before its commit).
@@ -394,3 +431,47 @@ Until the second merges, rules 3 and 4 keep the misses under What was measured, 
      no hook judges it. With a working gate no verdict changes, but for a payload from which no
      command can be read (not JSON, or JSON of another shape): a bypass in it opens nothing.
    - *To reverse it.* Revert its commit, which brings the search back.
+6. **Where rule 4's own words cannot be trusted, it also searches the gate's** (2026-12-15, the
+   drafts of increment 2 tried on more spellings, before any of its code).
+   - *What came up.* Pushes still passed the draft of rule 4, as they pass main, when a quote pairs
+     with the wrong one. Its words are `shlex`'s, which does not know `$'…'` (`git -C $'/x/it\'s
+     R&D' push origin main`, and the `\n` of `bash -c $'echo hi\ngit push origin main'`), a comment
+     or a here-document with an apostrophe (`git -C '/x/R&D' push origin main # it's done`), or
+     quotes inside a quoted substitution (`echo "$(git -C "/x/R&D" push origin main)"`). The `&`
+     then stands outside quotes, or there are no words at all.
+   - *Options.* Name them under What stays, though the first done-when covers them. Patch rule 4's
+     splitter and search, or take the gate's lexer alone, or match `push` as any word after git
+     (earlier forms of this decision, each with a gap its review found). Walk every push with the
+     gate's `scan`. Take `git` only where a command starts, which would miss `timeout 5 git …` and
+     `sudo -u x git …`; main's text search sees those. Or only the commands rule 4 already calls
+     unsplittable.
+   - *Taken.* The last: a command with a here-document, a substitution, a `$'…'`, a comment or a
+     quote after a `${`, or whose quotes, or those of a string in it, do not pair. Rule 4 searches
+     most such commands' raw text today, since it does not trust its own words. When that finds no
+     push, it now also walks the command with the gate's `scan`, as rule 3 does, keeps the words of
+     each reading `scan` makes (the command, its substitutions, nested shells, expanding
+     here-documents), drops the arguments of inert commands from them as it does from its own
+     (`printf`), and searches them beside its own. What it looks for there is git's subcommand,
+     found past git's own options, as the plain grammar does: after `log`, `remote` or another whose
+     arguments are never a push no word counts, `git` itself or a whole command included, unless git
+     runs that argument, apart or attached to its option (`rebase -x`, `--exec=…`, `bisect run`,
+     `submodule foreach`, `--upload-pack`), and only up to a quoted separator or a `{} +`, which may
+     end its command (`find … -exec git status \; -exec git … push`). A push alias that `-c` or `git
+     config` defines counts. After a word that is no subcommand git brings (`subtree`, `lfs`, a
+     variable) each later one counts, as the text search has it. This only adds a search, so no deny
+     is lost. When the gate's file cannot be loaded, or the walk fails or takes longer than rule 4's
+     30 s, the command is refused. So is one whose quotes do not pair, or that runs a string naming
+     git whose quotes do not: `bash -c` runs the lines before such a quote. One that `scan` is
+     unsure of (a quote inside `"${…}"`) is refused only when `push`, `send-pack` or a push alias
+     also stands in its text, inside a word (`pushed`) too.
+   - *Measured.* Over the recorded commands 9 more become denies, 8 of them those whose quotes do
+     not pair. About 20,800 of them are walked, which takes some 20 ms each, and at most 3 s for 200
+     KB.
+   - *Cost.* About 135 lines, and rule 4 needs the gate's file for such a command, as rule 3 does
+     for each of its own. One nested past the gate's eight levels is refused, as the gate does. A
+     push alias of another repository beside an apostrophe in a comment is now denied as well (`#
+     it's ⏎ git -C <repository> <alias>`), which main misses. Once the helper runs, a subcommand
+     counts by its value, so `pu''sh` there is a push too, though it is still not hunted. A
+     here-document fed to a shell stays a script, as under What stays, when its body has an odd
+     quote.
+   - *To reverse it.* Drop `gate_tokens` and its call in `could_push`; `subcommand` can stay.
