@@ -1104,15 +1104,20 @@ ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CA
 check "both merged before one close: both notes close, the card moves once" eq "$(state a)|$(state b)|$(moved)" "done|done|1"
 ready; work a closing "PR=$GH1" "Card=$CARD"; work b todo "Card=${CARD/app./3.}"; qm close
 check "an open note that names the card by its other address holds it" eq "$(state a)|$(moved)" "done|0"
-ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=https://app.basecamp.com/111/buckets/789/card_tables/cards/321"; qm close
-check "another card in a bucket with the card's number does not hold it" eq "$(state a)|$(moved)" "done|1"
+for other in 789/card_tables/cards/321 456/card_tables/cards/321; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=https://app.basecamp.com/111/buckets/$other"; qm close
+  check "another card ($other) does not hold it" eq "$(state a)|$(moved)" "done|1"
+done
 for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789" "https://app.basecamp.com/111/buckets/456/todos/789" "https://app.basecamp.com/111/buckets/../card_tables/cards/789" "$CARD?x=1"; do
   ready; work a closing "PR=$GH1" "Card=$bad"; qm close
   check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
 done
 ESCAPED=$(printf '%s' "$GLC" | sed 's|/|\&#x2F;|g')
-ready; work a closing "PR=$GH1" "Card=$CARD"; card false active '[]' "<a href=\"$ESCAPED\">x</a> $GLC/diffs $GLC#note_1"; gl_view opened $H success 34; qm close
-check "a linked MR is found when escaped and asked about once" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "closing|1"
+ready; work a closing "PR=$GH1" "Card=$CARD"; gl_view opened $H success 34
+for links in "<a href=\"$ESCAPED\">x</a>" "$ESCAPED $GLC/diffs $GLC#note_1"; do
+  drop_calls; card false active '[]' "$links"; qm close
+  check "a linked MR is found when escaped, and asked about once ($links)" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "closing|1"
+done
 
 # 13c. items and their lines
 ITEM="2026-12-12 Item"
