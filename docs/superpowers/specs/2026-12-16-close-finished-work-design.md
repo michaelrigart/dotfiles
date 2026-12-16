@@ -246,8 +246,9 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    one goes to `done`. What becomes of the item of a dropped line is Michael's answer, and its
    note waits on him until then, which `--last` leaves alone: two review rounds each found a case
    that rules for the agent had missed. Built in review rounds (from `248314e` and `7faa04f` on)
-   and recorded here afterwards. To reverse: drop those sentences from the `queue` skill and the
-   `closing` case from `clear`.
+   and recorded here afterwards. To reverse, all together: drop those sentences from the `queue`
+   skill and their pins, the `closing` case from `clear`, the `waiting-on-michael` case from
+   `--last`, and the tests of both cases.
 
 ## Actions performed
 
