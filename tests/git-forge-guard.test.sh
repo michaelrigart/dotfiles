@@ -566,10 +566,10 @@ except g.Unfinished:
     print("unfinished")
 PY
 )
-if [ "$got" = "20 20 5 30.0 30.0 1.3 unfinished" ]; then
-  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks have limits of 50 s together, whatever their variables say"
+if [ "$got" = "20 20 5 28.0 28.0 1.3 unfinished" ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "the two checks have limits of 48 s together, whatever their variables say"
 else
-  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks have limits of 50 s together, whatever their variables say" "$got"
+  fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks have limits of 48 s together, whatever their variables say" "$got"
 fi
 
 echo "== the deny texts =="
@@ -2089,6 +2089,34 @@ expect deny  "a git call slower than the budget is a deny" "$R" 'git push origin
 export PATH=$SAVED_PATH
 unset PUSH_GUARD_BUDGET
 expect allow "with the default budget the same push goes ahead" "$R" 'git push origin feat'
+# The front lists the aliases with one git call. A listing that hangs or fails is not "no aliases":
+# the helper looks again, and refuses when git cannot tell it either.
+LOOKBIN="$TMP/lookbin"; mkdir -p "$LOOKBIN"
+lookgit() { # lookgit <what config does>
+  printf '#!/bin/sh\nPATH="%s"; export PATH\ncase " $* " in *" config "*) %s ;; esac\nexec git "$@"\n' "$REALPATH" "$1" > "$LOOKBIN/git"
+  chmod 755 "$LOOKBIN/git"
+}
+SAVED_PATH=$PATH; export PATH="$LOOKBIN:$PATH"
+lookgit 'exec sleep 20'
+SECONDS=0
+has_reason   "an alias listing that hangs"            "timed out" "$R" 'git lp'
+if [ "$SECONDS" -lt 15 ]; then
+  pass=$((pass + 1)); printf '  ok   %s\n' "is cut off"
+else
+  fail=$((fail + 1)); printf '  FAIL %s (%s s)\n' "is cut off" "$SECONDS"
+fi
+lookgit 'exit 128'
+has_reason   "an alias listing that fails"            "could not read its configuration" "$R" 'git lp'
+has_reason   "in a chain"                             "could not read its configuration" "$R" 'git add -A && git lp'
+has_reason   "in another repository"                  "could not read its configuration" "$TMP" "git -C $R lp"
+expect allow "no alias can stand for a builtin"       "$R" 'git status'
+lookgit 'exit 1'
+expect allow "no alias at all"                        "$R" 'git st'
+export PATH=$SAVED_PATH
+expect allow "a directory the command makes itself"   "$R" 'mkdir -p /nx/new && git -C /nx/new log'
+# The front reads the directory from the raw payload, where a quote in its name is escaped.
+ODD="$TMP/a\"b"; cp -R "$R" "$ODD"
+expect deny  "an alias in a directory with a quote in its name" "$ODD" 'git lp && ls'
 
 echo "== rule 4 costs nothing on commands that do not push =="
 # The helper is where the time goes (python plus a dozen git calls). A tripwire helper

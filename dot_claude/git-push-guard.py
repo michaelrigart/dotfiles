@@ -83,13 +83,14 @@ from shell_words import PUNCT, Operator, is_operator, split_words  # noqa: E402
 # the agent can act on. The helper therefore gives up first, and a give-up is a
 # deny: no single git call may take more than CALL_TIMEOUT or run past BUDGET, and an alarm
 # ends the whole run at LIMIT, a second later, so that a call's own reason comes first.
-# PUSH_GUARD_BUDGET exists only so the test suite can shorten them.
+# With the 2 s of the front's alias listing that is 30 s for rule 4. PUSH_GUARD_BUDGET exists
+# only so the test suite can shorten them.
 START = time.monotonic()
 CALL_TIMEOUT = 5.0
 try:
-    BUDGET = min(29.0, float(os.environ.get("PUSH_GUARD_BUDGET", "29")))
+    BUDGET = min(27.0, float(os.environ.get("PUSH_GUARD_BUDGET", "27")))
 except ValueError:
-    BUDGET = 29.0
+    BUDGET = 27.0
 LIMIT = max(BUDGET, 0) + 1
 # Environment for the object lookups that must stay local: lazy fetch off, so a remote that
 # config marks a promisor is never asked for a missing object (that would run its
@@ -225,6 +226,8 @@ PLAIN = ("Push guard: this command may run git push in a shape the guard does no
 DEFAULT_DENY = ("Push guard: the default branch is Michael's; push the branch and open a merge "
                 "request or pull request.")
 TIMED_OUT = "Push guard: the push check timed out, so the push is refused. Retry the push."
+NO_CONFIG = ("Push guard: git could not read its configuration here, so this command, which may "
+             "push, is refused. See what `git config --list` says, or push by hand.")
 UNPAIRED = ("Push guard: the quotes of this command do not pair, so the guard cannot tell whether "
             "it pushes. Fix the quotes and run it again.")
 UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by "
@@ -359,11 +362,13 @@ class Repo:
     def __init__(self, cwd, repo_opts):
         self.base = ["git", "-C", cwd] + list(repo_opts)
 
-    def run(self, *args, env=None, long=False, raw=False):
+    def run(self, *args, env=None, long=False, raw=False, unset=False):
         """stdout of a git query, or None when git fails. env replaces the environment; long
         lifts the per-call limit to what is left of the budget (a patch listing of a large
         push). Output is decoded leniently: git can print any bytes. raw returns the bytes as
         git wrote them, for a patch listing: text mode also turns every CR into a line break.
+        unset is for a lookup git ends with exit 1 when nothing is set: after any other failure
+        the answer is unknown, and that refuses.
         Lazy fetch is always off (GIT_NO_LAZY_FETCH): a promisor remote that config names
         would otherwise run its uploadpack, unsandboxed, for a missing object."""
         remaining = BUDGET - (time.monotonic() - START)
@@ -378,12 +383,16 @@ class Repo:
         except subprocess.TimeoutExpired:
             raise Deny(TIMED_OUT)
         except OSError:
-            return None
-        return p.stdout if p.returncode == 0 else None
+            p = None
+        if p is not None and p.returncode == 0:
+            return p.stdout
+        if unset and (p is None or p.returncode != 1):
+            raise Deny(NO_CONFIG)
+        return None
 
     def config(self, key):
         """A config value, or None when the key is not set."""
-        out = self.run("config", "--get", key)
+        out = self.run("config", "--get", key, unset=True)
         return None if out is None else out.strip()
 
     def has_ref(self, ref):
@@ -417,8 +426,9 @@ def expand_alias(repo, sub, args, depth=0):
 
 def push_aliases(cwd, selector):
     """Names of the aliases that expand to a push, in cwd or the repository a -C or
-    --git-dir selector names."""
-    out = Repo(cwd, selector).run("config", "--get-regexp", r"^alias\.") or ""
+    --git-dir selector names: none when that cannot be read, since the command may make the
+    directory itself or name it in a variable."""
+    out = Repo(cwd, selector).run("config", "--get-regexp", r"^alias\.", unset=not selector) or ""
     names = set()
     for line in out.splitlines():
         name, _, value = line.partition(" ")
@@ -995,7 +1005,7 @@ def recursing_submodules(repo):
     means on-demand, whatever an earlier push.recurseSubmodules says. Only a false value, or
     check for push.recurseSubmodules, is taken as not recursing; an unreadable value is."""
     out = repo.run("config", "-z", "--get-regexp",
-                   r"^(push\.recursesubmodules|submodule\.recurse)$") or ""
+                   r"^(push\.recursesubmodules|submodule\.recurse)$", unset=True) or ""
     decider = None
     for entry in out.split("\0"):
         if not entry:
@@ -1366,7 +1376,8 @@ def evaluate(cwd, assigns, repo_opts, config_opts, args, session, bare=False, wr
     if repo.config("remote.pushDefault") is not None:
         raise Deny(UNSUPPORTED.format("remote.pushDefault"))
     # git sends these when the command line names no push option.
-    for value in (repo.run("config", "-z", "--get-all", "push.pushOption") or "").split("\0"):
+    options = repo.run("config", "-z", "--get-all", "push.pushOption", unset=True) or ""
+    for value in options.split("\0"):
         if value:
             push_option(value, " (from push.pushOption)")
     # --recurse-submodules is not a modelled option, so parse_push already refuses it.

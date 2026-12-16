@@ -69,10 +69,10 @@ def crude(text, pattern=CRUDE): ...
 class Unfinished(Deny): ...                     # increment 1's; the alarm and the nesting limit raise it too
 ```
 
-`GLAB_API_BUDGET = min(BUDGET, 20)`; in the push guard `BUDGET` is at most 30.0 whatever
-`PUSH_GUARD_BUDGET` says. `xreview-guard.py --glab-api`: the command text on stdin;
-prints `write`, `read` or `unparseable` and exits 0; any other exit is a failure of the check. In
-the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
+`GLAB_API_BUDGET = min(BUDGET, 20)`; in the push guard `LIMIT` is at most 28.0, a second over
+`BUDGET`, whatever `PUSH_GUARD_BUDGET` says. `xreview-guard.py --glab-api`: the command text on
+stdin; prints `write`, `read` or `unparseable` and exits 0; any other exit is a failure of the
+check. In the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
 
 - [x] **Step 1: Write the failing tests** in the rule 3 section (`$BARE`), with this suite's own
   `SEPS`, the nine of increment 1, and a check that the loop ran nine times. Each row fails on the
@@ -102,9 +102,10 @@ the shell: `spells <word>...`, the gate's front's test, and `glab_api=0|1`.
     missing (a write, a read), one that exits 3, one that prints `banana`.
   - the limits: a Python block loads the gate by path with `XREVIEW_GUARD_BUDGET` at `40`, `x` and
     `5` and reads `GLAB_API_BUDGET` 20, 20 and 5; loads the push guard with `PUSH_GUARD_BUDGET` at
-    `100`, `x` and `0.3` and reads `BUDGET` 30, 30 and 0.3; and runs the mode with `scan` replaced
-    by a 5 s sleep and the limit at 1: exit 1, nothing printed. Together the two checks then end
-    within 50 s; a row that waits that long is not worth its time.
+    `100`, `x` and `0.3` and reads `LIMIT` 28, 28 and 1.3; and runs the mode with `scan` replaced by
+    a 5 s sleep and the limit at 1: exit 1, nothing printed. Together the two checks then end within
+    48 s, and within 50 s with the front's alias listing; a row that waits that long is not worth
+    its time.
   - the suite's row on quoted branch names parses the deny's command with `/usr/bin/python3`: the
     `python3` on `PATH` may be a mise shim, whose warning inside the sandbox the row reads as
     output.
@@ -233,14 +234,16 @@ every reading of the gate's `scan`.
   the arguments of inert commands from each with `live_tokens` (whose test of the text moves to
   `splits`), and puts an operator before each one. `ValueError`, and a `hidden` from `scan`, mean
   quotes that do not pair, and are a deny that says so; any other exception ends the helper with
-  exit 1. One `signal.setitimer` with no handler covers the whole run and ends it at `LIMIT`, 30 s,
+  exit 1. One `signal.setitimer` with no handler covers the whole run and ends it at `LIMIT`, 28 s,
   a second after `BUDGET`, which bounds the git calls (the budget may be a fraction, which
   `signal.alarm` refuses). Any other failure of the check, the probe's parse and an unreadable
   payload included, refuses the command. `judge` raises `Deny(PLAIN)` for a push with an argument
   made only of `PUNCT`.
 - [x] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
-  allowed between the characters.
+  allowed between the characters. The alias listing runs under `/usr/bin/timeout 2`, and after any
+  failure but git's exit 1 the helper starts. There a configuration lookup that ends with another
+  status than 0 or 1 refuses, but for the listing of a directory a selector names.
 - [x] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`, "commands
   that cannot push never run the helper" included. Mutate, one at a time: `names_push` returns False
   (the rows with a quoted `&` or `;` fail); `command_string` always empty, or blind to an attached
@@ -287,7 +290,7 @@ every reading of the gate's `scan`.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [x] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 135 for decision 6; at most 615). It is 661: 46 over the 615, which is half
+  estimate (410, and 135 for decision 6; at most 615). It is 689: 74 over the 615, which is half
   again over the 410 alone, and under half again over both (817), so no split.
 - [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`. Not met: no
   `FAIL`, but one `????`. `xreview-guard-cli` pins glab 1.139.0, and 1.140.0 was installed on

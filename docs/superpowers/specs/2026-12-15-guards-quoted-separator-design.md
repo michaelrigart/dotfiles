@@ -8,7 +8,7 @@ item included: "go"
 
 **Size:** signed at about 340 lines of non-test code, added plus deleted, over five files, in one
 increment; with every part written it was about 680, in two increments (Increments, decision 4),
-and as merged it is about 990, decision 6 and what the reviews added included.
+and as merged it is about 1020, decision 6 and what the reviews added included.
 Safety boundary: the pre-merge gate and the forge guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -198,6 +198,9 @@ or any `$'…'` string. About 2% of the recorded commands start the helper for i
   matches git and every selector as the gate's front matches its words, quotes, backslashes and line
   ends allowed beside and between the characters: 217 more recorded commands start the helper and
   pass, and one is denied (below).
+- A check that fails or outruns its 30 s refuses the command. The front's listing of the aliases
+  has 2 s of them; when it fails, the helper looks again, and refuses when git cannot read its
+  configuration there either.
 
 Decisions 3 and 6 add to this. In the replay 12 recorded commands become denies, and no deny is
 lost: 4 written in this repository to test or to quote these guards, and 8 whose quotes do not pair,
@@ -260,7 +263,8 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
 - Rule 4 looks a push alias up in the current directory and in each one a `-C`, `--git-dir` or
   `GIT_DIR` names on its own, as on main. One that only two of them name together, or a `cd` and a
   `-C`, is missed outside the plain grammar, with a quoted separator or without (`git -C /x -C sub
-  ship && ls`).
+  ship && ls`). There, a directory in which git cannot read its configuration counts as one
+  without aliases of its own, since the command may make it itself or name it in a variable.
 - Where a quote in a command string pairs with the wrong one, as after a comment with an apostrophe,
   rule 4 reads the string right only when it goes to a program the gate knows as a shell. The same
   string given to `ssh` or `tmux` hides a push behind a quoted separator, as on main (`ssh h "ls #
@@ -297,7 +301,7 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
    separators, options' values and the query string (Tests A, D to F for the gate, G for
    `shell_words.py`). `main` works with it alone: the forge guard loads none of it and stays as it
    is.
-2. **The forge guard,** about 410 lines and 135 for decision 6, 661 as built: rule 3 through the
+2. **The forge guard,** about 410 lines and 135 for decision 6, 689 as built: rule 3 through the
    gate's file, rule 4 on the splitter (Tests B, C, D for rule 3, the rest of G). It builds on
    increment 1 and sets this spec `Implemented`.
 
