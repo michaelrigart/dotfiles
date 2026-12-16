@@ -146,10 +146,11 @@ note with a `Line` or a `Pane`.
   close the card: <card url>`; `Waits for <mr url>, linked on its card`; `Card not closed: <what
   failed>; tried again when a session closes`. A forge that fails on the note's own `PR`, or a `PR`
   it may not ask, changes nothing in the note and is only logged.
-- Before anything is closed, with a card or without, the folder is read again after the last forge
-  or Basecamp read: the note's every byte must be as it was first read, no open note may name its
-  card or have the note as its `Item`, and every note must be readable where the note has a `Card`
-  or no `Item`. Otherwise nothing is done until the next pass.
+- Before a note closes, the folder is read again after the last forge or Basecamp read: the note's
+  every byte must be as it was first read, no open note may have it as its `Item`, and every note
+  must be readable where it has a `Card` or no `Item`. Before `cards done`, also no open note may
+  name the card. Otherwise nothing is done until the next pass. An open note that named the card
+  from the start only keeps the card where it is: this note closes without a Basecamp call.
 - Closed without merging: `State: waiting-on-michael`, `Owner: michael`, `Next: Not merged: drop it
   or redo it? (<url>)`, row emptied.
 - `--dry-run` takes no lock and creates nothing. A note it would close counts as closed for the
@@ -163,7 +164,8 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
   1. One case per row of the spec's table, for GitHub, GitLab and Azure where it has a `PR`; notes
      in `doing`, `todo`, `waiting-on-michael` and `done` with a merged `PR` stay byte for byte.
   2. Two increments share a card: the first merge closes its note without any Basecamp call, the
-     second calls `cards done 789 --in 456` once. An open note with card 321 in bucket 789 does not
+     second calls `cards done 789 --in 456` once; both merged before one pass: that pass closes
+     both and moves the card once. An open note with card 321 in bucket 789 does not
      hold card 789.
   3. An item note with the card closes in the same pass as its last line; it waits while another
      line with that `Item` is `doing` or `waiting-on-michael`, with and without a merged `PR`.
