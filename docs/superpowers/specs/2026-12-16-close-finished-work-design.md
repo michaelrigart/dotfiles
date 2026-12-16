@@ -123,8 +123,8 @@ its row says:
 
 An ended pane is a file of its own in `~/.local/state/queue-merge/ended/`, holding the pane and the
 time. The hook writes it before it starts the pass, and the pass removes it once it has read every
-note and no `closing` one matches. So a pass that failed, or gave up on the lock, loses nothing: the next one on that Mac
-finds the file. A later session in the same terminal does not match it: it finishes later.
+note and no `closing` one matches. So a pass that failed, or gave up on the lock, loses nothing: the
+next one on that Mac finds the file. A later session in the same terminal does not match it: it finishes later.
 
 *Closing* a note: when `Card` is set and no other open note names that card, the card is read. If
 it is already completed or no longer active, nothing is done to it. If it has an unticked step, or
@@ -174,8 +174,8 @@ note can do is move a card to Done, which an agent can already do directly.
   the same pass as its last line, and waiting for a line that was returned or taken up again,
   with and without a merged `PR` of its own; a card already completed;
 - a step ticked, and a linked MR merged, between two passes, with and without an MR of its own;
-- each read and write failing (a note that cannot be read too), and the lock held past its wait, each followed by a pass from
-  another pane that closes the note; the note, or a second note naming the card, changed while the
+- each read and write failing (a note that cannot be read too), and the lock held past its
+  wait, each followed by a pass from another pane that closes the note; the note, or a second note naming the card, changed while the
   card is read (no `cards done`); a second pass that changes nothing; a new session finishing in a
   pane whose earlier exit is still pending;
 - a GitLab host other than `gitlab.com` never asked; a malformed card URL never used; `--dry-run`
