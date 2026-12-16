@@ -30,8 +30,8 @@ case $pane in
 esac
 
 log="$dir/close.log"
+trap '' HUP  # before the fork: a terminal that closes at once must not stop the pass
 (
-  trap '' HUP
   cd / || exit 0
   "$HOME/.local/bin/queue-merge" close
   tail -n 500 "$log" > "$log.$$" && cat "$log.$$" > "$log"

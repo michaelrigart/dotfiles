@@ -1134,6 +1134,8 @@ for forms in "$NFD|$NFC" "$NFC|$NFD"; do
   ready; work "${forms%|*}" closing; work b doing "Item=[[${forms#*|}]]"; qm close
   check "an item whose name has an accent is found by a link in the other Unicode form" eq "$(state "${forms%|*}")" closing
 done
+ready; work item closing; work b doing "Item=[[item.md]]"; qm close
+check "a link that spells out .md holds its item too" eq "$(state item)" closing
 ready; work a closing "Item=[[a]]"; qm close
 check "a note that links itself does not wait for itself" eq "$(state a)" "done"
 

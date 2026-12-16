@@ -68,7 +68,7 @@ SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
 HOST = r"[A-Za-z0-9][A-Za-z0-9.-]{0,200}\.[A-Za-z]{2,24}"
 NUM = r"[0-9]{1,9}"
 HOLD = re.compile(r"hold: (.+?)(?:; then check first: .*)?")
-LINK = re.compile(r"\[\[(?:[^\]|#]*/)?([^\]|#/]+)(?:[|#][^\]]*)?\]\]")
+LINK = re.compile(r"\[\[(?:[^\]|#]*/)?([^\]|#/]+?)(?:\.md)?(?:[|#][^\]]*)?\]\]")
 CARD = re.compile(r"https://(?:app|3)\.basecamp\.com/[0-9]{1,15}/buckets/([0-9]{1,15})/card_tables/cards/([0-9]{1,15})",
                   re.ASCII)
 PANE = re.compile(r"([A-Za-z0-9._/-]{1,200}) ([0-9]{10}\.[0-9]{6})", re.ASCII)
