@@ -18,7 +18,7 @@ set    <head> is the commit given to merge-state and <merge-line> its `**Merge:*
        A forge that cannot be read clears the row too, and exits 2.
        The note becomes Michael's: `closing`, or `waiting-on-michael` for a `hold`.
 finish the same for work without a PR: `Pane` records this session and the time.
---last the item the note's `Item` links becomes `closing` first.
+--last the item the note's `Item` links becomes `closing` first, unless it waits on Michael.
 clear  work is taken up again: `doing`, the row and `Pane` become "", with no forge call.
 sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
        is not a known forge URL, or a Merge, PR or Head the tool cannot read (over several lines,

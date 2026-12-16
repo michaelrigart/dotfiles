@@ -63,26 +63,27 @@ One list of work items, independent of any client, plus whatever waits on Michae
   empties it. On finishing, the line's note ends in one of four ways. With a PR, `queue-merge set`
   decides: `closing`, or `waiting-on-michael` for a `hold` (a review still owed is one). Finished
   without a PR: `queue-merge finish <note>` at the final report, so `closing`. Not finished and
-  without a PR (a parked step, an owed review): `waiting-on-michael`, by hand. Moved to a restart
-  line whose note exists by then, or dropped by Michael: `done`, by hand. The item's last open line
-  (every other line's note `closing` or `done`, and no increment, restart line or parent line still
-  to finish) gives `--last` right after `set` or `finish`, which sets the item note to `closing`
-  too, unless that waits on Michael; otherwise the item note's `Next` names what follows. With other
-  lines on the item, a line runs the command first, reads their notes after, and runs it again with
-  `--last` once it is the last. It changes only the item note's properties it sets, never writing
-  the note back from an earlier read, and after each write to it reads the other lines' notes again.
+  without a PR (a parked step, an owed review, a restart that did not converge):
+  `waiting-on-michael`, by hand. Moved to a restart line whose note exists by then, or dropped by
+  Michael: `done`, by hand. The item's last open line (every other line's note `closing` or `done`,
+  and no increment, restart line or parent line still to finish) gives `--last` right after `set` or
+  `finish`, which sets the item note to `closing` too, unless that waits on Michael; otherwise the
+  item note's `Next` names what follows. With other lines on the item, a line runs the command
+  first, reads their notes after, and runs it again with `--last` once it is the last. It changes
+  only the item note's properties it sets, never writing the note back from an earlier read, and
+  after each write to it reads the other lines' notes again.
 - **Finished work closes by itself.** When Michael closes a session, a pass sets each finished
   `closing` note to `done`: one with a PR once that merged, one without once its own session closed.
   It moves the note's `Card` to Done with the last open note that names it. No agent sets a note
   with a `PR` or a `Card` to `done`, except for restarted or dropped work, and no agent moves a card
   to Done. When Michael drops a line's work, its item note first waits on him: `queue-merge clear`
   when it is `closing`, then `waiting-on-michael`, asking what becomes of the item. Then set the
-  line's note to `done`. His answer decides the item note. Dropped too: `done`. Finished apart from
-  PRs that are merged or open: `queue-merge finish`, which waits for the open ones. More work to do:
-  `doing`, and its last line closes it. Only a `closing` note closes by itself. A note left
-  `waiting-on-michael` by a `hold` or an owed review does not: once its own PR has merged, run
-  `queue-merge set` on it with `**Merge:** check first`, and `--last` when it is the item's last
-  open line.
+  line's note to `done`, after `queue-merge clear` when it has a merge row. His answer decides the
+  item note. Dropped too: `done`. Finished apart from PRs that are merged or open: `queue-merge
+  finish`, which waits for the open ones. More work to do: `doing`, and its last line closes it.
+  Only a `closing` note closes by itself. A note left `waiting-on-michael` by a `hold` or an owed
+  review does not: once its own PR has merged, run `queue-merge set` on it with `**Merge:** check
+  first`, and `--last` when it is the item's last open line.
 - **Leftover work is an item of its own.** Before the PR opens, or before `queue-merge finish`, each
   thing someone must still do after it (a deploy, a hand check, a decision, a parked step due after
   the merge) gets an item note with an empty `Item`, no `Card`, and in its body a link to where it

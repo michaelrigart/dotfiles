@@ -207,7 +207,8 @@ report. The final report follows `wt-line`. Before `mandate end`, close the queu
 `queue` skill says: with a PR, `queue-merge set` is the own note's end state, with `--last` when
 this is the item's last open line; a review still owed is a `--hold` for `merge-state`, which `set`
 writes as `waiting-on-michael` with the reason. Without a PR, run `queue-merge clear` first when the
-note has a merge row, then set `waiting-on-michael` (a parked step, an owed review) or `done` (the
-work moves to a restart line). Work left for after the merge got its own item before the PR opened.
-`mandate end` refuses while the note says `doing` or `todo`: with a PR the way past it is
-`queue-merge set`, never the `done` its message names. Then end the mandate (The stop-guard).
+note has a merge row, then set `waiting-on-michael` (a parked step, an owed review, a restart that
+did not converge) or `done` (the work moves to a restart line). Work left for after the merge got
+its own item before the PR opened. `mandate end` refuses while the note says `doing` or `todo`: with
+a PR the way past it is `queue-merge set`, never the `done` its message names. Then end the mandate
+(The stop-guard).
