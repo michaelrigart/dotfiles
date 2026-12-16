@@ -93,22 +93,24 @@ short command, as on main, and 1.5 s on one of 200 KB (main: 0.7).
 
 `split_words` gets text whose substitutions are empty (`$()`, `<()`, `>()` and a pair of backticks),
 as the gate's `lex` leaves them. Outside quotes it now keeps such a group in the word it touches,
-and returns that word as an `Expansion`, a `str` subclass beside `Operator`. In a quoted `"$(…)"`
-the word stays a plain `str`, so the two forms never read the same. `f()` and `(…)` stay operators.
+when the caller asks for that, and returns that word as an `Expansion`, a `str` subclass beside
+`Operator`. In a quoted `"$(…)"` the word stays a plain `str`, so the two forms never read the same.
+`f()` and `(…)` stay operators.
 
 ### The gate, `dot_claude/xreview-guard.py`
 
-- **Arithmetic.** `lex` takes the body of a `$((…))` out as it does a substitution's, leaving
-  `$(())`, and hands it on to be read in turn, so a `$(…)` inside it is still found.
+- **Arithmetic.** For the first of the two walks below, `lex` also takes the text of a `$((…))` out,
+  leaving `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
 - **The plain command.** `parse_plain` refuses a command that holds an `Expansion`, as it refuses an
   operator. So whatever the words after it say, a gated verb there is never judged, only refused.
   The refusal's text gains one clause: put a `$(…)` or backticks in double quotes.
 - **Both readings.** `scan` walks the command twice, nested shells and substitutions included: once
   as above, and once with every unquoted substitution cutting the command, in a redirection's target
-  too, which is main's walk unchanged. The command is gated when either finds a gated verb. What
-  stands after a substitution can turn a write into a read (`gh api …/pulls -f title=x $(cat flags)
-  -X GET`, where the flags may end in `--jq` and take the `-X`), and text can touch one (`$(true)git
-  merge x`); so every refusal of main's stays, its false ones included (What stays).
+  too, and arithmetic read where it stands, which is main's walk unchanged. The command is gated
+  when either finds a gated verb. What stands after a substitution can turn a write into a read (`gh
+  api …/pulls -f title=x $(cat flags) -X GET`, where the flags may end in `--jq` and take the `-X`),
+  and text can touch one (`$(true)git merge x`); so every refusal of main's stays, its false ones
+  included (What stays).
 - **Options.** A word that begins with an unquoted `$(…)` or backticks may expand to options or to
   nothing. `skip_options` and `only_options` read past it as past an option. It is still a word
   everywhere else, so it can be an option's value.
@@ -146,7 +148,8 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 - **D, rule 4:** the table's row is denied.
 - **E, both readings:** refused, as on main: `gh api repos/o/r/pulls -f title=x $(x) -X GET`, the
   same with `$((1))` in the title and no `$(x)`, a GraphQL mutation with a second `query` field
-  after the substitution, `$(x)git merge side`, and `$(x)bash -c "echo \$(git merge side)"`. Rule 3
+  after the substitution, `$(x)git merge side`, `$(x)bash -c "echo \$(git merge side)"`, and
+  `timeout 5 gh api "repos/o/r/$((12/pulls/2))" -f title=x`, whose path main reads as a PR's. Rule 3
   still asks about the first with glab. Form D passes each of them. Rule 3 also still asks about
   `glab api projects/1/issues -f title=x > $(x) -X GET`.
 - **F, no false refusal:** `git log $(x) merge`, `diff <(git show a) <(git show b) && echo merge`,
@@ -186,3 +189,13 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
 - **One file breaks three readers.** As before: every candidate command is then refused, visibly,
   until `chezmoi apply` restores it.
 - **The deployed guards keep the gap until the apply,** on both machines.
+
+## Decisions made without you
+
+1. **Arithmetic is taken out for the new reading only** (plan review, 2026-12-16). The signed text
+   had `lex` take it out for both walks and hand it on to be read by itself. Then main's walk was
+   not quite main's: `gh api "repos/o/r/$((12/pulls/2))" -f title=x` lost its refusal, and the text
+   counted as a nested command, which refused a reviewed draft and a command eight levels deep that
+   pass today. Options: an exception for each, or leave main's walk alone. Taken: the second, which
+   is less code and keeps what the Mandate asks, that nothing refused today is lost. To reverse:
+   make `lex` take it out in both walks, and list it among the substitutions.
