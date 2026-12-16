@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 260 lines of non-test code: `queue-merge` 160, the hook 25, settings and
+**Size:** about 300 lines of non-test code: `queue-merge` 200, the hook 25, settings and
 `.chezmoiignore` 15, skill text 55, one checklist row. One increment. The hook runs outside the
 sandbox on notes a sandboxed agent can write, so it is a safety boundary.
 
@@ -16,11 +16,12 @@ sandbox on notes a sandboxed agent can write, so it is a safety boundary.
   `done` and its Basecamp card moves to Done. Work with an MR is finished once that MR has merged.
 - A note gets a new state, `closing`: nothing is left to do in it but the merge or the session's
   close. Only `closing` notes ever close by themselves. `done` then means merged, not "PR open".
-- `queue-merge set`, which every line already runs at its PR, writes that state, so no agent has
-  to remember it. Work left after the merge gets a note of its own before the PR opens.
+- `queue-merge` writes that state when a line's PR opens or work without an MR is reported
+  finished, so no agent has to remember it. Work left after the merge gets a note of its own
+  before the PR opens.
 - A card closes with the last open note that names it, so shared cards wait for every increment.
-- An MR closed without merging, a card with unticked steps and a card that still links another
-  open MR close nothing: the note comes back to Michael with the reason.
+- An MR closed without merging closes nothing: the note comes back to Michael. A card with an
+  unticked step, or linking another open MR, waits; its note says why and closes once that clears.
 - Michael's choices: `/clear` is not a close; a session closed before its merge leaves the note
   open; merges waiting on him show in Now; colleagues' cards close too when a queue note names them.
 
@@ -31,22 +32,24 @@ sandbox on notes a sandboxed agent can write, so it is a safety boundary.
   finished once the MR has merged. Leftover work has a note of its own.
 - **Done when.**
   1. A pass run at session close sets to `done` each `closing` note whose MR has merged, whichever
-     session or Mac it came from, and each `closing` note without an MR that belongs to the closed
-     session (`tests/queue-merge.test.sh`).
+     session or Mac it came from, and each `closing` note without an MR that the closed session
+     reported finished (`tests/queue-merge.test.sh`).
   2. The pass starts on `/exit`, logout and other ends, not on `/clear` or a resume, returns at
      once and finishes after the session is gone (`tests/session-close.test.sh`,
      `tests/claude-settings.test.sh`).
   3. A note's card moves to Done when the pass closes the last open note naming it, and stays
      while another open note names it (`tests/queue-merge.test.sh`).
-  4. An MR closed without merging, a card with an unticked step and a card linking another open MR
-     close nothing and set the note to `waiting-on-michael` with the reason (same suite).
+  4. An MR closed without merging sets the note to `waiting-on-michael`. A card with an unticked
+     step or another open MR stays, its note stays `closing` with the reason, and both close at
+     the first pass after that clears (same suite).
   5. The only Basecamp calls are `cards show` and `cards done`, each with ids taken by a strict
      pattern: asserted over the stubs' whole call log (same suite).
   6. A forge, login or write that fails leaves the note open and is tried at the next close; a
      second pass changes nothing (same suite).
-  7. `queue-merge set` leaves a line's note `closing`, owned by Michael, `Next` naming the merge;
-     the `queue`, `wt-line`, `autonomous-run` and `merge-request` skills say the same, and that
-     leftover work gets its own note before the PR opens (`tests/agent-instructions.test.sh`).
+  7. `queue-merge set` leaves a line's note `closing`, owned by Michael, `Next` naming the merge, a
+     later `hold` or `clear` takes it out of `closing` in the same write, and the `queue`,
+     `wt-line`, `autonomous-run` and `merge-request` skills say the same, and that leftover work
+     gets its own note before the PR opens (same suite, `tests/agent-instructions.test.sh`).
   8. The trial and the note update under Pre-authorised actions are done, `./tests/run.sh
      --changed` passes on the final commit, and the PR is open against `main`.
 - **May touch.** This repository only: `dot_local/bin/executable_queue-merge`,
@@ -58,14 +61,15 @@ sandbox on notes a sandboxed agent can write, so it is a safety boundary.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.**
-  1. The trial, which reads notes, MRs and cards and writes nothing, outside the sandbox:
+  1. After action 2, the trial: it reads notes, MRs and cards and writes nothing, unsandboxed:
      `/Users/michael/.local/share/chezmoi-feat-close-on-merge/dot_local/bin/executable_queue-merge
      close --dry-run`
-  2. Right before the PR opens, in the notes listed by name under `## Notes to update` in this
-     line's own queue note (they are private, so not here): add `PR`, and `Card` where the work has
-     a card. A listed note that is `done` while its own MR is still open also gets `State:
-     closing`, `Owner: michael` and `Next: "Merge <url>"`. A note that changed since it was listed
-     is checked again first; nothing else in a note changes.
+  2. Once the tool passes its suite, in the 13 notes under `## Notes to update` in this line's own queue
+     note (private, so not named here; the sha256 of that section's `- ` lines, each ending in a
+     newline, is `71209a8d7516e9f20dbf87b64bfb08f00175639dfe3cbe9b3a6fe623c3b3cca0`):
+     add `PR` and `Card` as listed. The four listed as done while their MR was still open also get
+     `State: closing`, `Owner: michael` and `Next: "Merge <url>"`, merged by then or not, and an
+     after-merge step such a note names gets a note of its own. Nothing else in a note changes.
 - **Decisions I expect to make without you.**
   1. A CLI prints a field or wants a flag other than assumed: I adapt the tool, within the same
      two Basecamp calls.
@@ -73,8 +77,8 @@ sandbox on notes a sandboxed agent can write, so it is a safety boundary.
      that note in the final report.
   3. A pinned sentence (`rules.tsv`, `test-audit`) changes: updated in the same commit.
   4. Another branch that touches the settings merges first: I rebase and review again.
-  5. A listed note's MR merges before the update: it goes to `done` by hand if nothing else is
-     open in it, and its card goes in the final report, since this run moves no card.
+  5. The digest no longer matches, or a listed note changed: I update only the notes that still
+     fit their line and list the others in the final report.
 
 ## Design
 
@@ -85,15 +89,22 @@ Michael owns. `mandate end` needs none either: it refuses only `doing` and `todo
 **Properties.** `PR` stays on a note once its MR is open, with or without a merge row. New:
 `Card`, the Basecamp card's URL, on every note of that piece of work (the item note, each line's
 note, the next increment's note), written by the line that creates or takes up the card. Leftover
-work gets no `Card`, so it never holds one open.
+work gets no `Card`, so it never holds one open. New: `Pane`, `<machine>/<terminal>` of the session
+that reported work without an MR finished (its session id outside the Herdr app); it outlives
+`/clear`. Only `queue-merge` writes `PR` and `Pane`.
 
-**`queue-merge set`** (existing call, same arguments). It always records `PR`. The merge row is
-written for a safe state as today. Unless the merge line says `hold`, it also writes `State:
-closing`, `Owner: michael` and `Next: "Merge <url>"` (`"Check, then merge <url>"` for `check
-first`). `sync` clears `Merge`, `Head` and `MergeCommand` and leaves `PR`; `clear` empties all
-four, and the line sets `doing` itself when it takes up work again.
+**Entering and leaving `closing`.** Each is one write of all the properties it changes.
+- `set` (same arguments) always records `PR`, and writes the merge row for a safe state as today.
+  Unless the merge line says `hold` it also writes `State: closing`, `Owner: michael` and `Next:
+  "Merge <url>"` (`"Check, then merge <url>"` for `check first`). On `hold`, a note that is
+  `closing` goes to `waiting-on-michael` with `Next: "Hold: <reason> (<url>)"`.
+- `finish <note>`, new, for work without an MR: `closing`, `Owner: michael`, `Pane`, and `Next:
+  "Close the session if nothing is left"`. It refuses a note with a `PR`.
+- `--last` on either also sets the note that `Item` links to `closing`: this was its last line.
+- `clear` empties `Merge`, `Head` and `MergeCommand`, as `sync` does, and takes a `closing` note
+  back to `doing`, `Owner: agent`. Neither touches `PR` any more.
 
-**`queue-merge close [--from <dir>] [--dry-run]`** is the pass. One runs at a time per machine (a
+**`queue-merge close [--pane <pane>] [--dry-run]`** is the pass. One runs at a time per machine (a
 file lock, waiting up to two minutes). It reads every note in the queue folder and handles only
 those in `closing`, notes with an `Item` first, then the others:
 
@@ -101,34 +112,34 @@ those in `closing`, notes with an `Item` first, then the others:
 |---|---|
 | `PR` is open | nothing |
 | `PR` merged | closes |
-| `PR` closed without merging | back to Michael: "closed without merging: drop it or redo it?" |
-| no `PR`, `Line` empty | closes |
-| no `PR`, `Line` is the checkout `--from` lies in, or is gone from this note's machine | closes |
-| no `PR`, any other `Line` | nothing: its own session is still open |
-| an item note linked by an open note that is `closing` or has a `PR` | nothing yet |
+| `PR` closed without merging | `waiting-on-michael`: "not merged: drop it or redo it?" |
+| no `PR`, `Pane` is `--pane` | closes |
+| no `PR`, any other `Pane` | closes a day after its last change (a crash), else nothing |
+| neither (an item note) | closes once no open note linking it is `closing` or has a `PR` |
 
 *Closing* a note: when `Card` is set and no other open note names that card, the card is read. If
-it is already completed or no longer active, nothing is done to it. An unticked step, or a link in
-its description to another MR that is still open, sends the note back to Michael with that reason.
-Otherwise `basecamp cards done <id> --in <bucket>` runs. Only then is the note written: `State:
-done`, `Next: "Merged <url>"` or `"Done"`, and an emptied merge row. A card step that fails leaves
-the note `closing`, with a `Next` that says the MR merged and what failed. A note is read again
-before each write and left alone if it changed. The order makes a repeat harmless: a pass that
-stopped half way, or one on the other Mac, finds the card completed and closes the note.
+it is already completed or no longer active, nothing is done to it. If it has an unticked step, or
+its description links another MR that is still open, the note stays `closing` and its `Next` says
+so. Otherwise the note and the folder are read again, and if the note is unchanged and still no
+open note names the card, `basecamp cards done <id> --in <bucket>` runs. Only then is the note
+written: `State: done`, `Next: "Merged <url>"` or `"Done"`, and an emptied merge row. A card step
+that fails leaves the note `closing`, with a `Next` that says what failed. A note kept for its card
+also loses its `Pane`, so every later pass tries it again. The order makes a repeat harmless: a pass
+that stopped half way, or one on the other Mac, finds the card completed and closes the note.
 
 `--dry-run` makes the same reads and prints what it would do to each note, writing nothing.
 
 **The hook.** `dot_claude/hooks/executable_session-close.sh`, registered for `SessionEnd` with
-matcher `prompt_input_exit|logout|other`. It pins `PATH`, takes `cwd` from the payload, starts
-`queue-merge close --from <cwd>` in the background from `/`, and exits 0 at once, silently. The
-pass logs to `~/.local/state/queue-merge/close.log`, kept to its last 500 lines.
+matcher `prompt_input_exit|logout|other`. It pins `PATH`, builds the pane from `HC_TERMINAL_ID` or
+the payload's session id, starts `queue-merge close --pane <pane>` in the background from `/`, and
+exits 0 at once, silently. The pass logs to `~/.local/state/queue-merge/close.log`, kept to its last
+500 lines.
 
 **Skills.**
-- `queue`: the new state and `Card`; a line's note is `closing` from its PR to the merge; work
-  that ends without an MR is set to `closing` at the final report, `Next: "Close the session if
-  nothing is left"`; the item's last line sets the item note to `closing`. No agent sets a note
-  with a `PR` or `Card` to `done`, except when its work moves to a restart line. No agent moves a
-  card to Done.
+- `queue`: the new state, `Card` and `Pane`; a line's note is `closing` from its PR to the merge;
+  work that ends without an MR runs `queue-merge finish` at the final report; the item's last line
+  passes `--last`. No agent sets a note with a `PR` or `Card` to `done`, except when its work moves
+  to a restart line. No agent moves a card to Done.
 - `queue`, `wt-line`, `autonomous-run`: before the PR opens, each thing someone must still do
   after the merge (a deploy, a hand check, a decision) gets a note of its own, `Item` linking the
   item. `wt-rm` and `chezmoi apply` stay in the final report only. The next increment of shared
@@ -156,13 +167,15 @@ note can do is move a card to Done, which an agent can already do directly.
 
 `queue-merge` against stubs of the four CLIs, one case per row of the table above, and: two
 increments sharing a card (first merge keeps it, second closes it); an item note closing in the
-same pass as its last line; a returned line holding its item note; a card already completed; each
-read and write failing; a note changed mid-pass; a second pass that changes nothing; a GitLab host
-other than `gitlab.com` never asked; a malformed card URL never used; `--dry-run` leaving every
-file byte for byte and calling no `cards done`; `set` on safe, `check first` and `hold` states.
-`session-close`: returns under a second with a slow stub, the stub still finishes, the payload's
-directory is passed, a broken payload is silent. `hook-path` covers the new hook by itself.
-`mandate`: a `closing` note lets `end pr` through.
+same pass as its last line; a returned line holding its item note; a card already completed; a
+step ticked, and a linked MR merged, between two passes, with and without an MR; each read and write failing; the note, or
+a second note naming the card, changed while the card is read (no `cards done`); a second pass that
+changes nothing; a GitLab host other than `gitlab.com` never asked; a malformed card URL never
+used; `--dry-run` leaving every file byte for byte and calling no `cards done`; `set` on safe,
+`check first` and `hold`, and from safe to `hold`; `clear` on a `closing` note; `finish`; `--last`.
+`session-close`: returns under a second with a slow stub, the stub still finishes, the pane is
+passed with and without `HC_TERMINAL_ID`, a broken payload is silent. `hook-path` covers the new
+hook by itself. `mandate`: a `closing` note lets `end pr` through.
 
 ## After merge
 
@@ -173,17 +186,19 @@ directory is passed, a broken payload is silent. `hook-path` covers the new hook
 ## Risks
 
 - **iCloud lag:** a note written on the other Mac may not have arrived, so a card could close
-  early. The card's own MR links catch the case where that MR is open. Moving a card back is one
-  step.
+  early. The next increment's note is written before the PR opens, so the sync has from there to
+  the merge; the card's own MR links are a second check. Moving a card back is one step.
+- **Two Macs at once**, or a line reopening in the instant between the last read and the move:
+  not locked across Macs. The same card is moved to Done twice, or has to be moved back.
 - **A session that dies without its hook** (a crash): the next close of any session handles its
-  MR work; work without an MR closes once the checkout is gone, or stays visible in Now.
+  MR work; its work without an MR closes after a day.
 - **An expired Basecamp login** closes nothing with a card: each such note says so in Now.
 - **Lines already running** finish under the old rules and may still set `done` at their PR.
 
 ## Rejected
 
-- Passing at session start (next one 39 minutes after a merge, median; 194 at 90%) or at every
-  prompt (faster, but a session's close is what Michael calls done).
+- A pass at session start (39 minutes after a merge, median; 194 at 90%) or at every prompt
+  (faster, but a session's close is what Michael calls done).
 - A LaunchAgent: macOS refuses it overwriting vault notes it did not create.
 - Closing every note whose MR merged, whatever its state: it would hide work still open there.
 - Closing on every `/exit`, finished or not: one in six would be too early.
