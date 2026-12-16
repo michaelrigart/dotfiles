@@ -8,8 +8,8 @@
 #
 # Fails open and silent: no output, and it exits 0 whatever happens.
 # Runs outside the sandbox, so it resolves nothing a sandboxed command can write (spec
-# 2026-10-16, sandbox write boundary). PINNED_PATH is for the suites only.
-PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH
+# 2026-10-16, sandbox write boundary).
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin; export PATH
 set -uo pipefail
 umask 077
 exec 2>/dev/null
