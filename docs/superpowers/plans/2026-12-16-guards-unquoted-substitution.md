@@ -41,9 +41,8 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
   still a command, still an option. Pinned by AD3 and AD1.
 - A single-quoted `'$()'` and an escaped `\$()` read as before: AB5 and AB6 hold the splitter to
   shlex's words, and the existing rows pass unchanged but for the three draft cells of Task 1.
-- Arithmetic in the innermost of eight nested commands: allowed, as today. Pinned in Task 2.
-- A draft whose description is `"$(cat <file>)"` and whose output goes to a file named with a
-  `$((…))`: allowed, as today. Pinned by AA14c.
+- A word that names a PR's path only in the text of its arithmetic: refused, as today, since main's
+  walk reads that text where it stands. Pinned by AD3's last command.
 
 ---
 
@@ -60,16 +59,16 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
   `$()`, `<()`, `>()` or a pair of backticks.
 - `class Expansion(str)`: a word holding an unquoted `EMPTIED` group, and `class Leading(Expansion)`:
   one with no text before its first such group.
-- `split_words(text, escapes=False, whole=True)`: with `whole`, an unquoted group joins the word it
-  touches and that word is returned as an `Expansion`; `whole=False` is main's behaviour, unchanged.
+- `split_words(text, escapes=False, whole=False)`: with `whole`, an unquoted group joins the word it
+  touches and that word is returned as an `Expansion`; the default is main's behaviour, unchanged.
   A run of separators ends where a group starts: `;<()` is the Operator `;`, then an `Expansion`.
 
 In `xreview-guard.py`:
 
 - `scan(cmd, sought) -> (tokens, hidden)`, as its callers use it (rules 3 and 4 pass no `depth`),
   and `walk(cmd, sought, whole, depth=0)`, main's `scan` under a new name.
-- `class Arithmetic(str)`: the text of a `$((…))` among the substitutions `lex` returns. It is read
-  like them, but is no nested command, so `walk` reads it at its own depth.
+- `lex`, `skip_word`, `strip_redirections` and `tokenize` gain `whole=False`, their last parameter;
+  the default is main's behaviour, unchanged.
 
 - [ ] **Step 1: The tests first.** Before `echo "S. the guard never lazy-fetches"` add:
 
@@ -116,15 +115,16 @@ done
 is "AD2b the same in double quotes, or as a redirection's target, are allowed" "$SEEN" \
    " allow allow allow allow allow allow allow allow allow allow"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
-# with no mutation, a command name the substitution touches.
+# with no mutation, a command name the substitution touches, the text of an arithmetic expansion.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(shaped <<EOF
 gh api repos/o/r/pulls -f title=x \$(x) -X GET
 gh api repos/o/r/pulls -f title=\$((1)) -X GET
 gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
 \$(x)git merge side
 \$(x)bash -c "echo \\\$(git merge side)"
+timeout 5 gh api "repos/o/r/\$((12/pulls/2))" -f title=x
 EOF
-)" 5
+)" 6
 SEEN=''
 for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
   SEEN="$SEEN $(decision "$W" "$c")"
@@ -143,12 +143,9 @@ is "AD6 the splitter keeps an unquoted substitution in its word and marks the wo
 
 ```python
 elif sys.argv[2] == "expansions":
-    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("a;<() x$()y \"$()\" f() $(()) ``")))
-    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("x$()y", whole=False)))
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("a;<() x$()y \"$()\" f() $(()) ``", whole=True)))
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("x$()y")))
 ```
-
-  To AA14c add `"$GLC --draft --description $DOKQ > \"log-\$((1+1))\""`, expected `allow`: it passes
-  on main, and fails when arithmetic counts as a substitution of the description.
 
   In AA13, AA14 and AA15 drop the cell whose value is an unquoted `` `cat f` ``, with one
   `deny/1/1` of the expected text, and the words "an unquoted or" from AA14's label. Add that
@@ -163,17 +160,16 @@ elif sys.argv[2] == "expansions":
   the separators are, and inside a run of them. `Operator`, `is_operator` and `PUNCT` stay as they are.
 
 - [ ] **Step 4: The gate.**
-  - `lex`: the frame pushed for `$((` is told apart from the one for a bare `((` by its fourth
-    field, unused in both today. When such a frame closes and no `$(`, `${` or backtick frame is
-    open around it, its text is appended to `subs` as an `Arithmetic` and cut from `out`, which
-    keeps `$(())`. `substitutions`, which the draft rules read, leaves every `Arithmetic` out: a
-    substitution inside one is listed on its own already.
-  - `skip_word`, `strip_redirections` and `tokenize` take `whole=True` and hand it down; with it an
-    unquoted `EMPTIED` group does not end a redirection's target.
+  - `lex`: with `whole`, when the frame it pushed for a `$((` closes and no `$(`, `${` or backtick
+    frame is open around it, the arithmetic's text is cut from `out`, which keeps `$(())`. The
+    frame's fourth field, unused in `((` frames today, says so; a bare `((` keeps its text. The
+    substitutions in the text are in `subs` already, so nothing is added there.
+  - `tokenize` and `strip_redirections` hand `whole` down; with it, in `skip_word`, an unquoted
+    `EMPTIED` group does not end a redirection's target.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
     says so, or when the cut tokens hold what is sought and the whole ones do not.
-  - `walk` passes `whole` to every `tokenize` call and to itself. An `Arithmetic` is walked at the
-    same `depth`, any other nested text one deeper; past `MAX_NESTING` it raises as today.
+  - `walk` passes `whole` to the two `lex` calls whose text it reads, to every `tokenize` call and
+    to itself. So `walk(…, whole=False)` is main's `scan`, unchanged at every level.
   - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading` starting with `$()` or a
     pair of backticks. `skip_options` and `only_options` use it. A word that begins with a literal or
     a quoted substitution is none, as the spec says.
@@ -212,8 +208,6 @@ glab api projects/1/issues -f title=x > $(x) -X GET
 EOF
 expect allow "read: a path with a substitution"     "$BARE" 'glab api projects/$(cat id)/issues'
 expect allow "read: the same with fields and a GET" "$BARE" 'glab api projects/$(cat id)/issues -X GET -f state=opened'
-DEEP="$(nest3 8)"; SUM='projects/$((1+1))'
-expect allow "read: eight substitutions deep, arithmetic in the last" "$BARE" "${DEEP/projects\/1/$SUM}"
 expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' -C \$(cat d) push origin main"
 ```
 
