@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for dot_local/bin/executable_queue-merge: it keeps the state and the merge row of a queue
-# note and merges nothing. `gh`, `glab` and `az` are stubs first on PATH that log every call and
-# answer from files the case writes; QUEUE_DIR and HOME are temporary directories.
+# note, closes finished ones with their card, and merges nothing. `gh`, `glab`, `az` and `basecamp`
+# are stubs first on PATH that log every call and answer from files the case writes; QUEUE_DIR and HOME are temporary directories.
 # The generated merge command is executed with `sh -c` against the stubs: pending or failed CI
 # never reaches the merge log. Every refusal leaves the note, and the forge, untouched.
 #
@@ -19,13 +19,13 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/queue-merge.XXXXXX")" && [ -d "$T" ] || { echo "
 trap 'rm -rf "$T"' EXIT
 BIN="$T/bin"; STUB="$T/stub"; Q="$T/queue"; OUT="$T/outside"
 mkdir "$BIN" "$STUB" "$Q" "$OUT" || exit 2
-# One stub for gh, glab and az: it logs its arguments, runs hook.<name> when there is one, logs a
+# One stub for the four: it logs its arguments and directory, runs hook.<name> when there is one, logs a
 # merge call to merge.log, and answers from <name>.<sub>.<sub>[.<id>].out and .rc (the id is the
 # PR number in the URL, the number argument or --id).
 cat > "$BIN/gh" <<'EOF'
 #!/bin/sh
 n=${0##*/}; d=$STUB
-printf '%s %s\n' "$n" "$*" >> "$d/calls.log"
+printf '%s %s\n' "$n" "$*" >> "$d/calls.log"; pwd >> "$d/cwd.log"
 id=; prev=
 for a in "$@"; do [ "$prev" = --id ] && id=$a; prev=$a; done
 [ -n "$id" ] || id=${3##*/}
@@ -37,8 +37,8 @@ for f in "$d/$k.$id.out" "$d/$k.out"; do [ -f "$f" ] && { cat "$f"; break; }; do
 for f in "$d/$k.$id.rc" "$d/$k.rc"; do [ -f "$f" ] && exit "$(cat "$f")"; done
 exit 0
 EOF
-cp "$BIN/gh" "$BIN/glab"; cp "$BIN/gh" "$BIN/az"; chmod 755 "$BIN/gh" "$BIN/glab" "$BIN/az"
-for tool in gh glab az; do # no case may reach a real forge CLI
+for tool in glab az basecamp; do cp "$BIN/gh" "$BIN/$tool"; done; chmod 755 "$BIN"/*
+for tool in gh glab az basecamp; do # no case may reach a real forge CLI
   [ "$(PATH="$BIN:$PATH" command -v "$tool")" = "$BIN/$tool" ] || { echo "queue-merge.test: $tool is not the stub" >&2; exit 2; }
 done
 export STUB QUEUE_DIR="$Q" HC_TERMINAL_ID=t1 CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555
@@ -58,7 +58,7 @@ GHCMD="gh pr merge 12 -R Org/repo --merge --admin --match-head-commit $H"
 GLCMD="glab mr merge 34 -R gitlab.example.com/grp/sub/repo --sha $H --auto-merge=false"
 GHPRE="gh pr checks 12 -R Org/repo && "
 GLPRE="glab mr view 34 -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .head_pipeline.sha == \"$H\" and .sha == \"$H\"' && "
-READS='^(gh pr view https://github.com/Org/repo/pull/[0-9]+ --json state,headRefOid|glab mr view [0-9]+ -R gitlab.example.com/grp/sub/repo --output json|az repos pr show --id [0-9]+ --org https://dev.azure.com/org --output json)$'
+READS='^(gh pr view https://github.com/Org/repo/pull/[0-9]+ --json state,headRefOid|glab mr view [0-9]+ -R gitlab.example.com/grp/sub/repo --output json|az repos pr show --id [0-9]+ --org https://dev.azure.com/org --output json|glab mr view 34 -R gitlab.com/grp/sub/repo --output json|basecamp cards (show 789 --in 456 --no-comments|done 789 --in 456) --json)$'
 ROWFILE="$T/rowlines"
 
 rc=0
@@ -1021,8 +1021,204 @@ for form in "[[$ITEM|the item]]" "[[$ITEM#Why]]" "[[Queue/$ITEM]]"; do
 done
 fresh; clear_stubs; reset_calls
 
-# 13. the tool only reads from the forges
+# 13. close: the pass at a session's close, one case per row of the spec's table first
+fresh; clear_stubs; reset_calls; : > "$STUB/cwd.log"
+ST="$HOME_T/.local/state/queue-merge"
+GLC=https://gitlab.com/grp/sub/repo/-/merge_requests/34
+CARD=https://app.basecamp.com/111/buckets/456/card_tables/cards/789
+SHOW="basecamp cards show 789 --in 456 --no-comments --json"; DONE="basecamp cards done 789 --in 456 --json"
+A1=1700000001.000001; A2=1700000002.000001; A3=1700000003.000001
+# work <name> <State> [<key>=<value>...]: a note with those properties
+work() {
+  local name=$1 state=$2 kv; shift 2
+  {
+    printf -- '---\nState: %s\nOwner: michael\nProject: Org/repo\nNext: "n"\nLine: "/x"\n' "$state"
+    for kv in "$@"; do printf '%s: "%s"\n' "${kv%%=*}" "${kv#*=}"; done
+    printf -- '---\n# Body\nState: "doing"\nCard: "in the body"\n'
+  } > "$Q/$name.md"
+}
+# card [<completed> <status> <steps> <description>]: what `cards show 789` answers
+card() { jq -n --argjson c "${1:-false}" --arg s "${2:-active}" --argjson t "${3:-[]}" --arg d "${4:-}" '{ok: true, data: {id: 789, completed: $c, status: $s, steps: $t, content: $d, description: $d}}' > "$STUB/basecamp.cards.show.789.out"; }
+ENDS=0
+ended() { mkdir -p "$ST/ended"; ENDS=$((ENDS + 1)); printf '%s %s\n' "$1" "$2" > "$ST/ended/$ENDS"; }
+ends() { find "$ST/ended" -type f 2>/dev/null | wc -l | tr -d ' '; }
+no_ends() { rm -f "${ST:?}"/ended/*; }
+state() { val "$Q/$1.md" State; }
+moved() { grep -cxF "$DONE" "$STUB/calls.log"; }
+# ready: an empty folder and stubs that let everything close
+ready() { fresh; no_ends; clear_stubs; drop_calls; gh_view MERGED $H 1; gh_view MERGED $H 2; card; printf '{"ok":true}' > "$STUB/basecamp.cards.done.out"; }
+P="Pane=$HOST/t1 $A2"
+
+for row in "$GH1|gh_view OPEN $H 1|gh_view MERGED $H 1|gh_view CLOSED $H 1" "$GLC|gl_view opened $H success 34|gl_view merged $H success 34|gl_view closed $H success 34" "$AZ10|az_view active $H 10|az_view completed $H 10|az_view abandoned $H 10"; do
+  IFS='|' read -r url opened merged closed <<<"$row"
+  ready; work a closing "PR=$url" "Merge=safe to merge" "Head=$H" "MergeCommand=x"; cp "$Q/a.md" "$T/a.orig"
+  $opened; qm close
+  check "close, $url open: nothing" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+  $merged; qm close
+  check "close, $url merged: done, its row empty, its PR kept" test "$rc" = 0 -a "$(is "$Q/a.md" done michael "Merged $url" && cleared "$Q/a.md" && val "$Q/a.md" PR)" = "$url"
+  check "close, $url merged: the rest of the note is as it was" eq "$(strip8 "$Q/a.md")" "$(strip8 "$T/a.orig")"
+  cp "$T/a.orig" "$Q/a.md"; $closed; qm close
+  check "close, $url closed without merging: back to Michael" test "$rc" = 0 -a "$(is "$Q/a.md" waiting-on-michael michael "Not merged: drop it or redo it? ($url)" && cleared "$Q/a.md" && echo y)" = y
+done
+ready; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"
+qm close
+check "close, no PR and its session still open: nothing" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
+check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
+ended "$HOST/t1" $A3; qm close
+check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+ready; work a closing; qm close
+check "close, neither a PR nor a Pane: done" is "$Q/a.md" done michael Done
+for s in doing todo waiting-on-michael done; do
+  ready; work a $s "PR=$GH1" "Card=$CARD"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "close leaves a note that is $s alone, its PR merged: no call" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y -a ! -s "$STUB/calls.log"
+done
+
+# 13b. the card
+for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
+  prop=${own%%|*}; want=${own#*|}; kind=${prop%%=*}
+  only() { ready; work a closing "$prop" "Card=$CARD"; ended "$HOST/t1" $A3; }
+  only; qm close
+  check "close moves the card of the last open note that names it ($kind)" test "$rc|$(moved)" = "0|1" -a "$(is "$Q/a.md" done michael "$want" && echo y)" = y
+  check "close reads the card once before it ($kind)" eq "$(grep basecamp "$STUB/calls.log" | tr '\n' '|')" "$SHOW|$DONE|"
+  for there in "true active" "false trashed" "false archived"; do
+    only; card $there; qm close
+    check "close, the card is $there: nothing is done to it and the note closes ($kind)" test "$rc|$(moved)|$(state a)" = "0|0|done"
+  done
+  only; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
+  check "close, an open step: the card and the note stay, and the note says why ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Tick the card's open step, or close the card: $CARD" && echo y)" = y
+  cp "$Q/a.md" "$T/a.said"; qm close
+  check "close again while the step is open: nothing changes ($kind)" same "$Q/a.md" "$T/a.said"
+  card false active '[{"title":"x","completed":true},{"title":"y","completed":true}]'; ended "$HOST/t5" $A3; qm close
+  check "close once the step is ticked, from another session: both close ($kind)" test "$(moved)" = 1 -a "$(is "$Q/a.md" done michael "$want" && echo y)" = y
+  only; card false active '[]' "<p>See <a href=\"$GLC\">!34</a></p>"; gl_view opened $H success 34; qm close
+  check "close, the card links an MR that is open: both stay ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Waits for $GLC, linked on its card" && echo y)" = y
+  gl_view merged $H success 34; qm close
+  check "close once that MR merged: both close ($kind)" eq "$(moved)|$(state a)" "1|done"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; gh_view OPEN $H 2; qm close
+check "two increments share a card: the first merge closes its note and asks Basecamp nothing" eq "$(state a)|$(state b)|$(grep -c basecamp "$STUB/calls.log")" "done|closing|0"
+gh_view MERGED $H 2; qm close
+check "two increments share a card: the second merge moves it" eq "$(state b)|$(moved)" "done|1"
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; qm close
+check "both merged before one close: both notes close, the card moves once" eq "$(state a)|$(state b)|$(moved)" "done|done|1"
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b todo "Card=${CARD/app./3.}"; qm close
+check "an open note that names the card by its other address holds it" eq "$(state a)|$(moved)" "done|0"
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=https://app.basecamp.com/111/buckets/789/card_tables/cards/321"; qm close
+check "another card in a bucket with the card's number does not hold it" eq "$(state a)|$(moved)" "done|1"
+for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789" "https://app.basecamp.com/111/buckets/456/todos/789" "https://app.basecamp.com/111/buckets/../card_tables/cards/789" "$CARD?x=1"; do
+  ready; work a closing "PR=$GH1" "Card=$bad"; qm close
+  check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
+done
+ESCAPED=$(printf '%s' "$GLC" | sed 's|/|\&#x2F;|g')
+ready; work a closing "PR=$GH1" "Card=$CARD"; card false active '[]' "<a href=\"$ESCAPED\">x</a> $GLC/diffs $GLC#note_1"; gl_view opened $H success 34; qm close
+check "a linked MR is found when escaped and asked about once" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "closing|1"
+
+# 13c. items and their lines
+ITEM="2026-12-12 Item"
+ready; work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work "$ITEM" closing "Item=" "Card=$CARD"; qm close
+check "an item closes in the same pass as its last line, and its card moves once" eq "$(state a)|$(state "$ITEM")|$(moved)" "done|done|1"
+for pr in "" "$GH2"; do for s in doing waiting-on-michael; do
+  ready; work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work b $s "Item=[[$ITEM]]"; work "$ITEM" closing "PR=$pr" "Card=$CARD"; qm close
+  check "an item ${pr:+with a merged PR }waits while a line of it is $s" eq "$(state a)|$(state "$ITEM")|$(moved)" "done|closing|0"
+  work b closing "PR=$GH1" "Item=[[$ITEM]]"; qm close
+  check "an item ${pr:+with a merged PR }closes once that line closed" eq "$(state b)|$(state "$ITEM")|$(moved)" "done|done|1"
+done; done
+NFC=$(printf 'Caf\303\251'); NFD=$(printf 'Cafe\314\201')
+ready; work "$NFD" closing; work b doing "Item=[[$NFC]]"; qm close
+check "an item whose name has an accent is found by a link in the other Unicode form" eq "$(state "$NFD")" closing
+ready; work a closing "Item=[[a]]"; qm close
+check "a note that links itself does not wait for itself" eq "$(state a)" "done"
+
+# 13d. failures: the note stays, and a later close from another session finishes it
+BOTH="PR=$GH1 $P"
+retry() { # <label> <break> <repair> <moves in all> <Next while it stays, or -> <own property>
+  ready; ended "$HOST/t1" $A3; work a closing "$6" "Card=$CARD"; eval "$2"; qm close
+  check "$1 (${6%%=*}): exit 1, the note stays" test "$rc" = 1 -a "$(state a)" = closing
+  [ "$5" = - ] || check "$1 (${6%%=*}): the note says what failed" eq "$(val "$Q/a.md" Next)" "$5"
+  eval "$3"; ended "$HOST/t5" $A3; qm close
+  check "$1 (${6%%=*}): the next close finishes it" eq "$(state a)|$(moved)" "done|$4"
+}
+AGAIN="; tried again when a session closes"
+JS="$STUB/basecamp.cards.show.789"
+for own in "PR=$GH1" "$P"; do
+  retry "cards show exits 1" 'printf 1 > "$JS.rc"' 'rm -f "$JS.rc"' 1 "Card not closed: basecamp exited 1$AGAIN" "$own"
+  retry "cards show prints no JSON" 'printf oops > "$JS.out"' card 1 "Card not closed: basecamp printed no JSON$AGAIN" "$own"
+  retry "cards show answers another card" 'card; sed -i "" s/789/788/ "$JS.out"' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
+  retry "cards show gives no steps" 'card false active null' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
+  retry "cards done exits 1" 'printf 1 > "$STUB/basecamp.cards.done.rc"' 'rm -f "$STUB/basecamp.cards.done.rc"' 2 "Card not closed: basecamp exited 1$AGAIN" "$own"
+  retry "cards done answers not ok" 'printf "{\"ok\":false}" > "$STUB/basecamp.cards.done.out"' 'printf "{\"ok\":true}" > "$STUB/basecamp.cards.done.out"' 2 "Card not closed: basecamp gave no ok$AGAIN" "$own"
+  retry "a linked MR cannot be read" 'card false active "[]" "$GLC"; printf 1 > "$STUB/glab.mr.view.34.rc"' 'rm -f "$STUB/glab.mr.view.34.rc"; gl_view merged $H success 34' 1 "Card not closed: glab exited 1$AGAIN" "$own"
+  retry "the folder cannot be written" 'chmod 555 "$Q"' 'chmod 755 "$Q"; card true' 1 - "$own"
+  retry "another note cannot be read" 'printf -- "---\n  State: doing\n---\n" > "$Q/odd.md"' 'rm -f "$Q/odd.md"' 1 'Not closed: "odd.md" cannot be read' "$own"
+done
+retry "the PR cannot be read" 'printf 1 > "$STUB/gh.pr.view.1.rc"' 'rm -f "$STUB/gh.pr.view.1.rc"' 1 n "PR=$GH1"
+ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; sed 's/^State: closing/  &/' "$T/a.orig" > "$Q/a.md"; qm close
+check "the note of an ended session cannot be read: exit 1, named, the ended session is kept" test "$rc" = 1 -a "$(grep -c '^queue-merge: a.md: ' "$T/err")" -gt 0 -a "$(ends)" = 1
+cp "$T/a.orig" "$Q/a.md"; qm close
+check "once it can be read, the next close finishes it and forgets the session" eq "$(state a)|$(ends)" "done|0"
+ready; ended "$HOST/t1" $A3; work a closing "$P"; work b closing "PR=$GH1" "Item=[[x]]"; printf -- '---\n  State: doing\n---\n' > "$Q/odd.md"; qm close
+check "a note that cannot be read holds only a note with a card or without an Item" eq "$(state b)|$(state a)" "done|closing"
+ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; mkdir -p "$ST"; rm -f "$T/held"
+/usr/bin/python3 -I -c 'import fcntl, sys, time
+held = open(sys.argv[1], "a"); fcntl.flock(held, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' "$ST/lock" "$T/held" & HOLDER=$!
+for _ in $(seq 100); do [ -f "$T/held" ] && break; sleep 0.1; done
+QUEUE_LOCK_WAIT=1 qm close
+check "another pass holds the lock past the wait: exit 2, nothing changed, the ended session is kept" test "$rc|$(ends)" = "2|1" -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+kill $HOLDER; wait $HOLDER 2>/dev/null
+ended "$HOST/t5" $A3; qm close
+check "the next close finishes it" eq "$rc|$(state a)|$(ends)" "0|done|0"
+ready; for bad in "$GL" "https://gitlab.com.example.com/grp/repo/-/merge_requests/3" "https://example.com/x" "https://github.com/Org/repo/pull/1;id"; do
+  fresh; work a closing "PR=$bad" "Card=$CARD"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "a PR it may not ask about ($bad): no call, the note unchanged, exit 1" test "$rc" = 1 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y -a ! -s "$STUB/calls.log"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; card false active '[]' "$GL"; qm close
+check "a linked MR on a host it may not ask about is not asked about, and holds nothing" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "done|0"
+
+# 13e. something changes while a forge or Basecamp is read
+during() { # <gh|basecamp> <label> <what happens> <afterwards: states and moves>
+  printf '%s\nrm -f "$STUB/hook.%s"\n' "$3" "$1" > "$STUB/hook.$1"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "$2: that close moves no card and leaves the note" test "$(moved)" = 0 -a "$(state a)" = closing -a "$(val "$Q/a.md" Next)" = "$5"
+  qm close; check "$2: the next close does what is right then" eq "$(state a)|$(moved)" "$4"
+}
+ready; work a closing "PR=$GH1" "Card=$CARD"
+during basecamp "the note itself changes" "sed -i '' 's/^Next: .*/Next: \"edited\"/' '$Q/a.md'" "done|1" edited
+ready; work b doing "Card=$CARD"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$GH1" "Card=$CARD"
+during basecamp "another open note names the card" "cp '$T/b.new' '$Q/b.md'" "done|0" n
+ready; work b doing "Item=[[a]]"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$GH1"
+during gh "a line of the item appears" "cp '$T/b.new' '$Q/b.md'" "closing|0" n
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$CARD"
+during gh "the only other note that names the card is done" "sed -i '' 's/^State: doing/State: done/' '$Q/b.md'" "done|1" n
+
+# 13f. ended sessions, and what a dry run leaves
+ready; work a closing "$P"; ended "$HOST/t1" $A1; ended "$HOST/t1" $A2; qm close
+check "a session that ended before the note's time, or at it, is not the note's: forgotten, the note stays" eq "$(state a)|$(ends)" "closing|0"
+ready; work a closing "$P"; mkdir -p "$ST/ended"; printf 'not a pane\n' > "$ST/ended/x"; printf '%s/t1\n' "$HOST" > "$ST/ended/y"; qm close
+check "an ended file it cannot read closes nothing" eq "$rc|$(state a)" "0|closing"
+ready; work a closing "$P" "Card=$CARD"; ended "$HOST/t1" $A3; card false active '[{"completed":false}]'; qm close
+check "a session is remembered while its note waits for the card" eq "$(state a)|$(ends)" "closing|1"
+full() {
+  ready; gh_view OPEN $H 3; gh_view CLOSED $H 4; ended "$HOST/t1" $A3; ended "$HOST/t9" $A3
+  work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work "$ITEM" closing "Item=" "Card=$CARD"
+  work b closing "PR=$GH3"; work c closing "PR=$GH4"; work d closing "$P"; work e doing "PR=$GH1"; work f closing "PR=$GL"
+}
+full; rm -f "$ST/lock"; mkdir "$T/before"; cp -p "$Q"/*.md "$T/before/"; qm close --dry-run
+check "a dry run leaves every note byte for byte" diff -r "$T/before" "$Q"
+check "a dry run keeps the ended sessions, makes no lock and moves no card" test "$(ends)|$(moved)" = "2|0" -a ! -e "$ST/lock"
+check "a dry run names what it would close: the line, its item, and the ended session's note" eq "$(grep -c 'would close' "$T/err")" 3
+check "a dry run names the note it would hand back" eq "$(grep -c '^queue-merge: c.md: would' "$T/err")" 1
+check "a dry run leaves no temporary file" no_temp
+qm close; mkdir "$T/after"; cp -p "$Q"/*.md "$T/after/"
+check "the pass after it does that" eq "$(state a)|$(state "$ITEM")|$(state b)|$(state c)|$(state d)|$(state e)|$(state f)|$(moved)|$(ends)" "done|done|closing|waiting-on-michael|done|doing|closing|1|0"
+drop_calls; qm close
+check "a second pass changes nothing and moves no card" test "$(diff -r "$T/after" "$Q" && echo y)|$(moved)" = "y|0"
+qm close --dry; check "close with an unknown option: exit 2" rc_is 2
+QUEUE_DIR="$T/nofolder" qm close; check "close with no queue folder: exit 2" rc_is 2
+fresh; clear_stubs; reset_calls
+check "every command of a close ran from /" eq "$(sort -u "$STUB/cwd.log")" /
+
+# 14. the tool only reads from the forges, and of Basecamp it knows two calls
 check "across the whole suite the tool made forge calls" test -s "$STUB/all.log"
-check "across the whole suite the tool made only the three reads" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
+check "across the whole suite the tool made only the three reads and the two Basecamp calls" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

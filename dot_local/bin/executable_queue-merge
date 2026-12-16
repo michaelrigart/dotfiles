@@ -1,11 +1,13 @@
 #!/usr/bin/python3 -I
-"""queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | clear <note> | sync
+"""queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | clear <note> | sync |
+close [--dry-run]
 
 Keep the state and the merge row of the queue notes. A note is `closing` when nothing is left to do
 in it but the merge or the session's close; the Ready to merge tab lists the rows (`Merge`, `PR`,
 `Head`, `MergeCommand`). It merges nothing: its only forge calls are three reads of a PR's state
-and head (`gh pr view`, `glab mr view`, `az repos pr show`), each with a 30-second timeout, run
-without a shell and from `/`, and it never reads a PR's title, body or comments. It changes only the
+and head (`gh pr view`, `glab mr view`, `az repos pr show`), and it never reads a PR's title, body
+or comments. Its only Basecamp calls are `cards show` and `cards done`. Each has a 30-second timeout
+and runs without a shell and from `/`. It changes only the
 keys named below, in a note's first frontmatter block, only in a note directly inside the queue
 folder (QUEUE_DIR, default the vault's MSB/Queue), through a temporary file beside the note and
 os.replace.
@@ -30,6 +32,16 @@ sync   for each note whose Merge is not empty. A state that is not safe clears t
        cannot be read, a note that changed or cannot be written, and an unexpected error on a note
        keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
        checked in this run (open at the same head), with the command it built.
+close  the pass a closed session starts (session-close.sh), outside the sandbox. Of the `closing`
+       notes it sets to `done` each whose PR merged, or that has no PR and whose session ended or
+       that names none, unless an open note has it as its `Item`. The note's `Card` moves to Done
+       with the last open note that names it. A PR closed without merging gives the note back to
+       Michael; a card with an open step, or linking an open PR, keeps it `closing` and its `Next`
+       says why. A read or write that fails leaves the note for the next pass, exit 1. It asks only
+       github.com, gitlab.com and dev.azure.com. One pass runs at a time; one that waited two
+       minutes (QUEUE_LOCK_WAIT) gives up, exit 2. Ended sessions are files in
+       ~/.local/state/queue-merge/ended, forgotten once no `closing` note needs them. --dry-run
+       makes the same reads and says what it would do.
 
 The note is read again after the forge is asked and written only if it still holds the values the
 forge was asked about. Clearing a row empties `Merge`, `Head` and `MergeCommand` and never adds a
@@ -40,6 +52,8 @@ mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 whe
 could not be checked or a note changed meanwhile, 2 for a refusal.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
+import fcntl
+import html
 import json
 import os
 import re
@@ -48,6 +62,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 DEFAULT = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
 KEYS = ("Merge", "PR", "Head", "MergeCommand")
@@ -56,7 +71,8 @@ SAFE = ("safe to merge", "safe to merge once CI is green")
 PREFIX = "**Merge:** "
 HEAD = re.compile(r"[0-9A-Fa-f]{40}")
 USAGE = ("usage: queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | "
-         "clear <note> | sync")
+         "clear <note> | sync | close [--dry-run]")
+STATE = "~/.local/state/queue-merge"
 OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 NAME = r"(?!\.{1,2}/)[A-Za-z0-9._-]{1,100}"
 SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
@@ -64,6 +80,8 @@ HOST = r"[A-Za-z0-9][A-Za-z0-9.-]{0,200}\.[A-Za-z]{2,24}"
 NUM = r"[0-9]{1,9}"
 HOLD = re.compile(r"hold: (.+?)(?:; then check first: .*)?")
 LINK = re.compile(r"\[\[(?:[^\]|#]*/)?([^\]|#/]+)(?:[|#][^\]]*)?\]\]")
+CARD = re.compile(r"https://(?:app|3)\.basecamp\.com/[0-9]{1,15}/buckets/([0-9]{1,15})/card_tables/cards/([0-9]{1,15})",
+                  re.ASCII)
 PANE = re.compile(r"([A-Za-z0-9._/-]{1,200}) ([0-9]{10}\.[0-9]{6})", re.ASCII)
 
 
@@ -513,6 +531,220 @@ def sync_note(name, path):
     return (project if isinstance(project, str) and not isinstance(project, Raw) and project else "(no project)", url, head, built), True
 
 
+class Wait(Exception):
+    """Why a finished note stays `closing`: its Next says so."""
+
+
+class Changed(Exception):
+    pass
+
+
+class Work:
+    """What `close` needs of a note; raises for one it cannot read. Of a `done` note, only that."""
+
+    def __init__(self, root, name):
+        self.name, self.path = name, os.path.join(root, name)
+        self.item = self.pr = self.card = self.pane = ""
+        if os.path.islink(self.path) or not os.path.isfile(self.path):
+            raise ValueError("not a regular note, not followed")
+        self.note = Note(self.path)
+        self.state, *rest = [self.note.get(key) or "" for key in ("State", "Item", "PR", "Card", "Pane")]
+        if self.note.odd or isinstance(self.state, Raw) or self.state != "done" and any(isinstance(v, Raw) for v in rest):
+            raise ValueError("its properties cannot be read")
+        if self.state != "done":
+            self.item, self.pr, self.card, self.pane = link(rest[0]), rest[1], rest[2], rest[3]
+
+
+def scan(root, gone=()):
+    """(the open notes, the name and reason of each that cannot be read); `gone` count as closed."""
+    works, bad = [], []
+    for name in sorted(os.listdir(root)):
+        if name.endswith(".md") and not name.startswith(".") and name not in gone:
+            try:
+                work = Work(root, name)
+            except (OSError, ValueError) as err:
+                bad.append((name, str(err)))
+            else:
+                if work.state != "done":
+                    works.append(work)
+    return works, bad
+
+
+def card_id(url):
+    found = re.search(r"/cards/([0-9]+)", url)
+    return found.group(1) if found else None
+
+
+def standing(root, work, gone):
+    """What a decision on `work` rests on, from one reading of the folder: its bytes, an open note
+    that has it as its Item, whether another names its card, and a note that cannot be read but
+    might be either."""
+    works, bad = scan(root, gone)
+    name = unicodedata.normalize("NFC", work.name[:-3]).casefold()
+    others = [other for other in works if other.name != work.name]
+    return (
+        next((other.note.lines for other in works if other.name == work.name), None),
+        next((o.name for o in others if unicodedata.normalize("NFC", o.item).casefold() == name), None),
+        bool(card_id(work.card)) and any(card_id(other.card) == card_id(work.card) for other in others),
+        bad[0][0] if bad and (work.card or not work.item) else None,
+    )
+
+
+def asked(url):
+    """The forge of a URL `close` may ask about: glab sends its token to the host it is given."""
+    forge = forge_for(url)
+    return None if isinstance(forge, GitLab) and not forge.repo.lower().startswith("gitlab.com/") else forge
+
+
+def basecamp(verb, bucket, card, *more):
+    data = call(["basecamp", "cards", verb, card, "--in", bucket, *more, "--json"])
+    if field(data, "ok") is not True:
+        raise ForgeError("basecamp gave no ok")
+    return field(data, "data")
+
+
+def card_to_move(url):
+    """(bucket, card) of a card that may move to Done, None for one that is there or inactive."""
+    found = CARD.fullmatch(url)
+    if not found:
+        raise Wait("Card not closed: its Card is not a card link")
+    bucket, card = found.groups()
+    data = basecamp("show", bucket, card, "--no-comments")
+    completed, state, steps = (field(data, key) for key in ("completed", "status", "steps"))
+    if field(data, "id") != int(card) or not isinstance(completed, bool) or not isinstance(state, str) or not isinstance(steps, list):
+        raise ForgeError("basecamp gave no card it knows")
+    if completed or state != "active":
+        return None
+    if any(field(step, "completed") is not True for step in steps):
+        raise Wait("Tick the card's open step, or close the card: " + url)
+    text = html.unescape("%s\n%s" % (field(data, "content"), field(data, "description")))
+    links = {found.group() for kind in (GitHub, GitLab, Azure)
+             for found in re.finditer(kind.PATTERN.pattern + "(?![0-9])", text, re.ASCII)}
+    for linked in sorted(links):
+        forge = asked(linked)
+        if forge and forge.read()[0] == "open":
+            raise Wait("Waits for %s, linked on its card" % linked)
+    return bucket, card
+
+
+def over(pane, ended):
+    """Whether the session in `pane` ended after the time in it."""
+    found = PANE.fullmatch(pane)
+    return bool(found) and any(name == found.group(1) and at > found.group(2) for name, at in ended)
+
+
+def close_note(root, name, ended, gone, dry):
+    """Decide on one `closing` note: whether it closed. Raises when something failed."""
+    work = Work(root, name)
+    before = lines, line, shared, unread = standing(root, work, gone)
+
+    def unchanged():
+        if lines != work.note.lines or standing(root, work, gone) != before:
+            raise Changed("what it rests on changed meanwhile")
+
+    def put(what, new):
+        if dry:
+            say("%s: would %s" % (name, what))
+        elif not settle(work.path, lines, new, ("State", "Owner", "Next")):
+            raise Changed("the note changed meanwhile")
+        else:
+            say("%s: %s" % (name, what))
+
+    def stay(why):
+        unchanged()
+        put("stay: " + why, {"Owner": "michael", "Next": why})
+
+    if line:
+        say("%s: waits for %s" % (name, line))
+        return False
+    how = "Done"
+    if work.pr:
+        forge = asked(work.pr)
+        if forge is None:
+            raise ForgeError("its PR is not one this pass asks about")
+        found = forge.read()[0]
+        if found == "open":
+            say("%s: its PR is open" % name)
+            return False
+        if found == "closed":
+            unchanged()
+            put("go back to Michael: the PR closed without merging",
+                dict(CLEARED, State="waiting-on-michael", Owner="michael", Next="Not merged: drop it or redo it? (%s)" % work.pr))
+            return False
+        how = "Merged " + work.pr
+    elif work.pane and not over(work.pane, ended):
+        say("%s: its session is open" % name)
+        return False
+    try:
+        if unread:
+            raise Wait('Not closed: "%s" cannot be read' % unread)
+        move = card_to_move(work.card) if work.card and not shared else None
+        unchanged()
+        if move:
+            say("%s: %s its card to Done" % (name, "would move" if dry else "moves"))
+            if not dry:
+                basecamp("done", *move)
+    except Wait as why:
+        stay(str(why))
+        return False
+    except ForgeError as err:
+        stay("Card not closed: %s; tried again when a session closes" % err)
+        raise
+    put("close", dict(CLEARED, State="done", Next=how))
+    return True
+
+
+def lock(state):
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    held = open(os.path.join(state, "lock"), "a")
+    limit = time.monotonic() + float(os.environ.get("QUEUE_LOCK_WAIT") or 120)
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except BlockingIOError:
+            if time.monotonic() >= limit:
+                raise Refuse("another pass is still running; the next close takes it up")
+            time.sleep(0.2)
+
+
+def ended_sessions(state):
+    """(pane, time) of each session the hook recorded, by its file."""
+    out = {}
+    root = os.path.join(state, "ended")
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        with open(os.path.join(root, name), encoding="ascii", errors="replace") as source:
+            found = PANE.fullmatch(source.read(300).rstrip("\n"))
+        if found:
+            out[os.path.join(root, name)] = found.groups()
+    return out
+
+
+def cmd_close(qdir, dry):
+    root, state = folder(qdir), os.path.expanduser(STATE)
+    held = None if dry else lock(state)  # kept until the pass ends
+    say("close%s at %s" % (" --dry-run" if dry else "", time.strftime("%Y-%m-%d %H:%M:%S")))
+    ended, gone = ended_sessions(state), set()
+    works, bad = scan(root)
+    for name, why in bad:
+        say("%s: %s" % (name, why))
+    status = int(bool(bad))
+    for work in sorted((work for work in works if work.state == "closing"), key=lambda work: (not work.item, work.name)):
+        try:
+            if close_note(root, work.name, ended.values(), gone, dry) and dry:
+                gone.add(work.name)
+        except Exception as err:
+            say("%s: not closed: %s" % (work.name, str(err) or type(err).__name__))
+            status = 1
+    if held:
+        works, bad = scan(root)
+        waiting = [work.pane for work in works if work.state == "closing" and not work.pr]
+        for path, session in ended.items():
+            if not bad and not any(over(pane, [session]) for pane in waiting):
+                os.unlink(path)
+    return status
+
+
 def printable(text):
     return "".join(char for char in text if char.isprintable())
 
@@ -553,6 +785,8 @@ def main(argv):
             return cmd_clear(qdir, *args)
         if argv == ["sync"]:
             return cmd_sync(qdir)
+        if argv in (["close"], ["close", "--dry-run"]):
+            return cmd_close(qdir, len(argv) == 2)
         raise Refuse(USAGE)
     except (Refuse, OSError) as err:
         say(str(err))
