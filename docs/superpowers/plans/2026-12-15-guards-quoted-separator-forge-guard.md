@@ -241,9 +241,9 @@ every reading of the gate's `scan`.
   made only of `PUNCT`.
 - [x] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
-  allowed between the characters. The alias listing runs under `/usr/bin/timeout 2`, and after any
-  failure but git's exit 1 the helper starts. There a configuration lookup that ends with another
-  status than 0 or 1 refuses, but for the listing of a directory a selector names.
+  allowed between the characters. The alias listing runs under `/usr/bin/timeout -s KILL 2`, and
+  after any failure but git's exit 1 the helper starts. There a configuration lookup that ends with
+  another status than 0 or 1 refuses, but for the listing of a directory a selector names.
 - [x] **Step 5: Run** `./tests/run.sh git-forge-guard xreview-guard`. Expected: no `FAIL`, "commands
   that cannot push never run the helper" included. Mutate, one at a time: `names_push` returns False
   (the rows with a quoted `&` or `;` fail); `command_string` always empty, or blind to an attached

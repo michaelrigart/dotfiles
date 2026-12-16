@@ -2097,7 +2097,7 @@ lookgit() { # lookgit <what config does>
   chmod 755 "$LOOKBIN/git"
 }
 SAVED_PATH=$PATH; export PATH="$LOOKBIN:$PATH"
-lookgit 'exec sleep 20'
+lookgit 'trap "" TERM; exec sleep 20'
 SECONDS=0
 has_reason   "an alias listing that hangs"            "timed out" "$R" 'git lp'
 if [ "$SECONDS" -lt 15 ]; then
@@ -2108,7 +2108,7 @@ fi
 lookgit 'exit 128'
 has_reason   "an alias listing that fails"            "could not read its configuration" "$R" 'git lp'
 has_reason   "in a chain"                             "could not read its configuration" "$R" 'git add -A && git lp'
-has_reason   "in another repository"                  "could not read its configuration" "$TMP" "git -C $R lp"
+has_reason   "in another repository, which the deny names" "git -C $TMP -C $R config --list" "$TMP" "git -C $R lp"
 expect allow "no alias can stand for a builtin"       "$R" 'git status'
 lookgit 'exit 1'
 expect allow "no alias at all"                        "$R" 'git st'

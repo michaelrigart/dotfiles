@@ -160,7 +160,7 @@ if spells git; then
     [[ $payload =~ $cwd_re ]] && pcwd=${BASH_REMATCH[1]}
     # git exits 1 for "no aliases". After any other failure of git or sed, the 2 s limit
     # included, the aliases are unknown, so the payload counts as a possible push alias.
-    if aliases=$(/usr/bin/timeout 2 git -C "$pcwd" config --get-regexp '^alias\.' 2>/dev/null | sed -n -E 's/^alias\.([^ ]+) .*(push|send-pack).*/\1/p'
+    if aliases=$(/usr/bin/timeout -s KILL 2 git -C "$pcwd" config --get-regexp '^alias\.' 2>/dev/null | sed -n -E 's/^alias\.([^ ]+) .*(push|send-pack).*/\1/p'
                  st=("${PIPESTATUS[@]}"); [ "${st[0]}" -le 1 ] && [ "${st[1]}" -eq 0 ]); then
       while IFS= read -r a; do
         [ -n "$a" ] || continue

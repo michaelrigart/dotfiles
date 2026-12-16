@@ -226,8 +226,8 @@ PLAIN = ("Push guard: this command may run git push in a shape the guard does no
 DEFAULT_DENY = ("Push guard: the default branch is Michael's; push the branch and open a merge "
                 "request or pull request.")
 TIMED_OUT = "Push guard: the push check timed out, so the push is refused. Retry the push."
-NO_CONFIG = ("Push guard: git could not read its configuration here, so this command, which may "
-             "push, is refused. See what `git config --list` says, or push by hand.")
+NO_CONFIG = ("Push guard: git could not read its configuration, so this command, which may push, "
+             "is refused. See what `{} config --list` says, or push by hand.")
 UNPAIRED = ("Push guard: the quotes of this command do not pair, so the guard cannot tell whether "
             "it pushes. Fix the quotes and run it again.")
 UNSURE = ("Push guard: this command holds a quote inside a double-quoted ${...}, or a $( split by "
@@ -387,7 +387,7 @@ class Repo:
         if p is not None and p.returncode == 0:
             return p.stdout
         if unset and (p is None or p.returncode != 1):
-            raise Deny(NO_CONFIG)
+            raise Deny(NO_CONFIG.format(" ".join(shell_word(w) for w in self.base)))
         return None
 
     def config(self, key):
