@@ -139,8 +139,8 @@ would expand to one harmless word, and a command whose options-to-be turn out to
 In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 
 - **A, the gate sees it:** every gate row of the table; each form alone and glued to text (`-R$(x)`,
-  `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)--no-pager`); behind `timeout` and in a nested shell; a
-  merge inside `$(( $(…) ))`.
+  `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)--no-pager`); behind `timeout` and in a nested shell; and
+  `echo $(( $(git -C $(x) merge side) ))`, a merge in arithmetic that only the new walk can find.
 - **B, reviewed and still refused:** a creation (glab) and a merge (git) with each form among the
   arguments. The same two with the substitution quoted, or as a redirection's target, are allowed.
 - **C, rule 3:** a write after each form asks; `glab api projects/$(x)/issues` does not, with `-X
