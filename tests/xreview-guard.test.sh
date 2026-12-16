@@ -1644,20 +1644,22 @@ is "AD2b the same in double quotes are allowed" "$SEEN" " allow allow allow allo
 SEEN=''
 for c in 'cd <(x)/.. && git merge feature' $'git merge feature <<$(x)\n$(x)\ngit merge side\n$' \
          $'git -C "/x\ny" merge side <<$(x)\nit\'s\n$(x)\n$' \
-         $'git merge feature > $((echo # (\n) ; git merge side; (true)))'; do
+         $'git merge feature > $((echo # (\n) ; git merge side; (true)))' \
+         $'git -C "/x\ny" merge side\necho $(echo $(( time )) case x) it\'s'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
-is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny"
+is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny deny"
 SEEN=''
 for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
          $'cat <<a<(x)\na<(x)\ngit merge side\na' \
          $'cat <<$(x)\nit\'s\n$(x)\ngit merge side # don\'t' \
+         $'cat << \\\n $(x)\nit\'s\n$(x)\ngit merge side # don\'t' \
          $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")' \
          $'echo $(( $(echo a # )\n)) ; (git -C $(d) merge side))'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
-   "$SEEN" " deny deny deny deny deny deny"
+   "$SEEN" " deny deny deny deny deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF

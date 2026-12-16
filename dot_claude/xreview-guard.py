@@ -268,7 +268,8 @@ HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*")
 METACHARS = " \t\n;&|()<>"
 # A here-document's delimiter with an unquoted substitution in it: the shells differ on its end.
 EXPANDED_END = re.compile(
-    r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^ \t\n;&|()<>'"\\`])*(?:[$<>]\(|`)""", re.S)
+    r"""(?:(?:\\\n)+[ \t]+)*(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^ \t\n;&|()<>'"\\`])*"""
+    r"(?:[$<>]\(|`)", re.S)
 TOOLS = {"git", "glab", "gh", "az"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MAX_NESTING = 8
@@ -796,8 +797,6 @@ def scan(cmd, sought):
     found = hidden or bool(sought.seen(cut))
     try:
         tokens, inside = walk(cmd, sought, True)
-    except Unfinished:
-        raise
     except (Deny, ValueError):                  # only this walk cannot read it
         return cut, True
     alike = [(type(t), t) for t in tokens] == [(type(t), t) for t in cut]
@@ -922,8 +921,8 @@ READ_METHODS = ("GET", "HEAD")
 
 
 def option_like(word):
-    """An option, or a word that begins with an unquoted substitution, which may expand to options
-    or to nothing (gh $(cat flags) pr merge 5)."""
+    """An option, or a word that begins with an unquoted substitution: $( ) and ` ` may expand to
+    options or to nothing (gh $(cat flags) pr merge 5)."""
     return word.startswith("-") and word != "-" or isinstance(word, Leading)
 
 
