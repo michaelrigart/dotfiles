@@ -266,6 +266,9 @@ def decision(reason):
 # A here-document operator, << or <<- (not the here-string <<<); its delimiter word follows.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*")
 METACHARS = " \t\n;&|()<>"
+# A here-document's delimiter with an unquoted substitution in it: the shells differ on its end.
+EXPANDED_END = re.compile(
+    r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^ \t\n;&|()<>'"\\`])*(?:[$<>]\(|`)""", re.S)
 TOOLS = {"git", "glab", "gh", "az"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MAX_NESTING = 8
@@ -278,18 +281,14 @@ ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", 
 ANSI_NUMBER = re.compile(r"[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}")
 
 
-def heredoc_word(line, i, whole=False):
+def heredoc_word(line, i):
     """(delimiter, quoted) of the here-document word starting at line[i], read as the shell
     reads it: up to a metacharacter, a '...' or "..." part taken whole whatever it holds, and a
     backslash escaping the next character. Any quoting or escaping makes it quoted: the body
-    then does not expand. None when there is no word or a quote never closes. The shell takes a
-    substitution in the word whole; whole=True gives None for one, so that its body stays, to be
-    read as commands."""
+    then does not expand. None when there is no word or a quote never closes."""
     out, quoted, n = [], False, len(line)
     while i < n and line[i] not in METACHARS:
         c = line[i]
-        if whole and line.startswith(("$(", "`"), i):
-            return None
         if c == "\\" and i + 1 < n:
             out.append(line[i + 1])
             quoted, i = True, i + 2
@@ -302,8 +301,6 @@ def heredoc_word(line, i, whole=False):
         else:
             out.append(c)
             i += 1
-    if whole and line.startswith(("<(", ">("), i):
-        return None
     return ("".join(out), quoted) if out else None
 
 
@@ -524,10 +521,11 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
                 frame[2] += 1
             elif c == ")":
                 frame[2] -= 1
+                if frame[2] == 1 and not cmd.startswith("))", i):
+                    frame[3] = False            # closed apart: no arithmetic
                 if frame[2] == 0:
                     stack.pop()
-                    if frame[3] and out[-1] == ")" and not any(
-                            f[0] in ('"', "$(", "${", "`") for f in stack):
+                    if frame[3] and not any(f[0] == '"' for f in stack):
                         del out[frame[1]:-1]
                     glued = len(out) + 1
             elif cmd.startswith("$(", i) or c in "'\"`":
@@ -642,7 +640,8 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
                     frame[3] = max(0, frame[3] - 1)
         m = HEREDOC_START.match(cmd, i) if c == "<" else None
         if m:
-            word = heredoc_word(cmd, m.end(), whole)
+            unsure = unsure or whole and bool(EXPANDED_END.match(cmd, m.end()))
+            word = heredoc_word(cmd, m.end())
             if word is not None:
                 pending.append((word[0], word[1], m.group(1) == "-"))
             out.append(cmd[i:m.end()])
@@ -799,12 +798,8 @@ def scan(cmd, sought):
         tokens, inside = walk(cmd, sought, True)
     except Unfinished:
         raise
-    except Deny:                           # only this walk is unsure: what the first found stands
+    except (Deny, ValueError):                  # only this walk cannot read it
         return cut, True
-    except ValueError:
-        if found:
-            return cut, True
-        raise
     alike = [(type(t), t) for t in tokens] == [(type(t), t) for t in cut]
     return tokens, hidden or inside or not alike and (found or bool(sought.seen(tokens)))
 
@@ -927,10 +922,9 @@ READ_METHODS = ("GET", "HEAD")
 
 
 def option_like(word):
-    """An option, or a word that begins with an unquoted $( ) or ` `, which may expand to options or
-    to nothing (gh $(cat flags) pr merge 5)."""
-    return word.startswith("-") and word != "-" or (
-        isinstance(word, Leading) and word.startswith(("$()", "``")))
+    """An option, or a word that begins with an unquoted substitution, which may expand to options
+    or to nothing (gh $(cat flags) pr merge 5)."""
+    return word.startswith("-") and word != "-" or isinstance(word, Leading)
 
 
 def skip_options(words, i, value_opts):

@@ -1622,8 +1622,16 @@ bash $(echo -x) -c 'git merge x'
 timeout 5 git -C $(x) merge side
 bash -c 'git -C $(x) merge side'
 echo $(( $(git -C $(x) merge side) ))
+gh api repos/o/r/pulls/5/merge > $(mktemp) -X PUT
+bash $(x) -c "git -C \$(d) merge side"
+git -C ${x:-$((1))} merge side
 EOF
-)" 18
+)" 21
+SEEN=''
+for c in 'git -C $((1)) $(echo ${x//)/} merge side' 'git -C $(d) --work-tree 12>x merge side'; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "AD1b so is one that only bash 3.2, or only zsh, runs after a substitution" "$SEEN" " deny deny"
 GLF='glab mr create --source-branch feature --target-branch main'
 is "AD2 an approved creation and merge with an unquoted substitution among the arguments, which the shell may split, or as a redirection's target: denied" \
    "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)' 'x 2> >(tee log)' 'x > $(mktemp)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 14
@@ -1643,11 +1651,13 @@ is "AD2c a command the two readings split differently is denied, an approved mer
 SEEN=''
 for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
          $'cat <<a<(x)\na<(x)\ngit merge side\na' \
-         $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")'; do
+         $'cat <<$(x)\nit\'s\n$(x)\ngit merge side # don\'t' \
+         $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")' \
+         $'echo $(( $(echo a # )\n)) ; (git -C $(d) merge side))'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
-   "$SEEN" " deny deny deny deny"
+   "$SEEN" " deny deny deny deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
@@ -1656,8 +1666,9 @@ gh api repos/o/r/pulls -f title=\$((1)) -X GET
 gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
 \$(x)git merge side
 \$(x)bash -c "echo \\\$(git merge side)"
+bash -c 'gh api repos/o/r/pulls -f title=x \$(x) -X GET'
 EOF
-)" 5
+)" 6
 SEEN=''
 for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
   SEEN="$SEEN $(decision "$W" "$c")"
