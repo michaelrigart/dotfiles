@@ -69,7 +69,7 @@ HOST = r"[A-Za-z0-9][A-Za-z0-9.-]{0,200}\.[A-Za-z]{2,24}"
 NUM = r"[0-9]{1,9}"
 HOLD = re.compile(r"hold: (.+?)(?:; then check first: .*)?")
 LINK = re.compile(r"\[\[(?:[^\]|#]*/)?([^\]|#/]+?)(?:\.md)?(?:[|#][^\]]*)?\]\]")
-CARD = re.compile(r"https://(?:app|3)\.basecamp\.com/[0-9]{1,15}/buckets/([0-9]{1,15})/card_tables/cards/([0-9]{1,15})",
+CARD = re.compile(r"https://(?:app|3)\.basecamp\.com/[0-9]{1,15}/buckets/([0-9]{1,15})/card_tables/cards/([1-9][0-9]{0,14})",
                   re.ASCII)
 PANE = re.compile(r"([A-Za-z0-9._/-]{1,200}) ([0-9]{10}\.[0-9]{6})", re.ASCII)
 
@@ -340,6 +340,16 @@ def save(path, lines):
 
 
 def settle(path, seen, new, add, own=False):
+    """`swap` with the folder locked, so that no command writes over what another one just wrote."""
+    held = os.open(os.path.dirname(path), os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        return swap(path, seen, new, add, own)
+    finally:
+        os.close(held)
+
+
+def swap(path, seen, new, add, own):
     """Write `new` into the keys it names if the note still holds `seen` (its row, or all its lines):
     "wrote", "had" when it already holds them, None when it changed."""
     note = Note(path)
@@ -568,7 +578,7 @@ def scan(root, gone=()):
 
 def card_id(url):
     found = re.search(r"/cards/([0-9]+)", url)
-    return found.group(1) if found else None
+    return int(found.group(1)) if found else None
 
 
 def standing(root, work, gone):

@@ -953,7 +953,7 @@ for from in doing closing; do
 done
 qm set "$Q/s.md" $GH $H "$SAFE"
 qm set "$Q/s.md" $GH $H "$SAFE$(printf '\302\240')"
-check "set with a no-break space after a safe state is not that state" test "$(is "$Q/s.md" closing michael "Check, then merge $GH" && val "$Q/s.md" Merge)" = ""
+check "set with a no-break space after a safe state is not that state" eq "$rc|$(val "$Q/s.md" State)|$(val "$Q/s.md" Next)|$(val "$Q/s.md" Merge)|$(val "$Q/s.md" Head)" "0|closing|Check, then merge $GH||"
 qm set "$Q/s.md" $GH $H "${PFX}hold: a$(printf '\033')[2Jb"
 check "set with a hold drops control characters from the reason" eq "$(val "$Q/s.md" Next)" "Hold: a[2Jb ($GH)"
 qm set "$Q/s.md" $GH $H "${PFX}check first: x"
@@ -1079,6 +1079,17 @@ ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
 check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
 ended "$HOST/t1" $A3; qm close
 check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+# The folder is locked around each read and write of a note, so no command writes over another's.
+for how in close clear; do
+  ready; work a closing "PR=$GH1"; rm -f "$T/held" "$T/go"
+  /usr/bin/python3 -I -c 'import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "w").close()
+while not os.path.exists(sys.argv[3]): time.sleep(0.05)' "$Q" "$T/held" "$T/go" & holder=$!
+  until [ -e "$T/held" ]; do sleep 0.05; done
+  if [ $how = close ]; then qm close & else qm clear "$Q/a.md" & fi
+  writer=$!; sleep 1.5; during=$(state a); : > "$T/go"; wait $holder $writer
+  check "$how waits while another command writes a note" eq "$during|$(state a)" "closing|$([ $how = close ] && echo done || echo doing)"
+done
 dropped() {
   ready; work i closing "Card=$CARD"; work a done "Item=[[i]]"; work b closing "PR=$GH1" "Item=[[i]]"
   qm clear "$Q/i.md"; sed -i '' 's/^State: .*/State: waiting-on-michael/' "$Q/i.md"
@@ -1144,7 +1155,7 @@ for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789
   ready; work a closing "PR=$GH1" "Card=$bad"; qm close
   check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
 done
-for odd in "$CARD?x=1" "${CARD}#__recording_5" "see $CARD"; do
+for odd in "$CARD?x=1" "${CARD}#__recording_5" "see $CARD" "${CARD%789}0789"; do
   ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$odd"; qm close
   check "an open note whose Card names the card, but is no card link ($odd), keeps both open" test "$(moved)" = 0 -a "$(is "$Q/a.md" closing michael "Not closed: the Card of \"b.md\" is not a card link" && echo y)" = y
   work b doing "Card=$CARD"; qm close; work b closing "PR=$GH1" "Card=$CARD"; qm close
