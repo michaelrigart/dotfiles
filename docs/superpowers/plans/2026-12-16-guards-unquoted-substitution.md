@@ -74,17 +74,15 @@ In `xreview-guard.py`:
 
 ```bash
 echo "AD. an unquoted substitution does not end a command (spec 2026-12-16-guards-unquoted-substitution-design)"
-# shaped: reads commands, one a line, and prints how many the gate refuses as no plain command, then
-# each one it does not.
-shaped() {
+# denied: reads commands, one a line, and prints how many the gate denies, then each one it does not.
+denied() {
   local c n=0 missed=''
   while IFS= read -r c; do
-    if run_guard "$W" "$c" | jq -r '.hookSpecificOutput | "\(.permissionDecision): \(.permissionDecisionReason)"' \
-      | grep -q "^deny: .*$SHAPE"; then n=$((n + 1)); else missed="$missed [$c]"; fi
+    if [ "$(decision "$W" "$c")" = deny ]; then n=$((n + 1)); else missed="$missed [$c]"; fi
   done
   printf '%s%s' "$n" "$missed"
 }
-is "AD1 a gated verb after each form, in a value, a path or a field, where options stand, glued to text, and nested" "$(shaped <<'EOF'
+is "AD1 a gated verb after each form, in a value, a path or a field, where options stand, glued to text, and nested" "$(denied <<'EOF'
 git -C $(git rev-parse --show-toplevel) merge side
 git -C <(x) merge side
 git -C >(x) merge side
@@ -107,7 +105,7 @@ EOF
 )" 18
 GLF='glab mr create --source-branch feature --target-branch main'
 is "AD2 an approved creation and merge with an unquoted substitution among the arguments: the shell may split it into more of them" \
-   "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | shaped)" 10
+   "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 10
 SEEN=''
 for s in '"$(cat t)"' '"`cat t`"' '"x$((1+1))"' 'x 2> >(tee log)' 'x > $(mktemp)'; do
   SEEN="$SEEN $(decision "$W" "$GLF --title $s") $(decision "$W" "git merge -m $s feature")"
@@ -116,7 +114,7 @@ is "AD2b the same in double quotes, or as a redirection's target, are allowed" "
    " allow allow allow allow allow allow allow allow allow allow"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches, the text of an arithmetic expansion.
-is "AD3 a write read up to the substitution is refused whatever follows it" "$(shaped <<EOF
+is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
 gh api repos/o/r/pulls -f title=x \$(x) -X GET
 gh api repos/o/r/pulls -f title=\$((1)) -X GET
 gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
@@ -216,13 +214,14 @@ expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' 
 - [ ] **Step 3: The revert check:** both suites over three copies of the tree in the scratchpad,
   each with other guards. Form D is the new code with `scan` returning `walk(cmd, sought, True)`
   alone; form A is D with `split_words` returning a plain `str` for an `Expansion`. Each must fail
-  exactly these rows:
+  exactly these rows, AD1 to AD3 with exactly this many of their commands denied (each row prints
+  the number, then the commands that pass):
 
   | Guards | Gate suite | Forge suite |
   |---|---|---|
-  | main's | AD1, AD2 (the two with backticks), AD2b, AD6 | the first five write rows, the last row |
-  | form A | AD1, AD2 (all ten), AD3, AD6 | the two writes ending in `-X GET` |
-  | form D | AD3 | the two writes ending in `-X GET` |
+  | main's | AD1 (0 of 18), AD2 (8 of 10, not the two with backticks), AD2b, AD6 | the first five write rows, the last row |
+  | form A | AD1 (15 of 18, not the three with a substitution for options), AD2 (0 of 10), AD3 (0 of 6), AD6 | the two writes ending in `-X GET` |
+  | form D | AD3 (0 of 6) | the two writes ending in `-X GET` |
 
 - [ ] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
 
