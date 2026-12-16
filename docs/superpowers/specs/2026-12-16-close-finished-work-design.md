@@ -106,18 +106,24 @@ leftover work is an item itself, so its `Item` is empty and its body links where
 - `clear`, for taking work up again: `State: doing`, `Owner: agent`, and `Merge`, `Head`,
   `MergeCommand` and `Pane` emptied. `PR` stays. `sync` empties the first three only.
 
-**`queue-merge close [--pane <pane>] [--dry-run]`** is the pass. One runs at a time per machine (a
-file lock, waiting up to two minutes). It reads every note in the queue folder and handles only
-those in `closing`, notes with an `Item` first, then the others:
+**`queue-merge close [--dry-run]`** is the pass. One runs at a time per machine (a file lock,
+waiting up to two minutes). It reads every note in the queue folder and handles only those in
+`closing`, notes with an `Item` first. A note that any open note has as its `Item` waits, whatever
+its row says:
 
 | The note | What happens |
 |---|---|
 | `PR` is open | nothing |
 | `PR` merged | closes |
 | `PR` closed without merging | `waiting-on-michael`: "not merged: drop it or redo it?" |
-| no `PR`, `Pane` is `--pane` | its `Pane` is emptied first, then as the last row |
-| no `PR`, another `Pane` | nothing: its own session is still open |
-| neither (an item note too) | closes once no open note has it as its `Item` |
+| no `PR`, its `Pane` has ended on this machine | closes |
+| no `PR`, any other `Pane` | nothing: its own session is still open |
+| neither | closes |
+
+Ended panes are lines in `~/.local/state/queue-merge/ended`. The hook adds one before it starts the
+pass; the pass drops it once no `closing` note holds that pane. So a pass that failed, or gave up
+on the lock, loses nothing: the next one on that Mac finds the line. While a line stays, work a
+new session finishes in that pane may close before that session does, which is harmless.
 
 *Closing* a note: when `Card` is set and no other open note names that card, the card is read. If
 it is already completed or no longer active, nothing is done to it. If it has an unticked step, or
@@ -130,10 +136,9 @@ harmless: a pass that stopped half way, or one on the other Mac, finds the card 
 closes the note. `--dry-run` makes the same reads and prints what it would do, writing nothing.
 
 **The hook.** `dot_claude/hooks/executable_session-close.sh`, registered for `SessionEnd` with
-matcher `prompt_input_exit|logout|other`. It pins `PATH`, builds the pane from `HC_TERMINAL_ID` or
-the payload's session id, starts `queue-merge close --pane <pane>` in the background from `/`, and
-exits 0 at once, silently. The pass logs to `~/.local/state/queue-merge/close.log`, kept to its last
-500 lines.
+matcher `prompt_input_exit|logout|other`. It pins `PATH`, adds the pane (`HC_TERMINAL_ID`, else the
+payload's session id) to `ended`, starts `queue-merge close` in the background from `/`, and exits 0
+at once, silently. The pass logs to `close.log` beside `ended`, kept to its last 500 lines.
 
 **Skills.**
 - `queue`: the new state, `Card` and `Pane`; a line's note is `closing` from its PR to the merge;
@@ -165,19 +170,19 @@ note can do is move a card to Done, which an agent can already do directly.
 
 `queue-merge` against stubs of the four CLIs, one case per row of the table above, and:
 - two increments sharing a card (first merge keeps it, second closes it); an item note closing in
-  the same pass as its last line, and waiting for a line that was returned or taken up again; a
-  card already completed;
+  the same pass as its last line, and waiting for a line that was returned or taken up again,
+  with and without a merged `PR` of its own; a card already completed;
 - a step ticked, and a linked MR merged, between two passes, with and without an MR of its own;
-- each read and write failing, the last one followed by a pass from another pane; the note, or a
-  second note naming the card, changed while the card is read (no `cards done`); a second pass
-  that changes nothing;
+- each read and write failing, and the lock held past its wait, each followed by a pass from
+  another pane that closes the note; the note, or a second note naming the card, changed while the
+  card is read (no `cards done`); a second pass that changes nothing;
 - a GitLab host other than `gitlab.com` never asked; a malformed card URL never used; `--dry-run`
   leaving every file byte for byte and calling no `cards done`;
 - `set` on safe and `check first`, and on `hold` from `doing` and from `closing`; `clear`; `finish`;
   `--last` with the line's own write failing, then repeated.
 
 `session-close`: returns under a second with a slow stub, the stub still finishes, the pane is
-passed with and without `HC_TERMINAL_ID`, a broken payload is silent. `hook-path` covers the new
+recorded with and without `HC_TERMINAL_ID`, a broken payload is silent. `hook-path` covers the new
 hook by itself. `mandate`: a `closing` note lets `end pr` through.
 
 ## After merge
