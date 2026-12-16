@@ -30,10 +30,13 @@ stub() { # <seconds>: the stand-in for the pass
 fire() {
   local payload=$1 from; shift
   rm -f "$T/ran"; rm -rf "${ST:?}/ended"; from=$(now)
-  OUT=$(printf '%s' "$payload" | env -u HC_TERMINAL_ID HOME="$H" "$@" /opt/homebrew/bin/bash "$HOOK" 2>&1); RC=$?
+  OUT=$(printf '%s' "$payload" | env -u HC_TERMINAL_ID -u CLAUDE_CODE_ENTRYPOINT HOME="$H" "$@" /opt/homebrew/bin/bash "$HOOK" 2>&1); RC=$?
   MS=$(($(now) - from))
 }
 ran() { for _ in $(seq 100); do [ -s "$T/ran" ] && break; sleep 0.1; done; cat "$T/ran" 2>/dev/null; }
+# log_is <want>: wait until the log's line count and last line are that, and its side file is gone
+log_now() { printf '%s|%s|%s' "$(wc -l < "$ST/close.log" | tr -d ' ')" "$(tail -1 "$ST/close.log")" "$(find "$ST" -name 'close.log.*')"; }
+log_is() { for _ in $(seq 100); do [ "$(log_now)" = "$1" ] && break; sleep 0.1; done; log_now; }
 recorded() { cat "$ST"/ended/* 2>/dev/null; }
 shape() { recorded | grep -cE "^$1 [0-9]{10}\.[0-9]{6}$"; }
 SID=11111111-2222-3333-4444-555555555555
@@ -45,7 +48,11 @@ is "silent, exit 0" "$RC|$OUT" "0|"
 if [ "$MS" -lt 1000 ]; then _pass "under a second with a pass that takes two"; else _fail "under a second with a pass that takes two" "$MS ms"; fi
 is "the pass has not finished yet" "$([ -e "$T/ran" ] && echo finished)" ""
 is "the pass then ran, from /" "$(ran)" "close in /"
-is "its output is in the log" "$(sleep 0.3; tail -1 "$ST/close.log")" "the pass spoke"
+is "its output is in the log" "$(log_is "1|the pass spoke|")" "1|the pass spoke|"
+rm -f "$T/ran"; printf '%s' "$PAYLOAD" > "$T/payload"
+env -u CLAUDE_CODE_ENTRYPOINT HOME="$H" /usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV' /opt/homebrew/bin/bash "$HOOK" < "$T/payload" & group=$!
+wait $group; kill -HUP -- "-$group"
+is "the pass outlives the hangup of a closed terminal" "$(ran)" "close in /"
 
 echo "B. it records the ended session"
 stub 0; fire "$PAYLOAD" HC_TERMINAL_ID=t1; ran >/dev/null
@@ -56,6 +63,11 @@ fire "$PAYLOAD"; ran >/dev/null
 is "the session id outside the app" "$(shape "$SID")" 1
 mkdir "$T/queue"; HOME="$H" QUEUE_DIR="$T/queue" "$QM" close 2>/dev/null
 is "queue-merge close reads that file, and forgets it when no note waits for it" "$?|$(recorded)" "0|"
+
+fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=cli; ran >/dev/null
+is "an interactive session is recorded" "$(shape "$(hostname -s)/t1")" 1
+fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=sdk-cli; sleep 0.5
+is "a headless session started from that terminal is not its end: nothing recorded, no pass" "$RC|$(recorded)|$(cat "$T/ran" 2>/dev/null)" "0||"
 
 echo "C. whatever it is given, it is silent and the pass starts"
 for bad in 'not json' '' '{}' '{"session_id":"a b"}' '{"session_id":"a\nb/../c d"}'; do
@@ -68,9 +80,8 @@ rm -f "$H/.local/bin/queue-merge"; fire "$PAYLOAD" HC_TERMINAL_ID=t1
 is "no queue-merge: silent, exit 0" "$RC|$OUT" "0|"
 
 echo "D. the log keeps its last 500 lines"
-stub 0; mkdir -p "$ST"; seq 600 > "$ST/close.log"; fire "$PAYLOAD" HC_TERMINAL_ID=t1; ran >/dev/null; sleep 0.5
-is "600 lines and one pass leave 500, the newest last" "$(wc -l < "$ST/close.log" | tr -d ' ')|$(tail -1 "$ST/close.log")" "500|the pass spoke"
-is "no file is left beside it" "$(find "$ST" -name 'close.log.*')" ""
+stub 0; mkdir -p "$ST"; seq 600 > "$ST/close.log"; fire "$PAYLOAD" HC_TERMINAL_ID=t1
+is "600 lines and one pass leave 500, the newest last, and no file beside it" "$(log_is "500|the pass spoke|")" "500|the pass spoke|"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

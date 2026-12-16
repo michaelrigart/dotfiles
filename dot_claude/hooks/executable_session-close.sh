@@ -3,6 +3,9 @@
 # records which session ended, as `<machine>/<terminal> <time>` or the session id outside the Herdr
 # app, and starts `queue-merge close` in the background, which outlives the session.
 #
+# A headless session (`claude -p`, as `review` runs it) inherits the terminal id of the session that
+# started it, which is still open: it is nobody's close, so the hook leaves it alone.
+#
 # Fails open and silent: no output, and it exits 0 whatever happens.
 # Runs outside the sandbox, so it resolves nothing a sandboxed command can write (spec
 # 2026-10-16, sandbox write boundary). PINNED_PATH is for the suites only.
@@ -11,6 +14,7 @@ set -uo pipefail
 umask 077
 exec 2>/dev/null
 
+case ${CLAUDE_CODE_ENTRYPOINT-} in sdk-*) exit 0 ;; esac
 payload=$(cat)
 at=${EPOCHREALTIME-}
 dir="$HOME/.local/state/queue-merge"
