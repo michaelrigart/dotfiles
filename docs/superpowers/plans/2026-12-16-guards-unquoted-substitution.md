@@ -32,7 +32,7 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
 ## Review Focus
 
 - A command with thousands of substitutions: now one long word list where main had many short ones.
-  Decided within seconds. Pinned by AD5.
+  Decided within seconds. Pinned by AD5, whose last word, `merge`, makes the front start the gate.
 - Everyday commands with `merge` as an argument after a substitution (`git log $(x) merge`, `diff
   <(…) <(…) && echo merge`): allowed. Pinned by AD4.
 - A redirection to a substitution on a reviewed change (`2> >(tee log)`): allowed, and rule 3 still
@@ -127,7 +127,7 @@ for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' '
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD4 commands that merge and propose nothing are allowed" "$SEEN" " allow allow allow allow"
-payload "$W" "git log $(/usr/bin/python3 -c 'print("$(date) " * 5000)')" > "$ROOT/substitutions.json"
+payload "$W" "git log $(/usr/bin/python3 -c 'print("$(date) " * 5000)') merge" > "$ROOT/substitutions.json"
 read -r verdict ms < <(timed "$ROOT/substitutions.json")
 is "AD5 so is one with 5,000 substitutions, within seconds" \
    "$verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" "allow fast"
@@ -170,7 +170,9 @@ elif sys.argv[2] == "expansions":
     says so, or when the cut tokens hold what is sought and the whole ones do not.
   - `walk` passes `whole` to every `tokenize` call and to itself.
   - `option_like(word)`: starts with `-` and is not `-`, or is an `Expansion` starting with `$()` or
-    a pair of backticks. `skip_options` and `only_options` use it.
+    a pair of backticks. `skip_options` and `only_options` use it. The first group may be a quoted
+    one, as in `"$(x)"$(y)`: that word may be an option too. So a literal `'$()'` glued before an
+    unquoted group is refused with it, a word no program here takes before its subcommand.
   - `parse_plain` returns None when any word is an `Expansion`, as for an operator.
   - `PLAIN` gains, after "wrapper or nested shell": ", and with any $(...) or backticks in double
     quotes".
