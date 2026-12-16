@@ -91,8 +91,9 @@ Michael owns. `mandate end` needs none either: it refuses only `doing` and `todo
 note, the next increment's note), written by the line that creates or takes up the card. Leftover
 work gets no `Card`, so it never holds one open. New: `Pane`, `<machine>/<terminal>` of the session
 that reported work without an MR finished (its session id outside the Herdr app) and the time it
-did; a terminal outlives `/clear`. Only `queue-merge` writes `PR` and `Pane`. `Item` marks a note as part of that item;
-leftover work is an item itself, so its `Item` is empty and its body links where it came from.
+did; a terminal outlives `/clear`. Only `queue-merge` writes `PR` and `Pane`. `Item` marks a note
+as part of that item; leftover work is an item itself, so its `Item` is empty and its body links
+where it came from.
 
 **Entering and leaving `closing`.** Each is one write of all the properties it changes.
 - `set` (same arguments) always records `PR`, and writes the merge row for a safe state as today.
@@ -121,9 +122,9 @@ its row says:
 | neither | closes |
 
 An ended pane is a file of its own in `~/.local/state/queue-merge/ended/`, holding the pane and the
-time. The hook writes it before it starts the pass, and the pass removes it once no `closing` note
-matches it. So a pass that failed, or gave up on the lock, loses nothing: the next one on that Mac
-finds the file. A later session in the same terminal never matches it, because it finishes later.
+time. The hook writes it before it starts the pass, and the pass removes it once it has read every
+note and no `closing` one matches. So a pass that failed, or gave up on the lock, loses nothing: the next one on that Mac
+finds the file. A later session in the same terminal does not match it: it finishes later.
 
 *Closing* a note: when `Card` is set and no other open note names that card, the card is read. If
 it is already completed or no longer active, nothing is done to it. If it has an unticked step, or
@@ -173,7 +174,7 @@ note can do is move a card to Done, which an agent can already do directly.
   the same pass as its last line, and waiting for a line that was returned or taken up again,
   with and without a merged `PR` of its own; a card already completed;
 - a step ticked, and a linked MR merged, between two passes, with and without an MR of its own;
-- each read and write failing, and the lock held past its wait, each followed by a pass from
+- each read and write failing (a note that cannot be read too), and the lock held past its wait, each followed by a pass from
   another pane that closes the note; the note, or a second note naming the card, changed while the
   card is read (no `cards done`); a second pass that changes nothing; a new session finishing in a
   pane whose earlier exit is still pending;
