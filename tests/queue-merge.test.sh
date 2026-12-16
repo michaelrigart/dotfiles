@@ -1074,6 +1074,8 @@ ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
 check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
 ended "$HOST/t1" $A3; qm close
 check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+ready; work a waiting-on-michael "PR=$GH1" "Card=$CARD"; qm set "$Q/a.md" $GH1 $H "${PFX}check first"; qm close
+check "a held note whose PR merged closes after set with check first, its card too" eq "$(state a)|$(moved)" "done|1"
 ready; work a closing "PR=$GH1" "$P"; gh_view OPEN $H 1; ended "$HOST/t1" $A3; qm close
 check "close, an open PR beside a Pane that ended: nothing" eq "$rc|$(state a)" "0|closing"
 ready; work a closing; qm close
@@ -1090,10 +1092,15 @@ for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
   only; qm close
   check "close moves the card of the last open note that names it ($kind)" test "$rc|$(moved)" = "0|1" -a "$(is "$Q/a.md" done michael "$want" && echo y)" = y
   check "close reads the card once before it ($kind)" eq "$(grep basecamp "$STUB/calls.log" | tr '\n' '|')" "$SHOW|$DONE|"
+  check "close logs the move once it is made ($kind)" eq "$(grep -c '^queue-merge: a.md: moved its card to Done' "$T/err")" 1
+  only; printf 1 > "$STUB/basecamp.cards.done.rc"; qm close
+  check "close does not log a move that Basecamp refused ($kind)" eq "$rc|$(grep -c 'its card to Done' "$T/err")" "1|0"
   for there in "true active" "false trashed" "false archived"; do
     only; card $there; qm close
     check "close, the card is $there: nothing is done to it, the log says so and the note closes ($kind)" test "$rc|$(moved)|$(state a)|$(grep -c '^queue-merge: a.md: its card is already done or inactive' "$T/err")" = "0|0|done|1"
   done
+  only; jq 'del(.data.steps, .data.content, .data.description)' "$STUB/basecamp.cards.show.789.out" > "$T/s.tmp"; cp "$T/s.tmp" "$STUB/basecamp.cards.show.789.out"; qm close
+  check "close, a card without steps or description, which the CLI leaves out: both close ($kind)" eq "$rc|$(moved)|$(state a)" "0|1|done"
   only; sed -i '' 's/^Owner: .*/Owner: agent/' "$Q/a.md"; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
   check "close, an open step: the card and the note stay, and the note says why ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Tick the card's open step, or close the card: $CARD" && echo y)" = y
   cp "$Q/a.md" "$T/a.said"; qm close
@@ -1120,6 +1127,12 @@ done
 for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789" "https://app.basecamp.com/111/buckets/456/todos/789" "https://app.basecamp.com/111/buckets/../card_tables/cards/789" "$CARD?x=1"; do
   ready; work a closing "PR=$GH1" "Card=$bad"; qm close
   check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
+done
+for odd in "$CARD?x=1" "${CARD}#__recording_5" "see $CARD"; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$odd"; qm close
+  check "an open note whose Card names the card, but is no card link ($odd), keeps both open" test "$(moved)" = 0 -a "$(is "$Q/a.md" closing michael "Not closed: the Card of \"b.md\" is not a card link" && echo y)" = y
+  work b doing "Card=$CARD"; qm close; work b closing "PR=$GH1" "Card=$CARD"; qm close
+  check "once that Card is right ($odd), the card closes with the last note" eq "$(state a)|$(state b)|$(moved)" "done|done|1"
 done
 ready; work a closing "PR=$GH1" "Card=$CARD?x=1"; work b doing "Card=$CARD"; qm close
 check "a Card that is not a card link keeps its note although another note has the number" is "$Q/a.md" closing michael "Card not closed: its Card is not a card link"
@@ -1164,7 +1177,7 @@ for own in "PR=$GH1" "$P"; do
   retry "cards show exits 1" 'printf 1 > "$JS.rc"' 'rm -f "$JS.rc"' 1 "Card not closed: basecamp exited 1$AGAIN" "$own"
   retry "cards show prints no JSON" 'printf oops > "$JS.out"' card 1 "Card not closed: basecamp printed no JSON$AGAIN" "$own"
   retry "cards show answers another card" 'card; sed -i "" s/789/788/ "$JS.out"' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
-  retry "cards show gives no steps" 'card false active null' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
+  retry "cards show names steps it does not give" 'jq "del(.data.steps) | .data.subtasks_count = 1" "$JS.out" > "$T/s.tmp"; cp "$T/s.tmp" "$JS.out"' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
   retry "cards done exits 1" 'printf 1 > "$STUB/basecamp.cards.done.rc"' 'rm -f "$STUB/basecamp.cards.done.rc"' 2 "Card not closed: basecamp exited 1$AGAIN" "$own"
   retry "cards done answers not ok" 'printf "{\"ok\":false}" > "$STUB/basecamp.cards.done.out"' 'printf "{\"ok\":true}" > "$STUB/basecamp.cards.done.out"' 2 "Card not closed: basecamp gave no ok$AGAIN" "$own"
   retry "a linked MR cannot be read" 'card false active "[]" "$GLC"; printf 1 > "$STUB/glab.mr.view.34.rc"' 'rm -f "$STUB/glab.mr.view.34.rc"; gl_view merged $H success 34' 1 "Card not closed: glab exited 1 for $GLC, linked on its card$AGAIN" "$own"
