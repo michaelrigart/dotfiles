@@ -203,10 +203,11 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 - **iCloud lag:** a note written on the other Mac may not have arrived, so a card could close
   early. The next increment's note is written before the PR opens, so the sync has from there to
   the merge; the card's own MR links are a second check. Moving a card back is one step.
-- **Two Macs at once**, or a line reopening in the instant between the last read and the move: not
-  locked across Macs. The same card is moved to Done twice, or has to be moved back. On one Mac
-  `queue-merge` locks the folder around each write; a note saved in Obsidian in that same instant
-  is not held back, as with `set` and `sync` today.
+- **Two Macs at once**, or a line reopening between the last read and the end of the move, up to
+  30 seconds while Basecamp answers (the same as reopening right after it): not locked across
+  Macs. The same card is moved to Done twice, or has to be moved back. On one Mac `queue-merge`
+  locks the folder around each write; a note saved in Obsidian in that same instant is not held
+  back, as with `set` and `sync` today.
 - **A session that dies without its hook** (a crash): the next close of any session handles its
   MR work. Its work without an MR stays in Now until `finish` runs again in another session.
 - **An expired Basecamp login** closes nothing with a card: each such note says so in Now.

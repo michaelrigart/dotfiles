@@ -1085,9 +1085,9 @@ for how in close clear; do
   /usr/bin/python3 -I -c 'import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "w").close()
 while not os.path.exists(sys.argv[3]): time.sleep(0.05)' "$Q" "$T/held" "$T/go" & holder=$!
-  until [ -e "$T/held" ]; do sleep 0.05; done
+  for _ in $(seq 100); do [ -e "$T/held" ] && break; sleep 0.1; done
   if [ $how = close ]; then qm close & else qm clear "$Q/a.md" & fi
-  writer=$!; sleep 1.5; during=$(state a); : > "$T/go"; wait $holder $writer
+  writer=$!; sleep 1.5; during=$([ -e "$T/held" ] && state a); : > "$T/go"; wait $holder $writer
   check "$how waits while another command writes a note" eq "$during|$(state a)" "closing|$([ $how = close ] && echo done || echo doing)"
 done
 dropped() {

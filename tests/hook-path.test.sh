@@ -262,7 +262,7 @@ check_pin() {
 }
 for f in "$T"/.claude/*.sh "$T"/.claude/hooks/*.sh; do
   [ -f "$f" ] || continue
-  want=$SYS_PIN; grep -q PINNED_PATH "$f" || want=$FIXED_PIN
+  want=$SYS_PIN; [ "${f##*/}" = session-close.sh ] && want=$FIXED_PIN
   check_pin "${f#$T/.claude/}" "$f" "$want"
 done
 while IFS= read -r cmd; do
