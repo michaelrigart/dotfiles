@@ -538,10 +538,13 @@ class Work:
             raise ValueError("not a regular note, not followed")
         self.note = Note(self.path)
         self.state, *rest = [self.note.get(key) or "" for key in ("State", "Item", "PR", "Card", "Pane")]
-        if self.note.odd or isinstance(self.state, Raw) or self.state != "done" and any(isinstance(v, Raw) for v in rest):
+        unended = self.note.end is None and self.note.lines[0].startswith("---")
+        if unended or self.note.odd or isinstance(self.state, Raw) or self.state != "done" and any(isinstance(v, Raw) for v in rest):
             raise ValueError("its properties cannot be read")
         if self.state != "done":
             self.item, self.pr, self.card, self.pane = link(rest[0]), rest[1], rest[2], rest[3]
+            if rest[0] and not self.item:
+                raise ValueError("its Item is not a link")
 
 
 def scan(root, gone=()):
@@ -625,6 +628,9 @@ def over(pane, ended):
 def close_note(root, name, ended, gone, dry):
     """Decide on one `closing` note: whether it closed. Raises when something failed."""
     work = Work(root, name)
+    if work.state != "closing":
+        say("%s: taken up again meanwhile" % name)
+        return False
     before = lines, line, shared, unread = standing(root, work, gone)
 
     def unchanged():

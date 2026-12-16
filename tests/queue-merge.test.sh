@@ -1130,8 +1130,10 @@ for pr in "" "$GH2"; do for s in doing waiting-on-michael; do
   check "an item ${pr:+with a merged PR }closes once that line closed" eq "$(state b)|$(state "$ITEM")|$(moved)" "done|done|1"
 done; done
 NFC=$(printf 'Caf\303\251'); NFD=$(printf 'Cafe\314\201')
-ready; work "$NFD" closing; work b doing "Item=[[$NFC]]"; qm close
-check "an item whose name has an accent is found by a link in the other Unicode form" eq "$(state "$NFD")" closing
+for forms in "$NFD|$NFC" "$NFC|$NFD"; do
+  ready; work "${forms%|*}" closing; work b doing "Item=[[${forms#*|}]]"; qm close
+  check "an item whose name has an accent is found by a link in the other Unicode form" eq "$(state "${forms%|*}")" closing
+done
 ready; work a closing "Item=[[a]]"; qm close
 check "a note that links itself does not wait for itself" eq "$(state a)" "done"
 
@@ -1162,6 +1164,10 @@ ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; sed 
 check "the note of an ended session cannot be read: exit 1, named, the ended session is kept" test "$rc" = 1 -a "$(grep -c '^queue-merge: a.md: ' "$T/err")" -gt 0 -a "$(ends)" = 1
 cp "$T/a.orig" "$Q/a.md"; qm close
 check "once it can be read, the next close finishes it and forgets the session" eq "$(state a)|$(ends)" "done|0"
+for shape in "---|Card: \"$CARD\"|--- " "--- |Card: \"$CARD\"|---" "---|Card: \"$CARD\"|no end" '---|Item: "a"|---'; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; printf '%s\n' "${shape%%|*}" "State: doing" "$(cut -d'|' -f2 <<<"$shape")" "${shape##*|}" > "$Q/odd.md"; qm close
+  check "an open note it cannot read for sure ($shape) holds the card" eq "$rc|$(moved)|$(state a)|$(val "$Q/a.md" Next)" '1|0|closing|Not closed: "odd.md" cannot be read'
+done
 ready; ended "$HOST/t1" $A3; work a closing "$P"; work b closing "PR=$GH1" "Item=[[x]]"; printf -- '---\n  State: doing\n---\n' > "$Q/odd.md"; qm close
 check "a note that cannot be read holds only a note with a card or without an Item" eq "$(state b)|$(state a)" "done|closing"
 ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; mkdir -p "$ST"; rm -f "$T/held"
@@ -1192,6 +1198,11 @@ ready; work b doing "Card=$CARD"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$G
 during basecamp "another open note names the card" "cp '$T/b.new' '$Q/b.md'" "done|0" n
 ready; work b doing "Item=[[a]]"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$GH1"
 during gh "a line of the item appears" "cp '$T/b.new' '$Q/b.md'" "closing|0" n
+for b in "PR=$GH2" "$P"; do
+  ready; work a closing "PR=$GH1"; work b closing "$b" "Card=$CARD"
+  printf 'sed -i "" "s/^State: .*/State: doing/; s/^Pane: .*/Pane: \\"\\"/" "%s"\nrm -f "$STUB/hook.gh"\n' "$Q/b.md" > "$STUB/hook.gh"; qm close
+  check "a later note is taken up again while an earlier one is read: it stays as it is (${b%%=*})" eq "$(state a)|$(state b)|$(moved)" "done|doing|0"
+done
 ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$CARD"
 during gh "the only other note that names the card is done" "sed -i '' 's/^State: doing/State: done/' '$Q/b.md'" "done|1" n
 
