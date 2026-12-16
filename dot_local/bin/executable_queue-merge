@@ -571,16 +571,18 @@ def card_id(url):
 
 def standing(root, work, gone):
     """What a decision on `work` rests on, from one reading of the folder: its bytes, an open note
-    that has it as its Item, whether another names its card, and a note that cannot be read but
-    might be either."""
+    that has it as its Item, whether another names its card, and what keeps that from being sure."""
     works, bad = scan(root, gone)
     name = unicodedata.normalize("NFC", work.name[:-3]).casefold()
     others = [other for other in works if other.name != work.name]
+    same = [other for other in others if card_id(work.card) and card_id(other.card) == card_id(work.card)]
+    unsure = ['"%s" cannot be read' % printable(bad[0][0])] if bad and (work.card or not work.item) else []
+    unsure += ['the Card of "%s" is not a card link' % printable(other.name) for other in same if not CARD.fullmatch(other.card)]
     return (
         next((other.note.lines for other in works if other.name == work.name), None),
         next((o.name for o in others if unicodedata.normalize("NFC", o.item).casefold() == name), None),
-        bool(card_id(work.card)) and any(card_id(other.card) == card_id(work.card) for other in others),
-        bad[0][0] if bad and (work.card or not work.item) else None,
+        bool(same),
+        unsure[0] if unsure else None,
     )
 
 
@@ -602,6 +604,8 @@ def card_to_move(url):
     bucket, card = CARD.fullmatch(url).groups()
     data = basecamp("show", bucket, card, "--no-comments")
     completed, state, steps = (field(data, key) for key in ("completed", "status", "steps"))
+    if steps is None and not field(data, "subtasks_count"):
+        steps = []  # the CLI leaves out what is empty, the description too
     if field(data, "id") != int(card) or not isinstance(completed, bool) or not isinstance(state, str) or not isinstance(steps, list):
         raise ForgeError("basecamp gave no card it knows")
     if completed or state != "active":
@@ -634,7 +638,7 @@ def close_note(root, name, ended, gone, dry):
     if work.state != "closing":
         say("%s: taken up again meanwhile" % name)
         return False
-    before = lines, line, shared, unread = standing(root, work, gone)
+    before = lines, line, shared, unsure = standing(root, work, gone)
 
     def unchanged():
         if lines != work.note.lines or standing(root, work, gone) != before:
@@ -674,16 +678,16 @@ def close_note(root, name, ended, gone, dry):
         say("%s: its session is open" % name)
         return False
     try:
-        if unread:
-            raise Wait('Not closed: "%s" cannot be read' % printable(unread))
         if work.card and not CARD.fullmatch(work.card):
             raise Wait("Card not closed: its Card is not a card link")
+        if unsure:
+            raise Wait("Not closed: " + unsure)
         move = card_to_move(work.card) if work.card and not shared else None
         unchanged()
         if move:
-            say("%s: %s its card to Done" % (name, "would move" if dry else "moves"))
             if not dry:
                 basecamp("done", *move)
+            say("%s: %s its card to Done" % (name, "would move" if dry else "moved"))
         elif work.card:
             say("%s: %s" % (name, "another open note names its card" if shared else "its card is already done or inactive"))
     except Wait as why:
