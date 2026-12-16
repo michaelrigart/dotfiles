@@ -65,11 +65,11 @@ One list of work items, independent of any client, plus whatever waits on Michae
   for a parked step or an owed review; or to `done`, by hand, when its work moves to a restart line
   whose note exists by then, or when Michael drops it. The item's last open line (every other line's
   note `closing` or `done`, and no increment, restart line or parent line still to finish) gives
-  `--last` right after `set` or `finish`, which sets the item note to `closing` too; otherwise the
-  item note's `Next` names what follows. With other lines on the item, a line runs the command
-  first, reads their notes after, and runs it again with `--last` once it is the last. It changes
-  only the item note's properties it sets, never writing the note back from an earlier read, and
-  after each write to it reads the other lines' notes again.
+  `--last` right after `set` or `finish`, which sets the item note to `closing` too, unless that
+  waits on Michael; otherwise the item note's `Next` names what follows. With other lines on the
+  item, a line runs the command first, reads their notes after, and runs it again with `--last` once
+  it is the last. It changes only the item note's properties it sets, never writing the note back
+  from an earlier read, and after each write to it reads the other lines' notes again.
 - **Finished work closes by itself.** When Michael closes a session, a pass sets each finished
   `closing` note to `done`: one with a PR once that merged, one without once its own session closed.
   It moves the note's `Card` to Done with the last open note that names it. No agent sets a note

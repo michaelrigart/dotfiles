@@ -395,7 +395,9 @@ def close_item(qdir, note):
     item = Note(path)
     item.need(name)
     new = {"State": "closing", "Owner": "agent", "Next": "Closes with its last line"}
-    if item.get("State") != "done" and not settle(path, item.lines, new, new):
+    if item.get("State") == "waiting-on-michael":
+        say("%s.md: waits on Michael; left as it is" % name)
+    elif item.get("State") != "done" and not settle(path, item.lines, new, new):
         raise Refuse("the item note changed meanwhile, run it again")
 
 

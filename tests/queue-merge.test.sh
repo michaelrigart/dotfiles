@@ -1009,6 +1009,11 @@ fresh; item doing; note "$Q/l.md"; qm set "$Q/l.md" $GH $H "$SAFE"
 check "set without --last leaves the item note alone" eq "$(val "$Q/$ITEM.md" State)" doing
 fresh; item done; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"; qm set --last "$Q/l.md" $GH $H "$SAFE"
 check "--last leaves an item note that is done as it is" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(same "$Q/$ITEM.md" "$T/item.orig" && echo y)" = y
+for how in set finish; do
+  fresh; item waiting-on-michael; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"
+  if [ $how = set ]; then qm set --last "$Q/l.md" $GH $H "$SAFE"; else qm finish --last "$Q/l.md"; fi
+  check "$how --last leaves an item note that waits on Michael as it is, and says so" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(same "$Q/$ITEM.md" "$T/item.orig" && grep -c "$ITEM.md: waits on Michael" "$T/err")" = 1
+done
 fresh; item doing; note "$Q/l.md"; awk '{ print } /^Item: / { print "PR: \"other\"" }' "$Q/l.md" > "$T/l.changed"
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/l.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/l.changed" qm set --last "$Q/l.md" $GH $H "$SAFE"
@@ -1074,9 +1079,13 @@ ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
 check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
 ended "$HOST/t1" $A3; qm close
 check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
-ready; gh_view OPEN $H 1; work i closing "Card=$CARD"; work a done "Item=[[i]]"; work b closing "PR=$GH1" "Item=[[i]]"
-qm clear "$Q/i.md"; sed -i '' 's/^State: .*/State: waiting-on-michael/' "$Q/i.md"; qm close
-check "a dropped line's item waits on Michael, whatever else closes" eq "$(state i)|$(moved)" "waiting-on-michael|0"
+dropped() {
+  ready; work i closing "Card=$CARD"; work a done "Item=[[i]]"; work b closing "PR=$GH1" "Item=[[i]]"
+  qm clear "$Q/i.md"; sed -i '' 's/^State: .*/State: waiting-on-michael/' "$Q/i.md"
+}
+dropped; qm close
+check "a dropped line's item waits on Michael while its last open line closes" eq "$(state i)|$(state b)|$(moved)" "waiting-on-michael|done|0"
+dropped; gh_view OPEN $H 1
 HC_TERMINAL_ID=t1 qm finish "$Q/i.md"; ended "$HOST/t1" 9999999999.000001; qm close
 check "its item then waits for the line whose PR is open" eq "$(state i)|$(state b)|$(moved)" "closing|closing|0"
 gh_view MERGED $H 1; qm close
