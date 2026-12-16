@@ -8,7 +8,7 @@ item included: "go"
 
 **Size:** signed at about 340 lines of non-test code, added plus deleted, over five files, in one
 increment; with every part written it was about 680, in two increments (Increments, decision 4),
-and as merged it is about 950, decision 6 and what the reviews added included.
+and as merged it is about 990, decision 6 and what the reviews added included.
 Safety boundary: the pre-merge gate and the forge guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -297,7 +297,7 @@ The `glab api --jq` rows need `--jq` in `GLAB_API_VALUE`, which the other line a
    separators, options' values and the query string (Tests A, D to F for the gate, G for
    `shell_words.py`). `main` works with it alone: the forge guard loads none of it and stays as it
    is.
-2. **The forge guard,** about 410 lines and 135 for decision 6, 626 as built: rule 3 through the
+2. **The forge guard,** about 410 lines and 135 for decision 6, 661 as built: rule 3 through the
    gate's file, rule 4 on the splitter (Tests B, C, D for rule 3, the rest of G). It builds on
    increment 1 and sets this spec `Implemented`.
 

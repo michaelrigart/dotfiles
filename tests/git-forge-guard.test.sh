@@ -557,7 +557,7 @@ def load(path, var, value):
 
 gates = [load(sys.argv[1], "XREVIEW_GUARD_BUDGET", v) for v in ("40", "x", "5")]
 pushes = [load(sys.argv[2], "PUSH_GUARD_BUDGET", v) for v in ("100", "x", "0.3")]
-print(*[g.GLAB_API_BUDGET for g in gates], *[p.BUDGET for p in pushes], end=" ")
+print(*[g.GLAB_API_BUDGET for g in gates], *[p.LIMIT for p in pushes], end=" ")
 g = gates[0]
 g.GLAB_API_BUDGET, g.scan = 1, lambda *a: time.sleep(5)
 try:
@@ -566,7 +566,7 @@ except g.Unfinished:
     print("unfinished")
 PY
 )
-if [ "$got" = "20 20 5 30.0 30.0 0.3 unfinished" ]; then
+if [ "$got" = "20 20 5 30.0 30.0 1.3 unfinished" ]; then
   pass=$((pass + 1)); printf '  ok   %s\n' "the two checks have limits of 50 s together, whatever their variables say"
 else
   fail=$((fail + 1)); printf '  FAIL %s (%s)\n' "the two checks have limits of 50 s together, whatever their variables say" "$got"
@@ -833,6 +833,10 @@ printf '%s\n' 'import time' 'Sought = lambda *a: None' 'def scan(*a):' '    time
   > "$STAGED4/xreview-guard.py"
 export PUSH_GUARD_BUDGET=2
 has_reason "and when the gate's walk outruns the budget" "the push check could not run" "$R" "git -C \$'/x/it\\'s R&D' push origin main"
+export PUSH_GUARD_BUDGET=0.3
+printf '%s\n' 'import time' '_split = split_words' 'def split_words(*a, **k):' '    time.sleep(4)' '    return _split(*a, **k)' \
+  >> "$STAGED4/shell_words.py"
+has_reason "nor may any other part of the check outrun it" "the push check could not run" "$R" "git -C . log --oneline && echo done"
 unset PUSH_GUARD_BUDGET
 rm -f "$STAGED4/shell_words.py"
 has_reason "without it the push is refused" "could not run" "$R" 'git push origin feat'
@@ -1905,6 +1909,7 @@ PLAINR="in a shape the guard does not check"
 expect_raw deny  "I a lone low surrogate in a -C selector inside sh -c" "$(rawpayload "sh -c '$G -C \\\"/nx/x"'\udc00'"\\\" pom'")" "$PLAINR"
 expect_raw deny  "I a lone low surrogate in a -C selector, outside the grammar" "$(rawpayload "$G -C '/nx/x"'\udc00'"' pom \$'--verbose'")" "$PLAINR"
 expect_raw deny  "I a lone low surrogate in a -c value, probe judge fails" "$(rawpayload "$G -c 'a.b=x;"'\udc00'"' pom \$'--verbose'")" "$PLAINR"
+expect_raw deny  "a byte that is no UTF-8, which jq replaces, after a push" "$(rawpayload "$G $P origin feat # "$'\xff')"
 expect_raw deny  "jq a reversed surrogate pair after a force push to main" "$(rawpayload "$G $P --force origin main # "'\udc00\ud800')" "$UNREAD"
 expect_raw allow "jq a lone surrogate with no push trigger is silent"  "$(rawpayload 'echo hi # \ud800')"
 expect_raw deny  "jq a lone surrogate in a commit command (rules 1-2) is refused" "$(rawpayload "$G commit -m x # "'\ud800')" "$UNREAD_FORGE"
@@ -1974,7 +1979,8 @@ def run(cmd, patch):
 
 
 print("exception, push shape", run("git push origin main", {"parse_plain": boom}))
-print("exception, no push shape", run("git status", {"parse_plain": boom}))
+print("exception, no push shape", run("git -C . log --oneline && echo done", {"live_tokens": boom}))
+print("exception, the probe cannot parse", run("git -C . log $'x'", {"parse_plain": boom, "could_push": lambda *a: False}))
 print("N7 probe skipped when could_push denies", run("git pu" + "sh origin main $'x'", {"probe_refuses": boom}))
 PY
 )
@@ -1987,7 +1993,8 @@ while IFS='|' read -r label want; do
   fi
 done <<'EOF'
 exception, push shape|deny/internal
-exception, no push shape|silent
+exception, no push shape|deny/internal
+exception, the probe cannot parse|deny/plain
 N7 probe skipped when could_push denies|deny/plain
 EOF
 if [ -x /bin/bash ]; then
@@ -2003,7 +2010,7 @@ else
 fi
 
 # R12 (D): the git-then-push and git-then-alias searches are linear. A 160 KB line of git words once
-# held the hook past its 60 s timeout, which is non-blocking, so a padded push went through.
+# held the hook past its 60 s timeout, which did not block then, so a padded push went through.
 PADLINE="echo $(awk 'BEGIN { for (i = 0; i < 27000; i++) printf "git x " }')"
 t0=$SECONDS
 expect allow "R12 a 160 KB line of git words, then a glob push is silent" "$R" "$PADLINE
@@ -2068,7 +2075,7 @@ expect allow "an alias to submodule, chained"         "$ALIASES" 'git fetch && g
 expect deny  "an alias to submodule foreach that pushes" "$ALIASES" 'git sub foreach git push origin main'
 
 echo "== rule 4: a slow helper is a deny, never a pass =="
-# Claude Code lets a hook that outruns its timeout through, so the helper gives up first.
+# A hook that outruns its timeout blocks without a useful reason, so the helper gives up first.
 # PUSH_GUARD_BUDGET shortens its total budget for these cases only.
 SLOWBIN="$TMP/slowbin"; mkdir -p "$SLOWBIN"
 printf '#!/bin/sh\nsleep 1\nPATH="%s"; export PATH\nexec git "$@"\n' "$REALPATH" > "$SLOWBIN/git"

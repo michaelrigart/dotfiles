@@ -207,9 +207,9 @@ if [ "$push_candidate" = 1 ]; then
     *'"permissionDecision":"ask"'*) pending=$verdict ;;
     *) printf '%s\n' "$verdict"; exit 0 ;;
   esac
-  # The helper catches its own exceptions and exits 0 on every input, so a non-zero exit
-  # means it could not run (python3 missing or broken, the file missing, a syntax or import
-  # error). The command is already a push candidate, so it is denied, always: nothing here
+  # A non-zero exit means the check did not finish: python3 or a file missing or broken, a
+  # payload the helper cannot read, the gate's reading failing, or the helper's time limit.
+  # The command is already a push candidate, so it is denied, always: nothing here
   # tries to tell a real push from a mention of one. A command that merely mentions "push" is
   # refused while the helper is broken; the reason says how to fix that.
   if [ "$rc" -ne 0 ]; then

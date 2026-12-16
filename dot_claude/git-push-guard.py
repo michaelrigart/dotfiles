@@ -81,14 +81,16 @@ from shell_words import PUNCT, Operator, is_operator, split_words  # noqa: E402
 
 # The settings make Claude Code block on a hook that outruns its timeout, without a reason
 # the agent can act on. The helper therefore gives up first, and a give-up is a
-# deny: no single git call may take more than CALL_TIMEOUT, and the whole run may not
-# take more than BUDGET. PUSH_GUARD_BUDGET exists only so the test suite can shorten it.
+# deny: no single git call may take more than CALL_TIMEOUT or run past BUDGET, and an alarm
+# ends the whole run at LIMIT, a second later, so that a call's own reason comes first.
+# PUSH_GUARD_BUDGET exists only so the test suite can shorten them.
 START = time.monotonic()
 CALL_TIMEOUT = 5.0
 try:
-    BUDGET = min(30.0, float(os.environ.get("PUSH_GUARD_BUDGET", "30")))
+    BUDGET = min(29.0, float(os.environ.get("PUSH_GUARD_BUDGET", "29")))
 except ValueError:
-    BUDGET = 30.0
+    BUDGET = 29.0
+LIMIT = max(BUDGET, 0) + 1
 # Environment for the object lookups that must stay local: lazy fetch off, so a remote that
 # config marks a promisor is never asked for a missing object (that would run its
 # uploadpack, vcs and credential settings, unsandboxed). Replacement objects, grafts and the
@@ -473,16 +475,12 @@ def outside_grammar(cmd):
 def probe_refuses(tokens, cmd, cwd):
     """Would the grammar have denied or asked for cmd, had it been judged as written? A
     command outside the grammar keeps every refusal main gave it, as the plain-push deny.
-    A parse that fails says nothing: the path after it decides. A judge that fails, with a
-    shape in hand, refuses, as main's internal-error deny did."""
-    shape = None
+    A parse or a judge that fails refuses."""
     try:
         shape = parse_plain(tokens, cwd)
         return shape is not None and bool(judge(shape, cwd, canonical(cmd)))
-    except Deny:
-        return True
     except Exception:
-        return shape is not None
+        return True
 
 
 # Tools that never execute their arguments: what follows the command word is data, so a
@@ -799,8 +797,6 @@ def gate_tokens(cmd):
     shells read cmd. A gate that cannot be loaded, fails or runs out of time ends the helper, and
     the front refuses."""
     readings = []
-    # No handler: the signal ends the helper.
-    signal.setitimer(signal.ITIMER_REAL, max(0.001, BUDGET - (time.monotonic() - START)))
     try:
         path = os.path.join(HERE, "xreview-guard.py")
         spec = importlib.util.spec_from_file_location("gate", path)
@@ -821,8 +817,6 @@ def gate_tokens(cmd):
         raise Deny(UNPAIRED)
     except Exception:
         sys.exit(1)
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
     return [t for tokens in readings
             for t in [Operator("\n")] + (live_tokens(tokens) or tokens)], False
 
@@ -1518,12 +1512,9 @@ def evaluate(cwd, assigns, repo_opts, config_opts, args, session, bare=False, wr
 
 
 def main():
-    try:
-        payload = json.load(sys.stdin)
-        cmd = payload.get("tool_input", {}).get("command") or ""
-        cwd = payload.get("cwd") or os.getcwd()
-    except (ValueError, AttributeError):
-        return
+    payload = json.load(sys.stdin)                     # unreadable: the helper ends here
+    cmd = payload.get("tool_input", {}).get("command") or ""
+    cwd = payload.get("cwd") or os.getcwd()
     if not cmd:
         return
     shape = None
@@ -1550,14 +1541,14 @@ def main():
         print(decision("deny", str(d)))
         return
     except Exception as e:                             # a bug here must not open the gate
-        # A plain git command may be an alias push (git pom): it fails closed as well.
-        if shape is not None or push_shape(cmd):
-            print(decision("deny", "Push guard: internal error ({}: {}), so the push is "
-                                   "refused. Push by hand.".format(type(e).__name__, e)))
+        print(decision("deny", "Push guard: internal error ({}: {}), so this command, which may "
+                               "push, is refused. Push by hand.".format(type(e).__name__, e)))
         return
     if reason:
         print(decision("ask", reason))
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)      # ends the helper, whatever it is doing
+    signal.setitimer(signal.ITIMER_REAL, LIMIT)
     main()

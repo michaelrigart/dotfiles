@@ -1,6 +1,7 @@
 # Guards: a quoted separator is a word, the forge guard — Implementation Plan
 
-**Status:** Completed (increment 2; the review and the pull request are Steps 5 and 6 of Task 3)
+**Status:** Completed (increment 2; open in Task 3: the glab pin of Step 4, the review and the
+pull request)
 
 > **For agentic workers:** this plan is run by its line's own session, task by task, each with its
 > own commit and a task review on `sp-reviewer`. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -232,9 +233,11 @@ every reading of the gate's `scan`.
   the arguments of inert commands from each with `live_tokens` (whose test of the text moves to
   `splits`), and puts an operator before each one. `ValueError`, and a `hidden` from `scan`, mean
   quotes that do not pair, and are a deny that says so; any other exception ends the helper with
-  exit 1, and `signal.setitimer`, set to what is left of `BUDGET` and with no handler, ends it too
-  (the budget may be a fraction, which `signal.alarm` refuses). `judge` raises `Deny(PLAIN)` for a
-  push with an argument made only of `PUNCT`.
+  exit 1. One `signal.setitimer` with no handler covers the whole run and ends it at `LIMIT`, 30 s,
+  a second after `BUDGET`, which bounds the git calls (the budget may be a fraction, which
+  `signal.alarm` refuses). Any other failure of the check, the probe's parse and an unreadable
+  payload included, refuses the command. `judge` raises `Deny(PLAIN)` for a push with an argument
+  made only of `PUNCT`.
 - [x] **Step 4: The front.** `*git*` becomes `spells git`; the selector test becomes `spells` of the
   long names, a `-C` or `-c` after a blank, quote, backslash or line end, and `cd` before one, gaps
   allowed between the characters.
@@ -284,11 +287,12 @@ every reading of the gate's `scan`.
   `command chezmoi --source <checkout> cat`, lay them out in a scratch directory and feed that copy
   Task 1's first rows. Expected: the suite's verdicts.
 - [x] **Step 3: `change-facts`** against the base. Expected: code lines within the increment's
-  estimate (410, and 135 for decision 6; at most 615). It is 626: 11 over the 615, which is half
+  estimate (410, and 135 for decision 6; at most 615). It is 661: 46 over the 615, which is half
   again over the 410 alone, and under half again over both (817), so no split.
-- [x] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`. One `????` stays:
-  `xreview-guard-cli` pins glab 1.139.0, and 1.140.0 was installed on 2026-12-15 (its pin is not in
-  May touch).
+- [ ] **Step 4: Run** `./tests/run.sh --changed`. Expected: no `FAIL`, no `????`. Not met: no
+  `FAIL`, but one `????`. `xreview-guard-cli` pins glab 1.139.0, and 1.140.0 was installed on
+  2026-12-15. The pin is not in May touch, so the change that moves it closes this step, and the
+  pull request says that done-when 6 is open on this point.
 - [ ] **Step 5: Commit** the records, the spec's `Implemented` line included, then Codex's pre-merge
   review of the full range against the branch the PR will target, until it approves the head. A
   commit after the approval gets a new round.
