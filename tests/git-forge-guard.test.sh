@@ -706,6 +706,23 @@ expect allow "a quoted # inside a push option"        "$R"   "git push --push-op
 expect allow "a # inside a word is not a comment"     "$R"   'git push -o ci.variable=A#1 origin feat'
 expect allow "a word containing push, no git"         "$R"   'ls pushed/'
 
+echo "== rules 3 and 4: an unquoted substitution does not end the command =="
+# The spec of 2026-12-16 (guards, an unquoted substitution).
+while IFS= read -r cmd; do
+  expect ask "write: $cmd" "$BARE" "$cmd"
+done <<'EOF'
+glab api projects/$(cat id)/issues -f title=x
+glab api -H <(x) projects/1/issues -f title=x
+glab api -H >(x) projects/1/issues -f title=x
+glab api projects/$((1))/issues -f title=x
+glab api $(cat flags) projects/1/labels/3 -X DELETE
+glab api projects/1/issues -f title=x $(x) -X GET
+glab api projects/1/issues -f title=x > $(x) -X GET
+EOF
+expect allow "read: a path with a substitution"     "$BARE" 'glab api projects/$(cat id)/issues'
+expect allow "read: the same with fields and a GET" "$BARE" 'glab api projects/$(cat id)/issues -X GET -f state=opened'
+expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' -C \$(cat d) push origin main"
+
 echo "== rule 4: a quoted separator, and a quoted selector =="
 # The spec of 2026-12-15 (guards, a quoted separator): in quotes it is an argument, so it neither
 # hides the push after it nor ends the push before it.
