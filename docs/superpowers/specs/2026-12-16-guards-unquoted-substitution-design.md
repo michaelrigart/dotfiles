@@ -5,7 +5,7 @@
 **Sign-off:** Michael, 2026-12-16, in the line's pane: "go"
 
 **Size:** about 85 lines of non-test code, added plus deleted, over two files, from a working draft
-of 77 (built: 119). One increment. Safety boundary: the pre-merge gate and the forge
+of 77 (built: 118). One increment. Safety boundary: the pre-merge gate and the forge
 guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -176,7 +176,7 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   still asks about the first with glab, and about `glab api projects/1/issues -f title=x > $(x) -X
   GET`. Also an approved merge after `cd <(x)/..`, one with an unreviewed merge in its target (`>
   $((…))` that is no arithmetic) and an unreviewed one before a here-document that leaves a quote
-  unpaired. And for rule 4, a push with its word in `$'\x70…'` beside text that only the new walk is
+  unpaired, and one before a quote that only the new walk leaves unpaired. And for rule 4, a push with its word in `$'\x70…'` beside text that only the new walk is
   unsure of. Form D passes each of them.
 - **G, only the new walk sees it:** a merge after a here-document whose delimiter holds `$(x)`,
   `<(x)` or a pair of backticks, with an apostrophe in its body too, and after a `$((` that is no
@@ -198,9 +198,9 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
 - A substitution that gives git an option and leaves its value outside (`git $(echo -C) /x merge
   y`).
 - A here-document whose delimiter holds a blank inside `${…}` (`<<${x y}`), quotes inside a quoted
-  substitution (`<<"$(echo "a b")"`) or a `$` before its quotes (`<<$'E'`): the reader looks for
-  another line than the shell and takes what follows for the body, as on main. None of them is an
-  unquoted substitution.
+  substitution (`<<"$(echo "a b")"`) or a `$` before its quotes (`<<$'E'`), or stands after a line
+  continuation and a blank: the reader looks for another line than the shell and takes what follows
+  for the body, as on main. None of them is an unquoted substitution.
 - zsh's other parentheses in a word: `=(…)`, `${(Q)x}`, a glob's `*(/)`. No recorded command has one
   after a forge tool.
 
