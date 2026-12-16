@@ -1492,6 +1492,9 @@ def outcome(split, text):
 if sys.argv[2] == "parity":
     texts = ["".join(c) for n in range(5) for c in itertools.product("a'\"\\$`|\n\t\r #", repeat=n)]
     print(len(texts), sum(outcome(by_shlex, t) != outcome(w.split_words, t) for t in texts))
+elif sys.argv[2] == "expansions":
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("a;<() x$()y \"$()\" f() $(()) ``", whole=True)))
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("x$()y")))
 elif sys.argv[2] == "marks":
     words = w.split_words("a '|' | b \\; ;")
     print(words == ["a", "|", "|", "b", ";", ";"], *(int(w.is_operator(t)) for t in words))
@@ -1590,6 +1593,69 @@ print(gated, "missed", len(missed), *missed[:3])
 PY
 is "AC4 no gated write of up to four words is missed" "$(/usr/bin/python3 -I "$ROOT/net.py" "$HELPER" 4 2>&1)" \
    "1553 missed 0"
+
+echo "AD. an unquoted substitution does not end a command (spec 2026-12-16-guards-unquoted-substitution-design)"
+# denied: reads commands, one a line, and prints how many the gate denies, then each one it does not.
+denied() {
+  local c n=0 missed=''
+  while IFS= read -r c; do
+    if [ "$(decision "$W" "$c")" = deny ]; then n=$((n + 1)); else missed="$missed [$c]"; fi
+  done
+  printf '%s%s' "$n" "$missed"
+}
+is "AD1 a gated verb after each form, in a value, a path or a field, where options stand, glued to text, and nested" "$(denied <<'EOF'
+git -C $(git rev-parse --show-toplevel) merge side
+git -C <(x) merge side
+git -C >(x) merge side
+git -C $((1)) merge side
+git -C $(a)$(b) merge side
+gh -R $(cat r) pr merge 5
+glab -R$(x) mr create
+az --org $(cat o) repos pr create
+glab api projects/$(cat id)/merge_requests -f source_branch=x -f target_branch=main
+gh api --input <(echo x) -X PUT repos/o/r/pulls/5/merge
+gh api repos/o/r/pulls/$((4+1))/merge -X PUT
+gh $(cat flags) pr merge 5
+git `cat flags` merge side
+git $(x)--no-pager merge side
+bash $(echo -x) -c 'git merge x'
+timeout 5 git -C $(x) merge side
+bash -c 'git -C $(x) merge side'
+echo $(( $(git -C $(x) merge side) ))
+EOF
+)" 18
+GLF='glab mr create --source-branch feature --target-branch main'
+is "AD2 an approved creation and merge with an unquoted substitution among the arguments: the shell may split it into more of them" \
+   "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 10
+SEEN=''
+for s in '"$(cat t)"' '"`cat t`"' '"x$((1+1))"' 'x 2> >(tee log)' 'x > $(mktemp)'; do
+  SEEN="$SEEN $(decision "$W" "$GLF --title $s") $(decision "$W" "git merge -m $s feature")"
+done
+is "AD2b the same in double quotes, or as a redirection's target, are allowed" "$SEEN" \
+   " allow allow allow allow allow allow allow allow allow allow"
+# What follows a substitution may be read otherwise than the command cut there: a later GET, a query
+# with no mutation, a command name the substitution touches, the text of an arithmetic expansion.
+is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
+gh api repos/o/r/pulls -f title=x \$(x) -X GET
+gh api repos/o/r/pulls -f title=\$((1)) -X GET
+gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
+\$(x)git merge side
+\$(x)bash -c "echo \\\$(git merge side)"
+timeout 5 gh api "repos/o/r/\$((12/pulls/2))" -f title=x
+EOF
+)" 6
+SEEN=''
+for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "AD4 commands that merge and propose nothing are allowed, one whose literal '\$()' is git's subcommand too" "$SEEN" \
+   " allow allow allow allow allow"
+payload "$W" "git log $(/usr/bin/python3 -c 'print("$(date) " * 5000)') merge" > "$ROOT/substitutions.json"
+read -r verdict ms < <(timed "$ROOT/substitutions.json")
+is "AD5 so is one with 5,000 substitutions, within seconds" \
+   "$verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" "allow fast"
+is "AD6 the splitter keeps an unquoted substitution in its word and marks the word, one that begins with it (L) apart from the rest (E), right after a separator too; cut, it ends the word" \
+   "$(words expansions)" "$(printf '%s\n' 's:a O:; L:<() E:x$()y s:$() s:f O:() L:$(()) L:``' 's:x$ O:() s:y')"
 
 echo "S. the guard never lazy-fetches"
 # The hook runs outside the sandbox and the repository's configuration is writable from it. A
@@ -1943,13 +2009,14 @@ shellcase() { # shellcase <cwd> <command> <message part>: deny/names the draft/n
 }
 AAS=''
 for c in "$GHC --draft --body {b,--draft=false}" "$GHC --draft --body {b}" "$GHC --draft *" "$GHC --draft --title 'a [b]'" "$GHC --draft --title 'a?'" \
-         "$GHC --draft --body $CATQ" "$GHC --draft --body \"\$B\"" "$GHC --draft --body \`cat f\`" "$GHC --draft --title '[no Codex review] x'"; do
+         "$GHC --draft --body $CATQ" "$GHC --draft --body \"\$B\"" "$GHC --draft --title '[no Codex review] x'"; do
   AAS="$AAS $(shellcase "$W" "$c" "$SHELLW")"
 done
 is "AA13 gh with --draft: a word holding { } * ? [ \$ or a backtick, a body from a substitution included, is denied, naming the draft and the reason" \
-   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
 is "AA13a an unquoted substitution word-splits into words the gate cannot read as a plain command: denied" \
-   "$(decision "$W" "$GHC --draft --body \$(cat f)") $(decision "$W" "$GLC --draft --description \$(cat f)")" "deny deny"
+   "$(decision "$W" "$GHC --draft --body \$(cat f)") $(decision "$W" "$GLC --draft --description \$(cat f)") $(decision "$W" "$GHC --draft --body \`cat f\`") $(decision "$W" "$GLC --draft --description \`cat f\`")" \
+   "deny deny deny deny"
 is "AA13b gh with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
    "$(shellcase "$W" "$GHC --draft extra" "$STRAYW") $(shellcase "$W" "$GHC extra --draft" "$STRAYW") $(shellcase "$W" "$GHC --draft -- --draft=false" "$STRAYW")" \
    "deny/1/1 deny/1/1 deny/1/1"
@@ -1957,13 +2024,13 @@ is "AA13c gh with --draft: the body through a file is allowed, with or without a
    "$(decision "$W" "$GHC --draft --body-file f") $(decision "$W" "$GHC --draft --body-file f --title 'Add x'") $(decision "$W" "$GHC -d -F f")" "allow allow allow"
 AAS=''
 for c in "$GLC --draft --description {d,--draft=false}" "$GLC --draft --description {d}" "$GLC --draft *" "$GLC --draft --title 'a [b]'" \
-         "$GLC --draft --description \"\$B\"" "$GLC --draft --description \`cat f\`" "$GLC --draft --title $CATQ" "$GLC --draft --description '\$(cat f) x'" \
+         "$GLC --draft --description \"\$B\"" "$GLC --draft --title $CATQ" "$GLC --draft --description '\$(cat f) x'" \
          "$GLC --draft --description '\$(cat \$F)'" "$GLC --draft --description '\$(cat *)'" "$GLC --draft --description '\$(rm f)'" "$GLC --draft --description '\$(cat f; rm g)'" "$GLC --draft --description '\$(cat -n)'" \
          "$GLC --draft --label '\$(cat f)'" "$GLC --draft --description $CATQ --title 'a [b]'" "$GLC --draft --description $CATQ --title \"\$(rm f)\"" "$GLC --draft --description \"\$(rm f)\"" "$GLC --draft --description \"\$(cat *)\"" "$GLC --draft --description \"\$(cat -n)\"" "$GLC --draft --description \"\$(cat f; rm g)\"" "$GLC --draft --description \"\$(cat \$F)\""; do
   AAS="$AAS $(shellcase "$W" "$c" "$SHELLW")"
 done
-is "AA14 glab with --draft: a brace, glob, bracket, an unquoted or any other substitution, or one that is not exactly \$(cat <path>) as a description's value is denied, naming the draft and the reason" \
-   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA14 glab with --draft: a brace, glob, bracket, any other substitution, or one that is not exactly \$(cat <path>) as a description's value is denied, naming the draft and the reason" \
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
 is "AA14b glab with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
    "$(shellcase "$W" "$GLC --draft extra" "$STRAYW") $(shellcase "$W" "$GLC --draft --description d extra" "$STRAYW")" "deny/1/1 deny/1/1"
 DESC_OK="$ROOT/desc-ok.txt"; DESC_RDY="$ROOT/desc-ready.txt"; DESC_SP="$ROOT/desc-space.txt"
@@ -2063,13 +2130,13 @@ is "AA12c az: a draft value in a variable or with a substitution: denied" \
    "$(decision "$AZ" "$AZO --draft \"\$D\"") $(decision "$AZ" "$AZO --draft=\"\$(x)\"")" "deny deny"
 AAS=''
 for c in "$AZO --draft --title {x,--draft=false}" "$AZO --draft --title {x}" "$AZO --draft *" "$AZO --draft --title 'a [b]'" \
-         "$AZO --draft --description \"\$B\"" "$AZO --draft --description \`cat f\`" "$AZO --draft --title $CATQ" "$AZO --draft --description '\$(cat f) x'" \
+         "$AZO --draft --description \"\$B\"" "$AZO --draft --title $CATQ" "$AZO --draft --description '\$(cat f) x'" \
          "$AZO --draft --description '\$(cat \$F)'" "$AZO --draft --description '\$(cat *)'" "$AZO --draft --description '\$(rm f)'" "$AZO --draft --labels '\$(cat f)'" "$AZO --draft --description a $CATQ" "$AZO --draft --description \"\$(rm f)\"" "$AZO --draft --description \"\$(cat *)\"" "$AZO --draft --description \"\$(cat -n)\"" "$AZO --draft --description \"\$(cat f; rm g)\"" "$AZO --draft --description \"\$(cat \$F)\""; do
   AAS="$AAS $(shellcase "$AZ" "$c" "$SHELLW")"
 done
 is "AA15 az with --draft: a brace, glob, bracket or substitution word, but a description's whole \$(cat <path>), is denied, naming the draft and the reason" \
-   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
-is "AA15a an unquoted substitution word-splits: denied" "$(decision "$AZ" "$AZO --draft --description \$(cat f)")" deny
+   "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
+is "AA15a an unquoted substitution word-splits: denied" "$(decision "$AZ" "$AZO --draft --description \$(cat f)") $(decision "$AZ" "$AZO --draft --description \`cat f\`")" "deny deny"
 is "AA15b az with --draft: an option with more values than it takes is denied, naming the draft and the reason" \
    "$(shellcase "$AZ" "$AZO --draft --title a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft --squash a b" "$STRAYW") $(shellcase "$AZ" "$AZO --draft true yes" "$STRAYW")" "deny/1/1 deny/1/1 deny/1/1"
 is "AA15c az with --draft: only --description=\"\$(cat <path>)\" is allowed, as are several plain description or label values: az reads a separate-word value that looks like an option as an option" \
