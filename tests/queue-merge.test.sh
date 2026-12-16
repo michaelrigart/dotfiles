@@ -956,6 +956,9 @@ qm set "$Q/s.md" $GH $H "$SAFE$(printf '\302\240')"
 check "set with a no-break space after a safe state is not that state" test "$(is "$Q/s.md" closing michael "Check, then merge $GH" && val "$Q/s.md" Merge)" = ""
 qm set "$Q/s.md" $GH $H "${PFX}hold: a$(printf '\033')[2Jb"
 check "set with a hold drops control characters from the reason" eq "$(val "$Q/s.md" Next)" "Hold: a[2Jb ($GH)"
+qm set "$Q/s.md" $GH $H "${PFX}check first: x"
+printf 'sed -i "" "s/^State: .*/State: \\"doing\\"/; s/^Owner: .*/Owner: \\"agent\\"/" "%s"\nrm -f "$STUB/hook.gh"\n' "$Q/s.md" > "$STUB/hook.gh"; qm set "$Q/s.md" $GH $H "$SAFE"
+check "set leaves a note that is taken up again while the forge is read" eq "$rc|$(val "$Q/s.md" State)|$(val "$Q/s.md" Owner)|$(val "$Q/s.md" Merge)" "1|doing|agent|"
 qm set "$Q/s.md" $GH $H "$SAFE"
 check "set once the hold is over: closing again, with its row" test "$(is "$Q/s.md" closing michael "Merge $GH" && val "$Q/s.md" Merge)" = "safe to merge"
 drop_calls
@@ -998,6 +1001,10 @@ for how in set finish; do
   check "$how --last: both notes are closing" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(is "$Q/$ITEM.md" closing agent "Closes with its last line" && echo y)" = y
   check "$how --last: the item note's other lines stay" eq "$(sed 1,4d "$Q/$ITEM.md")" "$(sed 1,4d "$T/item.orig")"
 done
+fresh; item closing; qm clear "$Q/$ITEM.md"
+check "clear takes back an item note that --last set to closing" test "$rc" = 0 -a "$(is "$Q/$ITEM.md" doing agent x && echo y)" = y
+fresh; item todo; cp "$Q/$ITEM.md" "$T/item.orig"; qm clear "$Q/$ITEM.md"
+check "clear refuses an item note that is not closing" test "$rc" = 2 -a "$(same "$Q/$ITEM.md" "$T/item.orig" && echo y)" = y
 fresh; item doing; note "$Q/l.md"; qm set "$Q/l.md" $GH $H "$SAFE"
 check "set without --last leaves the item note alone" eq "$(val "$Q/$ITEM.md" State)" doing
 fresh; item done; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"; qm set --last "$Q/l.md" $GH $H "$SAFE"
@@ -1046,7 +1053,7 @@ no_ends() { rm -f "${ST:?}"/ended/*; }
 state() { val "$Q/$1.md" State; }
 moved() { grep -cxF "$DONE" "$STUB/calls.log"; }
 # ready: an empty folder and stubs that let everything close
-ready() { fresh; no_ends; clear_stubs; drop_calls; gh_view MERGED $H 1; gh_view MERGED $H 2; card; printf '{"ok":true}' > "$STUB/basecamp.cards.done.out"; }
+ready() { fresh; no_ends; clear_stubs; reset_calls; gh_view MERGED $H 1; gh_view MERGED $H 2; card; printf '{"ok":true}' > "$STUB/basecamp.cards.done.out"; }
 P="Pane=$HOST/t1 $A2"
 
 for row in "$GH1|gh_view OPEN $H 1|gh_view MERGED $H 1|gh_view CLOSED $H 1" "$GLC|gl_view opened $H success 34|gl_view merged $H success 34|gl_view closed $H success 34" "$AZ10|az_view active $H 10|az_view completed $H 10|az_view abandoned $H 10"; do
@@ -1067,6 +1074,8 @@ ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
 check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
 ended "$HOST/t1" $A3; qm close
 check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+ready; work a closing "PR=$GH1" "$P"; gh_view OPEN $H 1; ended "$HOST/t1" $A3; qm close
+check "close, an open PR beside a Pane that ended: nothing" eq "$rc|$(state a)" "0|closing"
 ready; work a closing; qm close
 check "close, neither a PR nor a Pane: done" is "$Q/a.md" done michael Done
 for s in doing todo waiting-on-michael done; do
@@ -1085,7 +1094,7 @@ for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
     only; card $there; qm close
     check "close, the card is $there: nothing is done to it, the log says so and the note closes ($kind)" test "$rc|$(moved)|$(state a)|$(grep -c '^queue-merge: a.md: its card is already done or inactive' "$T/err")" = "0|0|done|1"
   done
-  only; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
+  only; sed -i '' 's/^Owner: .*/Owner: agent/' "$Q/a.md"; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
   check "close, an open step: the card and the note stay, and the note says why ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Tick the card's open step, or close the card: $CARD" && echo y)" = y
   cp "$Q/a.md" "$T/a.said"; qm close
   check "close again while the step is open: nothing changes ($kind)" same "$Q/a.md" "$T/a.said"
@@ -1112,10 +1121,12 @@ for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789
   ready; work a closing "PR=$GH1" "Card=$bad"; qm close
   check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
 done
+ready; work a closing "PR=$GH1" "Card=$CARD?x=1"; work b doing "Card=$CARD"; qm close
+check "a Card that is not a card link keeps its note although another note has the number" is "$Q/a.md" closing michael "Card not closed: its Card is not a card link"
 ESCAPED=$(printf '%s' "$GLC" | sed 's|/|\&#x2F;|g')
 ready; work a closing "PR=$GH1" "Card=$CARD"; gl_view opened $H success 34
 for links in "<a href=\"$ESCAPED\">x</a>" "$ESCAPED $GLC/diffs $GLC#note_1"; do
-  drop_calls; card false active '[]' "$links"; qm close
+  reset_calls; card false active '[]' "$links"; qm close
   check "a linked MR is found when escaped, and asked about once ($links)" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "closing|1"
 done
 
@@ -1130,9 +1141,9 @@ for pr in "" "$GH2"; do for s in doing waiting-on-michael; do
   check "an item ${pr:+with a merged PR }closes once that line closed" eq "$(state b)|$(state "$ITEM")|$(moved)" "done|done|1"
 done; done
 NFC=$(printf 'Caf\303\251'); NFD=$(printf 'Cafe\314\201')
-for forms in "$NFD|$NFC" "$NFC|$NFD"; do
+for forms in "$NFD|$NFC" "$NFC|$NFD" "Item|item"; do
   ready; work "${forms%|*}" closing; work b doing "Item=[[${forms#*|}]]"; qm close
-  check "an item whose name has an accent is found by a link in the other Unicode form" eq "$(state "${forms%|*}")" closing
+  check "an item is found by a link that writes its name in another form ($forms)" eq "$(state "${forms%|*}")" closing
 done
 ready; work item closing; work b doing "Item=[[item.md]]"; qm close
 check "a link that spells out .md holds its item too" eq "$(state item)" closing
@@ -1140,7 +1151,6 @@ ready; work a closing "Item=[[a]]"; qm close
 check "a note that links itself does not wait for itself" eq "$(state a)" "done"
 
 # 13d. failures: the note stays, and a later close from another session finishes it
-BOTH="PR=$GH1 $P"
 retry() { # <label> <break> <repair> <moves in all> <Next while it stays, or -> <own property>
   ready; ended "$HOST/t1" $A3; work a closing "$6" "Card=$CARD"; eval "$2"; qm close
   check "$1 (${6%%=*}): exit 1, the note stays" test "$rc" = 1 -a "$(state a)" = closing
@@ -1157,7 +1167,7 @@ for own in "PR=$GH1" "$P"; do
   retry "cards show gives no steps" 'card false active null' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
   retry "cards done exits 1" 'printf 1 > "$STUB/basecamp.cards.done.rc"' 'rm -f "$STUB/basecamp.cards.done.rc"' 2 "Card not closed: basecamp exited 1$AGAIN" "$own"
   retry "cards done answers not ok" 'printf "{\"ok\":false}" > "$STUB/basecamp.cards.done.out"' 'printf "{\"ok\":true}" > "$STUB/basecamp.cards.done.out"' 2 "Card not closed: basecamp gave no ok$AGAIN" "$own"
-  retry "a linked MR cannot be read" 'card false active "[]" "$GLC"; printf 1 > "$STUB/glab.mr.view.34.rc"' 'rm -f "$STUB/glab.mr.view.34.rc"; gl_view merged $H success 34' 1 "Card not closed: glab exited 1$AGAIN" "$own"
+  retry "a linked MR cannot be read" 'card false active "[]" "$GLC"; printf 1 > "$STUB/glab.mr.view.34.rc"' 'rm -f "$STUB/glab.mr.view.34.rc"; gl_view merged $H success 34' 1 "Card not closed: glab exited 1 for $GLC, linked on its card$AGAIN" "$own"
   retry "the folder cannot be written" 'chmod 555 "$Q"' 'chmod 755 "$Q"; card true' 1 - "$own"
   retry "another note cannot be read" 'printf -- "---\n  State: doing\n---\n" > "$Q/odd.md"' 'rm -f "$Q/odd.md"' 1 'Not closed: "odd.md" cannot be read' "$own"
 done
@@ -1166,12 +1176,14 @@ ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; sed 
 check "the note of an ended session cannot be read: exit 1, named, the ended session is kept" test "$rc" = 1 -a "$(grep -c '^queue-merge: a.md: ' "$T/err")" -gt 0 -a "$(ends)" = 1
 cp "$T/a.orig" "$Q/a.md"; qm close
 check "once it can be read, the next close finishes it and forgets the session" eq "$(state a)|$(ends)" "done|0"
-for shape in "---|Card: \"$CARD\"|--- " "--- |Card: \"$CARD\"|---" "---|Card: \"$CARD\"|no end" '---|Item: "a"|---'; do
+for shape in $'\xef\xbb\xbf---|Card: "'"$CARD"'"|---' "---|Card: \"$CARD\"|--- " "--- |Card: \"$CARD\"|---" "---|Card: \"$CARD\"|no end" '---|Item: "a"|---'; do
   ready; work a closing "PR=$GH1" "Card=$CARD"; printf '%s\n' "${shape%%|*}" "State: doing" "$(cut -d'|' -f2 <<<"$shape")" "${shape##*|}" > "$Q/odd.md"; qm close
   check "an open note it cannot read for sure ($shape) holds the card" eq "$rc|$(moved)|$(state a)|$(val "$Q/a.md" Next)" '1|0|closing|Not closed: "odd.md" cannot be read'
 done
-ready; ended "$HOST/t1" $A3; work a closing "$P"; work b closing "PR=$GH1" "Item=[[x]]"; printf -- '---\n  State: doing\n---\n' > "$Q/odd.md"; qm close
-check "a note that cannot be read holds only a note with a card or without an Item" eq "$(state b)|$(state a)" "done|closing"
+ready; work a closing "PR=$GH1" "Card=$CARD"; printf -- '---\n  State: doing\n---\n' > "$Q/x"$'\n'"Card: evil.md"; qm close
+check "a line break in a note's file name does not reach another note" eq "$(val "$Q/a.md" Next)|$(grep -c '^Card: evil' "$Q/a.md")" 'Not closed: "xCard: evil.md" cannot be read|0'
+ready; ended "$HOST/t1" $A3; work a closing "$P"; work b closing "PR=$GH1" "Item=[[x]]"; work c closing "PR=$GH1" "Item=[[x]]" "Card=$CARD"; printf -- '---\n  State: doing\n---\n' > "$Q/odd.md"; qm close
+check "a note that cannot be read holds only a note with a card or without an Item" eq "$(state b)|$(state a)|$(state c)" "done|closing|closing"
 ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; mkdir -p "$ST"; rm -f "$T/held"
 /usr/bin/python3 -I -c 'import fcntl, sys, time
 held = open(sys.argv[1], "a"); fcntl.flock(held, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' "$ST/lock" "$T/held" & HOLDER=$!
@@ -1228,7 +1240,7 @@ check "a dry run names the note it would hand back" eq "$(grep -c '^queue-merge:
 check "a dry run leaves no temporary file" no_temp
 qm close; mkdir "$T/after"; cp -p "$Q"/*.md "$T/after/"
 check "the pass after it does that" eq "$(state a)|$(state "$ITEM")|$(state b)|$(state c)|$(state d)|$(state e)|$(state f)|$(moved)|$(ends)" "done|done|closing|waiting-on-michael|done|doing|closing|1|0"
-drop_calls; qm close
+reset_calls; qm close
 check "a second pass changes nothing and moves no card" test "$(diff -r "$T/after" "$Q" && echo y)|$(moved)" = "y|0"
 qm close --dry; check "close with an unknown option: exit 2" rc_is 2
 QUEUE_DIR="$T/nofolder" qm close; check "close with no queue folder: exit 2" rc_is 2

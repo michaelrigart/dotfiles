@@ -34,8 +34,8 @@ close  the pass session-close.sh starts outside the sandbox when a session close
        only Basecamp calls). Its rules: the spec 2026-12-16-close-finished-work. What fails is left
        for the next pass (exit 1). --dry-run makes the same reads and says what it would do.
 
-The note is read again after the forge is asked and written only if it still holds the values the
-forge was asked about. Clearing never adds a key. Every value in a generated command is checked: a
+The note is read again after the forge is asked and written only if it is unchanged (for `sync`: if
+its row is). Clearing never adds a key. Every value in a generated command is checked: a
 PR number is digits, a repository, host and path match a strict pattern, a head is 40 hex characters.
 A block that is not `key: value` lines from the first column (all indented, a flow
 mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
@@ -435,7 +435,7 @@ def cmd_set(qdir, last, arg, url, head, line):
     else:
         new.update(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1]))))
     add = [key for key in new if not why or new[key]]
-    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add, own=True) else status or 1
+    return status if apply(arg, path, note.lines, new, "cleared: " + why if why else "row written", add, own=True) else status or 1
 
 
 def cmd_finish(qdir, last, arg):
@@ -452,15 +452,17 @@ def cmd_finish(qdir, last, arg):
     if last:
         close_item(qdir, note)
     new = {"State": "closing", "Owner": "michael", "Next": "Close the session if nothing is left", "Pane": pane}
-    return 0 if apply(arg, path, note.row(), new, "closing", new) else 1
+    return 0 if apply(arg, path, note.lines, new, "closing", new) else 1
 
 
 def cmd_clear(qdir, arg):
     path = locate(qdir, arg)
     note = Note(path)
-    note.need(arg, "Line", "Pane")
+    note.need(arg)
+    if note.get("State") != "closing":  # an item note has neither
+        note.need(arg, "Line", "Pane")
     new = dict(CLEARED, State="doing", Owner="agent", Pane="")
-    return 0 if apply(arg, path, note.row(), new, "taken up again", ("State", "Owner")) else 1
+    return 0 if apply(arg, path, note.lines, new, "taken up again", ("State", "Owner")) else 1
 
 
 def apply(name, path, seen, new, what, add=(), own=False):
@@ -538,7 +540,7 @@ class Work:
             raise ValueError("not a regular note, not followed")
         self.note = Note(self.path)
         self.state, *rest = [self.note.get(key) or "" for key in ("State", "Item", "PR", "Card", "Pane")]
-        unended = self.note.end is None and self.note.lines[0].startswith("---")
+        unended = self.note.end is None and self.note.lines[0].lstrip("\ufeff").startswith("---")
         if unended or self.note.odd or isinstance(self.state, Raw) or self.state != "done" and any(isinstance(v, Raw) for v in rest):
             raise ValueError("its properties cannot be read")
         if self.state != "done":
@@ -597,10 +599,7 @@ def basecamp(verb, bucket, card, *more):
 
 def card_to_move(url):
     """(bucket, card) of a card that may move to Done, None for one that is there or inactive."""
-    found = CARD.fullmatch(url)
-    if not found:
-        raise Wait("Card not closed: its Card is not a card link")
-    bucket, card = found.groups()
+    bucket, card = CARD.fullmatch(url).groups()
     data = basecamp("show", bucket, card, "--no-comments")
     completed, state, steps = (field(data, key) for key in ("completed", "status", "steps"))
     if field(data, "id") != int(card) or not isinstance(completed, bool) or not isinstance(state, str) or not isinstance(steps, list):
@@ -614,7 +613,11 @@ def card_to_move(url):
              for found in re.finditer(kind.PATTERN.pattern + "(?![0-9])", text, re.ASCII)}
     for linked in sorted(links):
         forge = asked(linked)
-        if forge and forge.read()[0] == "open":
+        try:
+            waits = forge and forge.read()[0] == "open"
+        except ForgeError as err:
+            raise ForgeError("%s for %s, linked on its card" % (err, linked))
+        if waits:
             raise Wait("Waits for %s, linked on its card" % linked)
     return bucket, card
 
@@ -672,7 +675,9 @@ def close_note(root, name, ended, gone, dry):
         return False
     try:
         if unread:
-            raise Wait('Not closed: "%s" cannot be read' % unread)
+            raise Wait('Not closed: "%s" cannot be read' % printable(unread))
+        if work.card and not CARD.fullmatch(work.card):
+            raise Wait("Card not closed: its Card is not a card link")
         move = card_to_move(work.card) if work.card and not shared else None
         unchanged()
         if move:
