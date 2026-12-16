@@ -238,8 +238,8 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    one place, for every headless session. It was built first (`dce6811`, in a review round) and
    recorded here only afterwards. To reverse: remove that line from the hook and its case from
    `tests/session-close.test.sh`.
-3. **Held, dropped and restarted work.** The signed design has no way out for a note that a `hold`
-   left `waiting-on-michael` while its PR merged, or for an item note that `--last` set to
+3. **Held, owed, dropped and restarted work.** The signed design has no way out for a note that a
+   `hold` left `waiting-on-michael` while its PR merged, or for an item note that `--last` set to
    `closing` when the work is then dropped: the pass would move its card. Options: (a) leave both
    to Michael; (b) a command for each. Taken: (b), with the commands there are: `set` with `check
    first` on the held note, and `clear`, which now also takes back a `closing` item note. A review
@@ -248,9 +248,10 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    item of a dropped line is Michael's answer, and its note waits on him until then, which
    `--last` leaves alone: two review rounds each found a case that rules for the agent had missed.
    Built in review rounds (from `248314e` and `7faa04f` on) and recorded here afterwards. To
-   reverse, all together: drop those sentences from the `queue` skill and their pins, the
-   `closing` case from `clear`, the `waiting-on-michael` case from `--last`, and the tests of both
-   cases.
+   reverse, all together: everything the `queue`, `autonomous-run`, `wt-line` and `merge-request`
+   skills say about held, owed, dropped, restarted and unfinished work, with its pins; and in
+   `queue-merge` the `closing` case of `clear` and the `waiting-on-michael` case of `--last`, with
+   their help text and tests.
 
 ## Actions performed
 
