@@ -220,6 +220,23 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 - Scanning Basecamp for cards no note names (colleagues' own work); a lock shared by both Macs.
 - A separate tool: it would repeat `queue-merge`'s note and forge code.
 
+## Decisions made without you
+
+1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
+   skill text included, it is 533 lines against about 290 (`queue-merge` 371 against 190, skill
+   text 109 against 55, the hook 40 against 25), past the half again at which a run splits.
+   Options: (a) split it, the tool first, then the hook, the settings and the skills; (b) keep
+   one. Taken: (b). The state, the pass and the hook are only useful together; split, the first
+   part would change nothing Michael sees, and he would merge and apply twice on both Macs, with a
+   second review in between. The whole is still near the few hundred lines an increment aims for.
+   To reverse: close the pull request and say so; `queue-merge` and its suite then go first, the
+   rest in a second one.
+2. **A headless session is not a close.** `claude -p`, as `review` runs it, ends with the same
+   event and inherits the terminal of the session that started it, so it would close that
+   session's notes while it is still open. Options: (a) unset the terminal in `review`, outside
+   `May touch`; (b) have the hook skip headless sessions. Taken: (b). To reverse: remove that line
+   from the hook.
+
 ## Actions performed
 
 - Action 2, the update of the 13 notes: started 2026-12-16 23:26. Done: the digest matched, 13 of 13
