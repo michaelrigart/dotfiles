@@ -196,16 +196,16 @@ parent's goal.
 The run ends when the PR is open and its CI has finished, or without a PR: everything left is
 parked, a restart did not converge, or Codex cannot review. If CI is still running after the hour,
 the run ends and the report says so. A stacked line does not end on its own CI: it first arms the
-lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done,
-or when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
+lower PR's poll (the `wt-line` skill), and ends when that PR has merged and the retarget is done, or
+when the 24-hour watch expires. After the retarget the CI rule applies again to the new head, and
 the run ends when that CI has finished or its hour is up. A run whose PR is a draft owed Codex's
-review does not end on its CI either: it ends when a retried round has approved (on GitHub once
-`gh pr ready` has run; a GitLab MR stays a draft and on Azure the command is Michael's), or after 24
+review does not end on its CI either: it ends when a retried round has approved (on GitHub once `gh
+pr ready` has run; a GitLab MR stays a draft and on Azure the command is Michael's), or after 24
 hours with the review still owed, its queue note then `waiting-on-michael` and `Next` naming the
 review. An offer (a second-brain note, a follow-up) never ends a turn mid-run: it goes in the final
-report. The final report follows `wt-line`. Before `mandate end`, close the queue notes: the line's
-own note goes to `done` (PR open, the forge carries the merge; or `no-pr` because the work moves to
-a restart line) or `waiting-on-michael` (a parked step, an owed review), its merge row is
-written with `queue-merge set`, or cleared with `queue-merge clear` when there is no PR, and the item note goes as the `queue` skill says (to
-`done` with its PR when this is the item's last open line); `mandate end` refuses while the note says `doing` or `todo`. Then end the
-mandate (The stop-guard).
+report. The final report follows `wt-line`. Before `mandate end`, close the queue notes as the
+`queue` skill says: with a PR, `queue-merge set` is the own note's end state, with `--last` when
+this is the item's last open line. Without a PR, run `queue-merge clear` first when the note has a
+merge row, then set `waiting-on-michael` (a parked step, an owed review) or `done` (the work moves
+to a restart line). Work left for after the merge got its own item before the PR opened. `mandate
+end` refuses while the note says `doing` or `todo`. Then end the mandate (The stop-guard).

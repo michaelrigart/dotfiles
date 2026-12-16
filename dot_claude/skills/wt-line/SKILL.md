@@ -129,9 +129,10 @@ handback to its controller is not one.
 **Check before listing.** Before listing anything as open for Michael (a `wt-rm`, a merge, a
 removal, a parked step), check it live and leave out what is done: `git worktree list` on that
 machine for a `wt-rm`, the PR's state for a merge, the path for a removal. Before the final report,
-close the line's queue notes as the `queue` skill says (its own note, with its merge row
-written by `queue-merge set`; a parked-step note stays open until its step is done), the item note too (to `done` with its PR
-when this is the item's last open line).
+close the line's queue notes as the `queue` skill says (its own with `queue-merge set`, or
+`queue-merge finish` for work without a PR; `--last` when this is the item's last open line; a
+parked-step note stays open until its step is done). Work left for after the merge is an item of its
+own before the PR opens.
 
 **Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
 suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step), and
