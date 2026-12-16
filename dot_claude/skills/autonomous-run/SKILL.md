@@ -205,8 +205,9 @@ hours with the review still owed, its queue note then `waiting-on-michael` and `
 review. An offer (a second-brain note, a follow-up) never ends a turn mid-run: it goes in the final
 report. The final report follows `wt-line`. Before `mandate end`, close the queue notes as the
 `queue` skill says: with a PR, `queue-merge set` is the own note's end state, with `--last` when
-this is the item's last open line. Without a PR, run `queue-merge clear` first when the note has a
-merge row, then set `waiting-on-michael` (a parked step, an owed review) or `done` (the work moves
-to a restart line). Work left for after the merge got its own item before the PR opened. `mandate
-end` refuses while the note says `doing` or `todo`: with a PR the way past it is `queue-merge set`,
-never the `done` its message names. Then end the mandate (The stop-guard).
+this is the item's last open line; one whose review is still owed then goes to `waiting-on-michael`,
+`Next` naming the review. Without a PR, run `queue-merge clear` first when the note has a merge row,
+then set `waiting-on-michael` (a parked step, an owed review) or `done` (the work moves to a restart
+line). Work left for after the merge got its own item before the PR opened. `mandate end` refuses
+while the note says `doing` or `todo`: with a PR the way past it is `queue-merge set`, never the
+`done` its message names. Then end the mandate (The stop-guard).
