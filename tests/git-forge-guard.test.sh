@@ -722,6 +722,8 @@ EOF
 expect allow "read: a path with a substitution"     "$BARE" 'glab api projects/$(cat id)/issues'
 expect allow "read: the same with fields and a GET" "$BARE" 'glab api projects/$(cat id)/issues -X GET -f state=opened'
 expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' -C \$(cat d) push origin main"
+expect deny  "a push beside text that only the reading past a substitution doubts" "$R" \
+  "git \$'\\x70ush' origin main; bash \$(x) -c 'git status \"\${x\"y\"}\"'"
 
 echo "== rule 4: a quoted separator, and a quoted selector =="
 # The spec of 2026-12-15 (guards, a quoted separator): in quotes it is an argument, so it neither
