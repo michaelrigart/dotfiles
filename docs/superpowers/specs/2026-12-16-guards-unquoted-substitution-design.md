@@ -113,7 +113,8 @@ when the caller asks for that, and returns that word as an `Expansion`, a `str` 
   `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
 - **Here-documents.** The shell takes a substitution in a delimiter whole (`cat <<$(x)`); main reads
   the delimiter as `$`, and takes every line up to a `$` for text. In the new walk such a body stays
-  and is read as commands.
+  and is read as commands, since the shells differ on where it ends: for `<<$(x  y)` bash 5.3 looks
+  for the line `$(x y)`, bash 3.2 and zsh for the line as written.
 - **Options.** A word that begins with an unquoted `$(…)` or backticks may expand to options or to
   nothing. `skip_options` and `only_options` read past it as past an option. It is still a word
   everywhere else, so it can be an option's value.
@@ -132,8 +133,10 @@ Nothing that main stops (decision 2).
 None in the recorded commands. By design: a reviewed merge or creation whose unquoted backticks
 would expand to one harmless word; a command whose options-to-be turn out to be a subcommand (`git
 $(echo log) merge`); a GraphQL read after options from a substitution (`gh api $(cat flags) graphql
--f query='{ viewer { login } }'`), whose endpoint is then unknown; and what main already refuses
-wrongly when no substitution stands before it, such as a command with over 32 quoted separators.
+-f query='{ viewer { login } }'`), whose endpoint is then unknown; a line that names a gated verb in
+the body of a here-document whose delimiter holds an unquoted substitution (no recorded command has
+such a delimiter; quoted, `<<'EOF'`, the body is never read); and what main already refuses wrongly
+when no substitution stands before it, such as a command with over 32 quoted separators.
 
 ## Tests
 
@@ -216,4 +219,7 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
    new walk's words and `parse_plain` refuse an `Expansion`.
 3. **A here-document whose delimiter holds a substitution is read as commands** (the same review).
    `cat <<$(x)` hid a merge after the body, on main too. It is the Mandate's first expected decision.
-   To reverse: drop the `whole` test in `heredoc_word`.
+   Options: take the delimiter whole and skip the body, or read the body. Taken: the second. The
+   first hides a command wherever the shells end the body elsewhere than the guard does, and they
+   differ among themselves; the second costs a false refusal nobody has met (New refusals). To
+   reverse: drop the `whole` test in `heredoc_word`.
