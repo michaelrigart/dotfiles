@@ -74,11 +74,13 @@ One list of work items, independent of any client, plus whatever waits on Michae
   `closing` note to `done`: one with a PR once that merged, one without once its own session closed.
   It moves the note's `Card` to Done with the last open note that names it. No agent sets a note
   with a `PR` or a `Card` to `done`, except for restarted or dropped work, and no agent moves a card
-  to Done. For dropped work, first run `queue-merge clear` on its item note when that is `closing`
-  (else the pass moves the card), then set both to `done`; when other work on the item merged, run
-  `queue-merge finish` on the item note instead. Only a `closing` note closes by itself. A note left
-  `waiting-on-michael` by a `hold` or an owed review does not: once its own PR has merged, run
-  `queue-merge set` on it with `**Merge:** check first`.
+  to Done. When Michael drops a line's work, correct its item note first and then set the line's
+  note to `done`. An item note that is `closing` gets `queue-merge clear`, else the pass may move
+  the card. Then it stays open while anything on the item is still to finish; with nothing left, it
+  gets `queue-merge finish` when other work on it merged, and `done` by hand when none did. Only a
+  `closing` note closes by itself. A note left `waiting-on-michael` by a `hold` or an owed review
+  does not: once its own PR has merged, run `queue-merge set` on it with `**Merge:** check first`,
+  and `--last` when it is the item's last open line.
 - **Leftover work is an item of its own.** Before the PR opens, or before `queue-merge finish`, each
   thing someone must still do after it (a deploy, a hand check, a decision, a parked step due after
   the merge) gets an item note with an empty `Item`, no `Card`, and in its body a link to where it

@@ -223,8 +223,8 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 ## Decisions made without you
 
 1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
-   skill text included, it is 538 lines against about 290 (`queue-merge` 375 against 190, skill
-   text 110 against 55, the hook 40 against 25), past the half again at which a run splits.
+   skill text included, it is about 540 lines against about 290 (`queue-merge` 375 against 190,
+   skill text 112 against 55, the hook 40 against 25), past the half again at which a run splits.
    Options: (a) split it, the tool first, then the hook, the settings and the skills; (b) keep
    one. Taken: (b). The state, the pass and the hook are only useful together; split, the first
    part would change nothing Michael sees, and he would merge and apply twice on both Macs, with a
