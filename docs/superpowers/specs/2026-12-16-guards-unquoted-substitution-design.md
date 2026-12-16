@@ -1,6 +1,6 @@
 # Guards: an unquoted substitution does not end a command
 
-**Status:** In progress (branch `fix/guards-unquoted-substitution`)
+**Status:** Implemented — the pull request from branch `fix/guards-unquoted-substitution`
 
 **Sign-off:** Michael, 2026-12-16, in the line's pane: "go"
 
@@ -175,12 +175,12 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   first again inside `bash -c '…'`, where the outer words of both walks are the same. Rule 3
   still asks about the first with glab, and about `glab api projects/1/issues -f title=x > $(x) -X
   GET`. Also an approved merge after `cd <(x)/..`, one with an unreviewed merge in its target (`>
-  $((…))` that is no arithmetic) and an unreviewed one before a here-document that leaves a quote
-  unpaired, and one before a quote that only the new walk leaves unpaired. And for rule 4, a push with its word in `$'\x70…'` beside text that only the new walk is
+  $((…))` that is no arithmetic), and an unreviewed one before a quote that only the new walk leaves
+  unpaired. And for rule 4, a push with its word in `$'\x70…'` beside text that only the new walk is
   unsure of. Form D passes each of them.
 - **G, only the new walk sees it:** a merge after a here-document whose delimiter holds `$(x)`,
-  `<(x)` or a pair of backticks, with an apostrophe in its body too, and after a `$((` that is no
-  arithmetic.
+  `<(x)` or a pair of backticks, with an apostrophe in its body or a line continuation before the
+  delimiter too, and after a `$((` that is no arithmetic.
 - **F, no false refusal:** `git log $(x) merge`, `diff <(git show a) <(git show b) && echo merge`,
   `git stash $(x) && git status`, `f() { git status; }`.
 

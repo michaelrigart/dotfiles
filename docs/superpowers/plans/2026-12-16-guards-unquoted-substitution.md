@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** In progress
+**Status:** Completed (open in Finish: the last suite run, the pre-merge review and the pull request)
 
 **Goal:** The pre-merge gate and the forge guard's rule 3 see a write that follows an unquoted
 `$(…)`, `<(…)`, `>(…)` or `$((…))`, and nothing refused today is lost but the false refusals the
@@ -43,7 +43,8 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
   still a command, still an option. Pinned by AD3 and AD1.
 - A single-quoted `'$()'` and an escaped `\$()` read as before: AB5 and AB6 hold the splitter to
   shlex's words, and the existing rows pass unchanged but for the three draft cells of Task 1.
-- A here-document whose delimiter holds a substitution: what follows its body is read. AD2d.
+- A here-document whose delimiter holds a substitution: refused when the command names a write, so
+  nothing after its body is missed. Pinned by AD2d.
 
 ---
 
@@ -68,10 +69,10 @@ In `xreview-guard.py`:
 
 - `scan(cmd, sought) -> (tokens, hidden)`, as its callers use it (rules 3 and 4 pass no `depth`),
   and `walk(cmd, sought, whole, depth=0)`, main's `scan` under a new name.
-- `heredoc_word`, `lex`, `skip_word`, `strip_redirections` and `tokenize` gain `whole=False`, last;
+- `lex`, `skip_word`, `strip_redirections` and `tokenize` gain `whole=False`, their last parameter;
   the default is main's behaviour, unchanged.
 
-- [ ] **Step 1: The tests first.** Before `echo "S. the guard never lazy-fetches"` add:
+- [x] **Step 1: The tests first.** Before `echo "S. the guard never lazy-fetches"` add:
 
 ```bash
 echo "AD. an unquoted substitution does not end a command (spec 2026-12-16-guards-unquoted-substitution-design)"
@@ -102,8 +103,16 @@ bash $(echo -x) -c 'git merge x'
 timeout 5 git -C $(x) merge side
 bash -c 'git -C $(x) merge side'
 echo $(( $(git -C $(x) merge side) ))
+gh api repos/o/r/pulls/5/merge > $(mktemp) -X PUT
+bash $(x) -c "git -C \$(d) merge side"
+git -C ${x:-$((1))} merge side
 EOF
-)" 18
+)" 21
+SEEN=''
+for c in 'git -C $((1)) $(echo ${x//)/} merge side' 'git -C $(d) --work-tree 12>x merge side'; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "AD1b so is one that only bash 3.2, or only zsh, runs after a substitution" "$SEEN" " deny deny"
 GLF='glab mr create --source-branch feature --target-branch main'
 is "AD2 an approved creation and merge with an unquoted substitution among the arguments, which the shell may split, or as a redirection's target: denied" \
    "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)' 'x 2> >(tee log)' 'x > $(mktemp)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 14
@@ -116,18 +125,22 @@ is "AD2b the same in double quotes are allowed" "$SEEN" " allow allow allow allo
 SEEN=''
 for c in 'cd <(x)/.. && git merge feature' $'git merge feature <<$(x)\n$(x)\ngit merge side\n$' \
          $'git -C "/x\ny" merge side <<$(x)\nit\'s\n$(x)\n$' \
-         $'git merge feature > $((echo # (\n) ; git merge side; (true)))'; do
+         $'git merge feature > $((echo # (\n) ; git merge side; (true)))' \
+         $'git -C "/x\ny" merge side\necho $(echo $(( time )) case x) it\'s'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
-is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny"
+is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny deny"
 SEEN=''
 for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
          $'cat <<a<(x)\na<(x)\ngit merge side\na' \
-         $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")'; do
+         $'cat <<$(x)\nit\'s\n$(x)\ngit merge side # don\'t' \
+         $'cat << \\\n $(x)\nit\'s\n$(x)\ngit merge side # don\'t' \
+         $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")' \
+         $'echo $(( $(echo a # )\n)) ; (git -C $(d) merge side))'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
-   "$SEEN" " deny deny deny deny"
+   "$SEEN" " deny deny deny deny deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
@@ -136,8 +149,9 @@ gh api repos/o/r/pulls -f title=\$((1)) -X GET
 gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
 \$(x)git merge side
 \$(x)bash -c "echo \\\$(git merge side)"
+bash -c 'gh api repos/o/r/pulls -f title=x \$(x) -X GET'
 EOF
-)" 5
+)" 6
 SEEN=''
 for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
   SEEN="$SEEN $(decision "$W" "$c")"
@@ -164,41 +178,40 @@ elif sys.argv[2] == "expansions":
   `deny/1/1` of the expected text, and the words "an unquoted or" from AA14's label. Add that
   command to AA13a (gh and glab) and AA15a (az), beside the `$(cat f)` one: `deny` each.
 
-- [ ] **Step 2: See them fail.** `./tests/xreview-guard.test.sh`: AD1 prints `0` and 18 commands,
-  AD2 prints `12` and the two backtick commands, AD2d allows all four, AD6 ends in a Python error (no
-  `whole`). AD2b, AD2c, AD3 to AD5 and the AA rows pass, as main decides those so already. Nothing
-  else fails.
+- [x] **Step 2: See them fail.** `./tests/xreview-guard.test.sh`: AD1 prints `0` and 21 commands,
+  AD1b allows both, AD2 prints `12` and the two backtick commands, AD2d allows all seven, AD6 ends in a
+  Python error (no `whole`). AD2b, AD2c, AD3 to AD5 and the AA rows pass, as main decides those so
+  already. Nothing else fails.
 
-- [ ] **Step 3: `split_words`** as in Interfaces. The group is matched outside quotes only, before
+- [x] **Step 3: `split_words`** as in Interfaces. The group is matched outside quotes only, before
   the separators are, and inside a run of them. `Operator`, `is_operator` and `PUNCT` stay as they are.
 
-- [ ] **Step 4: The gate.**
-  - `lex`: with `whole`, when the frame it pushed for a `$((` closes at `))` and no `"`, `$(`, `${` or
-    backtick frame is open around it, the arithmetic's text is cut from `out`, which keeps `$(())`. The
+- [x] **Step 4: The gate.**
+  - `lex`: with `whole`, when the frame it pushed for a `$((` closes as `))` and no `"` frame is
+    open around it, the arithmetic's text is cut from `out`, which keeps `$(())`. The
     frame's fourth field, unused in `((` frames today, says so; a bare `((` keeps its text. The
     substitutions in the text are in `subs` already, so nothing is added there.
   - `tokenize` and `strip_redirections` hand `whole` down; with it, in `skip_word`, an unquoted
     `EMPTIED` group does not end a redirection's target.
-  - `heredoc_word`: with `whole`, None for a delimiter with an unquoted `$(`, `<(`, `>(` or backtick.
+  - `EXPANDED_END` matches a here-document's delimiter up to an unquoted `$(`, `<(`, `>(` or
+    backtick in it. `lex`, with `whole`, is unsure of a command with one; `heredoc_word` is unchanged.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
     says so, or when the two walks' tokens differ, in text or in type, and either's hold what is
-    sought. An error of the whole walk never drops what the cut one found: after a `Deny` of its own
-    (not `Unfinished`), or a `ValueError` when the cut tokens hold what is sought, `scan` returns the
-    cut tokens and `hidden` true.
+    sought. An error of the whole walk never drops what the cut one found: after a `Deny` (not
+    `Unfinished`) or a `ValueError` of its own, `scan` returns the cut tokens and `hidden` true.
   - `walk` passes `whole` to the two `lex` calls whose text it reads, to every `tokenize` call and
     to itself. So `walk(…, whole=False)` is main's `scan`, unchanged at every level.
-  - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading` starting with `$()` or a
-    pair of backticks. `skip_options` and `only_options` use it. A word that begins with a literal or
-    a quoted substitution is none, as the spec says.
+  - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading`. `skip_options` and
+    `only_options` use it. A word that begins with a literal or a quoted substitution is none.
   - `parse_plain` is unchanged: a command with an `Expansion` never reaches it.
   - `PLAIN` gains, after "wrapper or nested shell": ", and with any $(...) or backticks in double
     quotes".
 
-- [ ] **Step 5: See them pass.** `./tests/xreview-guard.test.sh`: `failed: 0`.
+- [x] **Step 5: See them pass.** `./tests/xreview-guard.test.sh`: `failed: 0`.
 
-- [ ] **Step 6: Commit** the three files: "Pre-merge gate: read past an unquoted substitution".
+- [x] **Step 6: Commit** the three files: "Pre-merge gate: read past an unquoted substitution".
 
-- [ ] **Step 7: Task review** by `sp-reviewer` on that commit: a safety boundary.
+- [x] **Step 7: Task review** by `sp-reviewer` on that commit: a safety boundary.
 
 ### Task 2: The forge suite, the rejected forms and the replay
 
@@ -206,7 +219,7 @@ elif sys.argv[2] == "expansions":
 
 **Files:** `tests/git-forge-guard.test.sh`
 
-- [ ] **Step 1: The rows.** Before `echo "== rule 4: a quoted separator, and a quoted selector =="`
+- [x] **Step 1: The rows.** Before `echo "== rule 4: a quoted separator, and a quoted selector =="`
   add:
 
 ```bash
@@ -230,9 +243,9 @@ expect deny  "a push beside text that only the reading past a substitution doubt
   "git \$'\\x70ush' origin main; bash \$(x) -c 'git status \"\${x\"y\"}\"'"
 ```
 
-- [ ] **Step 2: They pass here:** `./tests/git-forge-guard.test.sh`: `failed: 0`.
+- [x] **Step 2: They pass here:** `./tests/git-forge-guard.test.sh`: `failed: 0`.
 
-- [ ] **Step 3: The revert check:** both suites over three copies of the tree in the scratchpad,
+- [x] **Step 3: The revert check:** both suites over three copies of the tree in the scratchpad,
   each with other guards. Form D is the new code with `scan` returning `walk(cmd, sought, True)`
   alone; form A is D with `split_words` returning a plain `str` for an `Expansion`. Each must fail
   exactly these rows, AD1 to AD3 with exactly this many of their commands denied (each row prints
@@ -240,13 +253,13 @@ expect deny  "a push beside text that only the reading past a substitution doubt
 
   | Guards | Gate suite | Forge suite |
   |---|---|---|
-  | main's | AD1 (0 of 18), AD2 (12 of 14, not the two with backticks), AD2d (0 of 4), AD6 | the first five write rows, the push after a quoted & |
-  | form A | AD1 (15 of 18, not the three with a substitution for options), AD2 (0 of 14), AD2c (1 of 4, the first here-document), AD3 (0 of 5), AD6 | the two writes ending in `-X GET`, the push beside doubted text |
-  | form D | AD2 (0 of 14), AD2c (as form A), AD3 (0 of 5) | the two writes ending in `-X GET`, the push beside doubted text |
+  | main's | AD1 (0 of 21), AD1b (0 of 2), AD2 (12 of 14, not the two with backticks), AD2d (0 of 7), AD6 | the first five write rows, the push after a quoted & |
+  | form A | AD1 (18 of 21, not the three with a substitution for options), AD1b (1 of 2, the second), AD2 (0 of 14), AD2c (2 of 5, the here-documents), AD3 (0 of 6), AD6 | the two writes ending in `-X GET`, the push beside doubted text |
+  | form D | AD2 (0 of 14), AD2c (as form A), AD3 (0 of 6) | the two writes ending in `-X GET`, the push beside doubted text |
 
-- [ ] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
+- [x] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
 
-- [ ] **Step 5: The replay,** with the harness in the line's scratchpad, `$S`. It and the recorded
+- [x] **Step 5: The replay,** with the harness in the line's scratchpad, `$S`. It and the recorded
   commands are private and stay there. `$S/base` holds main's guards (`origin/main`, 5e284e4) and
   `$S/new` the committed ones, each a copy of the `.py` files of `dot_claude/`; the scripts only
   read command strings with them.
@@ -264,9 +277,9 @@ expect deny  "a push beside text that only the reading past a substitution doubt
 
 **Depends on:** Task 2
 
-- [ ] Preview: `command chezmoi --source <checkout> cat` of both deployed files equals the source.
+- [x] Preview: `command chezmoi --source <checkout> cat` of both deployed files equals the source.
 - [ ] `./tests/run.sh --changed`: no `FAIL` and no `????` row; totals reported as passed/total.
-- [ ] `change-facts`; final review by `sp-architect` on the whole range; fixes in the same branch.
-- [ ] This plan's Status `Implemented`, the spec's `Implemented` with the PR.
+- [x] `change-facts`; final review by `sp-architect` on the whole range; fixes in the same branch.
+- [x] This plan's Status `Implemented`, the spec's `Implemented` with the PR.
 - [ ] Pre-merge review of `origin/main...fix/guards-unquoted-substitution`, publish the branch, PR
   against `main`, ready for review, assigned to Michael, its merge state declared with `--boundary`.
