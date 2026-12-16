@@ -302,6 +302,8 @@ def heredoc_word(line, i, whole=False):
         else:
             out.append(c)
             i += 1
+    if whole and line.startswith(("<(", ">("), i):
+        return None
     return ("".join(out), quoted) if out else None
 
 
@@ -795,6 +797,10 @@ def scan(cmd, sought):
     found = hidden or bool(sought.seen(cut))
     try:
         tokens, inside = walk(cmd, sought, True)
+    except Unfinished:
+        raise
+    except Deny:                           # only this walk is unsure: what the first found stands
+        return cut, True
     except ValueError:
         if found:
             return cut, True

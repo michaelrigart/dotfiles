@@ -1642,11 +1642,12 @@ done
 is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny"
 SEEN=''
 for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
+         $'cat <<a<(x)\na<(x)\ngit merge side\na' \
          $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")'; do
   SEEN="$SEEN $(decision "$W" "$c")"
 done
 is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
-   "$SEEN" " deny deny deny"
+   "$SEEN" " deny deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
 # with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
