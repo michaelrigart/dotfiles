@@ -29,7 +29,7 @@ set -uo pipefail
 
 PROCEDURE="read each new command's --help, then gate it, deny it or leave it, in the change that updates this pin"
 
-PIN_VERSIONS='glab 1.139.0
+PIN_VERSIONS='glab 1.140.0
 gh 2.107.0
 az 2.94.1, azure-devops 1.0.8'
 
@@ -54,6 +54,7 @@ update
 view'
 
 PIN_GLAB_TOP='alias
+analytics
 api
 artifact-central
 attestation
