@@ -41,6 +41,8 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
   still a command, still an option. Pinned by AD3 and AD1.
 - A single-quoted `'$()'` and an escaped `\$()` read as before: AB5 and AB6 hold the splitter to
   shlex's words, and the existing rows pass unchanged but for the three draft cells of Task 1.
+- A draft whose description is `"$(cat <file>)"` and whose output goes to a file named with a
+  `$((…))`: allowed, as today. Pinned by AA14c.
 
 ---
 
@@ -58,9 +60,13 @@ and refuses a merge or creation that holds one. Rules 3 and 4 get both readings 
 - `class Expansion(str)`: a word holding an unquoted `EMPTIED` group.
 - `split_words(text, escapes=False, whole=True)`: with `whole`, an unquoted group joins the word it
   touches and that word is returned as an `Expansion`; `whole=False` is main's behaviour, unchanged.
+  A run of separators ends where a group starts: `;<()` is the Operator `;`, then an `Expansion`.
 
-In `xreview-guard.py`: `scan(cmd, sought) -> (tokens, hidden)`, as its callers use it (rules 3 and 4
-pass no `depth`), and `walk(cmd, sought, whole, depth=0)`, main's `scan` under a new name.
+In `xreview-guard.py`:
+
+- `scan(cmd, sought) -> (tokens, hidden)`, as its callers use it (rules 3 and 4 pass no `depth`),
+  and `walk(cmd, sought, whole, depth=0)`, main's `scan` under a new name.
+- `class Arithmetic(str)`: the text of a `$((…))` among the substitutions `lex` returns.
 
 - [ ] **Step 1: The tests first.** Before `echo "S. the guard never lazy-fetches"` add:
 
@@ -71,7 +77,8 @@ echo "AD. an unquoted substitution does not end a command (spec 2026-12-16-guard
 shaped() {
   local c n=0 missed=''
   while IFS= read -r c; do
-    if [ "$(denies "$W" "$c" "$SHAPE")" = 1 ]; then n=$((n + 1)); else missed="$missed [$c]"; fi
+    if run_guard "$W" "$c" | jq -r '.hookSpecificOutput | "\(.permissionDecision): \(.permissionDecisionReason)"' \
+      | grep -q "^deny: .*$SHAPE"; then n=$((n + 1)); else missed="$missed [$c]"; fi
   done
   printf '%s%s' "$n" "$missed"
 }
@@ -124,23 +131,39 @@ payload "$W" "git log $(/usr/bin/python3 -c 'print("$(date) " * 5000)')" > "$ROO
 read -r verdict ms < <(timed "$ROOT/substitutions.json")
 is "AD5 so is one with 5,000 substitutions, within seconds" \
    "$verdict $([ "$ms" -lt 5000 ] && echo fast || echo "slow:${ms}ms")" "allow fast"
+is "AD6 the splitter keeps an unquoted substitution in its word and marks the word, right after a separator too; cut, it ends the word" \
+   "$(words expansions)" "$(printf '%s\n' 's:a O:; E:<() E:x$()y s:$() s:f O:() E:$(()) E:``' 's:x$ O:() s:y')"
 ```
+
+  In the splitter's `words.py` (section AB) add the mode AD6 reads:
+
+```python
+elif sys.argv[2] == "expansions":
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("a;<() x$()y \"$()\" f() $(()) ``")))
+    print(*(type(t).__name__[0] + ":" + t for t in w.split_words("x$()y", whole=False)))
+```
+
+  To AA14c add `"$GLC --draft --description $DOKQ > \"log-\$((1+1))\""`, expected `allow`: it passes
+  on main, and fails when arithmetic counts as a substitution of the description.
 
   In AA13, AA14 and AA15 drop the cell whose value is an unquoted `` `cat f` ``, with one
   `deny/1/1` of the expected text, and the words "an unquoted or" from AA14's label. Add that
   command to AA13a (gh and glab) and AA15a (az), beside the `$(cat f)` one: `deny` each.
 
 - [ ] **Step 2: See them fail.** `./tests/xreview-guard.test.sh`: AD1 prints `0` and 18 commands,
-  AD2 prints `8` and the two backtick commands, AD2b denies the last four. AD3 to AD5 and the AA
-  rows pass, as main decides those so already. Nothing else fails.
+  AD2 prints `8` and the two backtick commands, AD2b denies the last four, AD6 ends in a Python
+  error (no `whole`). AD3 to AD5 and the AA rows pass, as main decides those so already. Nothing
+  else fails.
 
 - [ ] **Step 3: `split_words`** as in Interfaces. The group is matched outside quotes only, before
-  the separators are. `Operator`, `is_operator` and `PUNCT` stay as they are.
+  the separators are, and inside a run of them. `Operator`, `is_operator` and `PUNCT` stay as they are.
 
 - [ ] **Step 4: The gate.**
   - `lex`: the frame pushed for `$((` is told apart from the one for a bare `((` by its fourth
     field, unused in both today. When such a frame closes and no `$(`, `${` or backtick frame is
-    open around it, its text is appended to `subs` and cut from `out`, which keeps `$(())`.
+    open around it, its text is appended to `subs` as an `Arithmetic` and cut from `out`, which
+    keeps `$(())`. `substitutions`, which the draft rules read, leaves every `Arithmetic` out: a
+    substitution inside one is listed on its own already.
   - `skip_word`, `strip_redirections` and `tokenize` take `whole=True` and hand it down; with it an
     unquoted `EMPTIED` group does not end a redirection's target.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
@@ -189,21 +212,32 @@ expect deny  "a push after a quoted & and a substitution" "$R" "git -C '/x/R&D' 
 - [ ] **Step 2: They pass here:** `./tests/git-forge-guard.test.sh`: `failed: 0`.
 
 - [ ] **Step 3: The revert check:** both suites over three copies of the tree in the scratchpad,
-  each with other guards. Of the new rows each must fail exactly these:
+  each with other guards. Form D is the new code with `scan` returning `walk(cmd, sought, True)`
+  alone; form A is D with `split_words` returning a plain `str` for an `Expansion`. Each must fail
+  exactly these rows:
 
   | Guards | Gate suite | Forge suite |
   |---|---|---|
-  | main's | AD1, AD2 (the two with backticks), AD2b | the first five write rows, the last row |
-  | form A (group kept, unmarked; arithmetic) | AD1, AD2 (all ten), AD2b, AD3 | the write with `$(x) -X GET` |
-  | form D (the whole reading only) | AD3 | the two writes ending in `-X GET` |
+  | main's | AD1, AD2 (the two with backticks), AD2b, AD6 | the first five write rows, the last row |
+  | form A | AD1, AD2 (all ten), AD3, AD6 | the two writes ending in `-X GET` |
+  | form D | AD3 | the two writes ending in `-X GET` |
 
 - [ ] **Step 4: Commit:** "Forge guard suite: a write after an unquoted substitution".
 
-- [ ] **Step 5: The replay** of all 123,237 recorded commands through main's guards and these, for
-  the gate, rule 3 and rule 4. Expected: no verdict changes. Any change is read one by one: a lost
-  refusal or prompt whose cause is not a redirection's target stops the task until it is back; a new
-  false refusal is removed, or named in the spec and the PR. The spec's random-command checks run
-  again on the committed files, with the same rule.
+- [ ] **Step 5: The replay,** with the harness in the line's scratchpad, `$S`. It and the recorded
+  commands are private and stay there. `$S/base` holds main's guards (`origin/main`, 5e284e4) and
+  `$S/new` the committed ones, each a copy of the `.py` files of `dot_claude/`; the scripts only
+  read command strings with them.
+  - `/usr/bin/python3 $S/replay2.py $S $S/corpus.jsonl $S/diff-full.jsonl base new`: all 123,237
+    recorded commands, through the gate, rule 3 and rule 4.
+  - `/usr/bin/python3 $S/fuzz.py $S new 90000` (gate and rule 3, 1,080,000 mixed commands),
+    `$S/fuzzapi.py $S new 20000` (both, 240,000 `gh api` and `glab api` calls) and
+    `$S/fuzz4.py $S new 4000` (rule 4, 48,000), each with fixed seeds.
+
+  Expected: no verdict changes in the replay, and no refusal or prompt lost in the random commands
+  but the gate's `notplain` to `plain` where a redirection goes to a substitution. Any other change
+  is read one by one: a lost refusal or prompt stops the task until it is back; a new false refusal
+  is removed, or named in the spec and the PR.
 
 ### Finish
 
