@@ -223,4 +223,7 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 - Action 2, the update of the 13 notes: started 2026-12-16 23:26. Done: the digest matched, 13 of 13 notes
   still fitted their line and were written, none skipped, and only the planned properties differ.
   One of the four had merged meanwhile. Three notes hold what the four left for after their merge.
-- Action 1, the trial: started 2026-12-16 23:26.
+- Action 1, the trial: started 2026-12-16 23:26. Done, exit 0: it read every note, and of the four
+  `closing` ones it would close the one whose PR has merged, left two whose MR is open and one that
+  waits for its next increment, as the table says. The merged one's card was already done or
+  inactive, so it moved none. It wrote nothing.
