@@ -679,6 +679,8 @@ def close_note(root, name, ended, gone, dry):
             say("%s: %s its card to Done" % (name, "would move" if dry else "moves"))
             if not dry:
                 basecamp("done", *move)
+        elif work.card:
+            say("%s: %s" % (name, "another open note names its card" if shared else "its card is already done or inactive"))
     except Wait as why:
         stay(str(why))
         return False

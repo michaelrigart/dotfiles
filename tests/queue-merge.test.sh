@@ -1083,7 +1083,7 @@ for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
   check "close reads the card once before it ($kind)" eq "$(grep basecamp "$STUB/calls.log" | tr '\n' '|')" "$SHOW|$DONE|"
   for there in "true active" "false trashed" "false archived"; do
     only; card $there; qm close
-    check "close, the card is $there: nothing is done to it and the note closes ($kind)" test "$rc|$(moved)|$(state a)" = "0|0|done"
+    check "close, the card is $there: nothing is done to it, the log says so and the note closes ($kind)" test "$rc|$(moved)|$(state a)|$(grep -c '^queue-merge: a.md: its card is already done or inactive' "$T/err")" = "0|0|done|1"
   done
   only; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
   check "close, an open step: the card and the note stay, and the note says why ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Tick the card's open step, or close the card: $CARD" && echo y)" = y
@@ -1097,7 +1097,7 @@ for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
   check "close once that MR merged: both close ($kind)" eq "$(moved)|$(state a)" "1|done"
 done
 ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; gh_view OPEN $H 2; qm close
-check "two increments share a card: the first merge closes its note and asks Basecamp nothing" eq "$(state a)|$(state b)|$(grep -c basecamp "$STUB/calls.log")" "done|closing|0"
+check "two increments share a card: the first merge closes its note and asks Basecamp nothing" eq "$(state a)|$(state b)|$(grep -c basecamp "$STUB/calls.log")|$(grep -c '^queue-merge: a.md: another open note names its card' "$T/err")" "done|closing|0|1"
 gh_view MERGED $H 2; qm close
 check "two increments share a card: the second merge moves it" eq "$(state b)|$(moved)" "done|1"
 ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; qm close
