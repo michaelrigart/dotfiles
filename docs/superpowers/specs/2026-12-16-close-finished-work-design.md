@@ -90,8 +90,8 @@ Michael owns. `mandate end` needs none either: it refuses only `doing` and `todo
 `Card`, the Basecamp card's URL, on every note of that piece of work (the item note, each line's
 note, the next increment's note), written by the line that creates or takes up the card. Leftover
 work gets no `Card`, so it never holds one open. New: `Pane`, `<machine>/<terminal>` of the session
-that reported work without an MR finished (its session id outside the Herdr app); it outlives
-`/clear`. Only `queue-merge` writes `PR` and `Pane`. `Item` marks a note as part of that item;
+that reported work without an MR finished (its session id outside the Herdr app) and the time it
+did; a terminal outlives `/clear`. Only `queue-merge` writes `PR` and `Pane`. `Item` marks a note as part of that item;
 leftover work is an item itself, so its `Item` is empty and its body links where it came from.
 
 **Entering and leaving `closing`.** Each is one write of all the properties it changes.
@@ -116,14 +116,14 @@ its row says:
 | `PR` is open | nothing |
 | `PR` merged | closes |
 | `PR` closed without merging | `waiting-on-michael`: "not merged: drop it or redo it?" |
-| no `PR`, its `Pane` has ended on this machine | closes |
+| no `PR`, its `Pane` ended after the time in it | closes |
 | no `PR`, any other `Pane` | nothing: its own session is still open |
 | neither | closes |
 
-Ended panes are lines in `~/.local/state/queue-merge/ended`. The hook adds one before it starts the
-pass; the pass drops it once no `closing` note holds that pane. So a pass that failed, or gave up
-on the lock, loses nothing: the next one on that Mac finds the line. While a line stays, work a
-new session finishes in that pane may close before that session does, which is harmless.
+An ended pane is a file of its own in `~/.local/state/queue-merge/ended/`, holding the pane and the
+time. The hook writes it before it starts the pass, and the pass removes it once no `closing` note
+matches it. So a pass that failed, or gave up on the lock, loses nothing: the next one on that Mac
+finds the file. A later session in the same terminal never matches it, because it finishes later.
 
 *Closing* a note: when `Card` is set and no other open note names that card, the card is read. If
 it is already completed or no longer active, nothing is done to it. If it has an unticked step, or
@@ -136,9 +136,9 @@ harmless: a pass that stopped half way, or one on the other Mac, finds the card 
 closes the note. `--dry-run` makes the same reads and prints what it would do, writing nothing.
 
 **The hook.** `dot_claude/hooks/executable_session-close.sh`, registered for `SessionEnd` with
-matcher `prompt_input_exit|logout|other`. It pins `PATH`, adds the pane (`HC_TERMINAL_ID`, else the
-payload's session id) to `ended`, starts `queue-merge close` in the background from `/`, and exits 0
-at once, silently. The pass logs to `close.log` beside `ended`, kept to its last 500 lines.
+matcher `prompt_input_exit|logout|other`. It pins `PATH`, writes the ended pane (`HC_TERMINAL_ID`,
+else the payload's session id), starts `queue-merge close` in the background from `/`, and exits 0
+at once, silently. The pass logs to `close.log` beside `ended/`, kept to its last 500 lines.
 
 **Skills.**
 - `queue`: the new state, `Card` and `Pane`; a line's note is `closing` from its PR to the merge;
@@ -175,7 +175,8 @@ note can do is move a card to Done, which an agent can already do directly.
 - a step ticked, and a linked MR merged, between two passes, with and without an MR of its own;
 - each read and write failing, and the lock held past its wait, each followed by a pass from
   another pane that closes the note; the note, or a second note naming the card, changed while the
-  card is read (no `cards done`); a second pass that changes nothing;
+  card is read (no `cards done`); a second pass that changes nothing; a new session finishing in a
+  pane whose earlier exit is still pending;
 - a GitLab host other than `gitlab.com` never asked; a malformed card URL never used; `--dry-run`
   leaving every file byte for byte and calling no `cards done`;
 - `set` on safe and `check first`, and on `hold` from `doing` and from `closing`; `clear`; `finish`;
@@ -188,8 +189,8 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 ## After merge
 
 1. Merge, pull and apply on fenrir, then on hercules. Sessions started after that use the hook.
-2. An item of its own: after the first Viu More merge on each Mac, check that its card and note
-   closed (`close.log` says what the pass did).
+2. An item of its own: after the first merge with a card on each Mac, check that the card and its
+   note closed (`close.log` says what the pass did).
 
 ## Risks
 
