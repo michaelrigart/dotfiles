@@ -2,27 +2,24 @@
 """queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | clear <note> | sync |
 close [--dry-run]
 
-Keep the state and the merge row of the queue notes. A note is `closing` when nothing is left to do
-in it but the merge or the session's close; the Ready to merge tab lists the rows (`Merge`, `PR`,
-`Head`, `MergeCommand`). It merges nothing: its only forge calls are three reads of a PR's state
-and head (`gh pr view`, `glab mr view`, `az repos pr show`), and it never reads a PR's title, body
-or comments. Its only Basecamp calls are `cards show` and `cards done`. Each has a 30-second timeout
-and runs without a shell and from `/`. It changes only the
-keys named below, in a note's first frontmatter block, only in a note directly inside the queue
-folder (QUEUE_DIR, default the vault's MSB/Queue), through a temporary file beside the note and
-os.replace.
+Keep the state of the queue notes whose work is finished (`closing`: nothing is left but the merge or the
+session's close) and the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) that the
+Ready to merge tab lists. It merges nothing: its only forge calls are three reads of a PR's state
+and head (`gh pr view`, `glab mr view`, `az repos pr show`), each with a 30-second timeout, run
+without a shell, and it never reads a PR's title, body or comments. It changes only those four keys
+and `State`, `Owner`, `Next` and `Pane`
+of a note's first frontmatter block, only in a note directly inside the queue folder (QUEUE_DIR,
+default the vault's MSB/Queue), through a temporary file beside the note and os.replace.
 
-set    <head> is the commit given to merge-state and <merge-line> its `**Merge:**` line. It records
-       `PR`, gives the note to Michael and says what he does: `closing` and "Merge <url>", or
-       "Check, then merge <url>" for a state that is not safe; `waiting-on-michael` and the reason
-       for a `hold`. The row is written when the state is exactly `safe to merge` or `safe to merge
-       once CI is green`, the PR is open and the forge's head is <head>; otherwise a row that is
-       there is cleared and stderr says why. A forge that cannot be read clears the row too, and
-       exits 2.
-finish for work without a PR: `closing`, and `Pane` names this session's terminal (its session id
-       outside the Herdr app) and the time. Refuses a note with a `PR`.
---last this was the last line of the item the note's `Item` links: that note becomes `closing` first.
-clear  for taking work up again: `doing`, the agent's, and the row and `Pane` become "". `PR` stays.
+set    <head> is the commit given to merge-state and <merge-line> its `**Merge:**` line. The row is
+       written when that state is exactly `safe to merge` or `safe to merge once CI is green`, the
+       PR is open and the forge's head is <head>; otherwise a row that is there is cleared (all
+       but `PR` become "") and stderr says why.
+       A forge that cannot be read clears the row too, and exits 2.
+       The note becomes Michael's: `closing`, or `waiting-on-michael` for a `hold`.
+finish the same for work without a PR: `Pane` records this session and the time.
+--last the item the note's `Item` links becomes `closing` first.
+clear  work is taken up again: `doing`, the row and `Pane` become "", with no forge call.
 sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
        is not a known forge URL, or a Merge, PR or Head the tool cannot read (over several lines,
        a key given twice, an unknown escape), keeps the row, empties its command
@@ -32,24 +29,16 @@ sync   for each note whose Merge is not empty. A state that is not safe clears t
        cannot be read, a note that changed or cannot be written, and an unexpected error on a note
        keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
        checked in this run (open at the same head), with the command it built.
-close  the pass a closed session starts (session-close.sh), outside the sandbox. Of the `closing`
-       notes it sets to `done` each whose PR merged, or that has no PR and whose session ended or
-       that names none, unless an open note has it as its `Item`. The note's `Card` moves to Done
-       with the last open note that names it. A PR closed without merging gives the note back to
-       Michael; a card with an open step, or linking an open PR, keeps it `closing` and its `Next`
-       says why. A read or write that fails leaves the note for the next pass, exit 1. It asks only
-       github.com, gitlab.com and dev.azure.com. One pass runs at a time; one that waited two
-       minutes (QUEUE_LOCK_WAIT) gives up, exit 2. Ended sessions are files in
-       ~/.local/state/queue-merge/ended, forgotten once no `closing` note needs them. --dry-run
-       makes the same reads and says what it would do.
+close  the pass session-close.sh starts outside the sandbox when a session closes: finished `closing`
+       notes become `done` and their cards move to Done (`basecamp cards show` and `cards done`, its
+       only Basecamp calls). Its rules: the spec 2026-12-16-close-finished-work. What fails is left
+       for the next pass (exit 1). --dry-run makes the same reads and says what it would do.
 
 The note is read again after the forge is asked and written only if it still holds the values the
-forge was asked about. Clearing a row empties `Merge`, `Head` and `MergeCommand` and never adds a
-key. Every value in a generated command is checked: a PR number is digits, a repository, host and
-path match a strict pattern, a head is 40 hex characters.
+forge was asked about. Clearing never adds a key. Every value in a generated command is checked: a
+PR number is digits, a repository, host and path match a strict pattern, a head is 40 hex characters.
 A block that is not `key: value` lines from the first column (all indented, a flow
-mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 when done, 1 when a row
-could not be checked or a note changed meanwhile, 2 for a refusal.
+mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
 import fcntl

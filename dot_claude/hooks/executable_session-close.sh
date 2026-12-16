@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# SessionEnd hook: what a closed session finished is done. It records which session ended and starts
-# `queue-merge close`, the pass that closes finished queue notes and moves their cards to Done (spec
-# 2026-12-16-close-finished-work). The settings start it on /exit, logout and other ends, not on
-# /clear or a resume.
-#
-#   - ~/.local/state/queue-merge/ended/<file>: `<machine>/<terminal> <time>`, or the session id
-#     outside the Herdr app. `queue-merge finish` writes the same id in a note.
-#   - the pass runs in the background, from /, and outlives the session; it logs to close.log in
-#     that folder, kept to its last 500 lines.
+# SessionEnd hook: what a closed session finished is done (spec 2026-12-16-close-finished-work). It
+# records which session ended, as `<machine>/<terminal> <time>` or the session id outside the Herdr
+# app, and starts `queue-merge close` in the background, which outlives the session.
 #
 # Fails open and silent: no output, and it exits 0 whatever happens.
 # Runs outside the sandbox, so it resolves nothing a sandboxed command can write (spec
