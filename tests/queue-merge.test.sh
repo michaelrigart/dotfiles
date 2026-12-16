@@ -1074,6 +1074,13 @@ ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
 check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
 ended "$HOST/t1" $A3; qm close
 check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+ready; gh_view OPEN $H 1; work i closing "Card=$CARD"; work a done "Item=[[i]]"; work b closing "PR=$GH1" "Item=[[i]]"
+qm clear "$Q/i.md"; sed -i '' 's/^State: .*/State: waiting-on-michael/' "$Q/i.md"; qm close
+check "a dropped line's item waits on Michael, whatever else closes" eq "$(state i)|$(moved)" "waiting-on-michael|0"
+HC_TERMINAL_ID=t1 qm finish "$Q/i.md"; ended "$HOST/t1" 9999999999.000001; qm close
+check "its item then waits for the line whose PR is open" eq "$(state i)|$(state b)|$(moved)" "closing|closing|0"
+gh_view MERGED $H 1; qm close
+check "and closes with it, its card too" eq "$(state i)|$(state b)|$(moved)" "done|done|1"
 ready; work a waiting-on-michael "PR=$GH1" "Card=$CARD"; qm set "$Q/a.md" $GH1 $H "${PFX}check first"; qm close
 check "a held note whose PR merged closes after set with check first, its card too" eq "$(state a)|$(moved)" "done|1"
 ready; work a closing "PR=$GH1" "$P"; gh_view OPEN $H 1; ended "$HOST/t1" $A3; qm close

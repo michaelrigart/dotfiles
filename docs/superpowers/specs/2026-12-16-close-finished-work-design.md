@@ -224,7 +224,7 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 
 1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
    skill text included, it is about 540 lines against about 290 (`queue-merge` 375 against 190,
-   skill text 112 against 55, the hook 40 against 25), past the half again at which a run splits.
+   skill text 113 against 55, the hook 40 against 25), past the half again at which a run splits.
    Options: (a) split it, the tool first, then the hook, the settings and the skills; (b) keep
    one. Taken: (b). The state, the pass and the hook are only useful together; split, the first
    part would change nothing Michael sees, and he would merge and apply twice on both Macs, with a
@@ -243,9 +243,10 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
    to Michael; (b) a command for each. Taken: (b), with the commands there are: `set` with `check
    first` on the held note, and `clear`, which now also takes back a `closing` item note. So
    `done` is also set by hand for dropped work, and a restart line's note exists before the old
-   one goes to `done`. Built in a review round (`248314e`, `7faa04f`) and recorded here
-   afterwards. To reverse: drop those sentences from the `queue` skill and the `closing` case from
-   `clear`.
+   one goes to `done`. What becomes of the item of a dropped line is Michael's answer, and its
+   note waits on him until then: two review rounds each found a case that rules for the agent had
+   missed. Built in review rounds (from `248314e` and `7faa04f` on) and recorded here afterwards.
+   To reverse: drop those sentences from the `queue` skill and the `closing` case from `clear`.
 
 ## Actions performed
 
