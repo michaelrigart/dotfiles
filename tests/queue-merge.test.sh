@@ -89,6 +89,7 @@ withrow() { note "$1"; row "safe to merge" "$GH" "$H" "$GHCMD" > "$ROWFILE"; sed
 # val <note> <key>: the decoded value of a key of the first block
 val() { sed -n '2,/^---$/{/^---$/q;p;}' "$1" | sed -n "/^$2: /{s/^$2: //;s/^\"\(.*\)\"\$/\1/;p;}" | sed 's/\\"/"/g; s/\\\\/\\/g'; }
 cleared() { grep -qx 'Merge: ""' "$1" && grep -qx 'Head: ""' "$1" && grep -qx 'MergeCommand: ""' "$1"; }
+emptied() { awk '/^(Merge|Head|MergeCommand): / && !body { sub(/: .*/, ": \"\"") } /^---$/ && NR > 1 { body = 1 } { print }' "$1"; }
 strip4() { grep -vE '^(Merge|PR|Head|MergeCommand): ' "$1"; }
 strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
 # strip8: the note without what set, finish and clear may change: the four, State, Owner, Next, Pane
@@ -419,6 +420,7 @@ for n in 1-merged 2-closed 3-moved 8-invalid 9-gitlab-merged 11-azure-merged; do
 for n in 4-open 5-open-done 6-gitlab-open 7-gitlab-down 10-azure-open 12-keyless 13-empty 14-plain; do check "sync leaves $n byte for byte" same "$Q/$n.md" "$OUT/keep/$n.md"; done
 check "sync leaves a file that is not a .md note alone" same "$Q/15-notmd.txt" "$OUT/keep/15-notmd.txt"
 check "sync changes only the four keys of a cleared note" eq "$(strip4 "$Q/1-merged.md")" "$(strip4 "$OUT/keep/1-merged.md")"
+for n in 1-merged 2-closed 3-moved 8-invalid 9-gitlab-merged 11-azure-merged; do check "sync keeps the PR of $n" eq "$(val "$Q/$n.md" PR)" "$(val "$OUT/keep/$n.md" PR)"; done
 check "sync keeps an open row whatever the note's State (doing and done)" eq "$(val "$Q/4-open.md" Merge)|$(val "$Q/5-open-done.md" Merge)" "safe to merge|safe to merge once CI is green"
 check "sync names the note whose forge failed on stderr" grep -q '7-gitlab-down' "$T/err"
 for u in $GH4 $GH5 $GL6 $AZ10; do check "sync prints a row it checked: $u" grep -qxF "$u" "$T/out"; done
@@ -648,14 +650,14 @@ qm sync
 check "sync: a row whose note has no Project prints (no project) first" eq "$(head -n 1 "$T/out")" "(no project)"
 reset_calls
 rm -f "$Q"/*.md
-mkrow m2.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m2.md" "$Q/m2c.md"; qm clear "$Q/m2c.md"; mv "$Q/m2c.md" "$T/m2.cleared"
+mkrow m2.md "safe to merge" $GH1 $H "$(ghb 1)"; emptied "$Q/m2.md" > "$T/m2.cleared"
 gh_view MERGED $H 1
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m2.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/m2.cleared" qm sync
 check "sync: a note that already holds what the tool was about to write is done: exit 0, no message" test "$rc" = 0 -a ! -s "$T/err" -a "$(same "$Q/m2.md" "$T/m2.cleared" && echo y)" = y
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
-mkrow m3.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m3.md" "$Q/m3c.md"; qm clear "$Q/m3c.md"; mv "$Q/m3c.md" "$T/m3.cleared"
+mkrow m3.md "safe to merge" $GH1 $H "$(ghb 1)"; emptied "$Q/m3.md" > "$T/m3.cleared"
 gh_view OPEN $H 1
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m3.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/m3.cleared" qm sync
@@ -949,6 +951,11 @@ for from in doing closing; do
   check "set with a hold from $from: waiting on Michael, with the reason alone" is "$Q/s.md" waiting-on-michael michael "Hold: waiting for \"A\" ($GH)"
   check "set with a hold from $from: no merge row" eq "$(val "$Q/s.md" Merge)|$(val "$Q/s.md" PR)" "|$GH"
 done
+qm set "$Q/s.md" $GH $H "$SAFE"
+qm set "$Q/s.md" $GH $H "$SAFE$(printf '\302\240')"
+check "set with a no-break space after a safe state is not that state" test "$(is "$Q/s.md" closing michael "Check, then merge $GH" && val "$Q/s.md" Merge)" = ""
+qm set "$Q/s.md" $GH $H "${PFX}hold: a$(printf '\033')[2Jb"
+check "set with a hold drops control characters from the reason" eq "$(val "$Q/s.md" Next)" "Hold: a[2Jb ($GH)"
 qm set "$Q/s.md" $GH $H "$SAFE"
 check "set once the hold is over: closing again, with its row" test "$(is "$Q/s.md" closing michael "Merge $GH" && val "$Q/s.md" Merge)" = "safe to merge"
 drop_calls

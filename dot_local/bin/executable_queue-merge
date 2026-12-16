@@ -404,7 +404,7 @@ def cmd_set(qdir, last, arg, url, head, line):
     if last:
         close_item(qdir, note)
     head = head.lower()
-    state = printable(line[len(PREFIX):]) if line.startswith(PREFIX) else ""
+    state = line[len(PREFIX):] if line.startswith(PREFIX) else ""
     status, why = 0, None
     if state not in SAFE:
         why = "the merge state is not safe"
@@ -419,7 +419,7 @@ def cmd_set(qdir, last, arg, url, head, line):
                 why = "the PR is %s" % found
             elif forge_head != head:
                 why = "the PR head is %s, not %s" % (forge_head, head)
-    hold = HOLD.fullmatch(state)
+    hold = HOLD.fullmatch(printable(state))
     new = {"State": "closing", "Owner": "michael", "Next": ("Check, then merge " if why else "Merge ") + url}
     if hold:
         new.update(State="waiting-on-michael", Next="Hold: %s (%s)" % (hold.group(1), url))
@@ -428,7 +428,7 @@ def cmd_set(qdir, last, arg, url, head, line):
     else:
         new.update(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1]))))
     add = [key for key in new if not why or new[key]]
-    return status if apply(arg, path, note.row(), new, "no merge row: " + why if why else "row written", add, own=True) else status or 1
+    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add, own=True) else status or 1
 
 
 def cmd_finish(qdir, last, arg):
