@@ -1617,7 +1617,7 @@ gh api --input <(echo x) -X PUT repos/o/r/pulls/5/merge
 gh api repos/o/r/pulls/$((4+1))/merge -X PUT
 gh $(cat flags) pr merge 5
 git `cat flags` merge side
-git $(x)--no-pager merge side
+git $(x)$(y)--no-pager merge side
 bash $(echo -x) -c 'git merge x'
 timeout 5 git -C $(x) merge side
 bash -c 'git -C $(x) merge side'

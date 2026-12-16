@@ -5,7 +5,7 @@
 **Sign-off:** Michael, 2026-12-16, in the line's pane: "go"
 
 **Size:** about 85 lines of non-test code, added plus deleted, over two files, from a working draft
-of 77 (built: 118). One increment. Safety boundary: the pre-merge gate and the forge
+of 77 (built: 119). One increment. Safety boundary: the pre-merge gate and the forge
 guard.
 
 **Provisioning:** none — the guards deploy with `chezmoi apply`, on both machines.
@@ -159,7 +159,7 @@ only the new walk is unsure of, push or no push.
 In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
 
 - **A, the gate sees it:** every gate row of the table; each form alone and glued to text (`-R$(x)`,
-  `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)--no-pager`); behind `timeout` and in a nested shell; and
+  `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)$(y)--no-pager`); behind `timeout` and in a nested shell; and
   `echo $(( $(git -C $(x) merge side) ))`, a merge in arithmetic that only the new walk can find;
   an `-X PUT` after a redirection to `$(mktemp)`; a merge after a `\$(d)` that only a nested shell
   expands; one after `${x:-$((1))}`; and one after a substitution that only bash 3.2, or only zsh,
@@ -201,6 +201,9 @@ AA15a, beside the one for `$(…)`, and both check that the reason says to quote
   substitution (`<<"$(echo "a b")"`) or a `$` before its quotes (`<<$'E'`), or stands after a line
   continuation and a blank: the reader looks for another line than the shell and takes what follows
   for the body, as on main. None of them is an unquoted substitution.
+- A command whose quotes do not pair in main's walk either is decided by the search of its raw text
+  alone, as on main. After `cat <<$(x)` with an apostrophe in its body, that search misses a merge
+  whose verb stands a quoted newline after its tool (`git -C "/x<newline>y" merge side`).
 - zsh's other parentheses in a word: `=(…)`, `${(Q)x}`, a glob's `*(/)`. No recorded command has one
   after a forge tool.
 

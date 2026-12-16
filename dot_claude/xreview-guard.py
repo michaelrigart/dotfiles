@@ -466,7 +466,8 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
     unmatched ${ keeps the substitution open. naive=True reads as bash 3.2 does (/bin/bash, and
     macOS /bin/sh): a $( ) ends at its first unmatched ), a case pattern's or one inside
     ${...} included. whole=True also takes the text of an unquoted $(( )) out, leaving $(()): it
-    runs nothing but the substitutions in it, which are among substitutions either way."""
+    runs nothing but the substitutions in it, which are among substitutions either way. It is unsure
+    of a here-document whose delimiter holds an unquoted substitution."""
     out, subs, expanding, pending = [], [], [], []
     # Each frame: [kind, where its body starts in out, open parentheses, open case statements,
     # and for a $( frame open ${ parameter expansions]. A " frame uses its third field, otherwise

@@ -98,7 +98,7 @@ gh api --input <(echo x) -X PUT repos/o/r/pulls/5/merge
 gh api repos/o/r/pulls/$((4+1))/merge -X PUT
 gh $(cat flags) pr merge 5
 git `cat flags` merge side
-git $(x)--no-pager merge side
+git $(x)$(y)--no-pager merge side
 bash $(echo -x) -c 'git merge x'
 timeout 5 git -C $(x) merge side
 bash -c 'git -C $(x) merge side'
@@ -198,8 +198,8 @@ elif sys.argv[2] == "expansions":
     backtick in it. `lex`, with `whole`, is unsure of a command with one; `heredoc_word` is unchanged.
   - `scan` walks twice and returns the whole reading's tokens, with `hidden` true when either walk
     says so, or when the two walks' tokens differ, in text or in type, and either's hold what is
-    sought. An error of the whole walk never drops what the cut one found: after a `Deny` (not
-    `Unfinished`) or a `ValueError` of its own, `scan` returns the cut tokens and `hidden` true.
+    sought. An error of the whole walk never drops what the cut one found: after a `Deny` (a limit
+    reached included) or a `ValueError` of its own, `scan` returns the cut tokens and `hidden` true.
   - `walk` passes `whole` to the two `lex` calls whose text it reads, to every `tokenize` call and
     to itself. So `walk(…, whole=False)` is main's `scan`, unchanged at every level.
   - `option_like(word)`: starts with `-` and is not `-`, or is a `Leading`. `skip_options` and
