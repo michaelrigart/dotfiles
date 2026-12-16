@@ -146,9 +146,10 @@ note with a `Line` or a `Pane`.
   close the card: <card url>`; `Waits for <mr url>, linked on its card`; `Card not closed: <what
   failed>; tried again when a session closes`. A forge that fails on the note's own `PR`, or a `PR`
   it may not ask, changes nothing in the note and is only logged.
-- Before `cards done`, the folder is read again: the note's every byte must be as it was first
-  read, no open note may name the card or have the note as its `Item`, and every note must be
-  readable. Otherwise nothing is done until the next pass.
+- Before anything is closed, with a card or without, the folder is read again after the last forge
+  or Basecamp read: the note's every byte must be as it was first read, no open note may name its
+  card or have the note as its `Item`, and every note must be readable where the note has a `Card`
+  or no `Item`. Otherwise nothing is done until the next pass.
 - Closed without merging: `State: waiting-on-michael`, `Owner: michael`, `Next: Not merged: drop it
   or redo it? (<url>)`, row emptied.
 - `--dry-run` takes no lock and creates nothing. A note it would close counts as closed for the
@@ -177,7 +178,8 @@ stub, and a helper that runs a pass and one that writes an ended pane. Each asse
      note's write (folder mode 555), another note that cannot be read.
   9. A GitLab host other than `gitlab.com` and a `PR` that is not a URL: no call, note unchanged.
   10. While `cards show` runs, the note changes, or a second open note that names the card
-      appears: no `cards done`, the note is not written.
+      appears: no `cards done`, the note is not written. While the PR of an item note without a
+      card is read, an open note with it as `Item` appears: the item note is not written.
   11. `Card` values that are not card links (`;id`, another host, a to-do link, `../`): no Basecamp
       call; the note stays and says so.
   12. A linked open MR escaped in the HTML and present in both fields: found, read once.
@@ -268,9 +270,11 @@ it starts, in the background, from `/`, deaf to HUP and with no open descriptor 
 
 - [ ] **Step 1: run `./tests/queue-merge.test.sh`** on the commit: `failed: 0`.
 - [ ] **Step 2: action 2.** Commit "started" under `## Actions performed` in the spec. Check the
-  digest as the mandate says. For each listed note, read its current properties and the MR's state,
-  add `PR` and `Card`, and for the four also `State`, `Owner` and `Next`, with `settle`'s rule (the
-  note is unchanged since it was read). Compare each note before and after: no other line differs.
+  digest as the mandate says. For each listed note, read its current properties and the MR's state
+  first, and skip and list it when it no longer fits its line: one of the four that is no longer
+  `done`, one of the others that is no longer open, a `PR` or `Card` that holds something else.
+  Then add `PR` and `Card`, and for the four also `State`, `Owner` and `Next`, with `settle`'s rule
+  (the note is unchanged since it was read). Compare each note before and after: no other line differs.
   Write the notes for after-merge steps. Commit the outcome, in counts only: the list is private.
 - [ ] **Step 3: action 1, the trial,** with "started" committed before it and the outcome after it.
   Read its output against the notes: each line is what the spec's table says for that note.
