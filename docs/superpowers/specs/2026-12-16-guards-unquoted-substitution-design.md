@@ -24,7 +24,7 @@ a separator. You sign:
   and one with unquoted backticks is refused too (new);
 - one that stands where options go (`gh $(cat flags) pr merge 5`) counts as options;
 - each command is also read as main reads it, cut at its substitutions, so no refusal or prompt is
-  lost but one: a reviewed merge or creation may send its output to a substitution (`> $(mktemp)`).
+  lost. (Signed as "lost but one", a reviewed merge with `> $(mktemp)`; decision 2 keeps that one.)
 
 ## Mandate
 
@@ -84,7 +84,7 @@ destination, a second word in `msg` is a second branch to merge.
 **The draft.** Over the 23,401 recorded commands that hold a substitution (of 123,237 naming a forge
 tool, this Mac, 75 days) no verdict of the gate, rule 3 or rule 4 changes. Over 1.3 million random
 commands, a fifth of them `gh api` and `glab api` calls, rule 3 loses no prompt and the gate no
-refusal but the kind under What passes now; over 48,000 for rule 4, none. The gate takes 0.04 s on a
+refusal; over 48,000 for rule 4, none. The gate takes 0.04 s on a
 short command, as on main, and 1.5 s on one of 200 KB (main: 0.7).
 
 ## Design
@@ -99,40 +99,41 @@ when the caller asks for that, and returns that word as an `Expansion`, a `str` 
 
 ### The gate, `dot_claude/xreview-guard.py`
 
-- **Arithmetic.** For the first of the two walks below, `lex` also takes the text of a `$((…))` out,
-  leaving `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
-- **The plain command.** `parse_plain` refuses a command that holds an `Expansion`, as it refuses an
-  operator. So whatever the words after it say, a gated verb there is never judged, only refused.
-  The refusal's text gains one clause: put a `$(…)` or backticks in double quotes.
 - **Both readings.** `scan` walks the command twice, nested shells and substitutions included: once
-  as above, and once with every unquoted substitution cutting the command, in a redirection's target
-  too, and arithmetic read where it stands, which is main's walk unchanged. The command is gated
-  when either finds a gated verb. What stands after a substitution can turn a write into a read (`gh
-  api …/pulls -f title=x $(cat flags) -X GET`, where the flags may end in `--jq` and take the `-X`),
-  and text can touch one (`$(true)git merge x`); so every refusal of main's stays, its false ones
-  included (What stays).
+  with each unquoted substitution kept in its word, and once cut there, which is main's walk
+  unchanged. The command is gated when either finds a gated verb. What stands after a substitution
+  can turn a write into a read (`gh api …/pulls -f title=x $(cat flags) -X GET`, where the flags may
+  end in `--jq` and take the `-X`), and text can touch one (`$(true)git merge x`); so every refusal
+  of main's stays, its false ones included (What stays).
+- **Where they differ, nothing is judged.** When the two walks' words are not the same, an
+  `Expansion` counted as different from a plain word, a gated verb that either finds is refused,
+  reviewed or not. The new walk can only add refusals: what it makes of a command lets none through.
+  The refusal's text gains one clause: put a `$(…)` or backticks in double quotes.
+- **Arithmetic.** For the new walk `lex` also takes the text of an unquoted `$((…))` out, leaving
+  `$(())`. That text runs nothing but the substitutions in it, which `lex` lists either way.
+- **Here-documents.** The shell takes a substitution in a delimiter whole (`cat <<$(x)`); main reads
+  the delimiter as `$`, and takes every line up to a `$` for text. In the new walk such a body stays
+  and is read as commands.
 - **Options.** A word that begins with an unquoted `$(…)` or backticks may expand to options or to
   nothing. `skip_options` and `only_options` read past it as past an option. It is still a word
   everywhere else, so it can be an option's value.
-- **Redirections.** In the first walk `skip_word` keeps such a group in a redirection's target, so
-  `2> >(tee log)` and `> $(mktemp)` are dropped whole.
+- **Redirections.** In the new walk `skip_word` keeps such a group in a redirection's target, so
+  `> $(mktemp)` is dropped whole and what follows it is read.
 
 Rule 3 runs the gate's walk and needs no change. Rule 4 searches every reading the walk makes of a
 command with a substitution, so it gets the new ones beside main's, and needs none either.
 
 ### What passes now
 
-A merge or creation whose redirection goes to a substitution (`git merge feature 2> >(tee log)`) is
-judged like any other, so a reviewed one passes; main refuses it unjudged. A redirection never
-changes what runs, the quoted form (`> "$(mktemp)"`) passes today, and the substitution's body is
-read on its own. Nothing else passes that main stops: rule 3 still asks about `glab api … -f title=x
-> $(mktemp) -X GET`, since main's walk is one of the two.
+Nothing that main stops (decision 2).
 
 ### New refusals that are not writes
 
 None in the recorded commands. By design: a reviewed merge or creation whose unquoted backticks
-would expand to one harmless word, and a command whose options-to-be turn out to be a subcommand
-(`git $(echo log) merge`).
+would expand to one harmless word; a command whose options-to-be turn out to be a subcommand (`git
+$(echo log) merge`); a GraphQL read after options from a substitution (`gh api $(cat flags) graphql
+-f query='{ viewer { login } }'`), whose endpoint is then unknown; and what main already refuses
+wrongly when no substitution stands before it, such as a command with over 32 quoted separators.
 
 ## Tests
 
@@ -142,16 +143,19 @@ In `tests/xreview-guard.test.sh` and `tests/git-forge-guard.test.sh`:
   `p/$(x)/merge_requests`, `$(a)$(b)`, `$(x)--no-pager`); behind `timeout` and in a nested shell; and
   `echo $(( $(git -C $(x) merge side) ))`, a merge in arithmetic that only the new walk can find.
 - **B, reviewed and still refused:** a creation (glab) and a merge (git) with each form among the
-  arguments. The same two with the substitution quoted, or as a redirection's target, are allowed.
+  arguments, or as a redirection's target. The same two with the substitution quoted are allowed.
 - **C, rule 3:** a write after each form asks; `glab api projects/$(x)/issues` does not, with `-X
   GET -f state=opened` or without.
 - **D, rule 4:** the table's row is denied.
 - **E, both readings:** refused, as on main: `gh api repos/o/r/pulls -f title=x $(x) -X GET`, the
   same with `$((1))` in the title and no `$(x)`, a GraphQL mutation with a second `query` field
-  after the substitution, `$(x)git merge side`, `$(x)bash -c "echo \$(git merge side)"`, and
-  `timeout 5 gh api "repos/o/r/$((12/pulls/2))" -f title=x`, whose path main reads as a PR's. Rule 3
-  still asks about the first with glab. Form D passes each of them. Rule 3 also still asks about
-  `glab api projects/1/issues -f title=x > $(x) -X GET`.
+  after the substitution, `$(x)git merge side` and `$(x)bash -c "echo \$(git merge side)"`. Rule 3
+  still asks about the first with glab, and about `glab api projects/1/issues -f title=x > $(x) -X
+  GET`. Also an approved merge after `cd <(x)/..`, one with an unreviewed merge in its target (`>
+  $((…))` that is no arithmetic) and an unreviewed one before a here-document that leaves a quote
+  unpaired. Form D passes each of them.
+- **G, only the new walk sees it:** a merge after a here-document whose delimiter is `$(x)` or a pair
+  of backticks, and after a `$((` that is no arithmetic.
 - **F, no false refusal:** `git log $(x) merge`, `diff <(git show a) <(git show b) && echo merge`,
   `git stash $(x) && git status`, `f() { git status; }`.
 
@@ -183,6 +187,8 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
 - **D. Read the whole command only.** Simpler, but it passes the commands under Tests E, which main
   refuses. Adding main's cut to the one place that lists a command's words keeps some of them; the
   nested shells and the bash 3.2 reading need it too, so the whole walk is made twice.
+- **E. Judge what the new walk finds** when the two differ, refusing only an `Expansion` among the
+  words (the signed design). Decision 2 says why not.
 
 ## Risks
 
@@ -199,3 +205,15 @@ rows that pin the refusal alone, as AA13a and AA15a do for `$(…)`.
    pass today. Options: an exception for each, or leave main's walk alone. Taken: the second, which
    is less code and keeps what the Mandate asks, that nothing refused today is lost. To reverse:
    make `lex` take it out in both walks, and list it among the substitutions.
+2. **A command the two walks split differently is refused, never judged** (code review, 2026-12-16).
+   In the signed design a reviewed merge was judged by the new walk alone, so that a redirection to a
+   substitution would pass. Three commands that main refuses then passed beside an approved merge:
+   one with a second merge after `<<$(x)`, one with it inside `> $((…))` that is no arithmetic, and
+   one after `cd <(x)/..`. Options: an exception for each, or never judge such a command. Taken: the
+   second, one rule in place of several, and the Mandate's goal in full. It costs the one thing that
+   would have passed: a reviewed merge with `2> >(tee log)` or `> $(mktemp)` stays refused, as today,
+   and passes with the target in double quotes or a plain file. To reverse: have `scan` return the
+   new walk's words and `parse_plain` refuse an `Expansion`.
+3. **A here-document whose delimiter holds a substitution is read as commands** (the same review).
+   `cat <<$(x)` hid a merge after the body, on main too. It is the Mandate's first expected decision.
+   To reverse: drop the `whole` test in `heredoc_word`.
