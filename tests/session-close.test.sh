@@ -83,5 +83,14 @@ echo "D. the log keeps its last 500 lines"
 stub 0; mkdir -p "$ST"; seq 600 > "$ST/close.log"; fire "$PAYLOAD" HC_TERMINAL_ID=t1
 is "600 lines and one pass leave 500, the newest last, and no file beside it" "$(log_is "500|the pass spoke|")" "500|the pass spoke|"
 
+seq 600 > "$ST/close.log"; rm -f "$T/held"
+/usr/bin/python3 -I -c 'import fcntl, sys, time
+held = open(sys.argv[1], "a"); fcntl.flock(held, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' "$ST/lock" "$T/held" & HOLDER=$!
+for _ in $(seq 100); do [ -f "$T/held" ] && break; sleep 0.1; done
+fire "$PAYLOAD" HC_TERMINAL_ID=t1; ran >/dev/null; sleep 0.5; echo "the other pass spoke" >> "$ST/close.log"
+is "while another pass runs, its log is not cut" "$(log_now)" "602|the other pass spoke|"
+kill $HOLDER; wait $HOLDER 2>/dev/null
+is "it is cut once that pass is over" "$(log_is "500|the other pass spoke|")" "500|the other pass spoke|"
+
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

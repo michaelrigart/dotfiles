@@ -34,7 +34,7 @@ trap '' HUP  # before the fork: a terminal that closes at once must not stop the
 (
   cd / || exit 0
   "$HOME/.local/bin/queue-merge" close
-  tail -n 500 "$log" > "$log.$$" && cat "$log.$$" > "$log"
-  rm -f "$log.$$"
+  # Under the lock of the passes, so that no other one is writing to the log while it is cut.
+  /usr/bin/lockf -k "$dir/lock" /bin/sh -c 'tail -n 500 "$1" > "$1.new" && cat "$1.new" > "$1"; rm -f "$1.new"' sh "$log"
 ) </dev/null >>"$log" 2>&1 &
 exit 0
