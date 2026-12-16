@@ -64,8 +64,7 @@ from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)               # the suites load this file by path
-from shell_words import (EMPTIED, PUNCT, Expansion, Leading, is_operator,  # noqa: E402
-                         split_words)
+from shell_words import EMPTIED, PUNCT, Leading, is_operator, split_words  # noqa: E402
 
 # The settings make Claude Code block on a hook that outruns its 60 s, without a reason the agent
 # can act on, so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists
@@ -279,14 +278,18 @@ ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", 
 ANSI_NUMBER = re.compile(r"[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}")
 
 
-def heredoc_word(line, i):
+def heredoc_word(line, i, whole=False):
     """(delimiter, quoted) of the here-document word starting at line[i], read as the shell
     reads it: up to a metacharacter, a '...' or "..." part taken whole whatever it holds, and a
     backslash escaping the next character. Any quoting or escaping makes it quoted: the body
-    then does not expand. None when there is no word or a quote never closes."""
+    then does not expand. None when there is no word or a quote never closes. The shell takes a
+    substitution in the word whole; whole=True gives None for one, so that its body stays, to be
+    read as commands."""
     out, quoted, n = [], False, len(line)
     while i < n and line[i] not in METACHARS:
         c = line[i]
+        if whole and line.startswith(("$(", "`"), i):
+            return None
         if c == "\\" and i + 1 < n:
             out.append(line[i + 1])
             quoted, i = True, i + 2
@@ -462,8 +465,8 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
     expansion a ( or ) is text and case is a word ($(echo ${x//)/}) runs one command); an
     unmatched ${ keeps the substitution open. naive=True reads as bash 3.2 does (/bin/bash, and
     macOS /bin/sh): a $( ) ends at its first unmatched ), a case pattern's or one inside
-    ${...} included. whole=True also takes the text of a $(( )) out, leaving $(()): it runs nothing
-    but the substitutions in it, which are among substitutions either way."""
+    ${...} included. whole=True also takes the text of an unquoted $(( )) out, leaving $(()): it
+    runs nothing but the substitutions in it, which are among substitutions either way."""
     out, subs, expanding, pending = [], [], [], []
     # Each frame: [kind, where its body starts in out, open parentheses, open case statements,
     # and for a $( frame open ${ parameter expansions]. A " frame uses its third field, otherwise
@@ -521,7 +524,8 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
                 frame[2] -= 1
                 if frame[2] == 0:
                     stack.pop()
-                    if frame[3] and not any(f[0] in ("$(", "${", "`") for f in stack):
+                    if frame[3] and out[-1] == ")" and not any(
+                            f[0] in ('"', "$(", "${", "`") for f in stack):
                         del out[frame[1]:-1]
                     glued = len(out) + 1
             elif cmd.startswith("$(", i) or c in "'\"`":
@@ -636,7 +640,7 @@ def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
                     frame[3] = max(0, frame[3] - 1)
         m = HEREDOC_START.match(cmd, i) if c == "<" else None
         if m:
-            word = heredoc_word(cmd, m.end())
+            word = heredoc_word(cmd, m.end(), whole)
             if word is not None:
                 pending.append((word[0], word[1], m.group(1) == "-"))
             out.append(cmd[i:m.end()])
@@ -784,11 +788,19 @@ def shell_strings(tokens):
 
 
 def scan(cmd, sought):
-    """(tokens, hidden) of walk, made twice: with each unquoted substitution kept in its word, and
-    with the command ended at it. What only the second finds is hidden from a plain reading."""
+    """(tokens, hidden) of two walks: one ends the command at each unquoted substitution, the other
+    keeps the substitution in its word. A gated verb that either finds in a command the two split
+    differently is hidden, so what the second makes of a command never lets one through."""
     cut, hidden = walk(cmd, sought, False)
-    tokens, inside = walk(cmd, sought, True)
-    return tokens, hidden or inside or bool(sought.seen(cut) and not sought.seen(tokens))
+    found = hidden or bool(sought.seen(cut))
+    try:
+        tokens, inside = walk(cmd, sought, True)
+    except ValueError:
+        if found:
+            return cut, True
+        raise
+    alike = [(type(t), t) for t in tokens] == [(type(t), t) for t in cut]
+    return tokens, hidden or inside or not alike and (found or bool(sought.seen(tokens)))
 
 
 def walk(cmd, sought, whole, depth=0):
@@ -1266,7 +1278,7 @@ def parse_plain(tokens, cwd):
     if i < len(t) and t[i] == "sudo":
         i += 1
     words = t[i:]
-    if not words or any(is_operator(w) or isinstance(w, Expansion) for w in words):
+    if not words or any(is_operator(w) for w in words):
         return None
     verb = gated_verb(words)
     if verb is not None and verb["kind"] == "reordered":

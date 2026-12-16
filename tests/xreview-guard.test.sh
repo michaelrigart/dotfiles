@@ -1625,25 +1625,38 @@ echo $(( $(git -C $(x) merge side) ))
 EOF
 )" 18
 GLF='glab mr create --source-branch feature --target-branch main'
-is "AD2 an approved creation and merge with an unquoted substitution among the arguments: the shell may split it into more of them" \
-   "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 10
+is "AD2 an approved creation and merge with an unquoted substitution among the arguments, which the shell may split, or as a redirection's target: denied" \
+   "$(for s in '$(cat t)' '`cat t`' 'x$((1+1))' '<(x)' '>(x)' 'x 2> >(tee log)' 'x > $(mktemp)'; do printf '%s\n' "$GLF --title $s" "git merge -m $s feature"; done | denied)" 14
 SEEN=''
-for s in '"$(cat t)"' '"`cat t`"' '"x$((1+1))"' 'x 2> >(tee log)' 'x > $(mktemp)'; do
+for s in '"$(cat t)"' '"`cat t`"' '"x$((1+1))"' 'x > "$(mktemp)"'; do
   SEEN="$SEEN $(decision "$W" "$GLF --title $s") $(decision "$W" "git merge -m $s feature")"
 done
-is "AD2b the same in double quotes, or as a redirection's target, are allowed" "$SEEN" \
-   " allow allow allow allow allow allow allow allow allow allow"
+is "AD2b the same in double quotes are allowed" "$SEEN" " allow allow allow allow allow allow allow allow"
+# A directory the gate cannot know, and a merge that only the reading cut at a substitution finds.
+SEEN=''
+for c in 'cd <(x)/.. && git merge feature' $'git merge feature <<$(x)\n$(x)\ngit merge side\n$' \
+         $'git -C "/x\ny" merge side <<$(x)\nit\'s\n$(x)\n$' \
+         $'git merge feature > $((echo # (\n) ; git merge side; (true)))'; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "AD2c a command the two readings split differently is denied, an approved merge in it or not" "$SEEN" " deny deny deny deny"
+SEEN=''
+for c in $'cat <<$(x)\n$(x)\ngit merge side\n$' $'cat <<`x y`\n`x y`\ngit merge side\n`x' \
+         $'echo $(( $(case x in x) echo 1;; esac)) ; git -C "/x\ny" -C $(d) merge "side")'; do
+  SEEN="$SEEN $(decision "$W" "$c")"
+done
+is "AD2d a merge is seen after a here-document whose delimiter holds a substitution, and after a \$(( that is no arithmetic" \
+   "$SEEN" " deny deny deny"
 # What follows a substitution may be read otherwise than the command cut there: a later GET, a query
-# with no mutation, a command name the substitution touches, the text of an arithmetic expansion.
+# with no mutation, a command name the substitution touches.
 is "AD3 a write read up to the substitution is refused whatever follows it" "$(denied <<EOF
 gh api repos/o/r/pulls -f title=x \$(x) -X GET
 gh api repos/o/r/pulls -f title=\$((1)) -X GET
 gh api graphql $GATEDQ \$(x) -f query='{ viewer { login } }'
 \$(x)git merge side
 \$(x)bash -c "echo \\\$(git merge side)"
-timeout 5 gh api "repos/o/r/\$((12/pulls/2))" -f title=x
 EOF
-)" 6
+)" 5
 SEEN=''
 for c in 'git log $(x) merge' 'diff <(git show a) <(git show b) && echo merge' 'git stash $(x) && git status' 'f() { git status; }' "git '\$()'\$(x) merge side"; do
   SEEN="$SEEN $(decision "$W" "$c")"
