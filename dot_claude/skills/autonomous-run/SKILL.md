@@ -208,4 +208,5 @@ report. The final report follows `wt-line`. Before `mandate end`, close the queu
 this is the item's last open line. Without a PR, run `queue-merge clear` first when the note has a
 merge row, then set `waiting-on-michael` (a parked step, an owed review) or `done` (the work moves
 to a restart line). Work left for after the merge got its own item before the PR opened. `mandate
-end` refuses while the note says `doing` or `todo`. Then end the mandate (The stop-guard).
+end` refuses while the note says `doing` or `todo`: with a PR the way past it is `queue-merge set`,
+never the `done` its message names. Then end the mandate (The stop-guard).
