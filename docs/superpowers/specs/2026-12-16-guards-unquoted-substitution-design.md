@@ -149,10 +149,10 @@ unquoted one, is refused too: `gh api repos/o/r/pulls/$(cat n)/comments -f body=
 
 And one kind for the gate, rule 3 and rule 4 alike: a command with a here-document whose delimiter
 holds an unquoted substitution, when its text names what the reader looks for, be it a write or not:
-`git` and `merge`, or `gh` or `glab` with `pr`, `mr` or `api`, for the gate; `glab api` for rule 3;
-`git` for rule 4. No recorded command has such a delimiter, and under a plain or a quoted one nothing
-changes. Rule 4 also refuses any other command that names git and that only the new walk is unsure
-of, push or no push.
+`git` with `merge`, `gh` or `glab` with `pr`, `mr` or `api`, or `az` with `repos` and `pr`, for the
+gate; `glab api` for rule 3; `git` for rule 4. No recorded command has such a delimiter, and under a
+plain or a quoted one nothing changes. Rule 4 also refuses any other command that names git and that
+only the new walk is unsure of, push or no push.
 
 ## Tests
 
