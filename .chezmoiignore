@@ -100,6 +100,7 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.claude/hooks/project-home.sh
 !.claude/hooks/subagent-shell-context.sh
 !.claude/hooks/mandate-stop-guard.sh
+!.claude/hooks/session-close.sh
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/cross-review/

@@ -1081,6 +1081,10 @@ jq_is '[.hooks.SubagentStart[]? | select(has("matcher") | not) | .hooks[]
         | select(.command == "/opt/homebrew/bin/bash $HOME/.claude/hooks/subagent-shell-context.sh" and .timeout == 10)] | length' 1 \
       "the subagent path-line hook: no matcher, timeout 10"
 jq_is '.hooks.SubagentStart | length' 1 "no other SubagentStart hook"
+# Closing a session closes its finished work. `clear` and `resume` are not a close.
+got=$(hook_matchers SessionEnd '/opt/homebrew/bin/bash $HOME/.claude/hooks/session-close.sh')
+if [ "$got" = "prompt_input_exit|logout|other" ]; then _pass "the session-close hook runs on every end but a clear and a resume"; else _fail "the session-close hook runs on every end but a clear and a resume" "$got"; fi
+jq_is '[.hooks.SessionEnd[].hooks[].timeout] | join(",")' 10 "one SessionEnd hook, timeout 10"
 
 echo "R2. the mandate stop-guard holds a line with an active mandate to its run"
 # Spec 2026-12-01-autonomous-runs. One script, two entries: Stop (no matcher) and PreToolUse on
