@@ -203,8 +203,10 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 - **iCloud lag:** a note written on the other Mac may not have arrived, so a card could close
   early. The next increment's note is written before the PR opens, so the sync has from there to
   the merge; the card's own MR links are a second check. Moving a card back is one step.
-- **Two Macs at once**, or a line reopening in the instant between the last read and the move:
-  not locked across Macs. The same card is moved to Done twice, or has to be moved back.
+- **Two Macs at once**, or a line reopening in the instant between the last read and the move: not
+  locked across Macs. The same card is moved to Done twice, or has to be moved back. On one Mac
+  `queue-merge` locks the folder around each write; a note saved in Obsidian in that same instant
+  is not held back, as with `set` and `sync` today.
 - **A session that dies without its hook** (a crash): the next close of any session handles its
   MR work. Its work without an MR stays in Now until `finish` runs again in another session.
 - **An expired Basecamp login** closes nothing with a card: each such note says so in Now.
@@ -223,7 +225,7 @@ hook by itself. `mandate`: a `closing` note lets `end pr` through.
 ## Decisions made without you
 
 1. **One pull request, although the change outgrew its estimate.** Counted as the estimate was,
-   skill text included, it is about 550 lines against about 290 (`queue-merge` about 380 against
+   skill text included, it is about 560 lines against about 290 (`queue-merge` about 390 against
    190, skill text about 120 against 55, the hook 40 against 25), past the half again at which a
    run splits. Options: (a) split it, the tool first, then the hook, the settings and the skills;
    (b) keep one. Taken: (b). The state, the pass and the hook are only useful together; split, the
