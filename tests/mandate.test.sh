@@ -985,8 +985,8 @@ qclear; qnote mine "\"$RR\"" doing
 qend q1 pr "$URL"
 is "Q1 a doing note refuses end pr: exit 1" "$RC" 1
 has "Q1 names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
-has "Q1 names set it to done" "$ERR" "set it to done or waiting-on-michael first"
-has "Q1 names the empty Line remedy" "$ERR" "empty its Line instead (each line keeps its own note)"
+has "Q1 names the exceptions first, then queue-merge set and finish" "$ERR" "still says doing: if it is the work item's note rather than this line's own, empty its Line (each line keeps its own note); if the work moved to a restart line or Michael dropped it, set it to done by hand, and if it is unfinished without a PR (a parked step, an owed review, a restart that did not converge), to waiting-on-michael by hand, each after queue-merge clear if it has a merge row; otherwise end it with queue-merge set when the work has a PR, or queue-merge finish when it is finished without one"
+is "Q1 one stderr line" "$(printf '%s\n' "$ERR" | wc -l | tr -d ' ')" 1
 is "Q1 marker still active" "$(field .state)" active
 
 qclear; qnote mine "$RR" todo

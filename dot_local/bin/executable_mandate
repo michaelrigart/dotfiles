@@ -202,7 +202,7 @@ case $cmd in
           case $qline in "~"|"~/"*) qline=$HOME${qline#"~"} ;; esac
           case $qline in /*) ;; *) continue ;; esac
           qphys=$(cd -P -- "$qline" 2>/dev/null && pwd -P) && [ "$qphys" = "$root" ] || continue
-          refuse "the queue note $name for this checkout still says $qstate: set it to done or waiting-on-michael first; if it is the work item's own note, empty its Line instead (each line keeps its own note)"
+          refuse "the queue note $name for this checkout still says $qstate: if it is the work item's note rather than this line's own, empty its Line (each line keeps its own note); if the work moved to a restart line or Michael dropped it, set it to done by hand, and if it is unfinished without a PR (a parked step, an owed review, a restart that did not converge), to waiting-on-michael by hand, each after queue-merge clear if it has a merge row; otherwise end it with queue-merge set when the work has a PR, or queue-merge finish when it is finished without one"
         done
       fi
     fi
