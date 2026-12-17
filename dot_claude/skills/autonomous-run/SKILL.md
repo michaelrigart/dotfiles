@@ -210,6 +210,5 @@ writes as `waiting-on-michael` with the reason. Without a PR, finished work gets
 finish`, with `--last` as above. Anything else first gets `queue-merge clear` when the note has a
 merge row, and then `waiting-on-michael` (a parked step, an owed review, a restart that did not
 converge) or `done` (the work moves to a restart line). Work left for after the merge got its own
-item before the PR opened. `mandate end` refuses while the note says `doing` or `todo`: with a PR
-the way past it is `queue-merge set`, never the `done` its message names. Then end the mandate (The
-stop-guard).
+item before the PR opened. `mandate end` refuses while the note says `doing` or `todo`. Then end
+the mandate (The stop-guard).
