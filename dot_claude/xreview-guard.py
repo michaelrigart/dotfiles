@@ -64,7 +64,7 @@ from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)               # the suites load this file by path
-from shell_words import PUNCT, is_operator, split_words  # noqa: E402
+from shell_words import EMPTIED, PUNCT, Leading, is_operator, split_words  # noqa: E402
 
 # The settings make Claude Code block on a hook that outruns its 60 s, without a reason the agent
 # can act on, so the gate gives up first, and a give-up is a deny. XREVIEW_GUARD_BUDGET exists
@@ -85,8 +85,8 @@ TAIL = ("\n\nDo not bypass this on your own judgement. Only if Michael has asked
 PLAIN = ("Pre-merge gate: this command proposes or merges a change in a shape the gate does not "
          "check. Run the verb as a plain command of its own - [cd <path> &&] git [-C <path>] "
          "merge <ref>, glab mr ..., gh pr ..., or glab|gh api ... - with no chain, pipe, "
-         "newline, subshell, environment assignment, wrapper or nested shell. If the command "
-         "only mentions the verb, quote the mention.")
+         "newline, subshell, environment assignment, wrapper or nested shell, and with any $(...) "
+         "or backticks in double quotes. If the command only mentions the verb, quote the mention.")
 UNPARSEABLE = ("Pre-merge gate: this command cannot be parsed (unbalanced quotes), and it may "
                "propose or merge a change. Fix the quoting, and run the verb as a plain command.")
 UNSURE = ("Pre-merge gate: this command holds a quote inside a double-quoted ${...}, or a $( split "
@@ -266,6 +266,10 @@ def decision(reason):
 # A here-document operator, << or <<- (not the here-string <<<); its delimiter word follows.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*")
 METACHARS = " \t\n;&|()<>"
+# A here-document's delimiter with an unquoted substitution in it: the shells differ on its end.
+EXPANDED_END = re.compile(
+    r"""(?:(?:\\\n)+[ \t]+)*(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^ \t\n;&|()<>'"\\`])*"""
+    r"(?:[$<>]\(|`)", re.S)
 TOOLS = {"git", "glab", "gh", "az"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MAX_NESTING = 8
@@ -434,7 +438,7 @@ def here_bodies(cmd, i, pending, expanding):
     return i
 
 
-def lex(cmd, body=False, everywhere=False, naive=False):
+def lex(cmd, body=False, everywhere=False, naive=False, whole=False):
     """Read cmd as the shell reads it before it runs anything. Returns (text, substitutions,
     expanding, unsure). text is cmd with each line continuation (an unescaped
     backslash-newline), comment and here-document body removed, each $'...' string rewritten
@@ -461,11 +465,14 @@ def lex(cmd, body=False, everywhere=False, naive=False):
     expansion a ( or ) is text and case is a word ($(echo ${x//)/}) runs one command); an
     unmatched ${ keeps the substitution open. naive=True reads as bash 3.2 does (/bin/bash, and
     macOS /bin/sh): a $( ) ends at its first unmatched ), a case pattern's or one inside
-    ${...} included."""
+    ${...} included. whole=True also takes the text of an unquoted $(( )) out, leaving $(()): it
+    runs nothing but the substitutions in it, which are among substitutions either way. It is unsure
+    of a here-document whose delimiter holds an unquoted substitution."""
     out, subs, expanding, pending = [], [], [], []
     # Each frame: [kind, where its body starts in out, open parentheses, open case statements,
     # and for a $( frame open ${ parameter expansions]. A " frame uses its third field, otherwise
-    # unused, for the ${ parameter expansions open inside it.
+    # unused, for the ${ parameter expansions open inside it, and a (( frame its fourth for whether
+    # its text is taken out.
     stack = [["body" if body else "sh", 0, 0, 0]]
     glued = -1                      # len(out) right after a substitution closed: no word break
     unsure = False
@@ -508,7 +515,7 @@ def lex(cmd, body=False, everywhere=False, naive=False):
             continue
         if cmd.startswith("$((", i) and arithmetic(cmd, i + 3):
             out.append("$((")
-            stack.append(["((", len(out), 2, 0])
+            stack.append(["((", len(out), 2, whole])
             i += 3
             continue
         if kind == "((":
@@ -516,8 +523,12 @@ def lex(cmd, body=False, everywhere=False, naive=False):
                 frame[2] += 1
             elif c == ")":
                 frame[2] -= 1
+                if frame[2] == 1 and not cmd.startswith("))", i):
+                    frame[3] = False            # closed apart: no arithmetic
                 if frame[2] == 0:
                     stack.pop()
+                    if frame[3] and not any(f[0] == '"' for f in stack):
+                        del out[frame[1]:-1]
                     glued = len(out) + 1
             elif cmd.startswith("$(", i) or c in "'\"`":
                 kind = "sh"                     # open the substitution or quote below
@@ -631,6 +642,7 @@ def lex(cmd, body=False, everywhere=False, naive=False):
                     frame[3] = max(0, frame[3] - 1)
         m = HEREDOC_START.match(cmd, i) if c == "<" else None
         if m:
+            unsure = unsure or whole and bool(EXPANDED_END.match(cmd, m.end()))
             word = heredoc_word(cmd, m.end())
             if word is not None:
                 pending.append((word[0], word[1], m.group(1) == "-"))
@@ -662,11 +674,15 @@ REDIRECT_MID_RE = re.compile(REDIRECT_OP)
 WORD_END = " \t\n;&|()<>"
 
 
-def skip_word(cmd, i):
+def skip_word(cmd, i, whole=False):
     """The index just past the shell word that starts at i, quotes and backslashes included."""
     n, quoting = len(cmd), None
     while i < n:
         c = cmd[i]
+        emptied = EMPTIED.match(cmd, i) if whole and quoting is None else None
+        if emptied:
+            i = emptied.end()
+            continue
         if quoting is None and c in WORD_END:
             break
         if c == "\\" and quoting != "'" and i + 1 < n:
@@ -680,7 +696,7 @@ def skip_word(cmd, i):
     return i
 
 
-def strip_redirections(cmd, digits=BASH_DIGITS):
+def strip_redirections(cmd, digits=BASH_DIGITS, whole=False):
     """cmd without its redirections: an unquoted operator (>f, > f, 2>f, &>f, <f, N>&M, <>f,
     >|f, <<<, a here-document marker) and its operand, split off the word it touches
     (git>log merge is git, then merge). A redirection changes where input and output go,
@@ -698,7 +714,7 @@ def strip_redirections(cmd, digits=BASH_DIGITS):
                 while j < n and cmd[j] in " \t":
                     j += 1
                 out.append(" ")
-                i = skip_word(cmd, j)
+                i = skip_word(cmd, j, whole)
                 continue
         out.append(c)
         if c == "\\" and quoting != "'" and i + 1 < n:
@@ -713,11 +729,11 @@ def strip_redirections(cmd, digits=BASH_DIGITS):
     return "".join(out)
 
 
-def tokenize(text, digits=BASH_DIGITS, escapes=False):
+def tokenize(text, digits=BASH_DIGITS, escapes=False, whole=False):
     """The words and Operators of lexed text, its redirections dropped. escapes=True also reads a
     double-quoted \\$ or \\` as the shells do, without its backslash. Raises ValueError on
     unbalanced quotes."""
-    return split_words(strip_redirections(text, digits), escapes)
+    return split_words(strip_redirections(text, digits, whole), escapes, whole)
 
 
 def command_name(word):
@@ -774,7 +790,21 @@ def shell_strings(tokens):
     return out
 
 
-def scan(cmd, sought, depth=0):
+def scan(cmd, sought):
+    """(tokens, hidden) of two walks: one ends the command at each unquoted substitution, the other
+    keeps the substitution in its word. A gated verb that either finds in a command the two split
+    differently is hidden, so what the second makes of a command never lets one through."""
+    cut, hidden = walk(cmd, sought, False)
+    found = hidden or bool(sought.seen(cut))
+    try:
+        tokens, inside = walk(cmd, sought, True)
+    except (Deny, ValueError):                  # only this walk cannot read it
+        return cut, True
+    alike = [(type(t), t) for t in tokens] == [(type(t), t) for t in cut]
+    return tokens, hidden or inside or not alike and (found or bool(sought.seen(tokens)))
+
+
+def walk(cmd, sought, whole, depth=0):
     """(tokens, hidden): cmd's words and operators, and whether a command that cmd runs some
     other way holds what is sought, at any depth - a $( ) or backtick substitution (outside
     single quotes, or in an expanding here-document), a shell's -c string, env -S's string.
@@ -791,7 +821,7 @@ def scan(cmd, sought, depth=0):
     quotes, Unfinished past MAX_NESTING levels, and Deny when lex is unsure of it (in the command
     or in an expanding here-document body) and it mentions a gated verb, read as written, with its
     newlines flattened, or with its continuations joined first and then its newlines flattened."""
-    text, nested, expanding, unsure = lex(cmd)
+    text, nested, expanding, unsure = lex(cmd, whole=whole)
     nested.extend(b for b in lex(cmd, everywhere=True)[1] if b not in nested)
     for body in expanding:
         for flag in (False, True):
@@ -802,13 +832,13 @@ def scan(cmd, sought, depth=0):
     if unsure and any(crude(t, sought.crude) for t in (
             cmd, cmd.replace("\n", " "), cmd.replace("\\\n", "").replace("\n", " "))):
         raise Deny(UNSURE)
-    tokens = tokenize(text)
+    tokens = tokenize(text, whole=whole)
     # bash 3.2 (/bin/bash, macOS /bin/sh) ends $( at its first ) - a case pattern's or one in
     # ${...}: a verb only that reading puts in command position is hidden from the others.
-    naive_text, naive_nested = lex(cmd, naive=True)[:2]
+    naive_text, naive_nested = lex(cmd, naive=True, whole=whole)[:2]
     nested.extend(b for b in naive_nested if b not in nested)
     try:
-        naive_tokens = tokenize(naive_text)
+        naive_tokens = tokenize(naive_text, whole=whole)
     except ValueError:
         naive_tokens = []
     if sought.seen(naive_tokens) and not sought.seen(tokens):
@@ -816,7 +846,7 @@ def scan(cmd, sought, depth=0):
     # zsh reads a descriptor of one digit at most, so a gated verb in a command the two shells
     # split differently (git merge origin/main 81788>/dev/null) is hidden from the plain reading.
     try:
-        zsh_tokens = tokenize(text, ZSH_DIGITS)
+        zsh_tokens = tokenize(text, ZSH_DIGITS, whole=whole)
     except ValueError:
         zsh_tokens = []
     if zsh_tokens != tokens and (sought.seen(tokens) or sought.seen(zsh_tokens)):
@@ -824,7 +854,8 @@ def scan(cmd, sought, depth=0):
     strings = shell_strings(tokens)
     if strings:
         try:
-            strings += [s for s in shell_strings(tokenize(text, escapes=True)) if s not in strings]
+            strings += [s for s in shell_strings(tokenize(text, escapes=True, whole=whole))
+                        if s not in strings]
         except ValueError:
             pass
     nested.extend(strings)
@@ -832,7 +863,7 @@ def scan(cmd, sought, depth=0):
         if depth >= MAX_NESTING:
             raise Unfinished(PLAIN)
         try:
-            inner_tokens, inner_hidden = scan(inner, sought, depth + 1)
+            inner_tokens, inner_hidden = walk(inner, sought, whole, depth + 1)
         except ValueError:
             if crude(inner, sought.crude):
                 return tokens, True
@@ -890,8 +921,14 @@ API_WRITE_FIELDS = ("--field", "--raw-field", "--input", "--form")
 READ_METHODS = ("GET", "HEAD")
 
 
+def option_like(word):
+    """An option, or a word that begins with an unquoted substitution: $( ) and ` ` may expand to
+    options or to nothing (gh $(cat flags) pr merge 5)."""
+    return word.startswith("-") and word != "-" or isinstance(word, Leading)
+
+
 def skip_options(words, i, value_opts):
-    while i < len(words) and words[i].startswith("-") and words[i] != "-":
+    while i < len(words) and option_like(words[i]):
         i += 2 if words[i] in value_opts else 1
     return i
 
@@ -1095,7 +1132,7 @@ def only_options(words):
     option before it?"""
     after_option = False
     for w in words:
-        if w.startswith("-") and w != "-":
+        if option_like(w):
             after_option = True
         elif after_option:
             after_option = False
