@@ -469,6 +469,17 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
             ]
           }
         ],
+        # Closing a session closes the work it finished (spec 2026-12-16-close-finished-work): the
+        # hook records the session and starts `queue-merge close` in the background. `/clear` and a
+        # resume are not a close, so the matcher leaves them out. Tests in tests/session-close.test.sh.
+        "SessionEnd": [
+          {
+            "matcher": "prompt_input_exit|logout|other",
+            "hooks": [
+              { "type": "command", "command": "/opt/homebrew/bin/bash $HOME/.claude/hooks/session-close.sh", "timeout": 10 }
+            ]
+          }
+        ],
         # The subagent path line: one line of context in front of the first prompt of every
         # subagent, saying a cd never carries over and the path guard denies one. Sonnet 5.5
         # acts on that rule in its first user turn and not in its system prompt (measured

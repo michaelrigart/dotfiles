@@ -1,19 +1,25 @@
 #!/usr/bin/python3 -I
-"""queue-merge set <note> <pr-url> <head> <merge-line> | clear <note> | sync
+"""queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | clear <note> | sync |
+close [--dry-run]
 
-Keep the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) of the queue notes that the
+Keep the state of the queue notes whose work is finished (`closing`: nothing is left but the merge or the
+session's close) and the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) that the
 Ready to merge tab lists. It merges nothing: its only forge calls are three reads of a PR's state
 and head (`gh pr view`, `glab mr view`, `az repos pr show`), each with a 30-second timeout, run
 without a shell, and it never reads a PR's title, body or comments. It changes only those four keys
+and `State`, `Owner`, `Next` and `Pane`
 of a note's first frontmatter block, only in a note directly inside the queue folder (QUEUE_DIR,
 default the vault's MSB/Queue), through a temporary file beside the note and os.replace.
 
 set    <head> is the commit given to merge-state and <merge-line> its `**Merge:**` line. The row is
        written when that state is exactly `safe to merge` or `safe to merge once CI is green`, the
        PR is open and the forge's head is <head>; otherwise a row that is there is cleared (all
-       four become "") and stderr says why.
+       but `PR` become "") and stderr says why.
        A forge that cannot be read clears the row too, and exits 2.
-clear  all four become "", with no forge call.
+       The note becomes Michael's: `closing`, or `waiting-on-michael` for a `hold`.
+finish the same for work without a PR: `Pane` records this session and the time.
+--last the item the note's `Item` links becomes `closing` first, unless it waits on Michael.
+clear  work is taken up again: `doing`, the row and `Pane` become "", with no forge call.
 sync   for each note whose Merge is not empty. A state that is not safe clears the row. A PR that
        is not a known forge URL, or a Merge, PR or Head the tool cannot read (over several lines,
        a key given twice, an unknown escape), keeps the row, empties its command
@@ -23,14 +29,20 @@ sync   for each note whose Merge is not empty. A state that is not safe clears t
        cannot be read, a note that changed or cannot be written, and an unexpected error on a note
        keep the row, name the note on stderr and make the exit status 1. Prints only the rows it
        checked in this run (open at the same head), with the command it built.
+close  the pass session-close.sh starts outside the sandbox when a session closes: finished `closing`
+       notes become `done` and their cards move to Done (`basecamp cards show` and `cards done`, its
+       only Basecamp calls). Its rules: the spec 2026-12-16-close-finished-work. What fails is left
+       for the next pass (exit 1). --dry-run makes the same reads and says what it would do.
 
-The note is read again after the forge is asked and written only if it still holds the values the
-forge was asked about. Clearing never adds a key. Every value in a generated command is checked: a
+The note is read again after the forge is asked and written only if it is unchanged (for `sync`: if
+its row is). Clearing never adds a key. Every value in a generated command is checked: a
 PR number is digits, a repository, host and path match a strict pattern, a head is 40 hex characters.
 A block that is not `key: value` lines from the first column (all indented, a flow
-mapping) is not read: set and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
+mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
+import fcntl
+import html
 import json
 import os
 import re
@@ -38,19 +50,28 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import unicodedata
 
 DEFAULT = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
 KEYS = ("Merge", "PR", "Head", "MergeCommand")
-CLEARED = dict.fromkeys(KEYS, "")
+CLEARED = dict.fromkeys(("Merge", "Head", "MergeCommand"), "")
 SAFE = ("safe to merge", "safe to merge once CI is green")
 PREFIX = "**Merge:** "
 HEAD = re.compile(r"[0-9A-Fa-f]{40}")
-USAGE = "usage: queue-merge set <note> <pr-url> <head> <merge-line> | clear <note> | sync"
+USAGE = ("usage: queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | "
+         "clear <note> | sync | close [--dry-run]")
+STATE = "~/.local/state/queue-merge"
 OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 NAME = r"(?!\.{1,2}/)[A-Za-z0-9._-]{1,100}"
 SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
 HOST = r"[A-Za-z0-9][A-Za-z0-9.-]{0,200}\.[A-Za-z]{2,24}"
 NUM = r"[0-9]{1,9}"
+HOLD = re.compile(r"hold: (.+?)(?:; then check first: .*)?")
+LINK = re.compile(r"\[\[(?:[^\]|#]*/)?([^\]|#/]+?)(?:\.md)?(?:[|#][^\]]*)?\]\]")
+CARD = re.compile(r"https://(?:app|3)\.basecamp\.com/[0-9]{1,15}/buckets/([0-9]{1,15})/card_tables/cards/([1-9][0-9]{0,14})",
+                  re.ASCII)
+PANE = re.compile(r"([A-Za-z0-9._/-]{1,200}) ([0-9]{10}\.[0-9]{6})", re.ASCII)
 
 
 class Refuse(Exception):
@@ -69,6 +90,7 @@ def call(cmd):
     try:
         done = subprocess.run(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+            cwd="/",
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise ForgeError("%s: %s" % (cmd[0], type(err).__name__))
@@ -268,15 +290,16 @@ class Note:
     def row(self):
         return tuple(self.get(key) for key in KEYS)
 
-    def need_line(self, name):
+    def need(self, name, *keys):
+        """Refuse a note whose block cannot be read, or that has none of `keys`."""
         if self.end is None or self.odd:
             raise Refuse("%s has no frontmatter the tool can read" % name)
-        if not self.get("Line"):
-            raise Refuse("%s has no Line" % name)
+        if keys and not any(self.get(key) for key in keys):
+            raise Refuse("%s has no %s" % (name, " or ".join(keys)))
 
     def render(self, new, add):
         """The lines with each key of `new` holding its value: whole values replaced, repeats dropped,
-        every comment-only line kept."""
+        every comment-only line kept. A key the note lacks is added only when it is in `add`."""
         edits, missing = [], []
         ends = [j for key in KEYS for _, j in self.spans(key)]
         for key, value in new.items():
@@ -286,9 +309,9 @@ class Note:
                 if n or isinstance(got, Raw) or got != value:
                     notes = [line for line in self.lines[i + 1:j] if line.lstrip(" \t").startswith("#")]
                     edits.append((i, j, ([] if n else [fmt(key, value) + self.eol]) + notes))
-            if not spans:
+            if not spans and key in add:
                 missing.append(fmt(key, value) + self.eol)
-        if add and missing:
+        if missing:
             item = self.spans("Item")
             at = max(ends) if ends else item[0][1] if item else self.end
             while at < self.end and idle(self.lines[at]):
@@ -317,15 +340,25 @@ def save(path, lines):
 
 
 def settle(path, seen, new, add, own=False):
-    """Write `new` into the keys it names if the note still holds `seen`: "wrote", "had" when it
-    already holds them, None when it changed."""
+    """`swap` with the folder locked, so that no command writes over what another one just wrote."""
+    held = os.open(os.path.dirname(path), os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        return swap(path, seen, new, add, own)
+    finally:
+        os.close(held)
+
+
+def swap(path, seen, new, add, own):
+    """Write `new` into the keys it names if the note still holds `seen` (its row, or all its lines):
+    "wrote", "had" when it already holds them, None when it changed."""
     note = Note(path)
     if note.end is None or note.odd or (own and not note.get("Line")):
         return None
     lines = note.render(new, add)
     if lines == note.lines:
         return "had"
-    if note.row() != seen:
+    if (note.lines if isinstance(seen, list) else note.row()) != seen:
         return None
     save(path, lines)
     return "wrote"
@@ -351,17 +384,46 @@ def locate(qdir, arg):
     return path
 
 
-def cmd_set(qdir, arg, url, head, line):
+def link(value):
+    """The name of the note a wikilink names, "" for anything else."""
+    found = LINK.fullmatch(value) if isinstance(value, str) and not isinstance(value, Raw) else None
+    return found.group(1) if found else ""
+
+
+def stamp():
+    return "%.6f" % time.time()
+
+
+def close_item(qdir, note):
+    """--last: the note `Item` links becomes `closing`; it closes once none of its lines is open."""
+    if not note.get("Item"):
+        return
+    name = link(note.get("Item"))
+    path = inside(folder(qdir), os.path.join(folder(qdir), name + ".md"))
+    if not name or path is None:
+        raise Refuse("its Item links no note in the queue folder")
+    item = Note(path)
+    item.need(name)
+    new = {"State": "closing", "Owner": "agent", "Next": "Closes with its last line"}
+    if item.get("State") == "waiting-on-michael":
+        say("%s.md: waits on Michael; left as it is" % name)
+    elif item.get("State") != "done" and not settle(path, item.lines, new, new):
+        raise Refuse("the item note changed meanwhile, run it again")
+
+
+def cmd_set(qdir, last, arg, url, head, line):
     path = locate(qdir, arg)
     note = Note(path)
-    note.need_line(arg)
+    note.need(arg, "Line")
     if not HEAD.fullmatch(head):
         raise Refuse("the head must be 40 hexadecimal characters")
     forge = forge_for(url)
     if forge is None:
         raise Refuse("the URL is not a pull request of a known forge")
+    if last:
+        close_item(qdir, note)
     head = head.lower()
-    state = line[len(PREFIX):] if line.startswith(PREFIX) else None
+    state = line[len(PREFIX):] if line.startswith(PREFIX) else ""
     status, why = 0, None
     if state not in SAFE:
         why = "the merge state is not safe"
@@ -376,18 +438,46 @@ def cmd_set(qdir, arg, url, head, line):
                 why = "the PR is %s" % found
             elif forge_head != head:
                 why = "the PR head is %s, not %s" % (forge_head, head)
-    new, add = (CLEARED, False) if why else (dict(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1])))), True)
-    return status if apply(arg, path, note.row(), new, "cleared: " + why if why else "row written", add, own=True) else status or 1
+    hold = HOLD.fullmatch(printable(state))
+    new = {"State": "closing", "Owner": "michael", "Next": ("Check, then merge " if why else "Merge ") + url}
+    if hold:
+        new.update(State="waiting-on-michael", Next="Hold: %s (%s)" % (hold.group(1), url))
+    if why:
+        new.update(CLEARED, PR=url)
+    else:
+        new.update(zip(KEYS, (state, url, head, forge.command(head, state == SAFE[1]))))
+    add = [key for key in new if not why or new[key]]
+    return status if apply(arg, path, note.lines, new, "cleared: " + why if why else "row written", add, own=True) else status or 1
+
+
+def cmd_finish(qdir, last, arg):
+    path = locate(qdir, arg)
+    note = Note(path)
+    note.need(arg)
+    if note.get("PR"):
+        raise Refuse("%s has a PR: queue-merge set says how its work ends" % arg)
+    terminal = os.environ.get("HC_TERMINAL_ID")
+    pane = "%s/%s" % (os.uname().nodename.split(".")[0], terminal) if terminal else os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    pane += " " + stamp()
+    if not PANE.fullmatch(pane):
+        raise Refuse("no terminal or session id to record")
+    if last:
+        close_item(qdir, note)
+    new = {"State": "closing", "Owner": "michael", "Next": "Close the session if nothing is left", "Pane": pane}
+    return 0 if apply(arg, path, note.lines, new, "closing", new) else 1
 
 
 def cmd_clear(qdir, arg):
     path = locate(qdir, arg)
     note = Note(path)
-    note.need_line(arg)
-    return 0 if apply(arg, path, note.row(), CLEARED, "row cleared") else 1
+    note.need(arg)
+    if note.get("State") != "closing":  # an item note has neither
+        note.need(arg, "Line", "Pane")
+    new = dict(CLEARED, State="doing", Owner="agent", Pane="")
+    return 0 if apply(arg, path, note.lines, new, "taken up again", ("State", "Owner")) else 1
 
 
-def apply(name, path, seen, new, what, add=False, own=False):
+def apply(name, path, seen, new, what, add=(), own=False):
     """Write `new` and say `what` once it is written; False (said) when the note changed meanwhile."""
     done = settle(path, seen, new, add, own)
     if done == "wrote":
@@ -425,7 +515,7 @@ def sync_note(name, path):
     head = head.lower()
     built = forge.command(head, merge == SAFE[1]) if HEAD.fullmatch(head) else ""
     if (stored or "") != built:
-        if not apply(name, path, seen, {"MergeCommand": built}, "command rebuilt", add=True):
+        if not apply(name, path, seen, {"MergeCommand": built}, "command rebuilt", add=KEYS):
             return None, False
         seen = seen[:3] + (built,)
     try:
@@ -442,6 +532,235 @@ def sync_note(name, path):
         return None, False
     project = note.get("Project")
     return (project if isinstance(project, str) and not isinstance(project, Raw) and project else "(no project)", url, head, built), True
+
+
+class Wait(Exception):
+    """Why a finished note stays `closing`: its Next says so."""
+
+
+class Changed(Exception):
+    pass
+
+
+class Work:
+    """What `close` needs of a note; raises for one it cannot read. Of a `done` note, only that."""
+
+    def __init__(self, root, name):
+        self.name, self.path = name, os.path.join(root, name)
+        self.item = self.pr = self.card = self.pane = ""
+        if os.path.islink(self.path) or not os.path.isfile(self.path):
+            raise ValueError("not a regular note, not followed")
+        self.note = Note(self.path)
+        self.state, *rest = [self.note.get(key) or "" for key in ("State", "Item", "PR", "Card", "Pane")]
+        unended = self.note.end is None and self.note.lines[0].lstrip("\ufeff").startswith("---")
+        if unended or self.note.odd or isinstance(self.state, Raw) or self.state != "done" and any(isinstance(v, Raw) for v in rest):
+            raise ValueError("its properties cannot be read")
+        if self.state != "done":
+            self.item, self.pr, self.card, self.pane = link(rest[0]), rest[1], rest[2], rest[3]
+            if rest[0] and not self.item:
+                raise ValueError("its Item is not a link")
+
+
+def scan(root, gone=()):
+    """(the open notes, the name and reason of each that cannot be read); `gone` count as closed."""
+    works, bad = [], []
+    for name in sorted(os.listdir(root)):
+        if name.endswith(".md") and not name.startswith(".") and name not in gone:
+            try:
+                work = Work(root, name)
+            except (OSError, ValueError) as err:
+                bad.append((name, str(err)))
+            else:
+                if work.state != "done":
+                    works.append(work)
+    return works, bad
+
+
+def card_id(url):
+    found = re.search(r"/cards/([0-9]+)", url)
+    return int(found.group(1)) if found else None
+
+
+def standing(root, work, gone):
+    """What a decision on `work` rests on, from one reading of the folder: its bytes, an open note
+    that has it as its Item, whether another names its card, and what keeps that from being sure."""
+    works, bad = scan(root, gone)
+    name = unicodedata.normalize("NFC", work.name[:-3]).casefold()
+    others = [other for other in works if other.name != work.name]
+    same = [other for other in others if card_id(work.card) and card_id(other.card) == card_id(work.card)]
+    unsure = ['"%s" cannot be read' % printable(bad[0][0])] if bad and (work.card or not work.item) else []
+    unsure += ['the Card of "%s" is not a card link' % printable(other.name) for other in same if not CARD.fullmatch(other.card)]
+    return (
+        next((other.note.lines for other in works if other.name == work.name), None),
+        next((o.name for o in others if unicodedata.normalize("NFC", o.item).casefold() == name), None),
+        bool(same),
+        unsure[0] if unsure else None,
+    )
+
+
+def asked(url):
+    """The forge of a URL `close` may ask about: glab sends its token to the host it is given."""
+    forge = forge_for(url)
+    return None if isinstance(forge, GitLab) and not forge.repo.lower().startswith("gitlab.com/") else forge
+
+
+def basecamp(verb, bucket, card, *more):
+    data = call(["basecamp", "cards", verb, card, "--in", bucket, *more, "--json"])
+    if field(data, "ok") is not True:
+        raise ForgeError("basecamp gave no ok")
+    return field(data, "data")
+
+
+def card_to_move(url):
+    """(bucket, card) of a card that may move to Done, None for one that is there or inactive."""
+    bucket, card = CARD.fullmatch(url).groups()
+    data = basecamp("show", bucket, card, "--no-comments")
+    completed, state, steps = (field(data, key) for key in ("completed", "status", "steps"))
+    if steps is None and not field(data, "subtasks_count"):
+        steps = []  # the CLI leaves out what is empty, the description too
+    if field(data, "id") != int(card) or not isinstance(completed, bool) or not isinstance(state, str) or not isinstance(steps, list):
+        raise ForgeError("basecamp gave no card it knows")
+    if completed or state != "active":
+        return None
+    if any(field(step, "completed") is not True for step in steps):
+        raise Wait("Tick the card's open step, or close the card: " + url)
+    text = html.unescape("%s\n%s" % (field(data, "content"), field(data, "description")))
+    links = {found.group() for kind in (GitHub, GitLab, Azure)
+             for found in re.finditer(kind.PATTERN.pattern + "(?![0-9])", text, re.ASCII)}
+    for linked in sorted(links):
+        forge = asked(linked)
+        try:
+            waits = forge and forge.read()[0] == "open"
+        except ForgeError as err:
+            raise ForgeError("%s for %s, linked on its card" % (err, linked))
+        if waits:
+            raise Wait("Waits for %s, linked on its card" % linked)
+    return bucket, card
+
+
+def over(pane, ended):
+    """Whether the session in `pane` ended after the time in it."""
+    found = PANE.fullmatch(pane)
+    return bool(found) and any(name == found.group(1) and at > found.group(2) for name, at in ended)
+
+
+def close_note(root, name, ended, gone, dry):
+    """Decide on one `closing` note: whether it closed. Raises when something failed."""
+    work = Work(root, name)
+    if work.state != "closing":
+        say("%s: taken up again meanwhile" % name)
+        return False
+    before = lines, line, shared, unsure = standing(root, work, gone)
+
+    def unchanged():
+        if lines != work.note.lines or standing(root, work, gone) != before:
+            raise Changed("what it rests on changed meanwhile")
+
+    def put(what, new):
+        if dry:
+            say("%s: would %s" % (name, what))
+        elif not settle(work.path, lines, new, ("State", "Owner", "Next")):
+            raise Changed("the note changed meanwhile")
+        else:
+            say("%s: %s" % (name, what))
+
+    def stay(why):
+        unchanged()
+        put("stay: " + why, {"Owner": "michael", "Next": why})
+
+    if line:
+        say("%s: waits for %s" % (name, line))
+        return False
+    how = "Done"
+    if work.pr:
+        forge = asked(work.pr)
+        if forge is None:
+            raise ForgeError("its PR is not one this pass asks about")
+        found = forge.read()[0]
+        if found == "open":
+            say("%s: its PR is open" % name)
+            return False
+        if found == "closed":
+            unchanged()
+            put("go back to Michael: the PR closed without merging",
+                dict(CLEARED, State="waiting-on-michael", Owner="michael", Next="Not merged: drop it or redo it? (%s)" % work.pr))
+            return False
+        how = "Merged " + work.pr
+    elif work.pane and not over(work.pane, ended):
+        say("%s: its session is open" % name)
+        return False
+    try:
+        if work.card and not CARD.fullmatch(work.card):
+            raise Wait("Card not closed: its Card is not a card link")
+        if unsure:
+            raise Wait("Not closed: " + unsure)
+        move = card_to_move(work.card) if work.card and not shared else None
+        unchanged()
+        if move:
+            if not dry:
+                basecamp("done", *move)
+            say("%s: %s its card to Done" % (name, "would move" if dry else "moved"))
+        elif work.card:
+            say("%s: %s" % (name, "another open note names its card" if shared else "its card is already done or inactive"))
+    except Wait as why:
+        stay(str(why))
+        return False
+    except ForgeError as err:
+        stay("Card not closed: %s; tried again when a session closes" % err)
+        raise
+    put("close", dict(CLEARED, State="done", Next=how))
+    return True
+
+
+def lock(state):
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    held = open(os.path.join(state, "lock"), "a")
+    limit = time.monotonic() + float(os.environ.get("QUEUE_LOCK_WAIT") or 120)
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except BlockingIOError:
+            if time.monotonic() >= limit:
+                raise Refuse("another pass is still running; the next close takes it up")
+            time.sleep(0.2)
+
+
+def ended_sessions(state):
+    """(pane, time) of each session the hook recorded, by its file."""
+    out = {}
+    root = os.path.join(state, "ended")
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        with open(os.path.join(root, name), encoding="ascii", errors="replace") as source:
+            found = PANE.fullmatch(source.read(300).rstrip("\n"))
+        if found:
+            out[os.path.join(root, name)] = found.groups()
+    return out
+
+
+def cmd_close(qdir, dry):
+    root, state = folder(qdir), os.path.expanduser(STATE)
+    held = None if dry else lock(state)  # kept until the pass ends
+    say("close%s at %s" % (" --dry-run" if dry else "", time.strftime("%Y-%m-%d %H:%M:%S")))
+    ended, gone = ended_sessions(state), set()
+    works, bad = scan(root)
+    for name, why in bad:
+        say("%s: %s" % (name, why))
+    status = int(bool(bad))
+    for work in sorted((work for work in works if work.state == "closing"), key=lambda work: (not work.item, work.name)):
+        try:
+            if close_note(root, work.name, ended.values(), gone, dry) and dry:
+                gone.add(work.name)
+        except Exception as err:
+            say("%s: not closed: %s" % (work.name, str(err) or type(err).__name__))
+            status = 1
+    if held:
+        works, bad = scan(root)
+        waiting = [work.pane for work in works if work.state == "closing" and not work.pr]
+        for path, session in ended.items():
+            if not bad and not any(over(pane, [session]) for pane in waiting):
+                os.unlink(path)
+    return status
 
 
 def printable(text):
@@ -474,12 +793,18 @@ def cmd_sync(qdir):
 def main(argv):
     qdir = os.environ.get("QUEUE_DIR") or os.path.expanduser(DEFAULT)
     try:
-        if argv[:1] == ["set"] and len(argv) == 5:
-            return cmd_set(qdir, *argv[1:])
-        if argv[:1] == ["clear"] and len(argv) == 2:
-            return cmd_clear(qdir, argv[1])
+        last = argv[:1] in (["set"], ["finish"]) and argv[1:2] == ["--last"]
+        args = argv[2:] if last else argv[1:]
+        if argv[:1] == ["set"] and len(args) == 4:
+            return cmd_set(qdir, last, *args)
+        if argv[:1] == ["finish"] and len(args) == 1:
+            return cmd_finish(qdir, last, *args)
+        if argv[:1] == ["clear"] and len(args) == 1:
+            return cmd_clear(qdir, *args)
         if argv == ["sync"]:
             return cmd_sync(qdir)
+        if argv in (["close"], ["close", "--dry-run"]):
+            return cmd_close(qdir, len(argv) == 2)
         raise Refuse(USAGE)
     except (Refuse, OSError) as err:
         say(str(err))

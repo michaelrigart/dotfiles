@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for dot_local/bin/executable_queue-merge: it writes the Merge, PR, Head and MergeCommand
-# properties of a queue note and merges nothing. `gh`, `glab` and `az` are stubs first on PATH
-# that log every call and answer from files the case writes; QUEUE_DIR is a temporary directory.
+# Tests for dot_local/bin/executable_queue-merge: it keeps the state and the merge row of a queue
+# note, closes finished ones with their card, and merges nothing. `gh`, `glab`, `az` and `basecamp`
+# are stubs first on PATH that log every call and answer from files the case writes; QUEUE_DIR and HOME are temporary directories.
 # The generated merge command is executed with `sh -c` against the stubs: pending or failed CI
 # never reaches the merge log. Every refusal leaves the note, and the forge, untouched.
 #
@@ -19,13 +19,13 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/queue-merge.XXXXXX")" && [ -d "$T" ] || { echo "
 trap 'rm -rf "$T"' EXIT
 BIN="$T/bin"; STUB="$T/stub"; Q="$T/queue"; OUT="$T/outside"
 mkdir "$BIN" "$STUB" "$Q" "$OUT" || exit 2
-# One stub for gh, glab and az: it logs its arguments, runs hook.<name> when there is one, logs a
+# One stub for the four: it logs its arguments and directory, runs hook.<name> when there is one, logs a
 # merge call to merge.log, and answers from <name>.<sub>.<sub>[.<id>].out and .rc (the id is the
 # PR number in the URL, the number argument or --id).
 cat > "$BIN/gh" <<'EOF'
 #!/bin/sh
 n=${0##*/}; d=$STUB
-printf '%s %s\n' "$n" "$*" >> "$d/calls.log"
+printf '%s %s\n' "$n" "$*" >> "$d/calls.log"; pwd >> "$d/cwd.log"
 id=; prev=
 for a in "$@"; do [ "$prev" = --id ] && id=$a; prev=$a; done
 [ -n "$id" ] || id=${3##*/}
@@ -37,11 +37,13 @@ for f in "$d/$k.$id.out" "$d/$k.out"; do [ -f "$f" ] && { cat "$f"; break; }; do
 for f in "$d/$k.$id.rc" "$d/$k.rc"; do [ -f "$f" ] && exit "$(cat "$f")"; done
 exit 0
 EOF
-cp "$BIN/gh" "$BIN/glab"; cp "$BIN/gh" "$BIN/az"; chmod 755 "$BIN/gh" "$BIN/glab" "$BIN/az"
-for tool in gh glab az; do # no case may reach a real forge CLI
+for tool in glab az basecamp; do cp "$BIN/gh" "$BIN/$tool"; done; chmod 755 "$BIN"/*
+for tool in gh glab az basecamp; do # no case may reach a real forge CLI
   [ "$(PATH="$BIN:$PATH" command -v "$tool")" = "$BIN/$tool" ] || { echo "queue-merge.test: $tool is not the stub" >&2; exit 2; }
 done
-export STUB QUEUE_DIR="$Q"
+export STUB QUEUE_DIR="$Q" HC_TERMINAL_ID=t1 CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555
+HOME_T="$T/home"; mkdir "$HOME_T" || exit 2
+HOST=$(hostname -s)
 : > "$STUB/calls.log"; : > "$STUB/all.log"; : > "$STUB/merge.log"
 
 H=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -56,12 +58,14 @@ GHCMD="gh pr merge 12 -R Org/repo --merge --admin --match-head-commit $H"
 GLCMD="glab mr merge 34 -R gitlab.example.com/grp/sub/repo --sha $H --auto-merge=false"
 GHPRE="gh pr checks 12 -R Org/repo && "
 GLPRE="glab mr view 34 -R gitlab.example.com/grp/sub/repo --output json | jq -e '.head_pipeline.status == \"success\" and .head_pipeline.sha == \"$H\" and .sha == \"$H\"' && "
-READS='^(gh pr view https://github.com/Org/repo/pull/[0-9]+ --json state,headRefOid|glab mr view [0-9]+ -R gitlab.example.com/grp/sub/repo --output json|az repos pr show --id [0-9]+ --org https://dev.azure.com/org --output json)$'
+READS='^(gh pr view https://github.com/Org/repo/pull/[0-9]+ --json state,headRefOid|glab mr view [0-9]+ -R gitlab.example.com/grp/sub/repo --output json|az repos pr show --id [0-9]+ --org https://dev.azure.com/org --output json|glab mr view 34 -R gitlab.com/grp/sub/repo --output json|basecamp cards (show 789 --in 456 --no-comments|done 789 --in 456) --json)$'
 ROWFILE="$T/rowlines"
 
 rc=0
 # qm <args>: run the tool against the stubs; $T/out, $T/err and rc
-qm() { PATH="$BIN:$PATH" "$QM" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+qm() { HOME="$HOME_T" PATH="$BIN:$PATH" "$QM" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+# fresh: an empty queue folder
+fresh() { rm -f "${Q:?}"/*.md; }
 gh_view() { printf '{"state":"%s","headRefOid":"%s"}' "$1" "$2" > "$STUB/gh.pr.view${3:+.$3}.out"; }
 gl_view() { printf '{"state":"%s","sha":"%s","title":"t","head_pipeline":{"status":"%s","sha":"%s"}}' "$1" "$2" "${3:-success}" "${5:-$2}" > "$STUB/glab.mr.view${4:+.$4}.out"; }
 az_view() { printf '{"status":"%s","lastMergeSourceCommit":{"commitId":"%s"}}' "$1" "$2" > "$STUB/az.repos.pr${3:+.$3}.out"; }
@@ -83,10 +87,17 @@ row() { printf 'Merge: "%s"\nPR: "%s"\nHead: "%s"\nMergeCommand: "%s"\n' "$1" "$
 # withrow <path>: a note that holds a ready GitHub row after Item
 withrow() { note "$1"; row "safe to merge" "$GH" "$H" "$GHCMD" > "$ROWFILE"; sed '/^Item: /r '"$ROWFILE" "$1" > "$T/wr.tmp"; cp "$T/wr.tmp" "$1"; }
 # val <note> <key>: the decoded value of a key of the first block
-val() { sed -n '2,/^---$/{/^---$/q;p;}' "$1" | sed -n "s/^$2: \"\\(.*\\)\"\$/\\1/p" | sed 's/\\"/"/g; s/\\\\/\\/g'; }
-cleared() { grep -qx 'Merge: ""' "$1" && grep -qx 'PR: ""' "$1" && grep -qx 'Head: ""' "$1" && grep -qx 'MergeCommand: ""' "$1"; }
+val() { sed -n '2,/^---$/{/^---$/q;p;}' "$1" | sed -n "/^$2: /{s/^$2: //;s/^\"\(.*\)\"\$/\1/;p;}" | sed 's/\\"/"/g; s/\\\\/\\/g'; }
+cleared() { grep -qx 'Merge: ""' "$1" && grep -qx 'Head: ""' "$1" && grep -qx 'MergeCommand: ""' "$1"; }
+emptied() { awk '/^(Merge|Head|MergeCommand): / && !body { sub(/: .*/, ": \"\"") } /^---$/ && NR > 1 { body = 1 } { print }' "$1"; }
 strip4() { grep -vE '^(Merge|PR|Head|MergeCommand): ' "$1"; }
 strip4c() { awk '/^(Merge|PR|Head|MergeCommand):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
+# strip8: the note without what set, finish and clear may change: the four, State, Owner, Next, Pane
+strip8() { awk '/^(Merge|PR|Head|MergeCommand|State|Owner|Next|Pane):/ { skip = 1; next } skip && /^[ \t]/ { next } { skip = 0; print }' "$1"; }
+# is <note> <State> <Owner> <Next>
+is() { [ "$(val "$1" State)|$(val "$1" Owner)|$(val "$1" Next)" = "$2|$3|$4" ]; }
+# norow <note> <original>: its PR was added, no merge row key was, and the rest is as it was
+norow() { [ "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 0100 ] && [ "$(strip8 "$1")" = "$(strip8 "$2")" ]; }
 fmcount() { awk 'NR == 1 { next } /^---\r?$/ { exit } { print }' "$1" | grep -c "^$2:"; }
 leftover() { awk 'NR == 1 { next } /^---\r?$/ { exit } /^[ \t]/' "$1" | wc -l | tr -d ' '; }
 once() { test "$(fmcount "$1" Merge)$(fmcount "$1" PR)$(fmcount "$1" Head)$(fmcount "$1" MergeCommand)" = 1111; }
@@ -190,11 +201,16 @@ for state in 'check first' 'hold: waiting; then check first: suite 9/10' 'check 
   cp "$T/b.orig" "$Q/b.md"; cp "$T/c.orig" "$Q/c.md"
   qm set "$Q/b.md" $GH $H "${PFX}$state"
   check "set with '$state' on a note with a row: exit 0, a reason on stderr" test "$rc" = 0 -a -s "$T/err"
-  check "set with '$state': all four are empty" cleared "$Q/b.md"
-  check "set with '$state': the rest of the note is byte for byte" eq "$(strip4 "$Q/b.md")" "$(strip4 "$T/b.orig")"
+  check "set with '$state': the row is empty and PR stays" test "$(cleared "$Q/b.md" && val "$Q/b.md" PR)" = "$GH"
+  check "set with '$state': the rest of the note is byte for byte" eq "$(strip8 "$Q/b.md")" "$(strip8 "$T/b.orig")"
+  case $state in
+    hold*) want="waiting-on-michael|michael|Hold: waiting ($GH)" ;;
+    *) want="closing|michael|Check, then merge $GH" ;;
+  esac
+  check "set with '$state': State, Owner and Next" eq "$(val "$Q/b.md" State)|$(val "$Q/b.md" Owner)|$(val "$Q/b.md" Next)" "$want"
   qm set "$Q/c.md" $GH $H "${PFX}$state"
-  check "set with '$state' on a note without the keys: byte for byte unchanged" same "$Q/c.md" "$T/c.orig"
-  check "set with '$state' on a note without the keys says nothing about clearing" test ! -s "$T/err"
+  check "set with '$state' on a note without the keys: PR is added, no row key is, the rest stays" norow "$Q/c.md" "$T/c.orig"
+  check "set with '$state' on a note without the keys: State, Owner and Next" eq "$(val "$Q/c.md" PR)|$(val "$Q/c.md" State)|$(val "$Q/c.md" Owner)|$(val "$Q/c.md" Next)" "$GH|$want"
   reset_calls
 done
 for case in "MERGED $H|a merged PR" "CLOSED $H|a closed PR" "OPEN $H2|a forge head other than <head>"; do
@@ -203,9 +219,10 @@ for case in "MERGED $H|a merged PR" "CLOSED $H|a closed PR" "OPEN $H2|a forge he
   gh_view "$1" "$2"
   qm set "$Q/b.md" $GH $H "$SAFE"
   check "set with $label clears a row the note had: exit 0, a reason on stderr" test "$rc" = 0 -a -s "$T/err"
-  check "set with $label: all four are empty" cleared "$Q/b.md"
+  check "set with $label: the row is empty" cleared "$Q/b.md"
   qm set "$Q/c.md" $GH $H "$SAFE"
-  check "set with $label on a note without the keys: byte for byte unchanged" same "$Q/c.md" "$T/c.orig"
+  check "set with $label on a note without the keys: PR is added, no row key is, the rest stays" norow "$Q/c.md" "$T/c.orig"
+  check "set with $label: closing, to be checked before a merge" is "$Q/c.md" closing michael "Check, then merge $GH"
   reset_calls
 done
 other() { # <label> <forge write command> <url>
@@ -238,7 +255,8 @@ for how in "rc 1" "rc 127" "not json" "empty" "wrong state" "short head" "no sta
   check "set with a forge answering '$how': exit 2" rc_is 2
   check "set with a forge answering '$how': the row the note had is cleared" cleared "$Q/b.md"
   qm set "$Q/c.md" $GH $H "$SAFE"
-  check "set with a forge answering '$how': a note without the keys is unchanged" same "$Q/c.md" "$T/c.orig"
+  check "set with a forge answering '$how': a note without the keys gets its PR and no row" norow "$Q/c.md" "$T/c.orig"
+  check "set with a forge answering '$how': closing, to be checked before a merge" is "$Q/c.md" closing michael "Check, then merge $GH"
   reset_calls
 done
 clear_stubs
@@ -248,8 +266,9 @@ note "$Q/d.md"; cp "$Q/d.md" "$T/d.orig"
 gh_view OPEN $H
 qm set "$Q/d.md" $GH $H "$SAFE"
 row "safe to merge" "$GH" "$H" "$GHCMD" > "$ROWFILE"
-sed '/^Item: /r '"$ROWFILE" "$T/d.orig" > "$T/d.want"
-check "set adds the four keys after Item and changes nothing else (Next holding ': ' and a quote, a body, a second block)" same "$Q/d.md" "$T/d.want"
+TO_CLOSING='s/^State: doing$/State: "closing"/;s/^Owner: agent$/Owner: "michael"/;s|^Next: .*$|Next: "Merge '"$GH"'"|'
+sed '/^Item: /r '"$ROWFILE" "$T/d.orig" | sed "$TO_CLOSING" > "$T/d.want"
+check "set adds the four keys after Item, writes State, Owner and Next, and changes nothing else (a body, a second block)" same "$Q/d.md" "$T/d.want"
 check "set leaves a body line that looks like a key" grep -qx 'Merge: "body stays"' "$Q/d.md"
 qm set "$Q/d.md" $GH $H "$SAFE"
 check "set again with the same row leaves the note byte for byte" same "$Q/d.md" "$T/d.want"
@@ -260,7 +279,7 @@ reset_calls
 note "$Q/e.md" -; cp "$Q/e.md" "$T/e.orig"
 gh_view OPEN $H
 qm set "$Q/e.md" $GH $H "$SAFE"
-awk -v rows="$ROWFILE" 'NR > 1 && $0 == "---" && !done { while ((getline l < rows) > 0) print l; done = 1 } { print }' "$T/e.orig" > "$T/e.want"
+awk -v rows="$ROWFILE" 'NR > 1 && $0 == "---" && !done { while ((getline l < rows) > 0) print l; done = 1 } { print }' "$T/e.orig" | sed "$TO_CLOSING" > "$T/e.want"
 check "set on a note without Item adds the keys at the end of the first block" same "$Q/e.md" "$T/e.want"
 reset_calls
 note "$Q/e.md"; sed 's/^Item: .*/&\
@@ -335,7 +354,7 @@ clear_stubs
 withrow "$Q/h.md"
 qm clear "$Q/h.md"
 check "clear empties a row: exit 0" rc_is 0
-check "clear: all four are empty" cleared "$Q/h.md"
+check "clear: the row is empty and PR stays" test "$(cleared "$Q/h.md" && val "$Q/h.md" PR)" = "$GH"
 check "clear calls no forge" no_calls
 note "$Q/i.md"; cp "$Q/i.md" "$T/i.orig"
 qm clear "$Q/i.md"
@@ -401,6 +420,7 @@ for n in 1-merged 2-closed 3-moved 8-invalid 9-gitlab-merged 11-azure-merged; do
 for n in 4-open 5-open-done 6-gitlab-open 7-gitlab-down 10-azure-open 12-keyless 13-empty 14-plain; do check "sync leaves $n byte for byte" same "$Q/$n.md" "$OUT/keep/$n.md"; done
 check "sync leaves a file that is not a .md note alone" same "$Q/15-notmd.txt" "$OUT/keep/15-notmd.txt"
 check "sync changes only the four keys of a cleared note" eq "$(strip4 "$Q/1-merged.md")" "$(strip4 "$OUT/keep/1-merged.md")"
+for n in 1-merged 2-closed 3-moved 8-invalid 9-gitlab-merged 11-azure-merged; do check "sync keeps the PR of $n" eq "$(val "$Q/$n.md" PR)" "$(val "$OUT/keep/$n.md" PR)"; done
 check "sync keeps an open row whatever the note's State (doing and done)" eq "$(val "$Q/4-open.md" Merge)|$(val "$Q/5-open-done.md" Merge)" "safe to merge|safe to merge once CI is green"
 check "sync names the note whose forge failed on stderr" grep -q '7-gitlab-down' "$T/err"
 for u in $GH4 $GH5 $GL6 $AZ10; do check "sync prints a row it checked: $u" grep -qxF "$u" "$T/out"; done
@@ -583,7 +603,7 @@ gh_view OPEN $H 4; gh_view OPEN $H 5
 qm sync
 check "sync with rows that lack PR or Head: no traceback, exit 1 for the row it cannot build a command for" test "$rc" = 1 -a "$(grep -c Traceback "$T/err")" = 0
 for n in a1-nopr a2-nohead; do
-  check "sync clears $n and adds no key" test "$(val "$Q/$n.md" Merge)|$(val "$Q/$n.md" PR)" = "|" -a "$(grep -c '^Merge: ""' "$Q/$n.md")" -gt 0 -a "$(fmcount "$Q/$n.md" Head)$(fmcount "$Q/$n.md" MergeCommand)" = 00
+  check "sync clears $n and adds no key" test -z "$(val "$Q/$n.md" Merge)" -a "$(grep -c '^Merge: ""' "$Q/$n.md")" -gt 0 -a "$(fmcount "$Q/$n.md" Head)$(fmcount "$Q/$n.md" MergeCommand)" = 00
 done
 check "sync keeps a safe Merge with no PR as it is, adds no key, and names it" test "$(same "$Q/a3-mergeonly.md" "$T/a3.orig" && echo y)" = y -a "$(grep -c 'a3-mergeonly.md' "$T/err")" -gt 0
 check "sync goes on to the notes after them, and prints that row" test "$(grep -cxF "$GH5" "$T/out")" = 1 -a "$(same "$Q/z-ok.md" "$T/z.orig" && echo y)" = y
@@ -630,14 +650,14 @@ qm sync
 check "sync: a row whose note has no Project prints (no project) first" eq "$(head -n 1 "$T/out")" "(no project)"
 reset_calls
 rm -f "$Q"/*.md
-mkrow m2.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m2.md" "$Q/m2c.md"; qm clear "$Q/m2c.md"; mv "$Q/m2c.md" "$T/m2.cleared"
+mkrow m2.md "safe to merge" $GH1 $H "$(ghb 1)"; emptied "$Q/m2.md" > "$T/m2.cleared"
 gh_view MERGED $H 1
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m2.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/m2.cleared" qm sync
 check "sync: a note that already holds what the tool was about to write is done: exit 0, no message" test "$rc" = 0 -a ! -s "$T/err" -a "$(same "$Q/m2.md" "$T/m2.cleared" && echo y)" = y
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
-mkrow m3.md "safe to merge" $GH1 $H "$(ghb 1)"; cp "$Q/m3.md" "$Q/m3c.md"; qm clear "$Q/m3c.md"; mv "$Q/m3c.md" "$T/m3.cleared"
+mkrow m3.md "safe to merge" $GH1 $H "$(ghb 1)"; emptied "$Q/m3.md" > "$T/m3.cleared"
 gh_view OPEN $H 1
 printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/m3.md"\n' > "$STUB/hook.gh"
 STUB_CHANGED="$T/m3.cleared" qm sync
@@ -707,7 +727,7 @@ gh_view OPEN $H 4
 qm sync
 check "sync: an escape past the last code point (\\U80000000) is not decodable: kept, command blanked, named, exit 1" test "$rc" = 1 -a "$(same "$Q/esc4.md" "$T/esc4.want" && echo y)" = y -a "$(grep -c 'esc4.md' "$T/err")" -gt 0 -a ! -s "$T/out"
 qm clear "$Q/esc4.md"
-check "clear on a row with such an escape empties all four, without a traceback" test "$rc" = 0 -a "$(cleared "$Q/esc4.md" && echo y)" = y -a "$(grep -c Traceback "$T/err")" = 0
+check "clear on a row with such an escape empties the row, without a traceback" test "$rc" = 0 -a "$(cleared "$Q/esc4.md" && echo y)" = y -a "$(grep -c Traceback "$T/err")" = 0
 reset_calls
 rm -f "$Q"/*.md
 mkrow ml.md "safe to merge" $GH4 $H "$(ghb 4)"
@@ -758,7 +778,7 @@ mkrow qh.md "safe to merge" $GH4 $H "$(ghb 4)"; sed "s/^Head: /'Head' : /; s/^Me
 qm sync
 check "sync: quoted keys and a space before the colon name the same properties: the row is kept and printed" test "$rc" = 0 -a "$(same "$Q/qh.md" "$T/qh.orig" && echo y)" = y -a "$(grep -cxF "$GH4" "$T/out")" = 1
 qm clear "$Q/qh.md"
-check "clear on such a note leaves each of the four once, empty, under its plain key" test "$(cleared "$Q/qh.md" && once "$Q/qh.md" && echo y)" = y -a "$(fmcount "$Q/qh.md" '"Merge"')$(fmcount "$Q/qh.md" "'Head' ")" = 00
+check "clear on such a note leaves each of the four once, the row empty, under its plain key" test "$(cleared "$Q/qh.md" && once "$Q/qh.md" && echo y)" = y -a "$(fmcount "$Q/qh.md" '"Merge"')$(fmcount "$Q/qh.md" "'Head' ")" = 00
 reset_calls; clear_stubs
 rm -f "$Q"/*.md
 mkrow bk.md "safe to merge" $GH4 $H "$(ghb 4)"; cp "$Q/bk.md" "$T/bk.clean"
@@ -831,7 +851,7 @@ qm set "$Q/n1.md" $GH $H "$SAFE"
 check "set with a forge answer nested too deep: exit 2, a message, no traceback" test "$rc" = 2 -a -s "$T/err" -a "$(grep -c Traceback "$T/err")" = 0
 check "set with a forge answer nested too deep clears the row the note had" cleared "$Q/n1.md"
 qm set "$Q/n2.md" $GH $H "$SAFE"
-check "set with a forge answer nested too deep leaves a note without a row byte for byte" same "$Q/n2.md" "$T/n2.orig"
+check "set with a forge answer nested too deep gives a note without a row its PR and no row" norow "$Q/n2.md" "$T/n2.orig"
 reset_calls; clear_stubs
 
 rm -f "$Q"/*.md; clear_stubs
@@ -894,7 +914,7 @@ for kind in folded repeated crlf; do
   tr -d '\r' < "$Q/x.md" > "$T/x.lf"
   check "clear on a note with $kind values: exit 0" rc_is 0
   check "clear on a note with $kind values: each key once on one line" once "$Q/x.md"
-  check "clear on a note with $kind values: all four are empty" cleared "$T/x.lf"
+  check "clear on a note with $kind values: the row is empty" cleared "$T/x.lf"
   check "clear on a note with $kind values: no continuation line is left behind" eq "$(leftover "$Q/x.md")" 0
   check "clear on a note with $kind values: every other byte is unchanged" eq "$(strip4c "$Q/x.md" | cksum)" "$(strip4c "$T/x.orig" | cksum)"
   odd_note "$Q/x.md" $kind
@@ -903,7 +923,7 @@ for kind in folded repeated crlf; do
   check "set on a note with $kind values: each key once on one line" once "$Q/x.md"
   check "set on a note with $kind values: no continuation line is left behind" eq "$(leftover "$Q/x.md")" 0
   check "set on a note with $kind values: the row is written" eq "$(val "$T/x.lf" Merge)|$(val "$T/x.lf" MergeCommand)" "safe to merge|$GHCMD"
-  check "set on a note with $kind values: every other byte is unchanged" eq "$(strip4c "$Q/x.md" | cksum)" "$(strip4c "$T/x.orig" | cksum)"
+  check "set on a note with $kind values: every other byte is unchanged" eq "$(strip8 "$Q/x.md" | cksum)" "$(strip8 "$T/x.orig" | cksum)"
   reset_calls
 done
 check "a CRLF note stays CRLF after set" eq "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" 0
@@ -914,13 +934,361 @@ qm set "$Q/x.md" $GH $H "$SAFE"
 check "set on a CRLF note without the keys adds them once" once "$Q/x.md"
 check "set on a CRLF note without the keys keeps every line CRLF" eq "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" 0
 odd_note "$Q/x.md" crlf; qm clear "$Q/x.md"; tr -d '\r' < "$Q/x.md" > "$T/x.lf"
-check "clear on a CRLF row that changes: all four are empty and every line still ends in CRLF" test "$(cleared "$T/x.lf" && echo y)" = y -a "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" = 0
+check "clear on a CRLF row that changes: the row is empty and every line still ends in CRLF" test "$(cleared "$T/x.lf" && echo y)" = y -a "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" = 0
 odd_note "$Q/x.md" crlf; gh_view OPEN $H2; qm set "$Q/x.md" $GH $H2 "$COND"; tr -d '\r' < "$Q/x.md" > "$T/x.lf"
 check "set of another row on a CRLF note: the values change and every line still ends in CRLF" test "$(val "$T/x.lf" Head)|$(val "$T/x.lf" Merge)" = "$H2|safe to merge once CI is green" -a "$(grep -c -v "$(printf '\r')\$" "$Q/x.md")" = 0
 reset_calls
 
-# 11. the tool only reads from the forges
+# 11. closing: what set, finish and clear say about the work itself
+fresh; clear_stubs; gh_view OPEN $H
+for line in "$SAFE" "$COND"; do
+  note "$Q/s.md"; qm set "$Q/s.md" $GH $H "$line"
+  check "set with '${line#"$PFX"}': closing, Michael's, to merge" is "$Q/s.md" closing michael "Merge $GH"
+done
+for from in doing closing; do
+  note "$Q/s.md"; [ $from = doing ] || qm set "$Q/s.md" $GH $H "$SAFE"
+  qm set "$Q/s.md" $GH $H "${PFX}hold: waiting for \"A\"; then check first: suite 9/10"
+  check "set with a hold from $from: waiting on Michael, with the reason alone" is "$Q/s.md" waiting-on-michael michael "Hold: waiting for \"A\" ($GH)"
+  check "set with a hold from $from: no merge row" eq "$(val "$Q/s.md" Merge)|$(val "$Q/s.md" PR)" "|$GH"
+done
+qm set "$Q/s.md" $GH $H "$SAFE"
+qm set "$Q/s.md" $GH $H "$SAFE$(printf '\302\240')"
+check "set with a no-break space after a safe state is not that state" eq "$rc|$(val "$Q/s.md" State)|$(val "$Q/s.md" Next)|$(val "$Q/s.md" Merge)|$(val "$Q/s.md" Head)" "0|closing|Check, then merge $GH||"
+qm set "$Q/s.md" $GH $H "${PFX}hold: a$(printf '\033')[2Jb"
+check "set with a hold drops control characters from the reason" eq "$(val "$Q/s.md" Next)" "Hold: a[2Jb ($GH)"
+qm set "$Q/s.md" $GH $H "${PFX}check first: x"
+printf 'sed -i "" "s/^State: .*/State: \\"doing\\"/; s/^Owner: .*/Owner: \\"agent\\"/" "%s"\nrm -f "$STUB/hook.gh"\n' "$Q/s.md" > "$STUB/hook.gh"; qm set "$Q/s.md" $GH $H "$SAFE"
+check "set leaves a note that is taken up again while the forge is read" eq "$rc|$(val "$Q/s.md" State)|$(val "$Q/s.md" Owner)|$(val "$Q/s.md" Merge)" "1|doing|agent|"
+qm set "$Q/s.md" $GH $H "$SAFE"
+check "set once the hold is over: closing again, with its row" test "$(is "$Q/s.md" closing michael "Merge $GH" && val "$Q/s.md" Merge)" = "safe to merge"
+drop_calls
+cp "$Q/s.md" "$T/s.orig"; qm clear "$Q/s.md"
+check "clear takes work up again: doing, the agent's, no row, PR stays" eq "$rc|$(val "$Q/s.md" State)|$(val "$Q/s.md" Owner)|$(val "$Q/s.md" Merge)|$(val "$Q/s.md" PR)" "0|doing|agent||$GH"
+check "clear changes nothing else" eq "$(strip8 "$Q/s.md")" "$(strip8 "$T/s.orig")"
+PANE_RE='^Pane: "[A-Za-z0-9._/-]+ [0-9]{10}\.[0-9]{6}"$'
+pane_of() { printf '%s|%s' "$(grep -cE "$PANE_RE" "$1")" "$(val "$1" Pane | cut -d' ' -f1)"; }
+note "$Q/f.md"; cp "$Q/f.md" "$T/f.orig"
+qm finish "$Q/f.md"
+check "finish: exit 0, closing, Michael's" test "$rc" = 0 -a "$(is "$Q/f.md" closing michael "Close the session if nothing is left" && echo y)" = y
+check "finish records this terminal and the time" eq "$(pane_of "$Q/f.md")" "1|$HOST/t1"
+check "finish changes nothing else" eq "$(strip8 "$Q/f.md")" "$(strip8 "$T/f.orig")"
+check "finish asks no forge" no_calls
+qm clear "$Q/f.md"
+check "clear after finish: doing, the agent's, no Pane" eq "$(val "$Q/f.md" State)|$(val "$Q/f.md" Owner)|$(val "$Q/f.md" Pane)" "doing|agent|"
+note "$Q/f.md"; HC_TERMINAL_ID='' qm finish "$Q/f.md"
+check "finish outside a terminal of the app records the session" eq "$(pane_of "$Q/f.md")" "1|$CLAUDE_CODE_SESSION_ID"
+note "$Q/f.md"; grep -v '^Line: ' "$Q/f.md" > "$T/s.tmp"; cp "$T/s.tmp" "$Q/f.md"; qm finish "$Q/f.md"
+check "finish works on a note without a Line" eq "$rc|$(val "$Q/f.md" State)" "0|closing"
+qm clear "$Q/f.md"
+check "clear takes such a note up again" eq "$rc|$(val "$Q/f.md" State)" "0|doing"
+drop_calls
+note "$Q/f.md"; REF=$Q/f.md; REFORIG=$T/f.orig
+HC_TERMINAL_ID='' CLAUDE_CODE_SESSION_ID='' refuse "finish with neither a terminal nor a session is refused" finish "$Q/f.md"
+HC_TERMINAL_ID='t 1' refuse "finish with a terminal id it cannot write is refused" finish "$Q/f.md"
+refuse "finish with two notes is a usage error" finish "$Q/f.md" "$Q/f.md"
+refuse "finish with an unknown option is refused" finish --first "$Q/f.md"
+refuse "clear takes no --last" clear --last "$Q/f.md"
+withrow "$Q/r.md"; REF=$Q/r.md; REFORIG=$T/r.orig; cp "$REF" "$REFORIG"
+refuse "finish on a note with a PR is refused" finish "$Q/r.md"
+
+# 12. --last: the item note first, then the line's own
+ITEM="2026-12-12 Item"
+item() { printf -- '---\nState: %s\nOwner: agent\nNext: "x"\nLine: ""\nItem: ""\nCard: "c"\n---\n# Item\nNext: "body"\n' "$1" > "$Q/$ITEM.md"; }
+relink() { awk -v v="$2" '/^Item: / && !d { print "Item: \"" v "\""; d = 1; next } { print }' "$1" > "$T/s.tmp"; cp "$T/s.tmp" "$1"; }
+for how in set finish; do
+  fresh; item doing; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"
+  if [ $how = set ]; then qm set --last "$Q/l.md" $GH $H "$SAFE"; else qm finish --last "$Q/l.md"; fi
+  check "$how --last: both notes are closing" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(is "$Q/$ITEM.md" closing agent "Closes with its last line" && echo y)" = y
+  check "$how --last: the item note's other lines stay" eq "$(sed 1,4d "$Q/$ITEM.md")" "$(sed 1,4d "$T/item.orig")"
+done
+fresh; item closing; qm clear "$Q/$ITEM.md"
+check "clear takes back an item note that --last set to closing" test "$rc" = 0 -a "$(is "$Q/$ITEM.md" doing agent x && echo y)" = y
+fresh; item todo; cp "$Q/$ITEM.md" "$T/item.orig"; qm clear "$Q/$ITEM.md"
+check "clear refuses an item note that is not closing" test "$rc" = 2 -a "$(same "$Q/$ITEM.md" "$T/item.orig" && echo y)" = y
+fresh; item doing; note "$Q/l.md"; qm set "$Q/l.md" $GH $H "$SAFE"
+check "set without --last leaves the item note alone" eq "$(val "$Q/$ITEM.md" State)" doing
+fresh; item done; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"; qm set --last "$Q/l.md" $GH $H "$SAFE"
+check "--last leaves an item note that is done as it is" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(same "$Q/$ITEM.md" "$T/item.orig" && echo y)" = y
+for how in set finish; do
+  fresh; item waiting-on-michael; cp "$Q/$ITEM.md" "$T/item.orig"; note "$Q/l.md"
+  if [ $how = set ]; then qm set --last "$Q/l.md" $GH $H "$SAFE"; else qm finish --last "$Q/l.md"; fi
+  check "$how --last leaves an item note that waits on Michael as it is, and says so" test "$rc|$(val "$Q/l.md" State)" = "0|closing" -a "$(same "$Q/$ITEM.md" "$T/item.orig" && grep -c "$ITEM.md: waits on Michael" "$T/err")" = 1
+done
+fresh; item doing; note "$Q/l.md"; awk '{ print } /^Item: / { print "PR: \"other\"" }' "$Q/l.md" > "$T/l.changed"
+printf 'cp "$STUB_CHANGED" "$QUEUE_DIR/l.md"\n' > "$STUB/hook.gh"
+STUB_CHANGED="$T/l.changed" qm set --last "$Q/l.md" $GH $H "$SAFE"
+check "--last when the line's own note changed meanwhile: exit 1, the item note is closing already" eq "$rc|$(val "$Q/l.md" State)|$(val "$Q/$ITEM.md" State)" "1|doing|closing"
+rm -f "$STUB/hook.gh"; qm set --last "$Q/l.md" $GH $H "$SAFE"
+check "--last run again completes it" eq "$rc|$(val "$Q/l.md" State)|$(val "$Q/$ITEM.md" State)" "0|closing|closing"
+fresh; note "$Q/l.md"; relink "$Q/l.md" ""; qm finish --last "$Q/l.md"
+check "--last on a note without an Item closes that note alone" eq "$rc|$(val "$Q/l.md" State)" "0|closing"
+drop_calls
+for bad in '[[No such note]]' '[[../outside/o]]' 'just text'; do
+  fresh; note "$Q/l.md"; relink "$Q/l.md" "$bad"; REF=$Q/l.md; REFORIG=$T/l.orig; cp "$REF" "$REFORIG"
+  refuse "--last with the Item '$bad' is refused before anything is written" finish --last "$Q/l.md"
+done
+for form in "[[$ITEM|the item]]" "[[$ITEM#Why]]" "[[Queue/$ITEM]]"; do
+  fresh; item doing; note "$Q/l.md"; relink "$Q/l.md" "$form"; qm finish --last "$Q/l.md"
+  check "--last follows the link form $form" eq "$rc|$(val "$Q/$ITEM.md" State)" "0|closing"
+done
+fresh; clear_stubs; reset_calls
+
+# 13. close: the pass at a session's close, one case per row of the spec's table first
+fresh; clear_stubs; reset_calls; : > "$STUB/cwd.log"
+ST="$HOME_T/.local/state/queue-merge"
+GLC=https://gitlab.com/grp/sub/repo/-/merge_requests/34
+CARD=https://app.basecamp.com/111/buckets/456/card_tables/cards/789
+SHOW="basecamp cards show 789 --in 456 --no-comments --json"; DONE="basecamp cards done 789 --in 456 --json"
+A1=1700000001.000001; A2=1700000002.000001; A3=1700000003.000001
+# work <name> <State> [<key>=<value>...]: a note with those properties
+work() {
+  local name=$1 state=$2 kv; shift 2
+  {
+    printf -- '---\nState: %s\nOwner: michael\nProject: Org/repo\nNext: "n"\nLine: "/x"\n' "$state"
+    for kv in "$@"; do printf '%s: "%s"\n' "${kv%%=*}" "${kv#*=}"; done
+    printf -- '---\n# Body\nState: "doing"\nCard: "in the body"\n'
+  } > "$Q/$name.md"
+}
+# card [<completed> <status> <steps> <description>]: what `cards show 789` answers
+card() { jq -n --argjson c "${1:-false}" --arg s "${2:-active}" --argjson t "${3:-[]}" --arg d "${4:-}" '{ok: true, data: {id: 789, completed: $c, status: $s, steps: $t, content: $d, description: $d}}' > "$STUB/basecamp.cards.show.789.out"; }
+ENDS=0
+ended() { mkdir -p "$ST/ended"; ENDS=$((ENDS + 1)); printf '%s %s\n' "$1" "$2" > "$ST/ended/$ENDS"; }
+ends() { find "$ST/ended" -type f 2>/dev/null | wc -l | tr -d ' '; }
+no_ends() { rm -f "${ST:?}"/ended/*; }
+state() { val "$Q/$1.md" State; }
+moved() { grep -cxF "$DONE" "$STUB/calls.log"; }
+# ready: an empty folder and stubs that let everything close
+ready() { fresh; no_ends; clear_stubs; reset_calls; gh_view MERGED $H 1; gh_view MERGED $H 2; card; printf '{"ok":true}' > "$STUB/basecamp.cards.done.out"; }
+P="Pane=$HOST/t1 $A2"
+
+for row in "$GH1|gh_view OPEN $H 1|gh_view MERGED $H 1|gh_view CLOSED $H 1" "$GLC|gl_view opened $H success 34|gl_view merged $H success 34|gl_view closed $H success 34" "$AZ10|az_view active $H 10|az_view completed $H 10|az_view abandoned $H 10"; do
+  IFS='|' read -r url opened merged closed <<<"$row"
+  ready; work a closing "PR=$url" "Merge=safe to merge" "Head=$H" "MergeCommand=x"; cp "$Q/a.md" "$T/a.orig"
+  $opened; qm close
+  check "close, $url open: nothing" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+  $merged; qm close
+  check "close, $url merged: done, its row empty, its PR kept" test "$rc" = 0 -a "$(is "$Q/a.md" done michael "Merged $url" && cleared "$Q/a.md" && val "$Q/a.md" PR)" = "$url"
+  check "close, $url merged: the rest of the note is as it was" eq "$(strip8 "$Q/a.md")" "$(strip8 "$T/a.orig")"
+  cp "$T/a.orig" "$Q/a.md"; $closed; qm close
+  check "close, $url closed without merging: back to Michael" test "$rc" = 0 -a "$(is "$Q/a.md" waiting-on-michael michael "Not merged: drop it or redo it? ($url)" && cleared "$Q/a.md" && echo y)" = y
+done
+ready; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"
+qm close
+check "close, no PR and its session still open: nothing" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+ended "$HOST/t9" $A3; ended "otherbox/t1" $A3; qm close
+check "close, no PR and another session ended: nothing" same "$Q/a.md" "$T/a.orig"
+ended "$HOST/t1" $A3; qm close
+check "close, no PR and its session ended: done" is "$Q/a.md" done michael Done
+# The folder is locked around each read and write of a note, so no command writes over another's.
+for how in close clear; do
+  ready; work a closing "PR=$GH1"; rm -f "$T/held" "$T/go"
+  /usr/bin/python3 -I -c 'import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "w").close()
+while not os.path.exists(sys.argv[3]): time.sleep(0.05)' "$Q" "$T/held" "$T/go" & holder=$!
+  for _ in $(seq 100); do [ -e "$T/held" ] && break; sleep 0.1; done
+  if [ $how = close ]; then qm close & else qm clear "$Q/a.md" & fi
+  writer=$!; sleep 1.5; during=$([ -e "$T/held" ] && state a); : > "$T/go"; wait $holder $writer
+  check "$how waits while another command writes a note" eq "$during|$(state a)" "closing|$([ $how = close ] && echo done || echo doing)"
+done
+dropped() {
+  ready; work i closing "Card=$CARD"; work a done "Item=[[i]]"; work b closing "PR=$GH1" "Item=[[i]]"
+  qm clear "$Q/i.md"; sed -i '' 's/^State: .*/State: waiting-on-michael/' "$Q/i.md"
+}
+dropped; qm close
+check "a dropped line's item waits on Michael while its last open line closes" eq "$(state i)|$(state b)|$(moved)" "waiting-on-michael|done|0"
+dropped; gh_view OPEN $H 1
+HC_TERMINAL_ID=t1 qm finish "$Q/i.md"; ended "$HOST/t1" 9999999999.000001; qm close
+check "its item then waits for the line whose PR is open" eq "$(state i)|$(state b)|$(moved)" "closing|closing|0"
+gh_view MERGED $H 1; qm close
+check "and closes with it, its card too" eq "$(state i)|$(state b)|$(moved)" "done|done|1"
+ready; work a waiting-on-michael "PR=$GH1" "Card=$CARD"; qm set "$Q/a.md" $GH1 $H "${PFX}check first"; qm close
+check "a held note whose PR merged closes after set with check first, its card too" eq "$(state a)|$(moved)" "done|1"
+ready; work a closing "PR=$GH1" "$P"; gh_view OPEN $H 1; ended "$HOST/t1" $A3; qm close
+check "close, an open PR beside a Pane that ended: nothing" eq "$rc|$(state a)" "0|closing"
+ready; work a closing; qm close
+check "close, neither a PR nor a Pane: done" is "$Q/a.md" done michael Done
+for s in doing todo waiting-on-michael done; do
+  ready; work a $s "PR=$GH1" "Card=$CARD"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "close leaves a note that is $s alone, its PR merged: no call" test "$rc" = 0 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y -a ! -s "$STUB/calls.log"
+done
+
+# 13b. the card
+for own in "PR=$GH1|Merged $GH1" "$P|Done"; do
+  prop=${own%%|*}; want=${own#*|}; kind=${prop%%=*}
+  only() { ready; work a closing "$prop" "Card=$CARD"; ended "$HOST/t1" $A3; }
+  only; qm close
+  check "close moves the card of the last open note that names it ($kind)" test "$rc|$(moved)" = "0|1" -a "$(is "$Q/a.md" done michael "$want" && echo y)" = y
+  check "close reads the card once before it ($kind)" eq "$(grep basecamp "$STUB/calls.log" | tr '\n' '|')" "$SHOW|$DONE|"
+  check "close logs the move once it is made ($kind)" eq "$(grep -c '^queue-merge: a.md: moved its card to Done' "$T/err")" 1
+  only; printf 1 > "$STUB/basecamp.cards.done.rc"; qm close
+  check "close does not log a move that Basecamp refused ($kind)" eq "$rc|$(grep -c 'its card to Done' "$T/err")" "1|0"
+  for there in "true active" "false trashed" "false archived"; do
+    only; card $there; qm close
+    check "close, the card is $there: nothing is done to it, the log says so and the note closes ($kind)" test "$rc|$(moved)|$(state a)|$(grep -c '^queue-merge: a.md: its card is already done or inactive' "$T/err")" = "0|0|done|1"
+  done
+  only; jq 'del(.data.steps, .data.content, .data.description)' "$STUB/basecamp.cards.show.789.out" > "$T/s.tmp"; cp "$T/s.tmp" "$STUB/basecamp.cards.show.789.out"; qm close
+  check "close, a card without steps or description, which the CLI leaves out: both close ($kind)" eq "$rc|$(moved)|$(state a)" "0|1|done"
+  only; sed -i '' 's/^Owner: .*/Owner: agent/' "$Q/a.md"; card false active '[{"title":"x","completed":true},{"title":"y","completed":false}]'; qm close
+  check "close, an open step: the card and the note stay, and the note says why ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Tick the card's open step, or close the card: $CARD" && echo y)" = y
+  cp "$Q/a.md" "$T/a.said"; qm close
+  check "close again while the step is open: nothing changes ($kind)" same "$Q/a.md" "$T/a.said"
+  card false active '[{"title":"x","completed":true},{"title":"y","completed":true}]'; ended "$HOST/t5" $A3; qm close
+  check "close once the step is ticked, from another session: both close ($kind)" test "$(moved)" = 1 -a "$(is "$Q/a.md" done michael "$want" && echo y)" = y
+  only; card false active '[]' "<p>See <a href=\"$GLC\">!34</a></p>"; gl_view opened $H success 34; qm close
+  check "close, the card links an MR that is open: both stay ($kind)" test "$rc|$(moved)" = "0|0" -a "$(is "$Q/a.md" closing michael "Waits for $GLC, linked on its card" && echo y)" = y
+  gl_view merged $H success 34; qm close
+  check "close once that MR merged: both close ($kind)" eq "$(moved)|$(state a)" "1|done"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; gh_view OPEN $H 2; qm close
+check "two increments share a card: the first merge closes its note and asks Basecamp nothing" eq "$(state a)|$(state b)|$(grep -c basecamp "$STUB/calls.log")|$(grep -c '^queue-merge: a.md: another open note names its card' "$T/err")" "done|closing|0|1"
+gh_view MERGED $H 2; qm close
+check "two increments share a card: the second merge moves it" eq "$(state b)|$(moved)" "done|1"
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b closing "PR=$GH2" "Card=$CARD"; qm close
+check "both merged before one close: both notes close, the card moves once" eq "$(state a)|$(state b)|$(moved)" "done|done|1"
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b todo "Card=${CARD/app./3.}"; qm close
+check "an open note that names the card by its other address holds it" eq "$(state a)|$(moved)" "done|0"
+for other in 789/card_tables/cards/321 456/card_tables/cards/321; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=https://app.basecamp.com/111/buckets/$other"; qm close
+  check "another card ($other) does not hold it" eq "$(state a)|$(moved)" "done|1"
+done
+for bad in "$CARD;id" "https://example.com/111/buckets/456/card_tables/cards/789" "https://app.basecamp.com/111/buckets/456/todos/789" "https://app.basecamp.com/111/buckets/../card_tables/cards/789" "$CARD?x=1"; do
+  ready; work a closing "PR=$GH1" "Card=$bad"; qm close
+  check "a Card that is not a card link ($bad) reaches no command; the note says so" test "$(grep -c basecamp "$STUB/calls.log")" = 0 -a "$(is "$Q/a.md" closing michael "Card not closed: its Card is not a card link" && echo y)" = y
+done
+for odd in "$CARD?x=1" "${CARD}#__recording_5" "see $CARD" "${CARD%789}0789"; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$odd"; qm close
+  check "an open note whose Card names the card, but is no card link ($odd), keeps both open" test "$(moved)" = 0 -a "$(is "$Q/a.md" closing michael "Not closed: the Card of \"b.md\" is not a card link" && echo y)" = y
+  work b doing "Card=$CARD"; qm close; work b closing "PR=$GH1" "Card=$CARD"; qm close
+  check "once that Card is right ($odd), the card closes with the last note" eq "$(state a)|$(state b)|$(moved)" "done|done|1"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD?x=1"; work b doing "Card=$CARD"; qm close
+check "a Card that is not a card link keeps its note although another note has the number" is "$Q/a.md" closing michael "Card not closed: its Card is not a card link"
+ESCAPED=$(printf '%s' "$GLC" | sed 's|/|\&#x2F;|g')
+ready; work a closing "PR=$GH1" "Card=$CARD"; gl_view opened $H success 34
+for links in "<a href=\"$ESCAPED\">x</a>" "$ESCAPED $GLC/diffs $GLC#note_1"; do
+  reset_calls; card false active '[]' "$links"; qm close
+  check "a linked MR is found when escaped, and asked about once ($links)" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "closing|1"
+done
+
+# 13c. items and their lines
+ITEM="2026-12-12 Item"
+ready; work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work "$ITEM" closing "Item=" "Card=$CARD"; qm close
+check "an item closes in the same pass as its last line, and its card moves once" eq "$(state a)|$(state "$ITEM")|$(moved)" "done|done|1"
+for pr in "" "$GH2"; do for s in doing waiting-on-michael; do
+  ready; work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work b $s "Item=[[$ITEM]]"; work "$ITEM" closing "PR=$pr" "Card=$CARD"; qm close
+  check "an item ${pr:+with a merged PR }waits while a line of it is $s" eq "$(state a)|$(state "$ITEM")|$(moved)" "done|closing|0"
+  work b closing "PR=$GH1" "Item=[[$ITEM]]"; qm close
+  check "an item ${pr:+with a merged PR }closes once that line closed" eq "$(state b)|$(state "$ITEM")|$(moved)" "done|done|1"
+done; done
+NFC=$(printf 'Caf\303\251'); NFD=$(printf 'Cafe\314\201')
+for forms in "$NFD|$NFC" "$NFC|$NFD" "Item|item"; do
+  ready; work "${forms%|*}" closing; work b doing "Item=[[${forms#*|}]]"; qm close
+  check "an item is found by a link that writes its name in another form ($forms)" eq "$(state "${forms%|*}")" closing
+done
+ready; work item closing; work b doing "Item=[[item.md]]"; qm close
+check "a link that spells out .md holds its item too" eq "$(state item)" closing
+ready; work a closing "Item=[[a]]"; qm close
+check "a note that links itself does not wait for itself" eq "$(state a)" "done"
+
+# 13d. failures: the note stays, and a later close from another session finishes it
+retry() { # <label> <break> <repair> <moves in all> <Next while it stays, or -> <own property>
+  ready; ended "$HOST/t1" $A3; work a closing "$6" "Card=$CARD"; eval "$2"; qm close
+  check "$1 (${6%%=*}): exit 1, the note stays" test "$rc" = 1 -a "$(state a)" = closing
+  [ "$5" = - ] || check "$1 (${6%%=*}): the note says what failed" eq "$(val "$Q/a.md" Next)" "$5"
+  eval "$3"; ended "$HOST/t5" $A3; qm close
+  check "$1 (${6%%=*}): the next close finishes it" eq "$(state a)|$(moved)" "done|$4"
+}
+AGAIN="; tried again when a session closes"
+JS="$STUB/basecamp.cards.show.789"
+for own in "PR=$GH1" "$P"; do
+  retry "cards show exits 1" 'printf 1 > "$JS.rc"' 'rm -f "$JS.rc"' 1 "Card not closed: basecamp exited 1$AGAIN" "$own"
+  retry "cards show prints no JSON" 'printf oops > "$JS.out"' card 1 "Card not closed: basecamp printed no JSON$AGAIN" "$own"
+  retry "cards show answers another card" 'card; sed -i "" s/789/788/ "$JS.out"' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
+  retry "cards show names steps it does not give" 'jq "del(.data.steps) | .data.subtasks_count = 1" "$JS.out" > "$T/s.tmp"; cp "$T/s.tmp" "$JS.out"' card 1 "Card not closed: basecamp gave no card it knows$AGAIN" "$own"
+  retry "cards done exits 1" 'printf 1 > "$STUB/basecamp.cards.done.rc"' 'rm -f "$STUB/basecamp.cards.done.rc"' 2 "Card not closed: basecamp exited 1$AGAIN" "$own"
+  retry "cards done answers not ok" 'printf "{\"ok\":false}" > "$STUB/basecamp.cards.done.out"' 'printf "{\"ok\":true}" > "$STUB/basecamp.cards.done.out"' 2 "Card not closed: basecamp gave no ok$AGAIN" "$own"
+  retry "a linked MR cannot be read" 'card false active "[]" "$GLC"; printf 1 > "$STUB/glab.mr.view.34.rc"' 'rm -f "$STUB/glab.mr.view.34.rc"; gl_view merged $H success 34' 1 "Card not closed: glab exited 1 for $GLC, linked on its card$AGAIN" "$own"
+  retry "the folder cannot be written" 'chmod 555 "$Q"' 'chmod 755 "$Q"; card true' 1 - "$own"
+  retry "another note cannot be read" 'printf -- "---\n  State: doing\n---\n" > "$Q/odd.md"' 'rm -f "$Q/odd.md"' 1 'Not closed: "odd.md" cannot be read' "$own"
+done
+retry "the PR cannot be read" 'printf 1 > "$STUB/gh.pr.view.1.rc"' 'rm -f "$STUB/gh.pr.view.1.rc"' 1 n "PR=$GH1"
+ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; sed 's/^State: closing/  &/' "$T/a.orig" > "$Q/a.md"; qm close
+check "the note of an ended session cannot be read: exit 1, named, the ended session is kept" test "$rc" = 1 -a "$(grep -c '^queue-merge: a.md: ' "$T/err")" -gt 0 -a "$(ends)" = 1
+cp "$T/a.orig" "$Q/a.md"; qm close
+check "once it can be read, the next close finishes it and forgets the session" eq "$(state a)|$(ends)" "done|0"
+for shape in $'\xef\xbb\xbf---|Card: "'"$CARD"'"|---' "---|Card: \"$CARD\"|--- " "--- |Card: \"$CARD\"|---" "---|Card: \"$CARD\"|no end" '---|Item: "a"|---'; do
+  ready; work a closing "PR=$GH1" "Card=$CARD"; printf '%s\n' "${shape%%|*}" "State: doing" "$(cut -d'|' -f2 <<<"$shape")" "${shape##*|}" > "$Q/odd.md"; qm close
+  check "an open note it cannot read for sure ($shape) holds the card" eq "$rc|$(moved)|$(state a)|$(val "$Q/a.md" Next)" '1|0|closing|Not closed: "odd.md" cannot be read'
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; printf -- '---\n  State: doing\n---\n' > "$Q/x"$'\n'"Card: evil.md"; qm close
+check "a line break in a note's file name does not reach another note" eq "$(val "$Q/a.md" Next)|$(grep -c '^Card: evil' "$Q/a.md")" 'Not closed: "xCard: evil.md" cannot be read|0'
+ready; ended "$HOST/t1" $A3; work a closing "$P"; work b closing "PR=$GH1" "Item=[[x]]"; work c closing "PR=$GH1" "Item=[[x]]" "Card=$CARD"; printf -- '---\n  State: doing\n---\n' > "$Q/odd.md"; qm close
+check "a note that cannot be read holds only a note with a card or without an Item" eq "$(state b)|$(state a)|$(state c)" "done|closing|closing"
+ready; ended "$HOST/t1" $A3; work a closing "$P"; cp "$Q/a.md" "$T/a.orig"; mkdir -p "$ST"; rm -f "$T/held"
+/usr/bin/python3 -I -c 'import fcntl, sys, time
+held = open(sys.argv[1], "a"); fcntl.flock(held, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' "$ST/lock" "$T/held" & HOLDER=$!
+for _ in $(seq 100); do [ -f "$T/held" ] && break; sleep 0.1; done
+QUEUE_LOCK_WAIT=1 qm close
+check "another pass holds the lock past the wait: exit 2, nothing changed, the ended session is kept" test "$rc|$(ends)" = "2|1" -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+kill $HOLDER; wait $HOLDER 2>/dev/null
+ended "$HOST/t5" $A3; qm close
+check "the next close finishes it" eq "$rc|$(state a)|$(ends)" "0|done|0"
+ready; for bad in "$GL" "https://gitlab.com.example.com/grp/repo/-/merge_requests/3" "https://example.com/x" "https://github.com/Org/repo/pull/1;id"; do
+  fresh; work a closing "PR=$bad" "Card=$CARD"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "a PR it may not ask about ($bad): no call, the note unchanged, exit 1" test "$rc" = 1 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y -a ! -s "$STUB/calls.log"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; card false active '[]' "$GL"; qm close
+check "a linked MR on a host it may not ask about is not asked about, and holds nothing" eq "$(state a)|$(grep -c glab "$STUB/calls.log")" "done|0"
+
+# 13e. something changes while a forge or Basecamp is read
+during() { # <gh|basecamp> <label> <what happens> <afterwards: states and moves>
+  printf '%s\nrm -f "$STUB/hook.%s"\n' "$3" "$1" > "$STUB/hook.$1"; cp "$Q/a.md" "$T/a.orig"; qm close
+  check "$2: that close moves no card and leaves the note" test "$(moved)" = 0 -a "$(state a)" = closing -a "$(val "$Q/a.md" Next)" = "$5"
+  qm close; check "$2: the next close does what is right then" eq "$(state a)|$(moved)" "$4"
+}
+ready; work a closing "PR=$GH1" "Card=$CARD"
+during basecamp "the note itself changes" "sed -i '' 's/^Next: .*/Next: \"edited\"/' '$Q/a.md'" "done|1" edited
+ready; work b doing "Card=$CARD"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$GH1" "Card=$CARD"
+during basecamp "another open note names the card" "cp '$T/b.new' '$Q/b.md'" "done|0" n
+ready; work b doing "Item=[[a]]"; mv "$Q/b.md" "$T/b.new"; work a closing "PR=$GH1"
+during gh "a line of the item appears" "cp '$T/b.new' '$Q/b.md'" "closing|0" n
+for b in "PR=$GH2" "$P"; do
+  ready; work a closing "PR=$GH1"; work b closing "$b" "Card=$CARD"
+  printf 'sed -i "" "s/^State: .*/State: doing/; s/^Pane: .*/Pane: \\"\\"/" "%s"\nrm -f "$STUB/hook.gh"\n' "$Q/b.md" > "$STUB/hook.gh"; qm close
+  check "a later note is taken up again while an earlier one is read: it stays as it is (${b%%=*})" eq "$(state a)|$(state b)|$(moved)" "done|doing|0"
+done
+ready; work a closing "PR=$GH1" "Card=$CARD"; work b doing "Card=$CARD"
+during gh "the only other note that names the card is done" "sed -i '' 's/^State: doing/State: done/' '$Q/b.md'" "done|1" n
+
+# 13f. ended sessions, and what a dry run leaves
+ready; work a closing "$P"; ended "$HOST/t1" $A1; ended "$HOST/t1" $A2; qm close
+check "a session that ended before the note's time, or at it, is not the note's: forgotten, the note stays" eq "$(state a)|$(ends)" "closing|0"
+ready; work a closing "$P"; mkdir -p "$ST/ended"; printf 'not a pane\n' > "$ST/ended/x"; printf '%s/t1\n' "$HOST" > "$ST/ended/y"; qm close
+check "an ended file it cannot read closes nothing" eq "$rc|$(state a)" "0|closing"
+ready; work a closing "$P" "Card=$CARD"; ended "$HOST/t1" $A3; card false active '[{"completed":false}]'; qm close
+check "a session is remembered while its note waits for the card" eq "$(state a)|$(ends)" "closing|1"
+full() {
+  ready; gh_view OPEN $H 3; gh_view CLOSED $H 4; ended "$HOST/t1" $A3; ended "$HOST/t9" $A3
+  work a closing "PR=$GH1" "Item=[[$ITEM]]" "Card=$CARD"; work "$ITEM" closing "Item=" "Card=$CARD"
+  work b closing "PR=$GH3"; work c closing "PR=$GH4"; work d closing "$P"; work e doing "PR=$GH1"; work f closing "PR=$GL"
+}
+full; rm -f "$ST/lock"; mkdir "$T/before"; cp -p "$Q"/*.md "$T/before/"; qm close --dry-run
+check "a dry run leaves every note byte for byte" diff -r "$T/before" "$Q"
+check "a dry run keeps the ended sessions, makes no lock and moves no card" test "$(ends)|$(moved)" = "2|0" -a ! -e "$ST/lock"
+check "a dry run names what it would close: the line, its item, and the ended session's note" eq "$(grep -c 'would close' "$T/err")" 3
+check "a dry run names the note it would hand back" eq "$(grep -c '^queue-merge: c.md: would' "$T/err")" 1
+check "a dry run leaves no temporary file" no_temp
+qm close; mkdir "$T/after"; cp -p "$Q"/*.md "$T/after/"
+check "the pass after it does that" eq "$(state a)|$(state "$ITEM")|$(state b)|$(state c)|$(state d)|$(state e)|$(state f)|$(moved)|$(ends)" "done|done|closing|waiting-on-michael|done|doing|closing|1|0"
+reset_calls; qm close
+check "a second pass changes nothing and moves no card" test "$(diff -r "$T/after" "$Q" && echo y)|$(moved)" = "y|0"
+qm close --dry; check "close with an unknown option: exit 2" rc_is 2
+QUEUE_DIR="$T/nofolder" qm close; check "close with no queue folder: exit 2" rc_is 2
+fresh; clear_stubs; reset_calls
+check "every command of a close ran from /" eq "$(sort -u "$STUB/cwd.log")" /
+
+# 14. the tool only reads from the forges, and of Basecamp it knows two calls
 check "across the whole suite the tool made forge calls" test -s "$STUB/all.log"
-check "across the whole suite the tool made only the three reads" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
+check "across the whole suite the tool made only the three reads and the two Basecamp calls" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

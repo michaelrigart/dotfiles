@@ -1,0 +1,2 @@
+dot_claude/hooks/executable_session-close.sh	bash	own,guard
+dot_local/bin/executable_queue-merge	py	guard

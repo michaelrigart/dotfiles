@@ -998,7 +998,7 @@ M "$RR" end blocked "stuck"
 is "Q2 a todo note refuses end blocked: exit 1" "$RC" 1
 is "Q2 marker still active after blocked" "$(field .state)" active
 
-for s in done waiting-on-michael; do
+for s in closing done waiting-on-michael; do
   qclear; qnote mine "$RR" "$s"
   qend q3 pr "$URL"
   is "Q3 $s passes: exit 0" "$RC" 0

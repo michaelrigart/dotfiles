@@ -248,6 +248,7 @@ else _fail "no hook reason is the missing-scan text (the scan script is mirrored
 # which the sandbox cannot write. Every shell script mirrored from dot_claude/ is checked, which
 # covers every configured hook, and a configured command must name one of them.
 SYS_PIN='PATH=${PINNED_PATH:-/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH'
+FIXED_PIN='PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin; export PATH'  # its suite stubs nothing on PATH
 BIN_PIN='PATH=${PINNED_PATH:-$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin}; export PATH'
 # check_pin <label> <file> <expected line>: exactly one PATH= assignment, equal to the expected
 # text, and no command before it (blank lines, comments, set and the locale export aside).
@@ -261,7 +262,8 @@ check_pin() {
 }
 for f in "$T"/.claude/*.sh "$T"/.claude/hooks/*.sh; do
   [ -f "$f" ] || continue
-  check_pin "${f#$T/.claude/}" "$f" "$SYS_PIN"
+  want=$SYS_PIN; [ "${f##*/}" = session-close.sh ] && want=$FIXED_PIN
+  check_pin "${f#$T/.claude/}" "$f" "$want"
 done
 while IFS= read -r cmd; do
   expanded=${cmd//\$HOME/$T}
