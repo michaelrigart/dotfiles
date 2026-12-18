@@ -17,9 +17,12 @@
 # be listed, 2 on usage. Callers judge the exit, never the output alone.
 #
 # Every hc call drops the caller's terminal identity: an agent's `hc send` would otherwise be
-# wrapped as a message to the terminal instead of typed into it. One run at a time per machine
-# holds the lock for the whole run, sends included (SPACE_AGENTS_LOCK_WAIT seconds, default 60),
-# so alt-a pressed twice, or xreview with alt-a, types each command once.
+# wrapped as a message to the terminal instead of typed into it. A space with no labeled terminal
+# (every terminal read, or closed since the listing) exits 0, printing nothing, before the lock is
+# taken, so focusing a space whose agents run never waits behind another run; what that look saw is
+# not trusted, the run reads again under the lock. One run at a time per machine holds the lock
+# for the whole run, sends included (SPACE_AGENTS_LOCK_WAIT seconds, default 60), so alt-a pressed
+# twice, or xreview with alt-a, types each command once.
 #
 # It runs unsandboxed, after the caller's PATH has served a repository's hooks, so its PATH is
 # pinned before anything runs, as open-space pins it.
@@ -36,6 +39,23 @@ lock_s=${SPACE_AGENTS_LOCK_WAIT:-60}
 [[ $wait_s == <-> && $lock_s == <-> ]] || { print -ru2 -- "space-agents: the wait knobs are whole seconds"; exit 2 }
 
 hcall() { env -u HC_TERMINAL_ID -u HC_SCOPE hc "$@" }
+
+# labeled_or_unsure — succeeds unless every terminal of the space answered without a label (or closed
+# since the listing): a failed listing or read is not an answer, the run then takes the lock.
+labeled_or_unsure() {
+  local l ts t i
+  l=$(hcall ls --json --label herdr.space=$space) && jq -e '.terminals | arrays' <<<$l >/dev/null 2>&1 || return 0
+  ts=( ${(f)"$(jq -r '.terminals[].address' <<<$l)"} )
+  for t in $ts; do
+    i=$(hcall get $t --json 2>&1) || {
+      [[ $(jq -r '.error.kind // empty' <<<$i 2>/dev/null) == not_found ]] && continue
+      return 0 }
+    l=$(jq -r '.labels["michael.agent"] // empty' <<<$i 2>/dev/null) || return 0
+    [[ -n $l ]] && return 0
+  done
+  return 1
+}
+labeled_or_unsure || exit 0
 
 lockfile=${XDG_STATE_HOME:-$HOME/.local/state}/herdr-app/space-agents.lock
 mkdir -p ${lockfile:h} && : >> $lockfile || { print -ru2 -- "space-agents: cannot create $lockfile"; exit 1 }

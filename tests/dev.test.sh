@@ -651,6 +651,44 @@ eq "$(<$GLOG)" "" "L22 --no-focus reads no terminal"
 [[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 ... and selects no tab" || _pass "L22 ... and selects no tab"
 unset MOCK_HC_GET MOCK_APP_LS
 
+# a hand-over that failed after it was sent (the home's open-space exits 1: a start that partly
+# failed) still selects the space when it is listed, as a local open-space does; one listing, no wait
+l_app Org/repo
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 the hand-over exits 1, the space listed: dev exits 1"
+has "dev: the hand-over to otherbox failed (hc exec exit 1); see the output above." "L23 ... with the failure line"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L23 ... and the space is selected here" || _fail "L23 ... and the space is selected here"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L23 ... no agents tab when none held a label" || _pass "L23 ... no agents tab when none held a label"
+eq "$(grep -cx ls "$ALOG")" "2" "L23 ... after the preflight listing and one more"
+eq "$(<$SLOG)" "" "L23 ... without waiting"
+printf '%s\n' '{"otherbox/t5": {"labels": {"michael.agent": "x"}}}' > "$LROOT/get.json"
+export MOCK_HC_GET="$LROOT/get.json"
+l_tabs otherbox/t8 otherbox/t5 otherbox/t6
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 a label before the hand-over: dev exits 1"
+eq "$(<$ALOG)" "ls
+ls
+do space.select {\"id\":\"otherbox/sp1\"}
+do tab.select {\"id\":\"otherbox/tb1\"}" "L23 ... the space, then its agents tab, are selected"
+has "the hand-over to otherbox failed" "L23 ... with the failure line"
+unset MOCK_HC_GET
+unset MOCK_APP_LS
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 the space not listed: dev exits 1"
+has "the hand-over to otherbox failed" "L23 ... with the failure line"
+[[ "$(<$ALOG)" == *select* ]] && _fail "L23 ... and nothing is selected" || _pass "L23 ... and nothing is selected"
+eq "$(grep -cx ls "$ALOG")" "2" "L23 ... after the preflight listing and exactly one more"
+eq "$(<$SLOG)" "" "L23 ... and no wait"
+l_app Org/repo
+MOCK_OS_RC=1 run_l --no-focus Org/repo
+rc_is 1 "L23 --no-focus: dev exits 1"
+eq "$(<$ALOG)" "" "L23 ... and never looks at the app"
+MOCK_HC_MACHINES='{"machines":[]}' run_l Org/repo
+rc_is 1 "L23 a refused hand-over (nothing sent): dev exits 1"
+eq "$(grep -cx ls "$ALOG")" "1" "L23 ... with the preflight listing alone"
+[[ "$(<$ALOG)" == *select* ]] && _fail "L23 ... and nothing is selected" || _pass "L23 ... and nothing is selected"
+unset MOCK_APP_LS
+
 rm -rf "$LROOT"
 
 finish

@@ -87,7 +87,7 @@ check "no label: exit 0" rc_is 0
 check "no label: nothing typed or labeled" test "$(sends)$(labelings)" = 00
 check "no label: the terminals are listed for the space, once" counts '^hc ls ' 1
 check "no label: the listing asks for the space's label" did "hc ls --json --label herdr.space=sp1 id=unset scope=unset"
-check "no label: the lock file is created" test -f $lockfile
+check "no label: the lock is never taken (no lock file)" test ! -e $lockfile
 
 # --- a claude and a codex slot ------------------------------------------------------------------
 newworld both
@@ -95,6 +95,7 @@ slot t1 claude /r
 slot t2 codex /r -zsh
 run_up up sp1
 check "both: exit 0" rc_is 0
+check "both: the lock file is created" test -f $lockfile
 check "both: one line per slot" out_is $'t1: started claude\nt2: started codex'
 check "both: claude typed after a cd" did "hc-args [send] [t1] [cd /r && claude]"
 check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd /r && codex --test-flag one]"
@@ -136,7 +137,7 @@ export SPACE_AGENTS_WAIT=5
 run_up up sp1
 check "later poll: started once it reports" out_is "t1: started claude"
 check "later poll: exit 0" rc_is 0
-check "later poll: polled until the third answer" counts '^hc get t1 ' 4
+check "later poll: one look before the lock, then polled until the third answer" counts '^hc get t1 ' 5
 check "later poll: label removed once" counts '^hc-args \[label\]' 1
 
 newworld later2
@@ -245,6 +246,38 @@ slot t2 codex /r
 run_up up sp1
 check "gone: no line for it, the other started" out_is "t2: started codex"
 check "gone: exit 0" rc_is 0
+
+# --- no label while another run holds the lock ---------------------------------------------------
+newworld nolabel-locked
+get_json get-t1.json "" 100 100 zsh ""
+get_json get-t2.json "" 101 101 zsh ""
+: > $STUB_DIR/gone-t2
+mkdir -p ${lockfile:h}; : > $lockfile
+zsh -c 'zmodload zsh/system; zsystem flock -f fd "$1" && touch "$2" && sleep 4' _ $lockfile $world/ready &
+holder=$!
+waitfor $world/ready
+export SPACE_AGENTS_LOCK_WAIT=1
+run_up up sp1
+unset SPACE_AGENTS_LOCK_WAIT
+check "no label, lock held: exit 0 at once, without the lock" rc_is 0
+check "no label, lock held: nothing printed" test "$(<$world/out)$(<$world/err)" = ""
+check "no label, lock held: nothing typed, no label call" test "$(sends)$(labelings)" = 00
+check "no label, lock held: a terminal that closed counts as unlabeled" counts '^hc get t2 ' 1
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+
+newworld unreadable-locked
+get_json get-t1.json "" 100 100 zsh ""
+: > $STUB_DIR/fail-t2
+mkdir -p ${lockfile:h}; : > $lockfile
+zsh -c 'zmodload zsh/system; zsystem flock -f fd "$1" && touch "$2" && sleep 4' _ $lockfile $world/ready &
+holder=$!
+waitfor $world/ready
+export SPACE_AGENTS_LOCK_WAIT=1
+run_up up sp1
+unset SPACE_AGENTS_LOCK_WAIT
+check "unreadable terminal, lock held: not trusted, waits for the lock" err_is "space-agents: another run holds the lock"
+check "unreadable terminal, lock held: exit 1" rc_is 1
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
 
 # --- the lock -----------------------------------------------------------------------------------
 newworld locked

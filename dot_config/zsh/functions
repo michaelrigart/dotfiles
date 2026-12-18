@@ -450,14 +450,24 @@ _code_space_waiting() {
   return 0
 }
 
+# _code_select_space <space-id> [agents-tab-id] — select the space here, then the agents tab when given.
+_code_select_space() {
+  emulate -L zsh
+  _code_focus "$1"
+  [[ -n "${2-}" ]] && "$HOME/.local/bin/herdr-app" do tab.select "$(/usr/bin/jq -cn --arg id "$2" '{id: $id}')" >/dev/null 2>&1
+  return 0
+}
+
 # _code_dev_handover <nofocus 0|1> <repo> <bare 0|1> — dev for a checkout whose project is homed on
 # another machine (_code_home has answered): the path under ~/Code, the project key, its kind and
 # branch (empty for a primary checkout), and --bare when bare is 1, go to the home machine, which
 # checks them before it runs dev; then the new space is awaited (up to ten seconds) and selected here
 # unless nofocus is 1. Unless nofocus or bare is 1, the listing is read once before the hand-over, and
 # a space that held a start or park label then has its agents tab selected after the space
-# (_code_space_waiting), since the hand-over starts those agents and removes the labels. Runs before
-# dev takes any lock of its own on this computer's copy.
+# (_code_space_waiting), since the hand-over starts those agents and removes the labels. A hand-over
+# that fails after it was sent (the home's start partly failed) still selects the space, and the tab,
+# as they were found in one listing with no wait, unless nofocus is 1: the space is there or is not.
+# Runs before dev takes any lock of its own on this computer's copy.
 _code_dev_handover() {
   emulate -L zsh
   local nofocus="$1" repo="$2" bare="${3:-0}" home="$_CODE_HOME" code="$HOME/Code" rel kind=primary branch rc
@@ -477,16 +487,18 @@ _code_dev_handover() {
   fi
   _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" "${branch-}" "${extra[@]}"; rc=$?
   if (( rc )); then
-    [[ -n "$_CODE_SENT" ]] && print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
+    [[ -n "$_CODE_SENT" ]] && {
+      print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
+      (( nofocus )) || {
+        sp=( "${(@f)$(_code_space "$home" "$HOME/Code/$rel")}" )
+        [[ -n "${sp[1]-}" ]] && _code_select_space "${sp[1]}" "$waiting"
+      }
+    }
     return 1
   fi
   (( nofocus )) && return 0
   sp=( "${(@f)$(_code_space_wait "$home" "$HOME/Code/$rel" 0)}" )
-  [[ -n "${sp[1]-}" ]] && {
-    _code_focus "${sp[1]}"
-    [[ -n "$waiting" ]] && "$HOME/.local/bin/herdr-app" do tab.select "$(/usr/bin/jq -cn --arg id "$waiting" '{id: $id}')" >/dev/null 2>&1
-    return 0
-  }
+  [[ -n "${sp[1]-}" ]] && { _code_select_space "${sp[1]}" "$waiting"; return 0 }
   print -r -- "dev: opened $rel on $home; its space is not in herdr-app ls, so it was not selected here."
 }
 
