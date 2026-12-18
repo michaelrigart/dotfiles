@@ -267,3 +267,19 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      Michael merges two PRs, but his steps after the merge stay one round, after the second. This
      line keeps the review run, which waits for both.
    - To reverse: merge increment 2's branch into increment 1's and close its PR; no code changes.
+
+2. **A failed publication restores the rule as it was; an unsure outcome stops provisioning**
+   (2026-12-18, from the pre-merge review). Removing a new rule whose whole-configuration check
+   fails also removes the rule it replaced, which breaks a configuration that names that file in an
+   explicit include. And after an outcome the installer cannot vouch for, `configure.sh` went on to
+   its later sudo steps.
+   - Options: keep removing, as The installer says; refuse to replace an existing rule; keep the
+     previous rule aside and put it back.
+   - Taken: the publication keeps the previous rule aside under a dot name (sudo ignores it) and
+     puts it back when the check fails, so a failed publication leaves the rule file as it was. When
+     the installer cannot tell that the sudo configuration still passes (putting the rule back
+     failed, or the call ended without a known outcome), it exits 3 and `configure.sh` stops there
+     with that message instead of running its later sudo steps. Any other failure exits 1 and
+     provisioning goes on, as before. Refusing to replace would make every rule change a hand step.
+   - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
+     `configure.sh`; The installer's "removes it again" then holds as written.
