@@ -59,6 +59,7 @@ const live = async (world) => {
   const app = await start({ props: { overlay: null }, commands, exec, ...world });
   return { app, press, finish: async () => { ends.splice(0).forEach((f) => f()); await settle(); } };
 };
+const execs = (app) => call(app.calls, "exec").length;
 const sofar = (app) => names(app.calls).join(", ");
 
 let w = await live({ spaces: [local([tab, { id: "tb-rt", name: "runtime" }])], terminals: [slot], focused: { terminal: "t9" } });
@@ -70,6 +71,11 @@ is("a move and alt+r pressed while a start runs are handled at once, before it e
   [sofar(w.app), call(w.app.calls, "hc").slice(-1)[0]?.[1][0]], ["notify, exec, hc, hc, run tab.select", ["keys", "t9", "ctrl+h"]]);
 await w.press("agents");
 is("alt+a pressed during its own space's start does nothing: no jump, no second run", sofar(w.app), "notify, exec, hc, hc, run tab.select");
+w.app.terminals = [{ address: "t1", labels: { "herdr.space": "sp1" } }];
+await w.press("agents");
+is("alt+a pressed during the start, after space-agents has removed the labels, still does nothing: no jump, no second run",
+  [sofar(w.app), execs(w.app)], ["notify, exec, hc, hc, run tab.select", 1]);
+w.app.terminals = [slot];
 await w.finish();
 is("the run ending tells once and selects no tab", [sofar(w.app), selected(w.app.calls)], ["notify, exec, hc, hc, run tab.select, notify", ["tb-rt"]]);
 await w.press("agents");
@@ -81,6 +87,17 @@ await w.press("agents");
 is("alt+a after the run ended, on a space with no slot left, only selects the agents tab",
   [sofar(w.app).split(", ").slice(-2).join(", "), selected(w.app.calls)], ["notify, run tab.select", ["tb-rt", "tb-agents"]]);
 is("...and runs space-agents no more", call(w.app.calls, "exec").length, 2);
+
+// The labels go as the agents report, before the run ends: the press during it still does nothing, and
+// the first one after it jumps.
+w = await live({ spaces: [local()], terminals: [slot] });
+await w.press("agents");
+w.app.terminals = [];
+await w.press("agents");
+is("alt+a during a start whose labels are all gone does nothing", [sofar(w.app), selected(w.app.calls)], ["notify, exec", []]);
+await w.finish();
+await w.press("agents");
+is("...and once the run ended it selects the agents tab", [execs(w.app), selected(w.app.calls)], [1, ["tb-agents"]]);
 
 // One space's start does not stop another's.
 const other = { id: "sp3", name: "b", active: false, tabs: [{ id: "tb-b-agents", name: "agents" }] };
@@ -116,7 +133,6 @@ is("...and the one after starts the agents", names(w.app.calls), ["notify", "run
 // A start that keeps failing must not trap alt+a: the press after a failure goes to the agents tab,
 // where the cause is visible; the press after that tries again. A start that succeeds is forgotten.
 const refuse = async () => ({ code: 1, stdout: "t1: kept, nvim is running there\n", stderr: "" });
-const execs = (app) => call(app.calls, "exec").length;
 w = await live({ spaces: [local()], terminals: [slot], exec: refuse });
 await w.press("agents");
 is("alt+a whose run exits non-zero tells and warns", [sofar(w.app), toast(w.app.calls, 1).level], ["notify, exec, notify", "warning"]);

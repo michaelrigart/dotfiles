@@ -113,11 +113,13 @@ export default class Nav extends View {
   agents(cx) {
     const s = spaces().find((x) => x.active);
     if (!s) return;
+    // First: space-agents removes each label as its agent reports, so mid-start the space may
+    // already show no slot while the run has not ended.
+    if (this.starting.has(s.id)) return;
     if (slots(s).length === 0) {
       this.failed.delete(s.id);
       return this.tab("agents");
     }
-    if (this.starting.has(s.id)) return;
     if (this.failed.delete(s.id)) return this.tab("agents");
     this.starting.add(s.id);
     cx.spawn(async () => {
