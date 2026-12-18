@@ -95,9 +95,8 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 - Claude Code's sandboxed Bash cannot start `sudo` at all. Not measured for Codex.
 - The private builder reads a key that 7.0's tool also knows under a new name, so the format may
   have changed. Only a root export can show it.
-- Michael, the same day, in this line's pane: both Macs may be reviewed without asking again; Touch
-  ID per review rather than a stored token; Claude Code's check stays; the smaller configuration
-  hercules has since 17 December is his own change.
+- Michael's answers the same day, in this line's pane, are in the Summary and the Mandate; he also
+  said the smaller configuration hercules has since 17 December is his own change.
 
 ## Design
 
@@ -111,14 +110,13 @@ no path. It sets its own environment, and works in a folder only root can open, 
 - `export` writes the backup to stdout.
 - `restore` reads an array of rules from stdin, at most 20 MB. It exports the live configuration,
   replaces `.rules` in it with that array, and at once restores the result, with each user mapped to
-  itself and Terminal access preserved.
+  itself and Terminal access preserved. A setting changed by hand between that export and the
+  restore is put back: Little Snitch has no command that replaces the rules alone (accepted,
+  Summary).
 - **Only rules get through.** Each entry of the array must be an object with one of Little Snitch's
   rule actions. The live list must pass the same test, size included: otherwise the format is not
   the one this was built for, and the helper restores nothing. So the rules a rollback restores
   always pass too. Any failed test stops it before anything changes.
-- **A setting changed by hand** in the second or two between that export and the restore is put back
-  to its earlier value. Little Snitch has no command that replaces the rules alone, so this cannot
-  be closed; it is accepted (Summary).
 
 **The sudo rule.** `/etc/sudoers.d/little-snitch` (no dot in the name, or `sudo` ignores it) allows
 Michael's user the two exact commands, `… export` and `… restore`, as root without a password.
@@ -209,10 +207,8 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 - **A check on hercules that keeps only its incoming and NetBird rules:** whether some other rule
   outranks them depends on Little Snitch's whole order of precedence; additions-only needs none of
   it.
-- **A copy of the tool made once, by the installer:** it goes stale at each app update and then
-  needs Michael again.
-- **The helper restores a whole backup, settings included:** the review never changes a setting, and
-  this would let any caller switch the filter off.
+- **The helper restores a whole backup, settings included:** any caller could then switch the filter
+  off.
 
 ## Checks
 
