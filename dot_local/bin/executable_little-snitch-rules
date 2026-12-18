@@ -393,7 +393,7 @@ def rollback_message(n, outcome, why=None):
         return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
                 "idle, run: little-snitch-rules rollback %d" % (n, n))
     return ("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
-            "(Little Snitch kept a copy of what the restore replaced)" % n)
+            "(the rules it replaced are in restores/%d/old-rules.json of the command's folder)" % (n, n))
 
 
 # ---- the words ----
