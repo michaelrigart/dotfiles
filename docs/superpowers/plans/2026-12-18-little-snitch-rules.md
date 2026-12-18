@@ -63,8 +63,9 @@ Rulings carried over from the task reviews, no code:
   `tests/little-snitch-rules.test.sh`, one case parses the action list out of the `RULE_ACTIONS`
   line of the command and out of the `rules_ok` jq definition (`IN(…)`) in
   `.scripts/little-snitch-root.sh`, and asserts the two sorted sets are equal and not empty. The
-  suite exits 2 when the helper is missing. Add `.scripts/little-snitch-root.sh	bash	-` to
-  `tests/subjects/little-snitch-rules.tsv`. Revert check: drop one action from the helper's list
+  suite exits 2 when the helper is missing. Add `.scripts/little-snitch-root.sh	bash	guard` to
+  `tests/subjects/little-snitch-rules.tsv` (`own` stays with `little-snitch-access`), so
+  `missing-subject` hides the helper and pins that exit. Revert check: drop one action from the helper's list
   in the working tree, see the case fail, restore it. Run the suite and
   `./tests/missing-subject.test.sh`. Commit `little-snitch-rules: the helper and the command agree
   on rule actions`.
@@ -77,8 +78,10 @@ Rulings carried over from the task reviews, no code:
     added rule; the state folder is 700 and its files 600;
   - `command chezmoi --source <checkout> cat ~/.local/bin/little-snitch-rules | head -3`;
   - `command chezmoi --source <checkout> cat ~/.claude/settings.json | jq 'del(.env.GH_TOKEN,
-    .env.GITLAB_TOKEN) | .sandbox.excludedCommands, .autoMode.allow'`: the command is among the
-    excluded ones and the sentence is in the list. Never print that render whole.
+    .env.GITLAB_TOKEN) | (.sandbox.excludedCommands | index("little-snitch-rules") != null),
+    ([.autoMode.allow[] | select(startswith("Running `little-snitch-rules`"))] | length)'`:
+    expect `true` and `1`. The render holds private rules and tokens: never print it whole, or
+    either list, and record only these two values.
 
   Record the commands and their output in the ledger.
 - [ ] **Step 3.** `./tests/run.sh --changed`; fix a red run and quote its heavy-suite lines.
@@ -98,6 +101,8 @@ Rulings carried over from the task reviews, no code:
 - [ ] **Step 3: Codex's pre-merge review.** Push `feat/little-snitch-rules`. Once
   `origin/feat/little-snitch-agent-access` exists: `xreview dispatch --checkpoint pre-merge --diff
   origin/feat/little-snitch-agent-access...feat/little-snitch-rules`, rounds until it approves.
+  After the approval, `./tests/run.sh --changed` on the approved head; a red run is fixed and
+  starts a new round. The PR opens only from a head that is both approved and green.
   While that branch is not on origin, poll for it on a background timer (15 minutes, at most 24
   hours); past that, the review is parked and the run ends without a PR.
 - [ ] **Step 4: The PR.** `gh pr create --head feat/little-snitch-rules --base
@@ -105,9 +110,12 @@ Rulings carried over from the task reviews, no code:
   with `--boundary` and `--hold "until <increment 1's PR> merges and this PR has a fresh review
   against main"`; `queue-merge set` on this line's note, then `queue-merge sync`.
 - [ ] **Step 5: The watch.** A background poll of increment 1's PR state (the state field only)
-  every 15 minutes, for at most 24 hours. Once `MERGED`: rebase onto `origin/main`, push with a
-  lease, `./tests/run.sh --changed`, a fresh full-range pre-merge round against
-  `origin/main...feat/little-snitch-rules` until it approves, and only then `gh pr edit <n> --base
+  every 15 minutes, for at most 24 hours. Once `MERGED`: `git fetch origin main`, read the PR's
+  `mergeCommit.oid` and check `git merge-base --is-ancestor <oid> origin/main` (not an ancestor:
+  fetch again at the next poll, rebase nothing). Then rebase onto `origin/main`, check that
+  `git log origin/main..HEAD` holds only this increment's commits, push with a lease,
+  `./tests/run.sh --changed`, a fresh full-range pre-merge round against
+  `origin/main...feat/little-snitch-rules` until it approves on a green head, and only then `gh pr edit <n> --base
   main`, `merge-state` again without the hold, `queue-merge set`. Past 24 hours: stop watching,
   the hold stays, and the report says so.
 - [ ] **Step 6: The close.** The queue note is current, `mandate end pr <url>`, the final report
