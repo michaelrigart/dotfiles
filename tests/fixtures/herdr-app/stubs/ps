@@ -7,6 +7,13 @@
 #                       own process group, as the setuid real ps lists itself; fails without the file
 #   -o comm= -p <pid>   $STUB_DIR/comm-<pid> (a login shell is "-zsh", a path is a path); a shell,
 #                       /bin/zsh, when there is none; fails if $STUB_DIR/commfail-<pid> exists
+#   -axo pid=,ppid=,comm=  (tests/space-agents.test.sh) $STUB_DIR/ps-all, nothing when there is none; fails if $STUB_DIR/ps-fail exists
+if [ "$1" = -axo ]; then
+  echo "ps $*" >> "$STUB_LOG"
+  [ ! -f "$STUB_DIR/ps-fail" ] || exit 1
+  [ ! -f "$STUB_DIR/ps-all" ] || cat "$STUB_DIR/ps-all"
+  exit 0
+fi
 if [ "$1" = -o ] && [ "$3" = -p ]; then
   case "$2" in
     pgid=)

@@ -20,11 +20,20 @@
 #             value, so a second run sees what the first left
 #             $STUB_DIR/labelfail-<t> makes `label <t> …` log and exit 1, changing nothing
 #             $STUB_DIR/keysfail-<t> makes `keys <t> …` log and exit 1
+#   tests/space-agents.test.sh, each only when its file exists:
+#   ls --json (unfiltered)  $STUB_DIR/hc-ls-all.json, and $STUB_DIR/hc-ls-all-2.json from the second such listing on
+#   keys <t>  at the Nth call, N in $STUB_DIR/keyed-<t>.after (default 2), $STUB_DIR/keyed-<t>.json is merged over get-<t>.json
+#             and removed; with STUB_HOLD_KEYS=1 it writes $STUB_DIR/keying-<t> and waits like send does
+#   label <t> <k>=<v>  with a value, $STUB_DIR/labeled-<t>.json is merged over get-<t>.json once; $STUB_DIR/labelfail-<t>.after
+#             holding N makes the Nth call and later ones fail, as labelfail-<t> does from the first
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
 case "$1" in
   ls) [ ! -f "$STUB_DIR/hc-ls-fail" ] || exit 1
-      if [ -f "$STUB_DIR/hc-ls.json" ]; then cat "$STUB_DIR/hc-ls.json"; else echo '{"terminals":[]}'; fi ;;
+      if [ "$*" = "ls --json" ] && [ -f "$STUB_DIR/hc-ls-all.json" ]; then
+        n=$(( $(cat "$STUB_DIR/hc-ls-all.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/hc-ls-all.count"
+        if [ "$n" -ge 2 ] && [ -f "$STUB_DIR/hc-ls-all-2.json" ]; then cat "$STUB_DIR/hc-ls-all-2.json"; else cat "$STUB_DIR/hc-ls-all.json"; fi
+      elif [ -f "$STUB_DIR/hc-ls.json" ]; then cat "$STUB_DIR/hc-ls.json"; else echo '{"terminals":[]}'; fi ;;
   get)
     [ ! -f "$STUB_DIR/fail-$2" ] || exit 1
     if [ -f "$STUB_DIR/gone-$2" ]; then
@@ -51,7 +60,26 @@ case "$1" in
       elif [ -f "$STUB_DIR/sent-$2.json" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
     fi
     if [ "$1" = keys ] && [ -f "$STUB_DIR/keysfail-$2" ]; then exit 1; fi
+    if [ "$1" = keys ] && [ "${STUB_HOLD_KEYS-}" = 1 ]; then
+      : > "$STUB_DIR/keying-$2"
+      n=0; while [ -f "$STUB_DIR/hold-send" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    fi
+    if [ "$1" = keys ] && [ -f "$STUB_DIR/keyed-$2.json" ] && [ -f "$STUB_DIR/get-$2.json" ]; then
+      n=$(( $(cat "$STUB_DIR/keyed-$2.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/keyed-$2.count"
+      if [ "$n" -ge "$(cat "$STUB_DIR/keyed-$2.after" 2>/dev/null || echo 2)" ]; then
+        jq -s '.[0] * .[1]' "$STUB_DIR/get-$2.json" "$STUB_DIR/keyed-$2.json" > "$STUB_DIR/get-$2.json.new" &&
+          mv "$STUB_DIR/get-$2.json.new" "$STUB_DIR/get-$2.json" && rm -f "$STUB_DIR/keyed-$2.json"
+      fi
+    fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2" ]; then exit 1; fi
+    if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2.after" ]; then
+      n=$(( $(cat "$STUB_DIR/labelfail-$2.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/labelfail-$2.count"
+      if [ "$n" -ge "$(cat "$STUB_DIR/labelfail-$2.after")" ]; then exit 1; fi
+    fi
+    if [ "$1" = label ] && [ -n "${3#*=}" ] && [ -f "$STUB_DIR/labeled-$2.json" ] && [ -f "$STUB_DIR/get-$2.json" ]; then
+      jq -s '.[0] * .[1]' "$STUB_DIR/get-$2.json" "$STUB_DIR/labeled-$2.json" > "$STUB_DIR/get-$2.json.new" &&
+        mv "$STUB_DIR/get-$2.json.new" "$STUB_DIR/get-$2.json" && rm -f "$STUB_DIR/labeled-$2.json"
+    fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/get-$2.json" ]; then
       k=${3%%=*}; v=${3#*=}
       jq --arg k "$k" --arg v "$v" 'if $v == "" then del(.labels[$k]) else .labels[$k] = $v end' \

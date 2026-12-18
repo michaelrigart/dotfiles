@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stub mandate for tests/space-agents.test.sh, logging "mandate <arguments> cwd=<working directory>" to $STUB_LOG.
+# It prints $STUB_DIR/mandate-out (default "none") and exits with $STUB_DIR/mandate-rc (default 0).
+#   $STUB_DIR/mandate-out-2 is printed from the Nth call on, N in $STUB_DIR/mandate-after
+#   $STUB_DIR/mandate-out.<folder> and mandate-rc.<folder> (the working directory's basename) answer for that folder alone, first
+echo "mandate $* cwd=$(pwd)" >> "$STUB_LOG"
+n=$(( $(cat "$STUB_DIR/mandate-calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/mandate-calls"
+d=$(basename -- "$(pwd)")
+if [ -f "$STUB_DIR/mandate-out.$d" ]; then cat "$STUB_DIR/mandate-out.$d"
+elif [ -f "$STUB_DIR/mandate-out-2" ] && [ -f "$STUB_DIR/mandate-after" ] && [ "$n" -ge "$(cat "$STUB_DIR/mandate-after")" ]; then cat "$STUB_DIR/mandate-out-2"
+elif [ -f "$STUB_DIR/mandate-out" ]; then cat "$STUB_DIR/mandate-out"
+else echo none; fi
+if [ -f "$STUB_DIR/mandate-rc.$d" ]; then exit "$(cat "$STUB_DIR/mandate-rc.$d")"; fi
+if [ -f "$STUB_DIR/mandate-rc" ]; then exit "$(cat "$STUB_DIR/mandate-rc")"; fi
+exit 0

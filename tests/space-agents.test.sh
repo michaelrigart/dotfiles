@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Tests for bin/space-agents (`up`): the start labels of a space's terminals, answered from the hc
+# Tests for bin/space-agents (`up` and `park`): the labels of a space's terminals, answered from the hc
 # stub (tests/fixtures/herdr-app/stubs). Run: ./tests/space-agents.test.sh
 #
 # hc is a stub linked into the scratch HOME's .local/bin, the first folder of the PATH
@@ -13,7 +13,7 @@ here=${0:A:h}
 SRC=${0:A:h:h}
 subject=$SRC/dot_config/herdr-app/bin/executable_space-agents
 stubs=$here/fixtures/herdr-app/stubs
-for f in $subject $stubs/hc; do
+for f in $subject $stubs/{hc,ps,mandate,xreview-rpc}; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 root=$(mktemp -d "${TMPDIR:-/tmp}/space-agents-tests.XXXXXX") || exit 1
@@ -41,9 +41,9 @@ newworld() {
   world=$root/$1; mkdir -p $world/home/.local/bin $world/state $world/config/herdr-app
   export HOME=$world/home XDG_STATE_HOME=$world/home/.local/state XDG_CONFIG_HOME=$world/config
   export STUB_DIR=$world/state STUB_LOG=$world/state/log
-  export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1
-  unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND
-  ln -s $stubs/hc $HOME/.local/bin/hc
+  export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1 SPACE_AGENTS_RUNG_WAIT=1 HERDR_APP_HOME=$world/happ
+  unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND STUB_HOLD_KEYS
+  local s; for s in hc ps mandate xreview-rpc; do ln -s $stubs/$s $HOME/.local/bin/$s; done
   # the agents' programs, first on the PATH the subject pins: what it types is their absolute path
   local p; for p in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $HOME/.local/bin/$p; chmod 755 $HOME/.local/bin/$p; done
   print -r -- $'# the Codex pane command\n\ncodex --test-flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
@@ -443,12 +443,298 @@ run_up up sp1
 check "overlap, B again: no output, exit 0" test "$(<$world/out)$rc" = 0
 check "overlap: one send per slot in all" counts '^hc-args \[send\]' 2
 
+# --- park ---------------------------------------------------------------------------------------
+cid1=11111111-1111-4111-8111-111111111111
+cid2=22222222-2222-4222-8222-222222222222
+cid3=33333333-3333-4333-8333-333333333333
+# agent <t> <claude|codex> <pid> <fg pid> <cwd> <title> — an idle agent in front of its shell. keyed-<t>.json is what the
+# second Ctrl+C leaves: the shell back in front.
+agent() {
+  jq -n --argjson pid $3 --argjson fpid $4 --arg name $2 --arg cwd $5 --arg title "$6" --arg sapp $(app_of $2) '{
+    pid: $pid, labels: {}, title: $title,
+    foreground: {argv: [$name], cwd: $cwd, name: $name, pid: $fpid}, status: {app: $sapp, state: "idle"}}' > $STUB_DIR/get-$1.json
+  jq -n --argjson pid $3 --arg cwd $5 '{foreground: {argv: ["zsh"], cwd: $cwd, name: "zsh", pid: $pid}, status: null, title: ""}' \
+    > $STUB_DIR/keyed-$1.json
+}
+# record <t> <claude|codex> <id> — the resume mod's record of a terminal, with the fields it adds to a park record
+record() {
+  local f=$HERDR_APP_HOME/shared.json cmd
+  [[ $2 == claude ]] && cmd="'claude' '--resume' '$3'" || cmd="'codex' 'resume' '$3'"
+  [[ -f $f ]] || print -r -- '{"resume.sessions":{}}' > $f
+  jq --arg t $1 --arg app $2 --arg id $3 --arg cmd $cmd --arg fresh "'$2'" \
+    '.["resume.sessions"][$t] = {app: $app, id: $id, cwd: "/r", cmd: $cmd, fresh: $fresh, pid: 1, quit: false, sent: 0}' $f > $f.new &&
+    mv $f.new $f
+}
+edit() { jq "$2" $STUB_DIR/$1 > $STUB_DIR/$1.new && mv $STUB_DIR/$1.new $STUB_DIR/$1 }
+# parkworld <name> — an idle Claude t1 and an idle Codex t2, each with a session and a record
+parkworld() {
+  newworld $1
+  mkdir -p $HERDR_APP_HOME $world/r1 $world/r2 $HOME/.claude/sessions
+  print -r -- "{\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/101.json
+  agent t1 claude 100 101 $world/r1 ""
+  agent t2 codex 200 201 $world/r2 "task $cid2"
+  record t1 claude $cid1
+  record t2 codex $cid2
+}
+parkcase() { parkworld pk-${1// /-}; casename=$1 }
+run_park() { run_up park sp1 }
+label_gone() { jq -e '.labels["michael.agent"] == null' $STUB_DIR/get-$1.json >/dev/null }
+label_is_park() { jq -e '.labels["michael.agent"] | fromjson | .park | keys == ["app", "cmd", "cwd", "fresh", "id"]' $STUB_DIR/get-$1.json >/dev/null }
+keys_of() { count "^hc-args \[keys\] \[$1\] \[ctrl+c\]\$" }
+# first_before <a> <b> — the first log line matching a comes before the first matching b
+first_before() {
+  local a b
+  a=$(grep -n -- "$1" $STUB_LOG | head -1 | cut -d: -f1); b=$(grep -n -- "$2" $STUB_LOG | head -1 | cut -d: -f1)
+  [[ -n $a && -n $b ]] && (( a < b ))
+}
+# kept <t> <line> — <t> was kept with <line>, nothing labeled or keyed for it, the other terminal parked
+kept() {
+  local want
+  [[ $1 == t1 ]] && want="$2"$'\n'"t2: parked codex" || want="t1: parked claude"$'\n'"$2"
+  check "$casename: $2" out_is $want
+  check "$casename: exit 0" rc_is 0
+  check "$casename: no label and no key for $1" test "$(count "^hc-args \[label\] \[$1\]")$(count "^hc-args \[keys\] \[$1\]")" = 00
+}
+parked_both() {
+  check "$casename: both parked" out_is $'t1: parked claude\nt2: parked codex'
+  check "$casename: exit 0" rc_is 0
+}
+
+parkcase "both idle"
+run_park
+parked_both
+check "both idle: t1's label is written before its first key" first_before '^hc-args \[label\] \[t1\] ' '^hc-args \[keys\] \[t1\] '
+check "both idle: t2's label is written before its first key" first_before '^hc-args \[label\] \[t2\] ' '^hc-args \[keys\] \[t2\] '
+want1=$(jq -c '{park: (.["resume.sessions"].t1 | {app, id, cwd, cmd, fresh})}' $HERDR_APP_HOME/shared.json)
+want2=$(jq -c '{park: (.["resume.sessions"].t2 | {app, id, cwd, cmd, fresh})}' $HERDR_APP_HOME/shared.json)
+check "both idle: t1's label is exactly the record's five keys" did "hc-args [label] [t1] [michael.agent=$want1]"
+check "both idle: t2's label is exactly the record's five keys" did "hc-args [label] [t2] [michael.agent=$want2]"
+check "both idle: two Ctrl+C for each terminal" test "$(keys_of t1)$(keys_of t2)" = 22
+check "both idle: the labels stay" test "$(label_is_park t1 && label_is_park t2 && print yes)" = yes
+check "both idle: mandate asked in the agent's own folder" did "mandate status cwd=$world/r1"
+check "both idle: mandate asked in the Codex agent's folder" did "mandate status cwd=$world/r2"
+check "both idle: the Codex thread asked by its title's id" did "xreview-rpc thread-status --thread $cid2"
+check "both idle: every hc call drops the caller's identity" test "$(grep '^hc ' $STUB_LOG | grep -vc 'id=unset scope=unset')" = 0
+check "both idle: the lock file is created" test -f $lockfile
+
+parkcase "working"; edit get-t1.json '.status.state = "working"'; run_park
+kept t1 "t1: kept, it is working"
+parkcase "blocked"; edit get-t1.json '.status.state = "blocked"'; run_park
+kept t1 "t1: kept, it is blocked"
+parkcase "done"; edit get-t1.json '.status.state = "done"'; run_park
+parked_both
+parkcase "no status"; edit get-t1.json '.status = null'; run_park
+kept t1 "t1: kept, it is unknown"
+parkcase "root is the agent"; print claude > $STUB_DIR/comm-100; run_park
+kept t1 "t1: kept, no shell under it"
+parkcase "login shell root"; print -- -zsh > $STUB_DIR/comm-100; run_park
+parked_both
+parkcase "mandate active"; print 'active docs/spec.md since 2026-12-18' > $STUB_DIR/mandate-out.r1; run_park
+kept t1 "t1: kept, its checkout's mandate is active"
+parkcase "mandate ended"; print 'ended pr https://x at 2026-12-18' > $STUB_DIR/mandate-out.r1; run_park
+parked_both
+parkcase "mandate fails"; print 1 > $STUB_DIR/mandate-rc.r1; run_park
+kept t1 "t1: kept, its checkout's mandate cannot be read"
+parkcase "mandate in a folder that is gone"; edit get-t1.json '.foreground.cwd = "/nonexistent-dir"'; run_park
+kept t1 "t1: kept, its checkout's mandate cannot be read"
+parkcase "mandate says something else"; print 'corrupt /x' > $STUB_DIR/mandate-out.r1; run_park
+kept t1 "t1: kept, its checkout's mandate cannot be read"
+parkcase "a shell child"; print '300 101 zsh' > $STUB_DIR/ps-all; run_park
+kept t1 "t1: kept, a command is running in it"
+parkcase "a login shell child"; print '300 101 -bash' > $STUB_DIR/ps-all; run_park
+kept t1 "t1: kept, a command is running in it"
+parkcase "a sandbox-exec child"; print '300 101 /usr/bin/sandbox-exec' > $STUB_DIR/ps-all; run_park
+kept t1 "t1: kept, a command is running in it"
+parkcase "a node child alone"; print '300 101 node' > $STUB_DIR/ps-all; run_park
+parked_both
+parkcase "a shell child of another process"; print '300 555 zsh' > $STUB_DIR/ps-all; run_park
+parked_both
+parkcase "a live sub-agent terminal"
+print '{"terminals":[{"address":"t1","parent":null,"state":"live"},{"address":"t7","parent":"t1","state":"live"}]}' > $STUB_DIR/hc-ls-all.json
+run_park
+kept t1 "t1: kept, a sub-agent terminal is open"
+parkcase "a finished sub-agent terminal"
+print '{"terminals":[{"address":"t7","parent":"t1","state":"closed"}]}' > $STUB_DIR/hc-ls-all.json
+run_park
+parked_both
+parkcase "ps fails"; : > $STUB_DIR/ps-fail; run_park
+kept t1 "t1: kept, its processes cannot be read"
+parkcase "no id in the title"; edit get-t2.json '.title = "no id here"'; run_park
+kept t2 "t2: kept, its session cannot be read"
+parkcase "thread fails"; : > $STUB_DIR/thread-fail; run_park
+kept t2 "t2: kept, its thread is unknown"
+parkcase "thread active"; print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid2; run_park
+kept t2 "t2: kept, its thread is active"
+parkcase "thread without a status"; print '{"loaded":true}' > $STUB_DIR/thread-$cid2; run_park
+kept t2 "t2: kept, its thread is unknown"
+parkcase "thread not loaded"; print '{"loaded":false,"status":"notLoaded","running":false}' > $STUB_DIR/thread-$cid2; run_park
+parked_both
+parkcase "no record"; jq 'del(.["resume.sessions"].t1)' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t1 "t1: kept, no resume record for its session"
+parkcase "record of another id"; record t1 claude $cid3; run_park
+kept t1 "t1: kept, no resume record for its session"
+parkcase "record of another app"; record t2 claude $cid2; run_park
+kept t2 "t2: kept, no resume record for its session"
+parkcase "no session file"; rm $HOME/.claude/sessions/101.json; run_park
+kept t1 "t1: kept, no resume record for its session"
+typeset -i nbad=0
+for bad in "'claude'; rm -rf x" "'claude' '--resume' '$cid1'; rm -rf x" "'claude' \$(x) '$cid1'" $'\'claude\' \'--resume\' \'11111111-1111-4111-8111-111111111111\'\nrm' \
+           "'claude' --resume '$cid1'" "'codex' 'resume' '$cid1'" "'claude' '--resume'" "'claude' '--resume' '$cid1' extra"; do
+  parkcase "a record whose cmd is shell syntax, $((++nbad))"
+  jq --arg c "$bad" '.["resume.sessions"].t1.cmd = $c' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json
+  run_park
+  kept t1 "t1: kept, no resume record for its session"
+done
+parkcase "a record whose fresh is shell syntax"
+jq '.["resume.sessions"].t1.fresh = "'"'"'claude'"'"' && x"' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t1 "t1: kept, no resume record for its session"
+parkcase "a record with a relative cwd"
+jq '.["resume.sessions"].t1.cwd = "r"' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t1 "t1: kept, no resume record for its session"
+parkcase "a record whose id is in upper case"
+jq '.["resume.sessions"].t1.id = "AAAAAAAA-1111-4111-8111-111111111111"' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t1 "t1: kept, no resume record for its session"
+parkcase "a stale label is overwritten"
+edit get-t1.json '.labels["michael.agent"] = "{\"start\":\"claude\",\"cwd\":\"/r\"}"'; run_park
+parked_both
+check "stale label: replaced by the park label" label_is_park t1
+
+parkcase "the agent turns working after the label"
+print '{"status":{"app":"claude-code","state":"working"}}' > $STUB_DIR/labeled-t1.json; run_park
+check "working after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "working after the label: exit 0" rc_is 0
+check "working after the label: no key for t1" counts '^hc-args \[keys\] \[t1\]' 0
+check "working after the label: the label was written, then removed" test "$(count '^hc-args \[label\] \[t1\]')" = 2
+check "working after the label: no park label left" label_gone t1
+
+parkcase "a sub-agent terminal appears for the next candidate"
+agent t2 claude 200 201 $world/r2 ""; print "{\"sessionId\":\"$cid2\"}" > $HOME/.claude/sessions/201.json; record t2 claude $cid2
+print '{"terminals":[]}' > $STUB_DIR/hc-ls-all.json
+print '{"terminals":[{"address":"t7","parent":"t2","state":"live"}]}' > $STUB_DIR/hc-ls-all-2.json
+run_park
+check "a sub-agent terminal appears later: the second Claude is kept" out_is $'t1: parked claude\nt2: kept, a sub-agent terminal is open'
+check "a sub-agent terminal appears later: exit 0, no key for t2" test "$rc$(count '^hc-args \[keys\] \[t2\]')" = 00
+
+parkcase "a sub-agent terminal appears after the label"
+print '{"terminals":[]}' > $STUB_DIR/hc-ls-all.json
+print '{"terminals":[{"address":"t7","parent":"t1","state":"live"}]}' > $STUB_DIR/hc-ls-all-2.json
+run_park
+check "a sub-agent after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "a sub-agent after the label: no key for t1, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone
+
+parkcase "a thread turns active after the label"
+print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid2-2; run_park
+check "a thread turns active: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
+check "a thread turns active: no key for t2, the label removed" test "$(count '^hc-args \[keys\] \[t2\]')$(label_gone t2 && print gone)" = 0gone
+
+parkcase "a mandate turns active between the rungs"
+rm $STUB_DIR/keyed-t1.json
+print 'active docs/spec.md since now' > $STUB_DIR/mandate-out-2; print 3 > $STUB_DIR/mandate-after; print none > $STUB_DIR/mandate-out.r2
+run_park
+check "a mandate turns active: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "a mandate turns active: one pair of keys in all, the label removed" test "$(keys_of t1)$(label_gone t1 && print gone)" = 2gone
+check "a mandate turns active: exit 0" rc_is 0
+
+parkcase "another program in front after the label"
+print '{"foreground":{"name":"vim","pid":300}}' > $STUB_DIR/labeled-t1.json; run_park
+check "vim after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "vim after the label: no key, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone
+
+parkcase "a shell in front after the label"
+print '{"foreground":{"name":"zsh","pid":100}}' > $STUB_DIR/labeled-t1.json; run_park
+check "quit by itself: kept, it quit by itself" out_is $'t1: kept, it quit by itself\nt2: parked codex'
+check "quit by itself: exit 0, no key, the label removed" test "$rc$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 00gone
+
+parkcase "it never quits"
+rm $STUB_DIR/keyed-t1.json; run_park
+check "never quits: named, label removed" out_is $'t1: did not quit; its park label is removed\nt2: parked codex'
+check "never quits: exit 1" rc_is 1
+check "never quits: three pairs of keys" test "$(keys_of t1)" = 6
+check "never quits: no park label left" label_gone t1
+check "never quits: the other terminal still parked" label_is_park t2
+
+parkcase "it never quits and its label cannot be removed"
+rm $STUB_DIR/keyed-t1.json; print 2 > $STUB_DIR/labelfail-t1.after; run_park
+check "label stuck: said so" out_is $'t1: did not quit; its park label could not be removed\nt2: parked codex'
+check "label stuck: exit 1" rc_is 1
+
+parkcase "a label that cannot be written"
+: > $STUB_DIR/labelfail-t1; run_park
+check "label write fails: named, nothing keyed for it" out_is $'t1: cannot read it (hc label failed)\nt2: parked codex'
+check "label write fails: exit 1, no key for t1" test "$rc$(count '^hc-args \[keys\] \[t1\]')" = 10
+
+parkcase "a key that cannot be sent"
+: > $STUB_DIR/keysfail-t1; run_park
+check "keys fail: named, label removed" out_is $'t1: cannot read it (hc keys failed); its park label is removed\nt2: parked codex'
+check "keys fail: exit 1, no park label left" test "$rc$(label_gone t1 && print gone)" = 1gone
+
+parkcase "it quits after the second rung"
+print 4 > $STUB_DIR/keyed-t1.after; run_park
+parked_both
+check "second rung: four keys for t1" test "$(keys_of t1)" = 4
+
+parkcase "a shell and vim in front of start slots"
+slot t1 claude /r
+lab=$(label_of claude /r); get_json get-t2.json "$lab" 101 300 vim ""
+run_park
+check "slots: no line, exit 0" test "$(<$world/out)$rc" = 0
+check "slots: nothing sent, labeled or keyed" test "$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 000
+
+parkcase "the lock is held"
+mkdir -p ${lockfile:h}; : > $lockfile
+zsh -c 'zmodload zsh/system; zsystem flock -f fd "$1" && touch "$2" && sleep 3' _ $lockfile $world/ready &
+holder=$!
+waitfor $world/ready
+export SPACE_AGENTS_LOCK_WAIT=1
+run_park
+unset SPACE_AGENTS_LOCK_WAIT
+check "park, lock held: exit 1" rc_is 1
+check "park, lock held: named on stderr" err_is "space-agents: another run holds the lock"
+check "park, lock held: nothing labeled or keyed" test "$(labelings)$(count '^hc-args \[keys\]')" = 00
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+
+parkcase "up against a held park"
+slot t3 claude /r
+terminals t1 t2 t3
+: > $STUB_DIR/hold-send
+( STUB_HOLD_KEYS=1 "$subject" park sp1 >$world/outA 2>$world/errA; print -r -- $? > $world/rcA ) &
+runner=$!
+waitfor $STUB_DIR/keying-t1
+export STUB_LOG=$world/log-b SPACE_AGENTS_LOCK_WAIT=1
+run_up up sp1
+export STUB_LOG=$world/state/log; unset SPACE_AGENTS_LOCK_WAIT
+check "up while park sends: refused with the lock message" err_is "space-agents: another run holds the lock"
+check "up while park sends: exit 1" rc_is 1
+check "up while park sends: nothing sent" no_send_in $world/log-b
+rm -f $STUB_DIR/hold-send
+wait $runner
+check "up while park sends: park parked both" test "$(<$world/outA)" = $'t1: parked claude\nt2: parked codex'
+check "up while park sends: park exits 0" test "$(<$world/rcA)" = 0
+
+parkcase "the listing fails"
+: > $STUB_DIR/hc-ls-fail; run_park
+check "park, ls fails: exit 1, named on stderr" test "$rc$(<$world/err)" = "1space-agents: cannot list the terminals of sp1"
+
+parkcase "a terminal that closed since the listing"
+: > $STUB_DIR/gone-t1; run_park
+check "park, gone: no line for it, the other parked" out_is "t2: parked codex"
+check "park, gone: exit 0" rc_is 0
+
+parkcase "hc get fails for one terminal"
+: > $STUB_DIR/fail-t1; run_park
+check "park, get fails: named, the other parked" out_is $'t1: cannot read it (hc get failed)\nt2: parked codex'
+check "park, get fails: exit 1" rc_is 1
+
+parkcase "no terminal"
+terminals; run_park
+check "park, no terminal: no output, exit 0" test "$(<$world/out)$rc" = 0
+
 # --- usage --------------------------------------------------------------------------------------
 newworld usage
-for args in "" "park sp1" "up" "up hercules/sp1" "up sp1 sp2" "up sp1;x"; do
+for args in "" "park" "park hercules/sp1" "park sp1 sp2" "down sp1" "up" "up hercules/sp1" "up sp1 sp2" "up sp1;x"; do
   run_up ${=args}
   check "usage ($args): exit 2" rc_is 2
-  check "usage ($args): the usage line on stderr" err_is "usage: space-agents up <space-id>"
+  check "usage ($args): the usage line on stderr" err_is "usage: space-agents up|park <space-id>"
   check "usage ($args): no hc call" test ! -s $STUB_LOG
 done
 
