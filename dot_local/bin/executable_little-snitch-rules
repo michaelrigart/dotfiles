@@ -13,12 +13,14 @@ restore <r> <e>    <r> is the rules to put live (a JSON array), <e> the export t
                    number, printed. On any Mac except those in FULL_REPLACE_HOSTS it accepts only the
                    live rules plus added allow rules (an allow may lose its expiry).
 confirm <n>        ends restore <n> before its undo deadline (UNDO_SECONDS after the restore).
-rollback <n>       restores <n>'s old rules at once (also when <n> is stuck).
+rollback <n>       restores <n>'s old rules at once (also when <n> is stuck), once no helper of it runs.
 _timer <n> <fd>    internal: the undo timer of restore <n>, started by restore.
 
-One restore may be open (or stuck) at a time. Everything acts under one lock. A helper restore that
-does not stop after HELPER_SECONDS and HELPER_GRACE may still run as root: that restore is `stuck`
-and only `rollback` acts on it. State, in $XDG_STATE_HOME/little-snitch (default ~/.local/state, mode
+One restore may be unfinished at a time. Everything acts under one lock. A helper restore that does
+not stop after HELPER_SECONDS and HELPER_GRACE may still run as root: that restore is `stuck`, only
+`rollback` acts on it, and not before that helper has ended (it holds a lock on restores/<n>/helper).
+A restore is `restoring` until its rules were checked, then `open`, and `rolling-back` from before a
+rollback until its outcome is written; only an `open` one can be confirmed. State, in $XDG_STATE_HOME/little-snitch (default ~/.local/state, mode
 700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer,helper}.
 
 Exit 0 done, 1 refused, failed or rolled back, 2 usage. No message quotes a rule or a setting's value.
@@ -53,7 +55,12 @@ REFUSED_BY_HELPER = (64, 65, 66, 67, 71)
 USAGE = "usage: little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>"
 NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 MISSING = object()
-STATES = ("open", "stuck", "confirmed", "rolled-back", "refused", "rollback-failed")
+# A restore's state is written before the helper call that could make it untrue, never only after:
+# "restoring" before the restore, and "open" once the rules that came back were checked;
+# "rolling-back" before a rollback. A write that fails afterwards so leaves the cautious state.
+STATES = ("restoring", "open", "rolling-back", "stuck", "confirmed", "rolled-back", "refused", "rollback-failed")
+ARMED = ("restoring", "open")                            # the timer rolls these back at the deadline
+UNDONE_BY_HAND = ("rolling-back", "stuck")               # only `rollback <n>` ends these
 
 
 class Die(Exception):
@@ -64,6 +71,10 @@ class Die(Exception):
 
 
 class Missing(Die):
+    pass
+
+
+class Unwritten(Die):
     pass
 
 
@@ -446,31 +457,43 @@ def fetch_live():
 
 # ---- rollback ----
 
-def run_rollback(root, n):
-    """Send restore n's old rules and check them: rolled-back, stuck (a helper of this restore
-    still runs, the one just started or an earlier one) or rollback-failed."""
-    raw = read_file(os.path.join(restore_dir(root, n), "old-rules.json"), LIMIT)
-    old = parse_json(raw, "restore %d's old rules" % n) if len(raw) <= LIMIT else None
-    if not rules_ok(old):
-        raise Die("restore %d's old rules are not readable" % n)
+def do_rollback(root, n):
+    """(outcome, recorded): the one way a restore is rolled back; outcome is rolled-back, stuck or
+    rollback-failed. Nothing is sent while a helper of this restore still runs (stuck), with old
+    rules that cannot be read (Die, the state untouched), or before "rolling-back" is written
+    (Unwritten): once a rollback may have happened, the timer must not repeat it over rules made
+    since."""
     gate = helper_gate(root, n)
     if gate is None:
-        return "stuck"
+        return "stuck", record(root, n, "stuck")
+    try:
+        raw = read_file(os.path.join(restore_dir(root, n), "old-rules.json"), LIMIT)
+        old = parse_json(raw, "restore %d's old rules" % n) if len(raw) <= LIMIT else None
+        if not rules_ok(old):
+            raise Die("restore %d's old rules are not readable" % n)
+        try:
+            set_state(root, n, "rolling-back")
+        except Die as problem:
+            raise Unwritten("restore %d: nothing was rolled back, because %s" % (n, problem.message))
+    except Die:
+        os.close(gate)
+        raise
     rc, _, stuck = run_helper("restore", raw, gate)
     if stuck:
-        return "stuck"
-    if rc != 0:
-        return "rollback-failed"
-    config, _, _ = fetch_live()
-    if config is None or not same_rules(config["rules"], old):
-        return "rollback-failed"
-    return "rolled-back"
+        outcome = "stuck"
+    elif rc != 0:
+        outcome = "rollback-failed"
+    else:
+        config, _, _ = fetch_live()
+        outcome = "rolled-back" if config is not None and same_rules(config["rules"], old) else "rollback-failed"
+    return outcome, record(root, n, outcome)
 
 
-def rollback_message(n, outcome, why=None):
+def rollback_message(n, outcome, why=None, recorded=True):
     """The one place that words a rollback's outcome; why is what made a restore roll back."""
     if outcome == "rolled-back":
-        return "restore %d: %s" % (n, "%s; rolled back" % why if why else "rolled back")
+        text = "restore %d: %s" % (n, "%s; rolled back" % why if why else "rolled back")
+        return text if recorded else text + ", but its state could not be written: run rollback %d again" % n
     if outcome == "stuck":
         return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
                 "idle, run: little-snitch-rules rollback %d" % (n, n))
@@ -496,7 +519,7 @@ def blocking_restore(root):
     does one whose helper still runs, whatever its state says."""
     for n in list_restores(root):
         state = read_state(root, n)
-        if state["state"] in ("open", "stuck"):
+        if state["state"] in ARMED + UNDONE_BY_HAND:
             return n, state["state"]
         if helper_running(root, n):
             return n, "stuck"
@@ -540,7 +563,8 @@ def cmd_restore(root, rules_path, export_path):
     take_lock(root)
     held = blocking_restore(root)
     if held:
-        raise Die("restore %d is %s; %s first" % (held[0], held[1], "run rollback %d" % held[0] if held[1] == "stuck"
+        raise Die("restore %d is %s; %s first" % (held[0], held[1].replace("-", " "),
+                                                  "run rollback %d" % held[0] if held[1] in UNDONE_BY_HAND
                                                   else "confirm or roll it back"))
     raw = read_file(rules_path, LIMIT)
     if len(raw) > LIMIT:
@@ -578,7 +602,7 @@ def cmd_restore(root, rules_path, export_path):
     try:
         os.mkdir(making, 0o700)
         write_new(os.path.join(making, "old-rules.json"), live_raw)
-        write_new(os.path.join(making, "state.json"), json.dumps({"state": "open", "deadline": deadline}).encode())
+        write_new(os.path.join(making, "state.json"), json.dumps({"state": "restoring", "deadline": deadline}).encode())
         os.rename(making, os.path.join(root, "restores", str(n)))
     except OSError:
         raise Die("restores/%d cannot be created" % n)
@@ -598,14 +622,17 @@ def cmd_restore(root, rules_path, export_path):
         set_state(root, n, "refused")
         raise Die("restore %d: the helper refused it (exit %d); nothing was restored" % (n, rc))
     if rc != 0:
-        outcome = run_rollback(root, n)
-        record(root, n, outcome)
-        raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc))
+        outcome, recorded = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc, recorded))
     after, _, why = fetch_live()
     if after is None or not same_rules(after["rules"], new):
-        outcome = run_rollback(root, n)
-        record(root, n, outcome)
-        raise Die(rollback_message(n, outcome, "the rules that came back differ from %s" % rules_path))
+        outcome, recorded = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, "the rules that came back differ from %s" % rules_path, recorded))
+    try:
+        set_state(root, n, "open")
+    except Die as problem:
+        raise Die("restore %d: %d rules in place, but %s, so it cannot be confirmed; it rolls back at %s"
+                  % (n, len(new), problem.message, time.strftime("%H:%M:%S", time.localtime(deadline))))
     print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
           % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
     changed = changed_settings(before, after)
@@ -617,8 +644,6 @@ def cmd_restore(root, rules_path, export_path):
 def cmd_confirm(root, n):
     take_lock(root)
     state = read_state(root, n)
-    if helper_running(root, n):
-        raise Die(rollback_message(n, "stuck"))
     if state["state"] == "open":
         if time.time() >= state["deadline"]:
             raise Die("restore %d is past its undo deadline" % n)
@@ -631,23 +656,24 @@ def cmd_confirm(root, n):
 def cmd_rollback(root, n):
     take_lock(root)
     state = read_state(root, n)
-    if state["state"] not in ("open", "stuck"):
+    if state["state"] not in ARMED + UNDONE_BY_HAND:
         raise Die("restore %d is %s, nothing to roll back" % (n, state["state"]))
-    outcome = run_rollback(root, n)
-    record(root, n, outcome)
-    if outcome != "rolled-back":
-        raise Die(rollback_message(n, outcome))
+    outcome, recorded = do_rollback(root, n)
+    if outcome != "rolled-back" or not recorded:
+        raise Die(rollback_message(n, outcome, None, recorded))
     print(rollback_message(n, outcome))
     return 0
 
 
 def record(root, n, outcome):
-    """Write what a helper call did. A state that cannot be written stays what it was, open or
-    stuck, which blocks the next restore; a helper that still runs is held off by its gate."""
+    """Write what a helper call did; False when it cannot be written. The state then stays the
+    cautious one written before the call, which blocks the next restore and needs `rollback`."""
     try:
         set_state(root, n, outcome)
+        return True
     except Die as problem:
         say("restore %d is %s, but %s" % (n, outcome.replace("-", " "), problem.message))
+        return False
 
 
 def quiet_state(root, n):
@@ -660,7 +686,7 @@ def quiet_state(root, n):
 def cmd_timer(n, fd):
     root = state_root()
     state = quiet_state(root, n)
-    if state is None or state["state"] != "open":
+    if state is None or state["state"] not in ARMED:
         note_timer(root, n, "not open")
         return 0
     try:
@@ -679,7 +705,7 @@ def cmd_timer(n, fd):
             time.sleep(1.0)
             continue
         give_up = state["deadline"] + UNDO_SECONDS
-        if state["state"] != "open":
+        if state["state"] not in ARMED:
             note_timer(root, n, "not open")
             return 0
         now = time.time()
@@ -692,16 +718,22 @@ def cmd_timer(n, fd):
             if state is None:
                 time.sleep(1.0)
                 continue
-            if state["state"] != "open":
+            if state["state"] not in ARMED:
                 note_timer(root, n, "not open")
                 return 0
             if time.time() < state["deadline"]:
                 continue
             try:
-                outcome = run_rollback(root, n)
+                outcome, _ = do_rollback(root, n)
+            except Unwritten:
+                # nothing was sent; try again while the restore is armed, for as long as give_up says
+                if time.time() >= give_up:
+                    note_timer(root, n, "state unwritable")
+                    return 0
+                time.sleep(1.0)
+                continue
             except Die:
                 outcome = "rollback-failed"
-            record(root, n, outcome)
             note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck"}.get(outcome, "rollback failed"))
             return 0
         finally:
