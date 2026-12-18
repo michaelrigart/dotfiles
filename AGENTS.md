@@ -69,11 +69,11 @@ every agent: Claude Code and Codex both load it natively.
   `machine-checklist.tsv` with a verify where one exists. A spec with after-merge steps carries a
   `**Provisioning:**` line (row ids, or `none — <reason>`); after-merge commands are for machines
   already set up; `tests/provisioning.test.sh` holds it. `install-claude-managed-settings.sh` (the
-  Claude Code mods lock) and `install-little-snitch-access.sh` (the Little Snitch helper): only
-  `configure.sh` runs them, never `chezmoi apply`; running one for real (sudo, `--replace`) is
+  Claude Code mods lock) and `install-little-snitch-access.sh` (the Little Snitch helper) run from
+  `configure.sh` or Michael's `dotfiles-run`, never `chezmoi apply`; running one for real (sudo) is
   Michael's: agents use their suites and `tests/provision.test.sh`. `forge-protection.sh check` is
   read-only, its output (repository names) never committed; agents run only its mocked suite.
-  Scripts are mode `755` (not the 644 policy file, the helper it installs, or an imported module).
+  Scripts are mode `755` (not the 644 policy file, `little-snitch-root.sh` or an imported module).
 - The global pre-push hook and its secret scan live in `dot_config/git/hooks/` and deploy to
   `~/.config/git/hooks` (`core.hooksPath`, which replaces each repository's `.git/hooks`; the hook
   runs the repository's own one after its scan). Edit the source; never the deployed copy.
