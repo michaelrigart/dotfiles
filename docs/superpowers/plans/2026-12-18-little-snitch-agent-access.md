@@ -5,9 +5,11 @@
 
 > **Split, 2026-12-18** (the spec's Increments and Decisions made without you, 1). This plan is
 > increment 1's. Tasks 1 and 2, Task 4's `AGENTS.md` sentence, Task 6 and Task 7 stay on this
-> branch. Tasks 3 and 5 and the rest of Task 4 were built and reviewed here, then moved to
-> increment 2 (`feat/little-snitch-rules`), whose own plan finishes them. Its Task 6 and 7 steps
-> that run or check the command, the settings or the README belong to increment 2's line.
+> branch. Tasks 3 and 5, the rest of Task 4, and Task 2 Step 7's change to the
+> `little-snitch-rules` row were built and reviewed here, then moved to increment 2
+> (`feat/little-snitch-rules`), whose own plan finishes them. Task 6 and 7 steps that run or check
+> the command, the settings or the README belong to increment 2's line, and so does Task 7 Step
+> 1's `Implemented`: the spec stays `In progress` through increment 1.
 
 **Goal:** Agents read and replace Little Snitch's rules on fenrir and hercules with no password and
 without root, through a root-owned helper with two fixed words, a sudo rule, and a user command with
