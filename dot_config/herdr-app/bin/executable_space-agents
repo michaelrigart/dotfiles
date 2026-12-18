@@ -103,18 +103,18 @@ listing=$(hcall ls --json --label herdr.space=$space) && jq -e '.terminals | arr
   { print -ru2 -- "space-agents: cannot list the terminals of $space"; exit 1 }
 terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 
-# park_record_ok <json> — succeeds when it is exactly a park record: the resume mod's own record of a
+# park_record_ok <text> — succeeds when it is one JSON document, exactly a park record: the resume mod's own record of a
 # session, whose cmd and fresh hold single-quoted words and nothing else (its `quote`), so no text
 # in them is shell syntax once typed.
 park_record_ok() {
-  jq -e '
+  jq -es '
     def clean: type == "string" and (explode | any(. < 32 or . == 127) | not);
-    . as $r | type == "object" and keys == ["app", "cmd", "cwd", "fresh", "id"]
+    length == 1 and (.[0] | . as $r | type == "object" and keys == ["app", "cmd", "cwd", "fresh", "id"]
     and (.app | IN("claude", "codex"))
     and (.id | type == "string" and test("\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"))
     and (.cwd | clean and startswith("/"))
     and ([.cmd, .fresh] | all(clean and test("\\A\u0027" + $r.app + "\u0027( \u0027([^\u0027]|\u0027\\\\\u0027\u0027)*\u0027)*\\z")))
-    and (.cmd | test("(\\A| )\u0027" + $r.id + "\u0027(\\z| )"))' <<<$1 >/dev/null 2>&1
+    and (.cmd | test("(\\A| )\u0027" + $r.id + "\u0027(\\z| )")))' <<<$1 >/dev/null 2>&1
 }
 
 is_shell() { [[ ${1#-} == (zsh|bash|sh|dash|ksh) ]] }
@@ -141,7 +141,11 @@ park_check() {
   comm=$(ps -o comm= -p $f_pid 2>/dev/null) || comm=
   comm=${${comm//[[:space:]]/}:t}
   is_shell $comm || { why="no shell under it"; return 1 }
-  out=$(cd -- $f_cwd 2>/dev/null && mandate status 2>/dev/null) && rc_m=0 || rc_m=1
+  if [[ -n $f_cwd ]]; then
+    out=$(cd -- "$f_cwd" 2>/dev/null && mandate status 2>/dev/null) && rc_m=0 || rc_m=1
+  else
+    out= rc_m=1
+  fi
   if [[ $rc_m == 0 && ( $out == none || $out == ended\ * ) ]]; then :
   elif [[ $rc_m == 0 && $out == active\ * ]]; then why="its checkout's mandate is active"; return 1
   else why="its checkout's mandate cannot be read"; return 1; fi
@@ -154,7 +158,7 @@ park_check() {
       if is_shell $c || [[ $c == sandbox-exec ]]; then why="a command is running in it"; return 1; fi
     done
     ls=$(hcall ls --json 2>/dev/null) && jq -e '.terminals | arrays' <<<$ls >/dev/null 2>&1 || { why="its processes cannot be read"; return 1 }
-    for addr in ${(f)"$(jq -r '.terminals[].address' <<<$ls)"}; do
+    for addr in ${(f)"$(jq -r '.terminals[].address | select(contains("/") | not)' <<<$ls)"}; do
       line=$(hcall get $addr --json 2>&1) || {
         [[ $(jq -r '.error.kind // empty' <<<$line 2>/dev/null) == not_found ]] && continue
         why="its processes cannot be read"; return 1 }

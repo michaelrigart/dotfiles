@@ -543,6 +543,18 @@ parkcase "mandate fails"; print 1 > $STUB_DIR/mandate-rc.r1; run_park
 kept t1 "t1: kept, its checkout's mandate cannot be read"
 parkcase "mandate in a folder that is gone"; edit get-t1.json '.foreground.cwd = "/nonexistent-dir"'; run_park
 kept t1 "t1: kept, its checkout's mandate cannot be read"
+parkcase "no folder of its own"; edit get-t1.json '.foreground.cwd = ""'; run_park
+kept t1 "t1: kept, its checkout's mandate cannot be read"
+check "no folder: mandate was not run for it (t2's two runs only)" counts '^mandate ' 2
+parkcase "a folder missing from the answer"; edit get-t1.json 'del(.foreground.cwd)'; run_park
+kept t1 "t1: kept, its checkout's mandate cannot be read"
+check "missing folder: mandate was not run for it (t2's two runs only)" counts '^mandate ' 2
+parkcase "the checks run in order"
+edit get-t1.json '.status.state = "working"'; print 'active docs/spec.md since now' > $STUB_DIR/mandate-out.r1; print '300 101 zsh' > $STUB_DIR/ps-all
+run_park
+kept t1 "t1: kept, it is working"
+check "order: the mandate of a working agent is never asked" counts "^mandate status cwd=$world/r1\$" 0
+check "order: its processes are never listed" counts '^ps -axo' 0
 parkcase "mandate says something else"; print 'corrupt /x' > $STUB_DIR/mandate-out.r1; run_park
 kept t1 "t1: kept, its checkout's mandate cannot be read"
 parkcase "a shell child"; print '300 101 zsh' > $STUB_DIR/ps-all; run_park
@@ -563,6 +575,12 @@ parkcase "a listed terminal of nobody"
 child t7 t5; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
 parked_both
+parkcase "a listed terminal of another machine"
+child t7 t5; print '{"terminals":[{"address":"t1"},{"address":"otherbox/t7"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
+run_park
+parked_both
+check "other machine: its terminals are never read" counts '^hc get otherbox/' 0
+check "other machine: this machine's are, at the first look and before the rung" counts '^hc get t7 ' 2
 parkcase "a listed terminal that closed since the listing"
 : > $STUB_DIR/gone-t7; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
@@ -620,6 +638,31 @@ check "working after the label: exit 0" rc_is 0
 check "working after the label: no key for t1" counts '^hc-args \[keys\] \[t1\]' 0
 check "working after the label: the label was written, then removed" test "$(count '^hc-args \[label\] \[t1\]')" = 2
 check "working after the label: no park label left" label_gone t1
+
+parkcase "hc get fails after the label"
+: > $STUB_DIR/labeled-t1.getfail; run_park
+check "get fails after the label: named, label removed" out_is $'t1: cannot read it (hc get failed); its park label is removed\nt2: parked codex'
+check "get fails after the label: exit 1, no key for t1, no park label left" test "$rc$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 10gone
+
+parkcase "the label cannot be removed after a change"
+print '{"status":{"app":"claude-code","state":"working"}}' > $STUB_DIR/labeled-t1.json; print 2 > $STUB_DIR/labelfail-t1.after; run_park
+check "change, label stuck: said so" out_is $'t1: kept, it changed while parking; its park label could not be removed\nt2: parked codex'
+check "change, label stuck: exit 1, no key for t1" test "$rc$(count '^hc-args \[keys\] \[t1\]')" = 10
+
+parkcase "a Claude session replaced after the label"
+cp $HERDR_APP_HOME/shared.json $world/shared-old; record t1 claude $cid3; mv $HERDR_APP_HOME/shared.json $world/shared-new; cp $world/shared-old $HERDR_APP_HOME/shared.json
+print -r -- "cp $world/shared-new $HERDR_APP_HOME/shared.json; printf '{\"sessionId\":\"$cid3\"}' > $HOME/.claude/sessions/101.json" > $STUB_DIR/labeled-t1.sh
+run_park
+check "Claude session replaced: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "Claude session replaced: no key for t1, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone
+
+parkcase "a Codex session replaced after the label"
+cp $HERDR_APP_HOME/shared.json $world/shared-old; record t2 codex $cid3; mv $HERDR_APP_HOME/shared.json $world/shared-new; cp $world/shared-old $HERDR_APP_HOME/shared.json
+print -r -- "cp $world/shared-new $HERDR_APP_HOME/shared.json" > $STUB_DIR/labeled-t2.sh
+print "{\"title\":\"task $cid3\"}" > $STUB_DIR/labeled-t2.json
+run_park
+check "Codex session replaced: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
+check "Codex session replaced: no key for t2, the label removed" test "$(count '^hc-args \[keys\] \[t2\]')$(label_gone t2 && print gone)" = 0gone
 
 parkcase "a sub-agent terminal appears for the next candidate"
 agent t2 claude 200 201 $world/r2 ""; print "{\"sessionId\":\"$cid2\"}" > $HOME/.claude/sessions/201.json; record t2 claude $cid2

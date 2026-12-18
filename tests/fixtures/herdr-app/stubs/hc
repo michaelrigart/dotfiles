@@ -25,7 +25,8 @@
 #             parent: a terminal's parent is .parent of its own get answer)
 #   keys <t>  at the Nth call, N in $STUB_DIR/keyed-<t>.after (default 2), $STUB_DIR/keyed-<t>.json is merged over get-<t>.json
 #             and removed; with STUB_HOLD_KEYS=1 it writes $STUB_DIR/keying-<t> and waits like send does
-#   label <t> <k>=<v>  with a value, $STUB_DIR/labeled-<t>.json is merged over get-<t>.json once; $STUB_DIR/labelfail-<t>.after
+#   label <t> <k>=<v>  with a value, $STUB_DIR/labeled-<t>.sh is run, $STUB_DIR/labeled-<t>.getfail makes every later `get <t>` fail,
+#             and $STUB_DIR/labeled-<t>.json is merged over get-<t>.json once; $STUB_DIR/labelfail-<t>.after
 #             holding N makes the Nth call and later ones fail, as labelfail-<t> does from the first
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
@@ -76,6 +77,10 @@ case "$1" in
     if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2.after" ]; then
       n=$(( $(cat "$STUB_DIR/labelfail-$2.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/labelfail-$2.count"
       if [ "$n" -ge "$(cat "$STUB_DIR/labelfail-$2.after")" ]; then exit 1; fi
+    fi
+    if [ "$1" = label ] && [ -n "${3#*=}" ]; then
+      [ ! -f "$STUB_DIR/labeled-$2.sh" ] || sh "$STUB_DIR/labeled-$2.sh"
+      [ ! -f "$STUB_DIR/labeled-$2.getfail" ] || : > "$STUB_DIR/fail-$2"
     fi
     if [ "$1" = label ] && [ -n "${3#*=}" ] && [ -f "$STUB_DIR/labeled-$2.json" ] && [ -f "$STUB_DIR/get-$2.json" ]; then
       jq -s '.[0] * .[1]' "$STUB_DIR/get-$2.json" "$STUB_DIR/labeled-$2.json" > "$STUB_DIR/get-$2.json.new" &&
