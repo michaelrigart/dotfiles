@@ -227,3 +227,15 @@ against a double resume.
    an `alt-a` on a space whose start runs does nothing; another bare space still starts. The menu's
    Start agents does the same. Done when 4 asks only that they start. To reverse: await the start
    in nav's loop (`mods/nav/main.js`) and select the tab after `exec` in `mods/nav/agents.js`.
+2. **Increment A stays one increment at 512 lines of code, against about 305 estimated.** Came up
+   at the run's size check (`change-facts main...HEAD`: code 512, +456 -56). The overrun is spread:
+   `xreview` 102 (20 estimated: the pane lookup split out, the lock and cap moved before the start,
+   the wait), the nav mod 101 (45: its own `agents.js`, one start per space), `dev` 72 (35: the
+   preflight label read and the old-home guard), the menu 58 (30), `open-space` 58 (45),
+   `space-agents` 123 (130). Options: split the built increment into a stacked A1 (`space-agents`,
+   `open-space`, `dev`, `xreview`, about 355) and A2 (keys and menu, about 160); keep it whole.
+   Taken: whole. 512 lines is within the few hundred an increment aims at and far under the
+   ceiling, each task is its own reviewed commit, A1 alone would still be half again over its share,
+   and a split adds a merge and a review round and puts B three deep in the stack. B's plan starts
+   from its estimate times 1.7, about 370, and splits it if that passes about 500. To reverse: cut
+   the PR at its task commits into two stacked branches.
