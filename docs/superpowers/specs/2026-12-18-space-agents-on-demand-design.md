@@ -245,12 +245,14 @@ against a double resume.
    the Codex launcher's own lookups, or `xreview`'s resume of a Codex pane) could be the
    repository's. Options: run the agents with a pinned `PATH`; resolve only the program typed;
    leave the environment as the shell has it. Taken: `space-agents` types each agent's absolute
-   path, found on its own pinned `PATH` (it costs nothing and always starts the trusted program),
-   and the agent then runs with the shell's environment. A pinned `PATH` would cut the agents off
+   path, found on its own pinned `PATH`, for a bare program name (`claude`, and the Codex pane
+   command's first word when it names no path; a first word that names one, in Michael's own
+   `codex-pane-command`, is typed as he wrote it), and the agent then runs with the shell's
+   environment. A pinned `PATH` would cut the agents off
    from the project's own toolchain (mise's Ruby, Node, Python), which is what they run there; mise
    loads a repository's config only once Michael has trusted it, so its `PATH` is his choice, the
    same one he makes when he types `claude` in that folder; and a full space, the resume mod and
    `xreview`'s pane resume already run their agents this way, before this change. Hardening the
    launcher (`dot_local/bin/executable_codex`, outside May touch) and those older paths is its own
-   change, proposed in the PR. To reverse: run the typed command through `env PATH=<pinned>` in
-   `bin/space-agents`, and the same in `open-space`, the resume mod and `xreview`.
+   change, proposed in the PR. To reverse: run the typed command through `/usr/bin/env PATH=<pinned>`
+   in `bin/space-agents`, and the same in `open-space`, the resume mod and `xreview`.
