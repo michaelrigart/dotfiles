@@ -3,6 +3,9 @@
 > **For agentic workers:** run it with the `plan-run` skill. Steps use checkbox (`- [ ]`)
 > syntax for tracking.
 
+> **Executed 2026-12-18.** Tasks 1 to 3 and Task 4 Steps 1 and 2 are done; do not run them again.
+> Task 4 Steps 3 to 6 are the finish, which the line that ran this plan carries out.
+
 **Goal:** Increment 2 of the Little Snitch agent access: the command `little-snitch-rules`, its
 Claude Code settings, the README procedure and the `little-snitch-rules` checklist row, in a PR
 stacked on increment 1 (`feat/little-snitch-agent-access`).
@@ -69,7 +72,7 @@ Rulings carried over from the task reviews, no code:
   in the working tree, see the case fail, restore it. Run the suite and
   `./tests/missing-subject.test.sh`. Commit `little-snitch-rules: the helper and the command agree
   on rule actions`.
-- [ ] **Step 2: Run the change once, sandboxed.** In a scratch folder under `$TMPDIR`:
+- [x] **Step 2: Run the change once, sandboxed.** In a scratch folder under `$TMPDIR`:
   - a copy of the command with `HELPER = ["<scratch>/stubhelper"]`, where the stub prints a
     fixture configuration of invented rules on `export` and replaces its `.rules` on `restore`,
     as the suite's stub does;
@@ -84,7 +87,7 @@ Rulings carried over from the task reviews, no code:
     either list, and record only these two values.
 
   Record the commands and their output in the ledger.
-- [ ] **Step 3.** `./tests/run.sh --changed`; fix a red run and quote its heavy-suite lines.
+- [x] **Step 3.** `./tests/run.sh --changed`; fix a red run and quote its heavy-suite lines.
   `change-facts origin/feat/little-snitch-agent-access...HEAD` (the local branch while origin has
   none) against the Size line.
 
@@ -92,10 +95,10 @@ Rulings carried over from the task reviews, no code:
 
 **Depends on:** Task 3. **Who:** the controller.
 
-- [ ] **Step 1: The whole-branch review.** `sp-architect`, cold, of
+- [x] **Step 1: The whole-branch review.** `sp-architect`, cold, of
   `feat/little-snitch-agent-access...HEAD`, with the rulings of Task 1. Its fix wave under the
   Claude review findings rule; a green `./tests/run.sh --changed` after it.
-- [ ] **Step 2: Status.** In the last commit before the pre-merge dispatch, set the spec's
+- [x] **Step 2: Status.** In the last commit before the pre-merge dispatch, set the spec's
   `**Status:**` to `Implemented`, naming both increments' branches. Mark this plan completed in
   the same commit. A fix round after it keeps the line as it is.
 - [ ] **Step 3: Codex's pre-merge review.** Push `feat/little-snitch-rules`. Once
