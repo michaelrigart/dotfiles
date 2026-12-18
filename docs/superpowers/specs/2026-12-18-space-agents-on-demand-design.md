@@ -3,7 +3,7 @@
 **Status:** In progress — branch `feat/space-agents-on-demand` (increment A), then
 `feat/space-agents-park` (increment B, stacked on A).
 
-**Sign-off:** pending
+**Sign-off:** Michaël Rigart, 2026-12-18: "yes, signed"
 
 **Size:** about 525 lines of non-test code. Increment A about 305: a new `bin/space-agents` 130,
 `bin/open-space` 45, `dot_config/zsh/functions` 35 (`dev`, `_code_script`, `_code_dev_handover`),
