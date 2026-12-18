@@ -282,12 +282,12 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      `export`, the same path with `restore`) is refused, and nothing changes. Swapping one such line
      for another therefore keeps the configuration passing. The publication then keeps a hard link
      to the previous rule under a dot name (sudo ignores it), so the live path holds it until the
-     atomic rename, and when the check after the move still fails (something else changed the
-     configuration during the call) it renames the previous rule back, or removes the new one when
-     there was none: a failed publication leaves the rule file as it was. Only when that fails too,
-     or the call ends without a known outcome, does the installer exit 3, saying the configuration
-     may not pass; `configure.sh` then stops there instead of running its later sudo steps. Any
-     other failure exits 1 and provisioning goes on, as before. Refusing every replacement would
-     make each rule change a hand step.
+     atomic rename. When the check after the move still fails, whatever the cause, it renames the
+     previous rule back, or removes the new one when there was none, so a failed publication leaves
+     the rule file as it was, and then checks the whole configuration once more. Unless that last
+     check passes (or when putting the rule back fails, or the call ends without a known outcome),
+     the installer exits 3, saying the configuration may not pass; `configure.sh` then stops there
+     instead of running its later sudo steps. Any other failure exits 1 and provisioning goes on,
+     as before. Refusing every replacement would make each rule change a hand step.
    - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
      `configure.sh`; The installer's "removes it again" then holds as written.
