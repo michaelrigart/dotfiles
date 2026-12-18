@@ -341,3 +341,16 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      - To reverse: move `.scripts/little-snitch-root.sh` and section A of its suite into a PR of
        their own, under this one, with the suite's guard and its subject map cut down to the
        helper there and the two installer rows added back here.
+
+5. **A sudo configuration that fails before anything changed also stops provisioning**
+   (2026-12-18, from the pre-merge review). The rule process first checks the whole configuration
+   and changes nothing when it fails. The installer then exited 1, as decision 2's "any other
+   failure" says, and `configure.sh` went on to its later sudo steps on a configuration known not
+   to pass.
+   - Options: keep exit 1, since the installer touched nothing; exit 3.
+   - Taken: exit 3. The installer says that the whole sudo configuration did not pass before
+     anything changed, that the rule is as it was, and names `sudo visudo -c`; `configure.sh`
+     stops there. Exit 3 now means that the installer cannot say that the whole configuration
+     passes, or knows that it does not. Exit 1 keeps its meaning for every refusal made before
+     that check or after it passed.
+   - To reverse: map that status back to exit 1 in the installer.

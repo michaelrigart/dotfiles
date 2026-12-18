@@ -218,6 +218,12 @@ d385025). Read it before your task.
 > 019dd61 as reviewed. The installer, `configure.sh`'s step and their tests are built from this
 > text, not from the earlier branch's code.
 
+> **From the pre-merge review, 2026-12-18.** Status 23 maps to exit 3 (the spec's decision 5). The
+> rule path's type is decided only in the rule process, before its first check; the installer no
+> longer looks at it. Statuses 30 and 31 remove nothing. In Task 1's helper, a restore input
+> holding a NUL byte is refused with 65 before it is parsed, and section A has the case (jq's
+> `-s` stops reading at a NUL, where `--slurpfile` refuses it).
+
 **Depends on:** Task 1 (installs its file; appends to its suite). **Who:** dispatched,
 `sp-standard`. **Review:** task review (sudo boundary).
 
@@ -251,7 +257,7 @@ starts nothing privileged afterwards.
   | 75 | another run holds the lock | untouched |
   | 22 | the folder cannot be opened or locked, or the arguments are unusable | untouched |
   | 23 | the whole configuration did not pass before anything changed | untouched |
-  | 24 | the rule file cannot be examined, is not a regular file, or is not one rule of this form | untouched |
+  | 24 | the rule file cannot be examined or is not a regular file (decided before the first check), or is not one rule of this form | untouched |
   | 25 | the new rule could not be staged, or did not pass alone | untouched |
   | 27 | the new rule was not confirmed after the rename; the previous rule is back and the configuration passes | as it was |
   | 30 | the rename reported a failure; nothing was touched after it | the earlier rule, or the new one |
@@ -263,11 +269,12 @@ starts nothing privileged afterwards.
   suite rewrites it in a copy to reach the rename's failures.
 - `install-little-snitch-access.sh` takes no argument (any argument: exit 2). It exits 0 when both
   pieces are in place; 1 when it refused or failed and the whole sudo configuration is known to
-  pass, or was never touched; 3 when it cannot say that the whole configuration passes.
+  pass, or was not checked and not touched; 3 when it cannot say that the whole configuration
+  passes, or knows that it does not.
   - Its output lines start with `installed: `, `unchanged: `, `refused: `, `unsafe directory: `,
     `rule left as it was: `, `staged copy failed: ` or `unsure: `.
-  - It maps the rule script's status: 0 and 20 to `installed:` and `unchanged:`; 75, 22, 23, 24 to
-    a `refused:` line and exit 1; 25 to `staged copy failed:` and exit 1; 27 to `rule left
+  - It maps the rule script's status: 0 and 20 to `installed:` and `unchanged:`; 75, 22, 24 to
+    a `refused:` line and exit 1; 23 to a `refused:` line and exit 3 (the spec's decision 5); 25 to `staged copy failed:` and exit 1; 27 to `rule left
     as it was:` and exit 1; every other status (30, 31, 32, sudo's own 1, a kill's 137) to an
     `unsure:` line that names the status and `sudo visudo -c`, says for a status it does not know
     that the rule step did not finish, or sudo did not run it, and exit 3.
@@ -345,12 +352,13 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **Not of the form.** The file stays byte for byte and inode as it was, and the stub's only
     call is the first whole check: a `Defaults` line; two rule lines; two different paths; a path
     holding a comma, a space, a `*`; no final newline; a NUL byte inside an otherwise valid line;
-    an empty file; a rule path that is a symlink to a rule of the form (the link and its target
-    untouched); a rule path that is a directory. The suite first asks the real `visudo -c -f
+    an empty file. The suite first asks the real `visudo -c -f
     $R/sudoers` whether that configuration passes: where it does the status must be 24, where it
-    does not, 23. At least the `Defaults` line, the two lines, the two paths, the empty file and
-    the symlink must be among those that pass, or the case fails. (No FIFO here: the real visudo
-    would read it. Section C refuses one before any privileged call.)
+    does not, 23. At least the `Defaults` line, the two lines, the two paths and the empty
+    file must be among those that pass, or the case fails.
+  - **Not a regular file.** A rule path that is a symlink to a rule of the form (the link and its
+    target untouched), one that is a directory, and one that is a FIFO (no hang, bound 5 s):
+    status 24, nothing changed, and the stub `visudo` was never called.
   - **A new rule that is not of the form.** The rule argument with a second line, and one with
     `Defaults` in it: status 25, no rule file, no call to the stub after the first whole check.
   - **The whole configuration fails first.** A garbage `sudoers.d/other` planted before the run:
@@ -424,15 +432,16 @@ an ACL. No here-string and no here-document anywhere in either script.
     ACL entry (`chmod +a "everyone allow write"`): `installed:`, and no ACL entry afterwards.
   - **A missing helper folder** is created, mode 755.
   - **A link.** A helper target that is a symlink: exit 1, `refused:`, the link and its target
-    untouched. The same for the rule target, and for a rule target that is a FIFO (no hang, bound
-    5 s); no helper is installed. `PrivilegedHelperTools`
-    itself a symlink: `unsafe directory:`.
+    untouched, and the rule process never started. A rule target that is a symlink, and one that
+    is a FIFO (no hang, bound 5 s): exit 1, `refused:` (the rule process's status 24), the target
+    untouched; the helper is installed by then. `PrivilegedHelperTools` itself a symlink: `unsafe
+    directory:`.
   - **A writable folder.** `sudoers.d` at 777, and again at 775: `unsafe directory:`, exit 1, and
     the helper is not installed (both directories are walked before any write). The same for a
     folder with an allow ACL entry (`chmod +a "everyone allow write"`), also when the installer is
     started with `ulimit -f 0` and XFSZ ignored.
-  - **Through the real rule script,** each exit 1 with the rule file as it was: a garbage
-    `sudoers.d/other` (`refused:`, naming `sudo visudo -c`); a rule file with a `Defaults` line
+  - **Through the real rule script,** each with the rule file as it was: a garbage
+    `sudoers.d/other` (exit 3, `refused:`, naming `sudo visudo -c`); and with exit 1, a rule file with a `Defaults` line
     (`refused:`); a lock held by the suite (`refused:`, naming the lock).
   - **The status map,** on a copy whose rule script is a stub that exits with a chosen status. For
     0, 20, 75, 22, 23, 24, 25, 27, 30, 31, 32, 1, 2, 99 and a stub that kills itself with
@@ -473,26 +482,29 @@ an ACL. No here-string and no here-document anywhere in either script.
     `visudo` argument, an executable file; then exactly `-c`, or exactly `-c -f <absolute path>`.
     Anything else is status 22, decided before the lock and before `visudo` runs at all (without
     `-c` it would open an editor).
-  - **Ending:** one function ends every path. For status 30 it removes nothing. For every other
-    status it removes the staged file when this run made it (a variable set at its creation), and
-    it removes the link to the previous rule only for status 0. Every other path that made the
-    link either renamed it back (27, 32) or keeps it (30, 31). It never removes another dot name,
-    stale or not. It prints the kept `visudo` output to stderr, ignoring a failed write, and exits
-    with the status. Nothing is printed before it.
+  - **Ending:** one function ends every path. For statuses 30 and 31 it removes nothing. For
+    every other status it removes the staged file while that name is still this run's (a variable
+    set at its creation and cleared once the rename succeeded), and it removes the link to the
+    previous rule only for status 0. Every other path that made the link either renamed it back
+    (27, 32) or keeps it (30, 31). It never removes another dot name, stale or not. It prints the
+    kept `visudo` output to stderr, ignoring a failed write, and exits with the status. Nothing
+    is printed before it.
   - **The lock:** `exec 9<"$DIR"` (status 22 when it fails), then
     `/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<&=9") or exit 2; flock($f, LOCK_EX|LOCK_NB) and exit 0; exit(($!{EWOULDBLOCK} || $!{EAGAIN}) ? 75 : 2)'`.
     75 is status 75; any other failure 22. The lock belongs to the open file description, so it
     stays while this process has descriptor 9 open and the kernel drops it when the process ends.
     Everything below runs under it.
   - **The steps, in order:**
-    1. The whole configuration: `"$VISUDO" "$@"` (the remaining arguments), output kept. It fails:
-       status 23.
-    2. The form of the new rule (`form_ok` on the argument). Not of the form: status 25.
-    3. The rule file. First whether anything is at its path, by
+    0. Whether anything is at the rule path, by
        `/usr/bin/perl -e 'exit 0 if lstat($ARGV[0]); exit($!{ENOENT} ? 3 : 4)' "$TARGET"`: 0 is
        "something is there", 3 is "nothing is there", and any other status (a failed lookup, a
        killed perl) is status 24. Only a 3 here makes this a run without a previous rule.
-       Something that is a link or not a regular file: status 24. A regular file that `cmp`s equal
+       Something that is a link or not a regular file: status 24. This comes before the first
+       check, so `visudo` never reads a FIFO or follows a link at that path.
+    1. The whole configuration: `"$VISUDO" "$@"` (the remaining arguments), output kept. It fails:
+       status 23.
+    2. The form of the new rule (`form_ok` on the argument). Not of the form: status 25.
+    3. The rule file, when step 0 found one. A regular file that `cmp`s equal
        to the line plus a newline (`printf | /usr/bin/cmp -s -`), has mode 440, is owned by the
        running user (`-O`) and carries no ACL (its `/bin/ls -lde` output is one line; no output
        counts as an ACL): status 20. Any other regular file is read with `content=$(/bin/cat
@@ -539,8 +551,9 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **Order:**
     0. `trap '' PIPE` before anything is printed, kept until the installer exits: a closed stdout
        never ends it with 141.
-    1. Both sources exist. Walk both directories. Both targets are regular files or absent
-       (`refused:` otherwise). Nothing is written before this.
+    1. Both sources exist. Walk both directories. The helper target is a regular file or absent
+       (`refused:` otherwise). Nothing is written before this. The installer does not look at the
+       rule path: the rule process decides everything about it, under its lock.
     2. The helper: unchanged, or staged in `HELPER_DIR` as `.be.netronix.little-snitch.XXXXXX`,
        mode 755, checked, then moved into place. One function, `helper_ok`, decides both
        "unchanged" and "the staged copy is good": a regular file that is no link, `check_perms`
