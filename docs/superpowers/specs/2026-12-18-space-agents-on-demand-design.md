@@ -239,3 +239,18 @@ against a double resume.
    and a split adds a merge and a review round and puts B three deep in the stack. B's plan starts
    from its estimate times 1.7, about 370, and splits it if that passes about 500. To reverse: cut
    the PR at its task commits into two stacked branches.
+3. **Agents started in a space run in that space's own shell environment, as a full space's do.**
+   Came up in three pre-merge rounds: a bare slot is an interactive shell in the checkout, where a
+   repository's mise config can put its own folder first on `PATH`, so a program the start runs (or
+   the Codex launcher's own lookups, or `xreview`'s resume of a Codex pane) could be the
+   repository's. Options: run the agents with a pinned `PATH`; resolve only the program typed;
+   leave the environment as the shell has it. Taken: `space-agents` types each agent's absolute
+   path, found on its own pinned `PATH` (it costs nothing and always starts the trusted program),
+   and the agent then runs with the shell's environment. A pinned `PATH` would cut the agents off
+   from the project's own toolchain (mise's Ruby, Node, Python), which is what they run there; mise
+   loads a repository's config only once Michael has trusted it, so its `PATH` is his choice, the
+   same one he makes when he types `claude` in that folder; and a full space, the resume mod and
+   `xreview`'s pane resume already run their agents this way, before this change. Hardening the
+   launcher (`dot_local/bin/executable_codex`, outside May touch) and those older paths is its own
+   change, proposed in the PR. To reverse: run the typed command through `env PATH=<pinned>` in
+   `bin/space-agents`, and the same in `open-space`, the resume mod and `xreview`.
