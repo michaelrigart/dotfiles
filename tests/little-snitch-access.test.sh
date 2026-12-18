@@ -308,8 +308,17 @@ ok "restored.json minus .rules equals the live configuration minus .rules" \
 ok "the big number appears digit for digit" /usr/bin/grep -q "$BIG" "$T/restored.json"
 ok "the 0.1 setting is kept" /usr/bin/grep -q '"f": *0.1' "$T/restored.json"
 ok ".rules equals the input" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
-ok "the map is one argument, then the terminal access flag" \
-  test "$(/usr/bin/awk '/^restore-model$/{c=4} c>0{printf "%s|",$0; c--}' "$T/calls")" = 'restore-model|--map-users|0 > 0, 501 > 501|--preserve-terminal-access|'
+# The whole ordered argument vector of the last tool call: restore-model, the map as one
+# argument, the terminal access flag, then exactly one path inside the work folder, nothing more.
+last_call_args(){ /usr/bin/awk '/^CALL /{buf = ""; next} { buf = buf $0 "|" } END { print buf }' "$T/calls"; }
+restore_args_ok(){
+  local v rest
+  v=$(last_call_args); rest=${v#'restore-model|--map-users|0 > 0, 501 > 501|--preserve-terminal-access|'}
+  [ "$rest" != "$v" ] || return 1
+  rest=${rest%'|'}
+  case "$rest" in *'|'*|'') return 1 ;; "$WORKD"/*) return 0 ;; *) return 1 ;; esac
+}
+ok "the restore call is restore-model, the map as one argument, the flag, one path in the work folder, nothing more" restore_args_ok
 ok "the tool was run for export-model then restore-model" \
   test "$(/usr/bin/grep -c -x -e export-model -e restore-model "$T/calls" | tr -d ' ')" = 2
 
@@ -446,7 +455,7 @@ ident_of(){ /usr/bin/stat -f '%i %m' "$1"; }
 # mkroot: a fresh scratch root R, as the real directories would be: 755, with a main sudoers file
 # that includes sudoers.d.
 mkroot(){
-  R=$(mktemp -d "$T/root.XXXXXX"); chmod 755 "$R"
+  R=$(mktemp -d "$T/root.XXXXXX") || { echo "cannot create a scratch root"; exit 2; }; chmod 755 "$R"
   mkdir -m 755 "$R/PrivilegedHelperTools" "$R/sudoers.d"
   printf 'root ALL=(ALL) ALL\n#includedir %s/sudoers.d\n' "$R" > "$R/sudoers"; chmod 440 "$R/sudoers"
   HT="$R/PrivilegedHelperTools/be.netronix.little-snitch"; RT="$R/sudoers.d/little-snitch"
@@ -482,7 +491,7 @@ ok "fresh: the rule is the expected line and a newline" rule_is_expected
 ok "fresh: the rule is mode 440" test "$(mode_of "$RT")" = 440
 ok "fresh: the whole sudo configuration passes" visudo_passes
 ok "fresh: no staged file is left" leftovers_gone
-ok "fresh: it says what agents can run" iout_has "Little Snitch access in place: agents can run little-snitch-rules."
+ok "fresh: it closes with the helper and its sudo rule" iout_has "Little Snitch access in place: the helper and its sudo rule."
 mkroot; rmdir "$R/PrivilegedHelperTools"; inst
 rc_is 0 "fresh, no helper folder yet: exit 0"
 ok "fresh, no helper folder yet: the folder is created at 755" test "$(mode_of "$R/PrivilegedHelperTools")" = 755
@@ -618,16 +627,29 @@ mkroot; inst LITTLE_SNITCH_ACCESS_TEST_STAGE=nonsense
 rc_is 2 "an unknown stage in test mode: exit 2"
 ok "an unknown stage in test mode: nothing written" test -z "$(/bin/ls -A "$R/PrivilegedHelperTools")$(/bin/ls -A "$R/sudoers.d")"
 
-echo "B8. the whole configuration fails"
+echo "B8. the whole configuration fails before anything changes"
+REFUSED="refused: the whole sudo configuration does not pass as it is; nothing changed; run: sudo visudo -c"
 mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
 ok "the planted garbage breaks the whole configuration" visudo_fails
 inst
 rc_is 1 "a broken whole configuration: exit 1"
-ok "a broken whole configuration: removed: the rule" iout_has "removed: $RT"
+ok "a broken whole configuration: refused, nothing changed" iout_has "$REFUSED"
+ok "a broken whole configuration: visudo's output follows" iout_has "other"
+ok "a broken whole configuration: no helper" test ! -e "$HT"
 ok "a broken whole configuration: no rule file" test ! -e "$RT"
 ok "a broken whole configuration: no staged file is left" leftovers_gone
+ok "a broken whole configuration: nothing says removed" iout_hasnt "removed:"
 ok "a broken whole configuration: no success line" iout_hasnt "Little Snitch access in place"
 ok "a broken whole configuration: the other file is untouched" test "$(cat "$R/sudoers.d/other")" = garbage
+# The unchanged path checks it too.
+mkroot; inst
+rc_is 0 "a good install first: exit 0"
+printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+inst
+rc_is 1 "unchanged files, a broken whole configuration: exit 1"
+ok "unchanged files, a broken whole configuration: refused, nothing changed" iout_has "$REFUSED"
+ok "unchanged files, a broken whole configuration: no success line" iout_hasnt "Little Snitch access in place"
+ok "unchanged files, a broken whole configuration: nothing says unchanged" iout_hasnt "unchanged:"
 
 echo "B9. outside test mode (a copy with traps for the fixed lines)"
 CP="$T/icopy"; mkdir -m 755 "$CP"; cp "$HELPER" "$CP/little-snitch-root.sh"
@@ -696,29 +718,28 @@ env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CPR" >"$T/iout" 2>&1; RC=$?
 rc_is 0 "recorded fresh run: exit 0"
 ok "recorded fresh run: the rule was installed" rule_is_expected
 ok "recorded fresh run: the calls were recorded" test -s "$REC"
-ok "recorded fresh run: exactly one call names the whole-configuration check" test "$(/usr/bin/grep -cF "[$R/sudoers]" "$REC")" = 1
-ok "recorded fresh run: that call holds the check arguments and the rule's place" \
-  test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep -F -e "[-c] [-f] [$R/sudoers]" | /usr/bin/grep -cF "[$RT]")" = 1
-ok "recorded fresh run: that call runs the move" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep -c '/bin/mv')" = 1
+ok "recorded fresh run: two calls name the whole-configuration check, the check and the publication" test "$(/usr/bin/grep -cF "[$R/sudoers]" "$REC")" = 2
+ok "recorded fresh run: one of them is the publication" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep -c "/bin/bash")" = 1
+ok "recorded fresh run: the publication holds the check arguments and the rule's place" \
+  test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/grep -F -e "[-c] [-f] [$R/sudoers]" | /usr/bin/grep -cF "[$RT]")" = 1
+ok "recorded fresh run: the publication runs the move" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/grep -c '/bin/mv')" = 1
 ok "recorded fresh run: no other call moves the rule into place" test "$(/usr/bin/grep -F "[$RT]" "$REC" | /usr/bin/grep -cF '/bin/mv')" = 1
 ok "recorded fresh run: every call is one record" test "$(/usr/bin/grep -vc '^CALL ' "$REC")" = 0
+ok "recorded fresh run: the first call is the whole-configuration check before anything changes" \
+  test "$(/usr/bin/sed -n 1p "$REC")" = "CALL [/usr/sbin/visudo] [-c] [-f] [$R/sudoers]"
 mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"; rm -f "$REC"
 env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CPR" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "recorded broken run: exit 1"
-ok "recorded broken run: no rule file" test ! -e "$RT"
-PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
-ok "recorded broken run: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
-ok "recorded broken run: that call also removes the rule" test "$(/usr/bin/sed -n "${PUBN}p" "$REC" | /usr/bin/grep -c 'rm -f')" = 1
-ok "recorded broken run: no later call names the rule" \
-  test "$(/usr/bin/grep -nF "[$RT]" "$REC" | /usr/bin/tail -n 1 | /usr/bin/cut -d: -f1)" = "$PUBN"
-ok "recorded broken run: no later call at all" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+ok "recorded broken run: refused" iout_has "$REFUSED"
+ok "recorded broken run: the check is the only privileged call" test "$(cat "$REC")" = "CALL [/usr/sbin/visudo] [-c] [-f] [$R/sudoers]"
+ok "recorded broken run: no helper and no rule file" test ! -e "$HT" -a ! -e "$RT"
 
 # A bad rule never reaches the publication call.
 mkroot; rm -f "$REC"
 env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule "$CPR" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "recorded bad rule: exit 1"
 ok "recorded bad rule: visudo refused the staged rule" iout_has "visudo refuses the rule"
-ok "recorded bad rule: no publication call" test "$(/usr/bin/grep -cF "[$R/sudoers]" "$REC")" = 0
+ok "recorded bad rule: no publication call" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep -c "/bin/bash")" = 0
 ok "recorded bad rule: no call names the rule's place" test "$(/usr/bin/grep -cF "[$RT]" "$REC")" = 0
 
 echo "B11. a publication call that does not end in 0, 3 or 4"
@@ -749,9 +770,23 @@ mkinst "$CP/signalrec/install-little-snitch-access.sh" privrep "$SIGREC_PRIV"
 mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/signalrec/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "a recorded interrupted publication: exit 1"
 ok "a recorded interrupted publication: says so" iout_has "publication did not finish cleanly"
-PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
+PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/cut -d: -f1)
 ok "a recorded interrupted publication: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
 ok "a recorded interrupted publication: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+
+# A configuration broken during the publication, recorded: the same call removes the rule (exit
+# 4) and no privileged call follows it.
+mkdir -m 755 "$CP/plantrec"; cp "$HELPER" "$CP/plantrec/little-snitch-root.sh"
+PLANTREC_PRIV='priv() { { printf CALL; printf " [%s]" "$@"; printf "\n"; } >> '"$REC"'; if [ "$1" = /bin/bash ]; then local d=${@: -1}; d=${d%/*}/sudoers.d; printf "garbage\n" > "$d/other"; chmod 440 "$d/other"; fi; "$@"; }'
+mkinst "$CP/plantrec/install-little-snitch-access.sh" privrep "$PLANTREC_PRIV"
+mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/plantrec/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a recorded removal: exit 1"
+ok "a recorded removal: removed: the rule" iout_has "removed: $RT"
+ok "a recorded removal: no rule file" test ! -e "$RT"
+PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/cut -d: -f1)
+ok "a recorded removal: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
+ok "a recorded removal: that call also removes the rule" test "$(/usr/bin/sed -n "${PUBN}p" "$REC" | /usr/bin/grep -c 'rm -f')" = 1
+ok "a recorded removal: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
 
 # The cases that signal the installer start it through a perl that resets HUP, INT, QUIT and TERM
 # to their defaults. A suite started in the background has INT and QUIT ignored, which bash cannot
@@ -772,12 +807,6 @@ ok "HUP, INT, QUIT and TERM during the publication: the rule is in place" rule_i
 ok "HUP, INT, QUIT and TERM during the publication: the whole configuration passes" visudo_passes
 ok "HUP, INT, QUIT and TERM during the publication: no staged file is left" leftovers_gone
 ok "HUP, INT, QUIT and TERM during the publication: no interrupted message" iout_hasnt "did not finish cleanly"
-mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
-env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-rc_is 1 "HUP, INT, QUIT and TERM during a failing publication: exit 1"
-ok "HUP, INT, QUIT and TERM during a failing publication: removed: the rule" iout_has "removed: $RT"
-ok "HUP, INT, QUIT and TERM during a failing publication: no rule file" test ! -e "$RT"
-ok "HUP, INT, QUIT and TERM during a failing publication: no staged file is left" leftovers_gone
 
 echo "B13. a signal that reaches the publication shell itself"
 # sudo starts the command with HUP, INT, QUIT and TERM at their defaults, so the copy's priv puts
@@ -790,6 +819,11 @@ cat > "$T/sigstub.sh" <<STUB
 echo ran > "$T/stubran"
 pid=\$(cat "$PIDF")
 for s in INT QUIT HUP TERM; do kill -\$s "\$pid"; /bin/sleep 0.1; done
+d=\$(dirname "\${@: -1}")/sudoers.d
+case "\$(cat "$T/plant" 2>/dev/null)" in
+  plant|lock) printf 'garbage\\n' > "\$d/other"; chmod 440 "\$d/other" ;;
+esac
+[ "\$(cat "$T/plant" 2>/dev/null)" = lock ] && chmod 555 "\$d"
 exec /usr/sbin/visudo "\$@"
 STUB
 chmod 755 "$T/sigstub.sh"
@@ -799,19 +833,37 @@ EOS
 SIGPUB_PRIV=${SIGPUB_PRIV%$'\n'}; SIGPUB_PRIV=${SIGPUB_PRIV//@STUB@/$T/sigstub.sh}; SIGPUB_PRIV=${SIGPUB_PRIV//@PIDFILE@/$PIDF}
 mkdir -m 755 "$CP/sigpub"; cp "$HELPER" "$CP/sigpub/little-snitch-root.sh"
 mkinst "$CP/sigpub/install-little-snitch-access.sh" privrep "$SIGPUB_PRIV"
-mkroot; rm -f "$PIDF" "$T/stubran"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rm -f "$T/plant"; mkroot; rm -f "$PIDF" "$T/stubran"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 ok "signals to the publication shell: the stub ran" test -s "$T/stubran"
 rc_is 0 "signals to the publication shell: exit 0"
 ok "signals to the publication shell: installed: the rule" iout_has "installed: $RT"
 ok "signals to the publication shell: the rule is in place" rule_is_expected
 ok "signals to the publication shell: the whole configuration passes" visudo_passes
 ok "signals to the publication shell: no staged file is left" leftovers_gone
+# A configuration broken before the run is refused whole.
 mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
 env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "signals to the publication shell, broken configuration: exit 1"
-ok "signals to the publication shell, broken configuration: removed: the rule" iout_has "removed: $RT"
-ok "signals to the publication shell, broken configuration: no rule file" test ! -e "$RT"
-ok "signals to the publication shell, broken configuration: no staged file is left" leftovers_gone
+ok "signals to the publication shell, broken configuration: refused, nothing changed" iout_has "$REFUSED"
+ok "signals to the publication shell, broken configuration: no helper and no rule file" test ! -e "$HT" -a ! -e "$RT"
+# A configuration broken during the call (the stub plants the garbage after the move, then runs
+# the real visudo): the check after the move fails and the same call removes the rule.
+echo plant > "$T/plant"; mkroot
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "broken during the call: exit 1"
+ok "broken during the call: removed: the rule" iout_has "removed: $RT"
+ok "broken during the call: no rule file" test ! -e "$RT"
+ok "broken during the call: no staged file is left" leftovers_gone
+ok "broken during the call: the planted file is the only failure" test "$(rm -f "$R/sudoers.d/other"; /usr/sbin/visudo -c -f "$R/sudoers" >/dev/null 2>&1; echo $?)" = 0
+# The removal itself fails (sudoers.d made unwritable): the generic line, never removed:.
+echo lock > "$T/plant"; mkroot
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+chmod 755 "$R/sudoers.d"
+rc_is 1 "the removal fails: exit 1"
+ok "the removal fails: the generic line, with the exit code" iout_has "publication did not finish cleanly (exit 5)"
+ok "the removal fails: nothing says removed" iout_hasnt "removed:"
+ok "the removal fails: the rule is still in place, as the line says" test -e "$RT"
+rm -f "$T/plant"
 
 echo "B14. a signal right after the call, and QUIT before any privileged call"
 # The exit trap comes back only after the staged name is settled: a TERM right after the restore
@@ -822,7 +874,7 @@ inject "$CP/settle/install-little-snitch-access.sh" "  trap 'exit 1' HUP INT QUI
   kill -TERM \$\$"
 mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/settle/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "TERM right after the call: exit 1 through the trap"
-PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
+PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/cut -d: -f1)
 ok "TERM right after the call: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
 ok "TERM right after the call: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
 # QUIT before any privileged call: bash would die with 131 and skip the EXIT trap, unless the

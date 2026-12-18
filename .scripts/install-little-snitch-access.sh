@@ -167,6 +167,14 @@ for t in "$HELPER_TARGET" "$RULE_TARGET"; do
   if ! check_kind "$t"; then echo "refused: $t: $REASON"; exit 1; fi
 done
 
+# Nothing changes while the whole sudo configuration is already broken: every state the
+# publication passes through must be a configuration that passes. Run on every path.
+if ! CHECK_OUT=$(priv "$VISUDO" "${CHECK_ARGS[@]}" 2>&1); then
+  echo "refused: the whole sudo configuration does not pass as it is; nothing changed; run: sudo visudo -c"
+  printf '%s\n' "$CHECK_OUT"
+  exit 1
+fi
+
 # The helper first.
 HELPER_STATE=unchanged
 if ! helper_ok "$HELPER_TARGET"; then
@@ -211,11 +219,16 @@ if ! rule_ok "$RULE_TARGET"; then
     exit 1
   fi
   # One privileged call: move the rule into place, check the whole configuration, and take the
-  # rule out again when that fails, with no later sudo needed. The command ignores HUP, INT, QUIT
-  # and TERM itself (its children inherit that), whatever sudo does with signals, so a Ctrl-C or
-  # a closed terminal cannot stop it between the move and the removal. Exit 3: the move failed.
-  # Exit 4: the rule was removed.
-  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target"; printf "%s\n" "$out" >&2; exit 4'
+  # rule out again when that fails. The configuration passed before this call, and the rule
+  # passed alone and defines no alias or Defaults, so the old configuration plus that one line
+  # passes: every state the call can be cut in (the old configuration, plus the line, then the
+  # old one again) is a passing configuration, even after a SIGKILL or a power loss. The check
+  # after the move stays for a configuration that something else changed during the call. The
+  # command also ignores HUP, INT, QUIT and TERM itself (its children inherit that), whatever
+  # sudo does with signals, so a Ctrl-C or a closed terminal cannot stop it between the move and
+  # the removal. Exit 3: the move failed. Exit 4: the rule was removed. Exit 5: the removal
+  # failed, so the rule may still be in place.
+  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target" || exit 5; printf "%s\n" "$out" >&2; exit 4'
   # The installer ignores the same signals for the call, so none of them runs the exit trap's
   # sudo cleanup while the configuration may be broken.
   trap '' HUP INT QUIT TERM
@@ -248,4 +261,4 @@ if ! rule_ok "$RULE_TARGET"; then echo "verify failed: $RULE_TARGET is not the r
 
 echo "$HELPER_STATE: $HELPER_TARGET"
 echo "$RULE_STATE: $RULE_TARGET"
-echo "Little Snitch access in place: agents can run little-snitch-rules."
+echo "Little Snitch access in place: the helper and its sudo rule."

@@ -120,7 +120,7 @@ log_info "Installing the Little Snitch helper for agents..."
 if "${0:A:h}/install-little-snitch-access.sh"; then
   log_info "✓ Little Snitch helper for agents in place"
 else
-  log_warn "Little Snitch helper for agents NOT installed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
+  log_warn "Little Snitch access for agents not set up — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
 fi
 
 # ============================================================================

@@ -833,7 +833,7 @@ cmp -s "$LSA/PrivilegedHelperTools/be.netronix.little-snitch" "$SRC/.scripts/lit
 cfg fenrir fenrir fenrir fenrir
 has "unchanged: $LSA/PrivilegedHelperTools/be.netronix.little-snitch" "a second run leaves the helper alone"
 chmod 777 "$LSA/sudoers.d"; rm -f "$LSA/PrivilegedHelperTools/be.netronix.little-snitch"; cfg fenrir fenrir fenrir fenrir
-has "Little Snitch helper for agents NOT installed" "an unsafe directory is refused, not fixed"
+has "Little Snitch access for agents not set up" "an unsafe directory is refused, not fixed"
 has "unsafe directory: $LSA/sudoers.d" "and the output names it"
 has "dotfiles-run install-little-snitch-access" "and the remedy is named"
 has "macOS configuration complete" "a refusal does not stop configure.sh"

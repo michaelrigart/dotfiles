@@ -291,7 +291,8 @@ do not share code with it: each installer stays readable alone before Michael ru
   - **The user:** refuse uid 0 ("run it as your own user; it uses sudo itself"). `id -un` must
     match `^[a-z_][a-z0-9_-]*$`.
   - **Order:**
-    1. Walk both directories (none written yet).
+    1. Walk both directories (none written yet). Then check the whole configuration with the
+       publication's arguments, on every path: when it fails, change nothing (`refused:`).
     2. The helper: unchanged, or staged in `HELPER_DIR` as `.be.netronix.little-snitch.XXXXXX`,
        mode 755, checked, then moved into place. A target that is not a regular file is refused.
     3. The rule: unchanged, or staged in `SUDOERS_DIR` as `.little-snitch.XXXXXX`. sudo ignores a
@@ -301,9 +302,10 @@ do not share code with it: each installer stays readable alone before Michael ru
        be broken. `priv /bin/bash -p -c '<fixed script>' publish <staged> <target> <visudo>
        [<whole-check args>]` moves the staged file into place and runs the whole-configuration
        check (`$VISUDO -c`, or `-c -f <root>/sudoers` in test mode). When the check fails, it
-       removes the rule in the same call and exits 4, and the installer prints `removed:`.
+       removes the rule in the same call and exits 4, and the installer prints `removed:`; a
+       failed removal exits 5.
     5. Verify both, as the model does.
-  - **Closing line on success:** `Little Snitch access in place: agents can run little-snitch-rules.`
+  - **Closing line on success:** `Little Snitch access in place: the helper and its sudo rule.`
 
 - [ ] **Step 4: Run the suite; expect all PASS.** Add the row `.scripts/install-little-snitch-access.sh	bash	own,guard` to the subjects map.
 
@@ -312,7 +314,7 @@ do not share code with it: each installer stays readable alone before Michael ru
   - the comment `# A root helper and a sudo rule, so agents can review the rules (spec 2026-12-18-little-snitch-agent-access).`;
   - `log_info "Installing the Little Snitch helper for agents..."`;
   - on success, `log_info "✓ Little Snitch helper for agents in place"`;
-  - otherwise, `log_warn "Little Snitch helper for agents NOT installed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"`.
+  - otherwise, `log_warn "Little Snitch access for agents not set up — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"`.
 
 - [ ] **Step 6: tests/provision.test.sh.**
   - Create `$T/lsaccess` (mode 755) with `PrivilegedHelperTools/`, `sudoers.d/` and the `sudoers`
@@ -322,7 +324,7 @@ do not share code with it: each installer stays readable alone before Michael ru
     away from `/Library`, `/private/etc` and the real sudo.
   - Add a section after K: a run prints `✓ Little Snitch helper for agents in place` and
     `installed: $T/lsaccess/PrivilegedHelperTools/be.netronix.little-snitch`.
-  - With `sudoers.d` at 777 it prints `Little Snitch helper for agents NOT installed` and still
+  - With `sudoers.d` at 777 it prints `Little Snitch access for agents not set up` and still
     `macOS configuration complete`.
   - Add the subjects rows `.scripts/install-little-snitch-access.sh	bash	-` and
     `.scripts/little-snitch-root.sh	bash	-` to `tests/subjects/provision.tsv`.
