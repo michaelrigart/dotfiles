@@ -19,7 +19,7 @@ _timer <n> <fd>    internal: the undo timer of restore <n>, started by restore.
 One restore may be open (or stuck) at a time. Everything acts under one lock. A helper restore that
 does not stop after HELPER_SECONDS and HELPER_GRACE may still run as root: that restore is `stuck`
 and only `rollback` acts on it. State, in $XDG_STATE_HOME/little-snitch (default ~/.local/state, mode
-700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer}.
+700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer,helper}.
 
 Exit 0 done, 1 refused, failed or rolled back, 2 usage. No message quotes a rule or a setting's value.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), standard library only.
@@ -47,7 +47,7 @@ TIMER_ARGV = [sys.executable, "-I", os.path.realpath(__file__), "_timer"]
 LIMIT = 20971520
 EXPORT_LIMIT = 268435456
 READY_SECONDS = 10
-STATE_TRIES = 60
+GATE_SECONDS = 5
 IGNORED_KEYS = ("lastUsed", "useCount", "creationDate", "modificationDate")
 REFUSED_BY_HELPER = (64, 65, 66, 67, 71)
 USAGE = "usage: little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>"
@@ -319,6 +319,47 @@ def stop_helper(proc, sig):
         pass
 
 
+def helper_gate(root, n, create=True):
+    """The file a helper's restore for restore n holds locked for as long as it runs. It is that
+    helper's stderr, so the kernel keeps the lock until the helper and everything it started have
+    ended, whatever this command can signal or write. Returns the locked file, None while a helper
+    still holds it, or False when no helper was ever started (create=False only).
+
+    Nothing that replaces rules, and no confirm, goes on while it is held; that is what keeps a
+    second root restore from running beside a hung one, not the state file."""
+    path = os.path.join(restore_dir(root, n), "helper")
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    except FileNotFoundError:
+        if create:
+            raise Die("%s cannot be created" % path)
+        return False
+    except OSError:
+        raise Die("%s cannot be opened (a link?)" % path)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Die("%s is not a plain file" % path)
+    end = time.time() + GATE_SECONDS
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.time() >= end:
+                os.close(fd)
+                return None
+            time.sleep(0.1)
+
+
+def helper_running(root, n):
+    gate = helper_gate(root, n, create=False)
+    if gate is None:
+        return True
+    if gate is not False:
+        os.close(gate)
+    return False
+
+
 def pass_on(err):
     try:
         sys.stderr.buffer.write(err[:4096])
@@ -327,27 +368,41 @@ def pass_on(err):
         pass
 
 
-def run_helper(word, data=None):
+def run_helper(word, data=None, gate=None):
     """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc 70); stuck: it ignored that.
 
-    The helper's stderr is a pipe of its own, passed on when it ends: a stuck helper must not keep
-    the caller's stderr open, or an ssh that ran this command would wait for it."""
+    The helper's stderr is never the caller's: a stuck helper would keep it open, and an ssh that
+    ran this command would wait for it. It is a pipe, or the gate (helper_gate) for a restore,
+    which this call closes; what the helper wrote there is passed on when it ends."""
+    start = os.fstat(gate).st_size if gate is not None else 0
+
+    def ended(err):
+        if gate is not None:
+            try:
+                err = os.pread(gate, 4096, start)
+            except OSError:
+                err = b""
+            os.close(gate)
+        pass_on(err)
+
     try:
         proc = subprocess.Popen(HELPER + [word], stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE if gate is None else gate)
     except OSError:
+        if gate is not None:
+            os.close(gate)
         say("the helper cannot be started")
         return 71, b"", False
     try:
         out, err = proc.communicate(data, timeout=HELPER_SECONDS)
-        pass_on(err)
+        ended(err)
         return proc.returncode, out, False
     except subprocess.TimeoutExpired:
         pass
     stop_helper(proc, signal.SIGTERM)
     try:
         out, err = proc.communicate(timeout=HELPER_GRACE)
-        pass_on(err)
+        ended(err)
         return 70, out, False
     except subprocess.TimeoutExpired:
         pass
@@ -361,6 +416,8 @@ def run_helper(word, data=None):
             stream.close()
         except (OSError, AttributeError):
             pass
+    if gate is not None:
+        os.close(gate)
     return 70, b"", True
 
 
@@ -390,12 +447,16 @@ def fetch_live():
 # ---- rollback ----
 
 def run_rollback(root, n):
-    """Send restore n's old rules and check them: rolled-back, stuck or rollback-failed."""
+    """Send restore n's old rules and check them: rolled-back, stuck (a helper of this restore
+    still runs, the one just started or an earlier one) or rollback-failed."""
     raw = read_file(os.path.join(restore_dir(root, n), "old-rules.json"), LIMIT)
     old = parse_json(raw, "restore %d's old rules" % n) if len(raw) <= LIMIT else None
     if not rules_ok(old):
         raise Die("restore %d's old rules are not readable" % n)
-    rc, _, stuck = run_helper("restore", raw)
+    gate = helper_gate(root, n)
+    if gate is None:
+        return "stuck"
+    rc, _, stuck = run_helper("restore", raw, gate)
     if stuck:
         return "stuck"
     if rc != 0:
@@ -431,11 +492,14 @@ def cmd_export(root):
 
 
 def blocking_restore(root):
-    """A restore whose state cannot be read blocks too (read_state raises): it may be open."""
+    """A restore whose state cannot be read blocks too (read_state raises): it may be open. So
+    does one whose helper still runs, whatever its state says."""
     for n in list_restores(root):
         state = read_state(root, n)
         if state["state"] in ("open", "stuck"):
             return n, state["state"]
+        if helper_running(root, n):
+            return n, "stuck"
     return None
 
 
@@ -522,7 +586,11 @@ def cmd_restore(root, rules_path, export_path):
     if not start_timer(root, n):
         set_state(root, n, "refused")
         raise Die("restore %d: the undo timer did not start; nothing was restored" % n)
-    rc, _, stuck = run_helper("restore", raw)
+    gate = helper_gate(root, n)
+    if gate is None:
+        set_state(root, n, "refused")
+        raise Die("restore %d: a helper is already running for it; nothing was restored" % n)
+    rc, _, stuck = run_helper("restore", raw, gate)
     if stuck:
         record(root, n, "stuck")
         raise Die(rollback_message(n, "stuck"))
@@ -549,6 +617,8 @@ def cmd_restore(root, rules_path, export_path):
 def cmd_confirm(root, n):
     take_lock(root)
     state = read_state(root, n)
+    if helper_running(root, n):
+        raise Die(rollback_message(n, "stuck"))
     if state["state"] == "open":
         if time.time() >= state["deadline"]:
             raise Die("restore %d is past its undo deadline" % n)
@@ -572,26 +642,12 @@ def cmd_rollback(root, n):
 
 
 def record(root, n, outcome):
-    """Write what a helper call did. The outcome is known, so a state file that cannot be written
-    yet is tried again and never becomes another outcome; while it fails the restore stays as it
-    was, open or stuck, and blocks the next one."""
-    for left in range(STATE_TRIES, 0, -1):
-        try:
-            return set_state(root, n, outcome)
-        except Die:
-            if left == 1:
-                break
-            time.sleep(1.0)
-    # it cannot be written: take the state away, so the restore is closed to confirm, to the timer
-    # and to a rollback, and blocks the next one, instead of staying open as if nothing happened
-    folder = restore_dir(root, n)
+    """Write what a helper call did. A state that cannot be written stays what it was, open or
+    stuck, which blocks the next restore; a helper that still runs is held off by its gate."""
     try:
-        os.rename(os.path.join(folder, "state.json"), os.path.join(folder, "state.unwritten"))
-    except OSError:
-        pass
-    raise Die("restore %d: its state (%s) could not be written, so it is closed; check the rules and restore by "
-              "hand with File \u203a Restore from Backup\u2026 if they are wrong, then remove %s"
-              % (n, outcome.replace("-", " "), folder))
+        set_state(root, n, outcome)
+    except Die as problem:
+        say("restore %d is %s, but %s" % (n, outcome.replace("-", " "), problem.message))
 
 
 def quiet_state(root, n):
@@ -645,10 +701,7 @@ def cmd_timer(n, fd):
                 outcome = run_rollback(root, n)
             except Die:
                 outcome = "rollback-failed"
-            try:
-                record(root, n, outcome)
-            except Die:
-                pass
+            record(root, n, outcome)
             note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck"}.get(outcome, "rollback failed"))
             return 0
         finally:

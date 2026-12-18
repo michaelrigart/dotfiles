@@ -91,8 +91,8 @@ mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
-# through the same harness. With LS_FAIL_STATE_WRITE set, the first write of a stuck state (every
-# one, when it is "always") fails after its file was created, as a full disk would make it
+# through the same harness. With LS_FAIL_STATE_WRITE set, every write of a stuck state fails after
+# its file was created, as a full disk would make it
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
 def deny(*args, **kwargs):
@@ -100,24 +100,23 @@ def deny(*args, **kwargs):
 subprocess.Popen.send_signal = deny
 subprocess.Popen.kill = deny
 if os.environ.get("LS_FAIL_STATE_WRITE"):
-    real_write, failed = os.write, []
+    real_write = os.write
     def write(fd, data):
-        if (not failed or os.environ["LS_FAIL_STATE_WRITE"] == "always") and bytes(data).startswith(b'{"state": "stuck"'):
-            failed.append(1)
+        if bytes(data).startswith(b'{"state": "stuck"'):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_write(fd, data)
     os.write = write
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
-# mknosig <name> <line>=<value>...: a harness copy; nosigfew gives up on a state write after 3 tries
+# mknosig <name> <line>=<value>...: a harness copy. It waits 1 s for a helper's gate, so the checks
+# made while the stub helper hangs (20 s) are over well before it ends
 mknosig() {
   local name=$1; shift
-  mkcopy "${name}body" "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2" "TIMER_ARGV=[\"$PY\", \"-I\", \"$T/harness.py\", \"$T/cmd-${name}body\", \"_timer\"]" "$@"
+  mkcopy "${name}body" "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2" "GATE_SECONDS=1" "TIMER_ARGV=[\"$PY\", \"-I\", \"$T/harness.py\", \"$T/cmd-${name}body\", \"_timer\"]" "$@"
   printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cmd-${name}body" > "$T/cmd-$name" && chmod 755 "$T/cmd-$name" || exit 2
 }
 mknosig nosig
-mknosig nosigfew "STATE_TRIES=3"
 for f in HELPER_SECONDS HELPER_GRACE UNDO_SECONDS FULL_REPLACE_HOSTS RULE_ACTIONS TIMER_ARGV; do
   [ "$(grep -c "^$f = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $f does not match once" >&2; exit 2; }
 done
@@ -380,6 +379,11 @@ check "unsignalled restore: state stuck" state_is 1 stuck
 check "unsignalled restore: no rollback call beside the running helper" eq "$(inputs_n)" 1
 lsr nosig confirm 1
 check "unsignalled restore: confirm is refused" rc_is 1
+lsr nosig rollback 1
+check "unsignalled restore: rollback is refused while the helper still runs" rc_is 1
+check "unsignalled restore: no second helper call beside it" eq "$(inputs_n)" 1
+check "unsignalled restore: rollback exits 0 once the helper has ended" until_true 40 sh -c "HOME='$C/home' XDG_STATE_HOME='$C/state' LS_CASE='$C' '$T/cmd-nosig' rollback 1 >/dev/null 2>&1"
+check "unsignalled restore: the old rules are live" live_is_old
 
 newcase
 restore_with nosig "$DROP"
@@ -428,33 +432,34 @@ check "stuck and unwritable: restore exits 0" rc_is 0
 touch "$C/knob/hang"
 sleep 6; chmod 000 "$CST/restores/1/state.json"; sleep 10; chmod 600 "$CST/restores/1/state.json"
 check "stuck and unwritable: the timer writes 'rollback stuck'" until_true 40 timer_is 1 "rollback stuck"
-check "stuck and unwritable: state stuck, not rollback-failed" state_is 1 stuck
+check "stuck and unwritable: the state did not become rollback-failed" sh -c "! grep -q rollback-failed '$CST/restores/1/state.json'"
 doexport
 lsr nosig restore "$C/files/new.json" "$EXP"
 check "stuck and unwritable: a new restore is refused" rc_is 1
+check "stuck and unwritable: rollback exits 0 once the helper has ended" until_true 40 sh -c "HOME='$C/home' XDG_STATE_HOME='$C/state' LS_CASE='$C' '$T/cmd-nosig' rollback 1 >/dev/null 2>&1"
+check "stuck and unwritable: the old rules are live" live_is_old
 
-# ---- a state write that fails once, after its file was created ----
+# ---- a stuck helper whose state cannot be written: its gate holds everything off ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/hang"
 LS_FAIL_STATE_WRITE=1 runb 30 nosig restore "$C/files/new.json" "$EXP"
-check "failed state write: restore exits 1 within 30 s" rc_is 1
-check "failed state write: the next try records stuck" state_is 1 stuck
-check "failed state write: no temporary file is left" sh -c "! ls '$CST/restores/1' | grep -q tmp"
-
-# ---- a state that can never be written: the restore is closed, not left open ----
-newcase
-doexport; newrules "$DROP"; touch "$C/knob/hang"
-LS_FAIL_STATE_WRITE=always runb 40 nosigfew restore "$C/files/new.json" "$EXP"
-check "unwritable state: restore exits 1" rc_is 1
-check "unwritable state: the message names the restore and says by hand" grep -q 'restore 1: .*by hand' "$C/err"
-check "unwritable state: no state says open" sh -c "! grep -qs open '$CST/restores/1/state.json'"
-lsr nosigfew confirm 1
-check "unwritable state: confirm is refused" rc_is 1
+check "unwritten stuck state: restore exits 1 within 30 s" rc_is 1
+check "unwritten stuck state: the state is still open" state_is 1 open
+check "unwritten stuck state: no temporary file is left" sh -c "! ls '$CST/restores/1' | grep -q tmp"
+lsr nosig confirm 1
+check "unwritten stuck state: confirm is refused while the helper runs" rc_is 1
+check "unwritten stuck state: it stays open" state_is 1 open
+LS_FAIL_STATE_WRITE=1 lsr nosig rollback 1
+check "unwritten stuck state: rollback is refused while the helper runs" rc_is 1
 doexport
-lsr nosigfew restore "$C/files/new.json" "$EXP"
-check "unwritable state: a new restore is refused" rc_is 1
-check "unwritable state: the timer gives up without a helper call" until_true 30 timer_is 1 "state unreadable"
-check "unwritable state: one helper restore in all" eq "$(inputs_n)" 1
+lsr nosig restore "$C/files/new.json" "$EXP"
+check "unwritten stuck state: a new restore is refused" rc_is 1
+check "unwritten stuck state: one helper restore in all" eq "$(inputs_n)" 1
+check "unwritten stuck state: the timer starts no helper beside it" until_true 20 timer_is 1 "rollback stuck"
+check "unwritten stuck state: still one helper restore" eq "$(inputs_n)" 1
+check "unwritten stuck state: rollback exits 0 once the helper has ended" until_true 40 sh -c "HOME='$C/home' XDG_STATE_HOME='$C/state' LS_CASE='$C' '$T/cmd-nosig' rollback 1 >/dev/null 2>&1"
+check "unwritten stuck state: state rolled-back" state_is 1 rolled-back
+check "unwritten stuck state: the old rules are live" live_is_old
 
 # ---- a stuck export ----
 newcase
