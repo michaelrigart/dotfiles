@@ -365,7 +365,7 @@ do not share code with it: each installer stays readable alone before Michael ru
   - `restores/<n>/old-rules.json`;
   - `restores/<n>/state.json`, holding `{"state": "open|stuck|confirmed|rolled-back|refused|rollback-failed", "deadline": <epoch seconds>}`;
   - `restores/<n>/timer`, the timer's outcome line (`rolled back`, `rollback failed`,
-    `not open`), written when it exits.
+    `rollback stuck`, `not open`), written when it exits.
 - The machine: `socket.gethostname().split(".")[0].lower()`.
 
 - [ ] **Step 1: Write the suite.**
@@ -434,6 +434,11 @@ do not share code with it: each installer stays readable alone before Michael ru
     5. `rollback 2`; its `timer` file appears within 10 s, saying `not open`.
   - **A failing automatic rollback.** Restore, set the one-shot `fail` knob, and let the timer
     fire: state `rollback-failed`, timer file `rollback failed`.
+  - **A stuck automatic rollback.** On a copy with `HELPER_SECONDS = 2` and `HELPER_GRACE = 2`:
+    restore, set `hang-ignore`, and let the timer fire.
+    - The state is `stuck` and the timer file says `rollback stuck`.
+    - A second `restore` is refused, naming that number.
+    - `rollback <n>` then succeeds.
   - **Timer not ready.** A copy whose `TIMER_ARGV` is `["/usr/bin/false"]`: `restore` exits 1,
     the helper's `restore` is never called (`inputs` empty), and the restore's state is `refused`,
     so a following restore is not blocked.
@@ -529,9 +534,13 @@ do not share code with it: each installer stays readable alone before Michael ru
   - `rollback(n)` (`rollback`, the timer and the failures above):
     - The restore must be `open`, or `stuck` for the `rollback` word.
     - Send `old-rules.json`, export, and compare.
-    - The outcome is state `rolled-back`, or state `rollback-failed` with the message
-      `restore <n>: the rollback failed; restore by hand with File › Restore from Backup… (Little
-      Snitch kept a copy of what the restore replaced)`.
+    - The outcome is one of three states:
+      - `rolled-back`;
+      - `stuck`, when its helper restore was stuck, so it may still run; the timer file then says
+        `rollback stuck`;
+      - `rollback-failed` otherwise, with the message `restore <n>: the rollback failed; restore by
+        hand with File › Restore from Backup… (Little Snitch kept a copy of what the restore
+        replaced)`.
   - `confirm(n)`: the restore must be open and `time.time() < deadline`; otherwise refuse, saying
     which: `confirmed`, `rolled back`, or `past its undo deadline`.
   - `_timer(n, fd)`: reads `state.json`. If the restore is open, it sends `ready` on `fd` and
