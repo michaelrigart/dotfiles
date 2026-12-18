@@ -1423,8 +1423,9 @@ fresh; : > "$P/agent"; printf 'sp1\nsp2\n' > "$P/space_ids"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "SA3 every space of the folder is started, in order" "$(grep '^space-agents' "$CALLS" | tr '\n' ,)" "space-agents up sp1,space-agents up sp2,"
 fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; printf 'a line\nanother\n' > "$P/agents_out"
-bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>"$ROOT/sa-err"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>"$ROOT/sa-err")"
 is "SA4 what space-agents prints goes to stderr" "$(grep -c '^a line$' "$ROOT/sa-err")/$(grep -c '^another$' "$ROOT/sa-err")" "1/1"
+is "SA4 ...and stdout holds the nonce alone" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')/$(printf '%s' "$out" | grep -c '^xr-')" "1/1"
 fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; : > "$P/agents_fail"; printf 'sp1 is stuck\n' > "$P/agents_out"
 out="$(XREVIEW_AGENTS_WAIT=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "SA5 a space-agents that fails is a warning with its status and output, then the no-pane refusal" \
@@ -1432,9 +1433,9 @@ is "SA5 a space-agents that fails is a warning with its status and output, then 
 is "SA5 no turn, no pane keystroke" "$(untouched)" yes
 is "SA5 its cleanup trap ran: no packets are left" "$(ls "$STATE/turns" 2>/dev/null | wc -l | tr -d ' ')" 0
 fresh; printf 'sp1\n' > "$P/space_ids"; : > "$P/agents_fail"; printf 'sp1 is stuck\n' > "$P/agents_out"
-out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "SA5 the same with a Codex pane up (a busy Claude slot, say): the review goes on" \
-   "$rc/$(printf '%s' "$out" | grep -cxF 'xreview: space-agents up sp1 exited 1: sp1 is stuck')/$(printf '%s' "$out" | grep -c '^xr-')" "0/1/1"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>"$ROOT/sa-err")"; rc=$?
+is "SA5 the same with a Codex pane up (a busy Claude slot, say): the review goes on, the warning on stderr" \
+   "$rc/$(grep -cxF 'xreview: space-agents up sp1 exited 1: sp1 is stuck' "$ROOT/sa-err")/$(printf '%s\n' "$out" | wc -l | tr -d ' ')/$(printf '%s' "$out" | grep -c '^xr-')" "0/1/1/1"
 fresh; printf 'sp1\nsp2\n' > "$P/space_ids"; : > "$P/agents_fail"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
 is "SA5 a failure does not stop the next space" "$(called 'space-agents up')" 2
