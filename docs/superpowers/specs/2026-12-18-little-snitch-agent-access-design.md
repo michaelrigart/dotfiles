@@ -383,6 +383,6 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      to start nothing after it, and no test can run it. So the installer's success means: the
      helper is installed, the rule file holds the rule, and the whole configuration passes. Its
      output names those two files and nothing about what sudo grants. macOS includes the folder
-     as shipped, and the proof on each Mac is done-when 1: the first export through increment
-     2's command, with no password.
+     as shipped, and the proof on each Mac is done-when 1: the first export and the rehearsal
+     restore of the review run, through increment 2's command, each with no password.
    - To reverse: add the check to the rule process and a status for "installed but not read".
