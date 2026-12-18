@@ -1245,7 +1245,7 @@ end"
   check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=79; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav and patched menu and new-menu checks did not run"
+  skipped+=45; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav and patched menu and new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.
