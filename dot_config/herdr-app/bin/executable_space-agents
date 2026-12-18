@@ -60,7 +60,8 @@ terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 
 pend_t=() pend_n=()
 for t in $terminals; do
-  info=$(hcall get $t --json) || {
+  # hc answers a failure on stderr; a terminal that closed since the listing (not_found) has no slot.
+  info=$(hcall get $t --json 2>&1) || {
     [[ $(jq -r '.error.kind // empty' <<<$info 2>/dev/null) == not_found ]] || fail $t "cannot read it (hc get failed)"
     continue }
   label=$(jq -r '.labels["michael.agent"] // empty' <<<$info 2>/dev/null) || { fail $t "cannot read it (unreadable answer)"; continue }
