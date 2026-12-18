@@ -3,6 +3,9 @@
 > **For agentic workers:** run with the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Completed (branch `feat/space-agents-on-demand`, PR #118, merged as `dff6415`); do not
+run it again.
+
 **Goal:** A project's space can be opened bare (two plain shells where Claude and Codex go) and
 its agents started in one step by `alt-a`, the space menu, `dev` or `xreview`, on this machine
 and on another.

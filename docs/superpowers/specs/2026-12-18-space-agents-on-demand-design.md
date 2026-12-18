@@ -1,7 +1,7 @@
 # Herdr spaces without running agents
 
-**Status:** In progress — branch `feat/space-agents-on-demand` (increment A), then
-`feat/space-agents-park` (increment B, stacked on A).
+**Status:** In progress — increment A merged as PR #118 (`dff6415`); increment B on branch
+`feat/space-agents-park`, from `main` (not stacked: A merged before B started).
 
 **Sign-off:** Michaël Rigart, 2026-12-18: "yes, signed"
 
