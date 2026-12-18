@@ -388,14 +388,11 @@ The [configure.sh](.scripts/configure.sh) script:
 ### Little Snitch
 
 Each machine's Little Snitch configuration is backed up in the 1Password Document `Little Snitch
-backup <machine>` in the Private vault. Settings › Security › "Allow access via Terminal" stays on:
-agents read and replace the rules with `little-snitch-rules`, through a root helper with two fixed
-commands and a sudo rule that `configure.sh` installs. On a machine already set up, install them
-with `dotfiles-run install-little-snitch-access`, which asks for your password. The backup is plain
-text, so outside 1Password it exists only in `/tmp` for the minutes a restore by hand takes, and in
-`~/.local/state/little-snitch/` while an agent runs a review. Reasons and design:
-`docs/superpowers/specs/2026-11-25-little-snitch-provisioning-design.md` and
-`docs/superpowers/specs/2026-12-18-little-snitch-agent-access-design.md`.
+backup <machine>` in the Private vault. Make the backup with Settings › Security › "Allow access
+via Terminal" off. The backup is plain text, so outside 1Password it exists only in `/tmp`: for the
+minutes a backup or restore takes, and for the length of a periodic review. No script touches
+Little Snitch; this section is the whole procedure. Reasons and design:
+`docs/superpowers/specs/2026-11-25-little-snitch-provisioning-design.md`.
 
 Set `machine` to this machine's name as in `machines.toml`. Set `from` to the machine whose backup
 you restore: this one, or the closest one for a machine without a backup of its own. Do not use
@@ -409,12 +406,17 @@ machine=<the machine name, as in machines.toml>
 from=<the machine whose backup you restore: this one, or the closest>
 ```
 
-**Stopping.** Wherever a step below says *stop*, and whenever you stop for any other reason,
-delete the temporary file:
+**Stopping.** Wherever a step below says *stop*, and whenever you stop for any other reason:
 
-```bash
-rm -f /tmp/little-snitch.lsbackup
-```
+- If Settings › Security shows Terminal access on, turn it off.
+- Delete both temporary files:
+
+  ```bash
+  rm -f /tmp/little-snitch.lsbackup /tmp/little-snitch-base.lsbackup
+  ```
+
+- During a periodic review, tell the agent, which deletes `review-rules.json` and
+  `review-log.md`.
 
 To try again, start the part again from its first step.
 
@@ -426,10 +428,12 @@ To try again, start the part again from its first step.
    ```
 
    ```bash
-   [ ! -e /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.users[].uid | select(. != 0)]' /tmp/little-snitch.lsbackup
+   [ ! -e /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && (umask 077; set -o noclobber; op document get "Little Snitch backup ${from:?}" --vault Private > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
-   Expect exactly one user ID: `[<a user ID>]`. Anything else, or no output, means stop.
+   Expect a first value of `0` and exactly one user ID: `[0,[<a user ID>]]`. Anything else, or no
+   output, means stop. (A first value of `1` or `true` means the backup turns Terminal access on:
+   it must never be restored or stored.)
 
    If that user ID is the output of `id -u`, restore with File › Restore from Backup… › Browse…
    (⇧⌘G `/tmp`), and skip the three commands below.
@@ -449,16 +453,17 @@ To try again, start the part again from its first step.
    sudo "/Applications/Little Snitch.app/Contents/Components/littlesnitch" restore-model --map-users "0 > 0, ${backup_uid:?} > $(id -u)" /tmp/little-snitch.lsbackup
    ```
 
-   If that restore fails, stop.
+   That restore turns Terminal access off again; if it fails, stop. Never pass
+   `--preserve-terminal-access`.
 
    Whichever way you restored, when it was from another machine's backup, delete that machine's
    own rules afterwards (hercules' incoming sshd rule) and, on hercules, add the rules of section
    8 G of `docs/superpowers/specs/2026-11-15-hercules-agent-machine-design.md`.
 
-2. **Check.** Settings › Registration shows the licence, and the rules list shows your rules. If
-   either is not so, stop; then enter the licence if it is missing, and start step 1 again from the
-   vault if your rules are missing (the restore was cancelled or failed). Otherwise turn on
-   Settings › Security › "Allow access via Terminal" if it is off, and delete the file.
+2. **Check.** Settings › Registration shows the licence, Settings › Security has Terminal access
+   off, and the rules list shows your rules. If any of the three is not so, stop; then enter the
+   licence if it is missing, and start step 1 again from the vault if your rules are missing (the
+   restore was cancelled or failed). Otherwise delete the file.
 
    ```bash
    rm /tmp/little-snitch.lsbackup
@@ -468,26 +473,24 @@ To try again, start the part again from its first step.
    tools whose version moved (a new path). On hercules, before you leave it, check `netbird
    status`, an ssh login over NetBird, one Vorta backup, one agent line and the weekly research's
    first run (its machine-checklist row), so the tools that later run unattended raise their alerts
-   now. A machine restored from another machine's backup then stores its own, after *Check* (on
-   hercules, after these checks), with step 4, *Refresh*.
+   now. A machine restored from another machine's backup then
+   stores its own, after *Check* (on hercules, after these checks), with step 4, *Refresh*
+   (`create`).
 
-4. **Refresh.** Do this after any rule change worth keeping, removals and narrowings included: a
-   stale backup brings a removed allow rule back without an alert. A periodic review does it
-   itself. Ask an agent: it exports with `little-snitch-rules export` and stores the export in
-   1Password, which asks you for Touch ID.
-
-   By hand, as the fallback: delete a leftover file.
+4. **Refresh.** Do this after a rule review, and after any rule change worth keeping, removals and
+   narrowings included: a stale backup brings a removed allow rule back without an alert. Delete a
+   leftover file.
 
    ```bash
    rm -f /tmp/little-snitch.lsbackup
    ```
 
-   Use File › Create Backup… and save it to `/tmp`, named `little-snitch.lsbackup` in the save
-   dialog. Then make it private, if it is a plain file with no other link, and run the check on it.
-   Read the result: it must be `[<the output of id -u>]`. Anything else, or no output, means stop.
+   With Terminal access off, use File › Create Backup… and save it to `/tmp`, named
+   `little-snitch.lsbackup` in the save dialog. Then make it private, if it is a plain file with no other link, and run the check on it. Read
+   the result: it must be `[0,[<the output of id -u>]]`. Anything else, or no output, means stop.
 
    ```bash
-   [ ! -L /tmp/little-snitch.lsbackup ] && [ -f /tmp/little-snitch.lsbackup ] && [ "$(stat -f %l /tmp/little-snitch.lsbackup)" = 1 ] && chmod -h 600 /tmp/little-snitch.lsbackup && jq -c '[.users[].uid | select(. != 0)]' /tmp/little-snitch.lsbackup
+   [ ! -L /tmp/little-snitch.lsbackup ] && [ -f /tmp/little-snitch.lsbackup ] && [ "$(stat -f %l /tmp/little-snitch.lsbackup)" = 1 ] && chmod -h 600 /tmp/little-snitch.lsbackup && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
    ```
 
    Count the items that already have this machine's title: `0` means `create`, `1` means `edit`;
@@ -514,24 +517,60 @@ To try again, start the part again from its first step.
    rm /tmp/little-snitch.lsbackup
    ```
 
-5. **Never restore a whole backup onto a machine in use,** except to roll back: it discards every
-   rule made since the backup. Little Snitch keeps an automatic copy of what each restore replaced.
-   An agent's review replaces only the rules, and only those it read the moment before.
+5. **Never restore onto a machine in use,** except to roll back or to apply a periodic review
+   (below). A restore discards every rule made since the backup; Little Snitch keeps an automatic
+   copy of what it replaced.
 
-6. **Periodic review.** Do this every month or two, and after a burst of alerts: ask an agent for
-   the review. The review's aims are in the first spec's section 5.
-   - On each machine, fenrir first, it exports the configuration, builds the reviewed rules and
-     restores them with `little-snitch-rules`, which keeps every setting.
-   - It then checks a new ssh connection to hercules, NetBird and a fetch from GitHub, and
-     confirms. A restore it does not confirm within ten minutes is undone while the machine stays
-     up.
-   - On hercules a review only adds allow rules and makes temporary ones permanent, so it cannot
-     cut hercules off.
-   - At the end it stores both backups (step 4) and gives you the log of every change, kept in
-     `~/Code/.metrics/little-snitch/`.
+6. **Periodic review.** Do this every month or two, and after a burst of alerts. An agent reviews
+   your rules; you restore them. The review's aims are in the spec's section 5.
 
-   To undo a confirmed review, use File › Restore from Backup… on that machine and choose the
-   automatic copy Little Snitch made before the restore.
+   With Terminal access off, delete a leftover base file.
+
+   ```bash
+   rm -f /tmp/little-snitch-base.lsbackup
+   ```
+
+   Use File › Create Backup… and save it to `/tmp`, named `little-snitch-base.lsbackup` in the save
+   dialog. Then make it private. The line prints `ok` once the file is a plain file with no other link and
+   mode 600; no `ok` means stop.
+
+   ```bash
+   [ ! -L /tmp/little-snitch-base.lsbackup ] && [ -f /tmp/little-snitch-base.lsbackup ] && [ "$(stat -f %l /tmp/little-snitch-base.lsbackup)" = 1 ] && chmod -h 600 /tmp/little-snitch-base.lsbackup && echo ok
+   ```
+
+   Ask an agent for the review. A restart clears `/tmp`: if that happens, start again here.
+
+   When the agent has written `review-rules.json` and `review-log.md` in
+   `~/Code/.metrics/little-snitch/`, read `review-log.md`. If it lists no change, there is nothing
+   to restore: stop, then store a fresh backup with step 4, *Refresh*, all the same. If you do not
+   accept every change it lists, stop. Otherwise delete a leftover file.
+
+   ```bash
+   rm -f /tmp/little-snitch.lsbackup
+   ```
+
+   Build the file to restore and run the check on it. The build keeps every setting of your own
+   backup and takes only `.rules` from the agent's file. It gives an empty file for anything but
+   exactly one array. Read the result: it must be `[0,[<the output of id -u>]]`. Anything else, or
+   no output (an empty file), means stop.
+
+   ```bash
+   [ ! -e /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && (umask 077; set -o noclobber; jq -e --slurpfile r ~/Code/.metrics/little-snitch/review-rules.json '.rules = ($r | if length == 1 then .[0] else empty end | arrays)' /tmp/little-snitch-base.lsbackup > /tmp/little-snitch.lsbackup) && [ -f /tmp/little-snitch.lsbackup ] && [ ! -L /tmp/little-snitch.lsbackup ] && jq -c '[.globalDefaults.allowCommandLineAccess // 0, [.users[].uid | select(. != 0)]]' /tmp/little-snitch.lsbackup
+   ```
+
+   Restore right after, with File › Restore from Backup… › Browse… (⇧⌘G `/tmp`), choosing
+   `little-snitch.lsbackup` and not the base file, and only if nothing changed in Little Snitch
+   since your base backup: no alert answered, no rule or setting changed by hand. If something did,
+   stop, because a restore discards every change made since its source backup. If the restore is
+   cancelled or fails, stop. Once it has worked (the rules list shows a change the log names),
+   delete both files.
+
+   ```bash
+   rm /tmp/little-snitch.lsbackup /tmp/little-snitch-base.lsbackup
+   ```
+
+   Then store a fresh backup with step 4, *Refresh*, and tell the agent, which deletes
+   `review-rules.json` and `review-log.md`.
 
 ---
 
