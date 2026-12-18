@@ -78,7 +78,7 @@ Rulings carried over from the task reviews, no code:
     added rule; the state folder is 700 and its files 600;
   - `command chezmoi --source <checkout> cat ~/.local/bin/little-snitch-rules | head -3`;
   - `command chezmoi --source <checkout> cat ~/.claude/settings.json | jq 'del(.env.GH_TOKEN,
-    .env.GITLAB_TOKEN) | (.sandbox.excludedCommands | index("little-snitch-rules") != null),
+    .env.GITLAB_TOKEN) | (.sandbox.excludedCommands | index("little-snitch-rules *") != null),
     ([.autoMode.allow[] | select(startswith("Running `little-snitch-rules`"))] | length)'`:
     expect `true` and `1`. The render holds private rules and tokens: never print it whole, or
     either list, and record only these two values.
