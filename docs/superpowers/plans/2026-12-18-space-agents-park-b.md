@@ -88,28 +88,32 @@ non-test code. `space-agents` about 250, the nav mod 50, the menu 30, the resume
   3. `mandate status`, run with the working directory `.foreground.cwd`, does not exit 0 printing
      `none` or a line starting `ended `: `its checkout's mandate is active`, or `its checkout's
      mandate cannot be read` for any other answer (a folder that is no checkout included).
-  4. Claude only: in one `ps -axo pid=,ppid=,comm=` taken once per run, a process whose parent is
-     `.foreground.pid` has a `comm` basename (less a leading `-`) of a shell above or
-     `sandbox-exec`: `a command is running in it`. Or `hc ls --json` (every terminal, read once per
-     run) lists a terminal whose `.parent` is `<t>` and whose `.state` is `live`: `a sub-agent
-     terminal is open`. A failed `ps` or listing: `its processes cannot be read`.
+  4. Claude only: in a `ps -axo pid=,ppid=,comm=` taken for this candidate, a process whose parent
+     is `.foreground.pid` has a `comm` basename (less a leading `-`) of a shell above or
+     `sandbox-exec`: `a command is running in it`. Or `hc ls --json` (every terminal, read for this
+     candidate) lists a terminal whose `.parent` is `<t>` and whose `.state` is `live`: `a
+     sub-agent terminal is open`. A failed `ps` or listing: `its processes cannot be read`.
+     Nothing here is read once per run: an earlier candidate's rungs take seconds.
   5. Codex only: the session id is the first lowercase UUID in `.title`; none: `its session cannot
      be read`. `xreview-rpc thread-status --thread <id>` fails, prints no `.status` string, or one
      other than `idle` or `notLoaded`: `its thread is <status>` (`unknown` when unreadable).
   6. The session now running: Claude's is `.sessionId` of `$HOME/.claude/sessions/<foreground
      pid>.json`, Codex's the title's id. The record is `.["resume.sessions"][<t>]` of
-     `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/shared.json`. No record, one of another `app`, one
-     whose `id` is not that session, or one that is not a valid park record: `no resume record for
-     its session`.
+     `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/shared.json`, which holds more than a park record
+     does (`pid`, `quit`, `sent`): it is first cut down to `{app, id, cwd, cmd, fresh}` (`jq`), and
+     that projection is what is judged and written. No record, one of another `app`, one whose `id`
+     is not that session, or a projection that is not a valid park record: `no resume record for
+     its session`. The suite's `shared.json` records carry a `pid` as the mod writes them.
 - Then, per candidate that passed: `hc label <t> 'michael.agent={"park":{…}}'` (the record's five
   keys, `jq -c`); a failed label: `<t>: cannot read it (hc label failed)`, exit 1. Then up to three
   rungs. Before each: `hc get` again. A shell in front under the root pid (`up`'s rule) ends it:
   after a rung, with `<t>: parked <app>`; before the first rung the agent stopped by itself, so the
   label is removed and the line is `<t>: kept, it quit by itself` (it was never parked, and falls
   to the resume button as any quit agent does). Anything else in front than the same
-  `.foreground.pid` and name, a session that is no longer the label's, or a state other than `idle`
-  or `done`, removes the label and prints `<t>: kept, it changed while parking`. Neither changes
-  the exit status. Otherwise `hc keys <t>
+  `.foreground.pid` and name, a session that is no longer the label's, a state other than `idle`
+  or `done`, or check 4 or 5 holding on fresh reads (background work or a turn that began since),
+  removes the label and prints `<t>: kept, it changed while parking`. Neither changes the exit
+  status. Otherwise `hc keys <t>
   ctrl+c`, half a second, `hc keys <t> ctrl+c`, then `hc get` each second for up to
   `SPACE_AGENTS_RUNG_WAIT` (default 5) seconds until a shell is in front. After the third rung
   without one: the label is removed, `<t>: did not quit; its park label is removed`, exit 1. A label
@@ -144,6 +148,11 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
   - `mandate` ran in the agent's folder (the stub's logged working directory).
   - the agent turns `working` after the label (a second `get` fixture): no `keys`, the label
     removed, `kept, it changed while parking`.
+  - a sub-agent terminal appears after the first candidate's checks (the stub `hc ls` answers
+    `hc-ls-all-2.json` from its second unfiltered listing on): the second Claude is kept with `a
+    sub-agent terminal is open`; and one that appears between a candidate's label and its first
+    rung: no `keys`, the label removed, `kept, it changed while parking`. The same for a thread
+    that turns `active` between a Codex's label and its first rung.
   - a shell is in front at the read after the label, before any key: no `keys`, the label removed,
     `kept, it quit by itself`, exit 0.
   - `up` on a space with a start slot while a `park` run holds the lock (the stub's `hold-send`
@@ -218,7 +227,10 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 
 **Files:**
 - Modify: `dot_config/herdr-app/mods/resume/decide.js`, `dot_config/herdr-app/mods/resume/main.js`
-- Modify: `tests/herdr-app-resume.test.sh`
+- Modify: `tests/herdr-app-resume.test.sh`, `tests/herdr-app.test.sh` (the jsc block runs the new
+  test), `tests/fixtures/herdr-app/menu-stubs.js` (`machines`, `readTextFile`, and `hc` answering
+  from `app().hc` when a test sets it), `tests/subjects/herdr-app.tsv`
+- Create: `tests/fixtures/herdr-app/resume.test.js`
 
 **Interfaces:**
 - `Seen` gains `parked` (boolean): the terminal's `michael.agent` label parses to an object whose
@@ -241,9 +253,15 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
   `mayType`: a shell under the record's pid: yes; the same with a park label: no; another pid: no;
   an agent in front: no; a record without a pid: yes. `isParked`: an object under `park`: yes;
   `{"park":null}`, a start label, bad JSON, no label: no.
+  `resume.test.js` (the mod's `main.js` stubbed with `menu-stubs.js`, as `nav.test.js` runs the nav
+  mod) drives the wiring: `Resume.prototype.send` with a record the scan found eligible and an
+  `hc get` that answers a shell under the record's pid sends `cd … && <cmd>`; the same with a park
+  label in that answer records no `hc send`; and a `scan` over a parked terminal at a shell leaves
+  `button` empty.
 - [ ] **Step 2: Run** `./tests/herdr-app-resume.test.sh`; they fail.
 - [ ] **Step 3: Implement** both files.
-- [ ] **Step 4: Run** `./tests/run.sh herdr-app-resume herdr-app`; green.
+- [ ] **Step 4: Run** `./tests/run.sh herdr-app-resume herdr-app`; green. Revert check: with
+  `send`'s old inline condition back, the `resume.test.js` park case fails.
 - [ ] **Step 5: Commit** `Keep the resume mod off parked terminals`.
 
 ### Task 4: `alt-shift-a` parks, `alt-a` wakes
@@ -260,9 +278,10 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 - `agents.js`: `agentOf` also accepts `{park: <object>}`, so `slots` returns parked terminals and
   `alt-a` runs `up` for them; `startAgents`' first toast reads `Waking agents in <name>` when any
   slot is parked. New `running(space, all = terminals())` → the space's terminals (the membership
-  rule of `slots`) where an agent runs. Read `Program` and `report` in
-  `~/.config/herdr-app/herdr.d.ts` and take the field that names the running agent
-  (`report.app` of `claude-code` or `codex`); the comment names the field. New `async
+  rule of `slots`) where an agent runs or may run: `report.app` is `claude-code` or `codex`, or,
+  for an agent that never reported, the terminal's `program` names Claude or Codex (read `Program`
+  in `~/.config/herdr-app/herdr.d.ts` for its fields; the comment names them). It errs towards
+  offering Park: `space-agents park` judges, and names what it keeps. New `async
   parkAgents(space)`: no `running` terminal → toast `No agents running in <name>` and no `exec`;
   else a start toast, `exec(appHome() + "/bin/space-agents", ["park", bareId], { on: space.machine
   ?? null, timeout: 120000 })`, then one toast `Agents in <name>` with the output lines (`Nothing
@@ -278,7 +297,8 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 
 - [ ] **Step 1: Write the failing cases** in `nav.test.js`: `commands: ["park"]` on a space with a
   running agent execs `park sp1` and toasts its lines; on a remote space, `on: "otherbox"` and the
-  bare id; with no running agent, one toast and no `exec`; exit 1 is a warning; a `park` press
+  bare id; on a space whose only agent has no report but a Claude `program`, it still execs `park`
+  (the script then says why it was kept); with no running agent, one toast and no `exec`; exit 1 is a warning; a `park` press
   while a start of that space runs does nothing; `alt-a` on a space with only a park label execs
   `up` and its first toast says Waking; a wake that exits 1 selects nothing, the next `alt-a`
   selects the agents tab without an `exec`, and the one after execs `up` again; a park that exits 1
@@ -304,7 +324,8 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
   one (the twin of `running`). `agents(args)` passes `action` on in the overlay's props.
   `bin/patch-mod` needs no change: the menu already spreads the rows it is given.
 - `twins.test.js` holds both rules to one table: `slots` against the Start/Wake row, `running`
-  against the Park row, with park-label cases added (an object, `{"park":null}`, `{"park":"x"}`).
+  against the Park row, with park-label cases added (an object, `{"park":null}`, `{"park":"x"}`)
+  and, for the Park row, a reported agent, an agent known only by `program`, and a plain shell.
 
 - [ ] **Step 1: Write the failing cases**: the twin table; in `menu.test.js`, a parked space shows
   Wake agents and no Start agents; a space with one parked and one running agent shows Wake then
@@ -327,8 +348,10 @@ The controller does this task itself.
   into a scratch bin, on a scratch repository under `~/Code/Scratch`: a bare space, `up`, one short
   message to each agent (`hc send`, with no Ctrl+C before it: each is idle at its own prompt), `park`
   → both `parked`, `ps` shows no `claude` or `codex` under the space's root pids; `up` → `hc get`
-  and the registry file show the same session ids. Then a second park of a Claude that was never
-  sent a message → `up` starts it fresh. Then a Claude running a background Bash command → `park`
+  and the registry file show the same session ids. Then the never-written case: quit that Claude
+  (Ctrl+C pair), type `claude` into its shell so a new session starts, send it no message, read its
+  id from the registry file and check `session-written` answers 1 for it; `park`, then `up` → the
+  line says it started fresh, and a Claude runs there. Then a Claude running a background Bash command → `park`
   keeps it (`a command is running in it`); if it parks, the rule widens to all descendants (the
   mandate's expected decision 1), recorded in the spec and reviewed before the fix. The mods are
   not part of this check: nothing is deployed, the running app loads the installed mods, and the
