@@ -252,9 +252,8 @@ starts nothing privileged afterwards.
   | 23 | the whole configuration did not pass before anything changed | untouched |
   | 24 | the rule file cannot be examined, is not a regular file, or is not one rule of this form | untouched |
   | 25 | the new rule could not be staged, or did not pass alone | untouched |
-  | 26 | the new rule is not confirmed in place; the whole configuration passes | the earlier rule, or the new one |
-  | 27 | the check after the rename failed; the previous rule is back and the configuration passes | as it was |
-  | 30 | the rename reported a failure, and the whole configuration does not pass | unknown |
+  | 27 | the new rule was not confirmed after the rename; the previous rule is back and the configuration passes | as it was |
+  | 30 | the rename reported a failure; nothing was touched after it | the earlier rule, or the new one |
   | 31 | putting the previous rule back failed | may be the new rule |
   | 32 | the previous rule is back, but the configuration still does not pass | as it was |
 
@@ -267,7 +266,7 @@ starts nothing privileged afterwards.
   - Its output lines start with `installed: `, `unchanged: `, `refused: `, `unsafe directory: `,
     `rule left as it was: `, `staged copy failed: ` or `unsure: `.
   - It maps the rule script's status: 0 and 20 to `installed:` and `unchanged:`; 75, 22, 23, 24 to
-    a `refused:` line and exit 1; 25 and 26 to `staged copy failed:` and exit 1; 27 to `rule left
+    a `refused:` line and exit 1; 25 to `staged copy failed:` and exit 1; 27 to `rule left
     as it was:` and exit 1; every other status (30, 31, 32, sudo's own 1, a kill's 137) to an
     `unsure:` line that names the status and `sudo visudo -c`, says for a status it does not know
     that the rule step did not finish, or sudo did not run it, and exit 3.
@@ -329,7 +328,8 @@ an ACL. No here-string and no here-document anywhere in either script.
   Cases and their assertions (after every case: stdout empty, and unless the case says otherwise no
   `.little-snitch.*` name in `sudoers.d`; the staged name is `.little-snitch.XXXXXX`, made by
   `mktemp`, and the link to the previous rule is that name plus `.previous`):
-  - **The file.** Mode 644 in git (`git ls-files -s`), `bash -n` passes, no `<<` in it.
+  - **The file.** Not executable (`test ! -x`, as section A checks the helper), `bash -n` passes,
+    no `<<` in it.
   - **Fresh.** Status 0. The rule file is the expected line and a newline, mode 440. `visudo -c -f
     $R/sudoers` passes. The stub recorded, in order: the whole check, the check of
     the staged name alone, the whole check.
@@ -362,16 +362,19 @@ an ACL. No here-string and no here-document anywhere in either script.
     the real visudo then fails calls 2 and 3): status 32, the earlier rule back, same inode.
   - **The put-back fails** (`fail-whole-2`, and `before-whole-2` makes `sudoers.d` mode 555):
     status 31. Restore the mode afterwards; the dot names may remain in this case.
-  - **The rename fails** (`mv-fail`), with no earlier rule and with one of the form: status 26, the
-    rule file as it was (none; the same inode), and the whole check ran after it.
-  - **The staged file is gone and nothing was renamed** (`mv-lose`, an earlier rule of the form):
-    status 26, the earlier rule untouched, same inode.
-  - **The rename happened although `mv` failed** (`mv-then-fail`): status 26, which claims neither
-    rule; the expected rule is in place and the real visudo passes. A plain run after it gives
-    status 20.
-  - **The rename succeeded but the rule file is not the rule** (`mv-other`): status 26.
-  - **The rename fails and the configuration does not pass** (`mv-fail`, `fail-whole-2`): status
-    30, and no third whole check or put-back follows.
+  - **The rename reports a failure.** In each case below the status is 30, the stub `visudo`
+    recorded the first whole check and the check of the staged name and nothing after them (also
+    with `fail-whole-2` set), and nothing of this run was removed: with an earlier rule, the
+    `.previous` name is there and holds that rule byte for byte.
+    - `mv-fail`, with no earlier rule and with one of the form: the rule file as it was (none; the
+      same inode), the staged name still there, and with an earlier rule the `.previous` name is
+      the rule file's inode.
+    - `mv-lose`, an earlier rule of the form: the earlier rule untouched, same inode.
+    - `mv-then-fail`, an earlier rule of the form: the expected rule is in place and the real
+      visudo passes. A plain run after it gives status 20 and leaves the `.previous` name.
+  - **The rename succeeded but the rule file is not the rule** (`mv-other`): status 27, with three
+    whole checks recorded. With no earlier rule: no rule file. With an earlier rule of the form:
+    that rule back, byte for byte and the same inode.
   - **The rule path cannot be examined.** `before-whole-1` makes `sudoers.d` mode 000 (restored
     afterwards): status 24, nothing created. A lookup that fails is never read as "no rule file".
   - **Dot names that are not this run's.** A `.little-snitch.old1` and a `.little-snitch.x.previous`
@@ -429,7 +432,7 @@ an ACL. No here-string and no here-document anywhere in either script.
     `sudoers.d/other` (`refused:`, naming `sudo visudo -c`); a rule file with a `Defaults` line
     (`refused:`); a lock held by the suite (`refused:`, naming the lock).
   - **The status map,** on a copy whose rule script is a stub that exits with a chosen status. For
-    0, 20, 75, 22, 23, 24, 25, 26, 27, 30, 31, 32, 1, 2, 99 and a stub that kills itself with
+    0, 20, 75, 22, 23, 24, 25, 27, 30, 31, 32, 1, 2, 99 and a stub that kills itself with
     SIGKILL (137): the installer's exit status and the prefix of its last line are those of the
     Interfaces. Every status that is not 0 or 20 prints no `Little Snitch access in place` line.
     The `unsure:` line for 1 says that sudo may not have run it.
@@ -456,7 +459,8 @@ an ACL. No here-string and no here-document anywhere in either script.
 
 - [ ] **Step 3: Run it; expect exit 2 (missing subjects) before the scripts exist.**
 
-- [ ] **Step 4: Implement `.scripts/little-snitch-sudo-rule.sh`.**
+- [ ] **Step 4: Implement `.scripts/little-snitch-sudo-rule.sh`.** Create it with mode 644; the
+  commit records that mode.
   - **Header comment:** what it is, that only the installer runs it and as root, its arguments,
     the status table, and why every state it can be cut in is a configuration that passes.
   - **Start:** `#!/bin/bash -p`, `set -u`, `trap '' HUP INT QUIT TERM PIPE` as the first command,
@@ -466,10 +470,12 @@ an ACL. No here-string and no here-document anywhere in either script.
     `visudo` argument, an executable file; then exactly `-c`, or exactly `-c -f <absolute path>`.
     Anything else is status 22, decided before the lock and before `visudo` runs at all (without
     `-c` it would open an editor).
-  - **Ending:** one function ends every path. It removes the staged file and, unless the status is 31, the link to the previous rule, each only when this run made it (a variable set at its
-    creation); it never removes another dot name, stale or not. It prints the kept `visudo` output
-    to stderr, ignoring a
-    failed write; and exits with the status. Nothing is printed before it.
+  - **Ending:** one function ends every path. For status 30 it removes nothing. For every other
+    status it removes the staged file when this run made it (a variable set at its creation), and
+    it removes the link to the previous rule only for status 0. Every other path that made the
+    link either renamed it back (27, 32) or keeps it (30, 31). It never removes another dot name,
+    stale or not. It prints the kept `visudo` output to stderr, ignoring a failed write, and exits
+    with the status. Nothing is printed before it.
   - **The lock:** `exec 9<"$DIR"` (status 22 when it fails), then
     `/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<&=9") or exit 2; flock($f, LOCK_EX|LOCK_NB) and exit 0; exit(($!{EWOULDBLOCK} || $!{EAGAIN}) ? 75 : 2)'`.
     75 is status 75; any other failure 22. The lock belongs to the open file description, so it
@@ -492,17 +498,17 @@ an ACL. No here-string and no here-document anywhere in either script.
        24.
     4. Stage: `NEW=$(/usr/bin/mktemp "$DIR/.little-snitch.XXXXXX")`, then `printf '%s\n' "$RULE" >
        "$NEW"`, `/bin/chmod 0440`, and `cmp` it against the line. Then `"$VISUDO" -c -f "$NEW"`,
-       output kept. Any failure: status 25.     5. An existing rule file: `PREV=$NEW.previous`, `/bin/ln "$TARGET" "$PREV"` (a failure: status
+       output kept. Any failure: status 25.
+    5. An existing rule file: `PREV=$NEW.previous`, `/bin/ln "$TARGET" "$PREV"` (a failure: status
        25). sudo ignores a name with a dot in an included folder, so the live path holds the
        previous rule until the rename.
-    6. `"$MV" -f "$NEW" "$TARGET"`. It reports a failure: the script does not try to tell
-       whether the rename happened. It removes this run's two names, runs the whole check, and
-       ends with status 26 when it passes, 30 when it does not. Either rule may then be in place,
-       and status 26 claims neither.
-    7. The whole check again, output kept. It passes: status 0 when the rule file `cmp`s equal to
-       the line, status 26 when it does not.
+    6. `"$MV" -f "$NEW" "$TARGET"`. It reports a failure: status 30, at once. The script does
+       not try to tell whether the rename happened, runs no check and removes nothing: the staged
+       file, if it is still there, and the link to the previous rule both stay.
+    7. The whole check again, output kept. It passes and the rule file `cmp`s equal to the line:
+       status 0. Otherwise (the check fails, or the file is not the rule) go on to the put-back.
     8. Put back: `/bin/mv -f "$PREV" "$TARGET"` when there was a previous rule, `/bin/rm -f
-       "$TARGET"` when there was none. A failure, or a previous rule whose link is gone: status 31.
+       "$TARGET"` when there was none. A failure: status 31.
     9. The whole check a third time: status 27 when it passes, 32 when it does not.
   - **`form_ok <line>`:** by parameter expansion and `[[ =~ ]]` without backreferences. A user name
     matching `^[a-z_][a-z0-9_-]*$`, one space, `ALL=(root) NOPASSWD: `, a path, ` export, `, the
@@ -513,12 +519,13 @@ an ACL. No here-string and no here-document anywhere in either script.
     no Defaults (steps 2 and 3); the two dot names are new in this run, so nothing that passed in
     step 1 names them, and sudo ignores them in the folder. Swapping one such line for another
     keeps the configuration passing, wherever the process is cut. Steps 7 to 9 are the proof and
-    the way back, not what the safety rests on. A run cut by SIGKILL can leave its two dot names:
-    they are harmless and no later run removes them.
+    the way back, not what the safety rests on. A run cut by SIGKILL, and one that ends with status
+    30 or 31, can leave its two dot names: they are harmless and no later run removes them.
   - **A failed lookup proves nothing.** No step acts on "it is not there" or "it did not happen"
     from a test that also fails on an error. Whether a previous rule exists is asked once, with
     the errno (step 3). Every other negative answer leads to a status that claims less: a refusal
-    with nothing changed, status 26 after a whole check that passed, or an unsure status.
+    with nothing changed, or an unsure status. A rename that reports a failure is never classified:
+    it is status 30, and the previous rule's link is kept for Michael.
 
 - [ ] **Step 5: Implement the installer.**
   - **Real paths:** `HELPER_DIR=/Library/PrivilegedHelperTools`, created `0755` when missing;
@@ -544,9 +551,11 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **Lines:** `refused:` for 75 names the lock and the folder; for 23 it says the whole sudo
     configuration did not pass before anything changed and names `sudo visudo -c`; for 24 that the
     rule file could not be examined or holds something other than one rule of this form. Each says
-    the rule is as it was. The `staged copy failed:` line for 26 says that the new rule is not
-    confirmed in place, that the sudo configuration passes, and to run the installer again.
-    The `unsure:` line says what the status means when it is 30, 31 or 32, and for any other status
+    the rule is as it was.
+    The `unsure:` line says what the status means when it is 30, 31 or 32 (for 30: the rename of
+    the new rule reported a failure and nothing was touched after it, the rule file holds the
+    earlier rule or the new one, and a `.little-snitch.*.previous` name in the folder holds the
+    earlier rule when there was one; for 31 the same about that name), and for any other status
     that the rule step ended with it (it did not finish, or sudo did not run it); every `unsure:`
     line ends with `run: sudo visudo -c`.
   - **Closing line on success:** `Little Snitch access in place: the helper and its sudo rule.`
