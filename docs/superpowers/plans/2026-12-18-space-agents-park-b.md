@@ -53,8 +53,11 @@ non-test code. `space-agents` about 250, the nav mod 50, the menu 30, the resume
 2. An agent that starts working between the check and a Ctrl+C pair: no key is sent, its park
    label goes (T1 test).
 3. A parked terminal is never resumed by the resume mod: not lost, not on the button (T3 test).
-4. `park` and `up` at once on one space: the lock serialises them (the existing lock test covers
-   `up`; T1 adds `park` against a held lock).
+4. `park` and `up` at once on one space: whatever types or sends a key holds the lock (the
+   existing lock test covers `up`; T1 adds `park` against a held lock, and an `up` on a labeled
+   slot against a held `park`). An `up` that finds no label anywhere still returns before the lock
+   (increment A's rule, so focusing a full space never waits): beside a `park` that has not yet
+   written its label, that is the order "up, then park", a legal one, and nothing is typed twice.
 5. A park label never survives a failed park: every exit path after the label is set either
    parked the agent or removed the label, and says which (T1 tests).
 
@@ -100,10 +103,13 @@ non-test code. `space-agents` about 250, the nav mod 50, the menu 30, the resume
      its session`.
 - Then, per candidate that passed: `hc label <t> 'michael.agent={"park":{…}}'` (the record's five
   keys, `jq -c`); a failed label: `<t>: cannot read it (hc label failed)`, exit 1. Then up to three
-  rungs. Before each: `hc get` again; a shell in front under the root pid (`up`'s rule) ends it with
-  `<t>: parked <app>`; anything else in front than the same `.foreground.pid` and name, a session
-  that is no longer the label's, or a state other than `idle` or `done`, removes the label and
-  prints `<t>: kept, it changed while parking` (exit status unchanged). Otherwise `hc keys <t>
+  rungs. Before each: `hc get` again. A shell in front under the root pid (`up`'s rule) ends it:
+  after a rung, with `<t>: parked <app>`; before the first rung the agent stopped by itself, so the
+  label is removed and the line is `<t>: kept, it quit by itself` (it was never parked, and falls
+  to the resume button as any quit agent does). Anything else in front than the same
+  `.foreground.pid` and name, a session that is no longer the label's, or a state other than `idle`
+  or `done`, removes the label and prints `<t>: kept, it changed while parking`. Neither changes
+  the exit status. Otherwise `hc keys <t>
   ctrl+c`, half a second, `hc keys <t> ctrl+c`, then `hc get` each second for up to
   `SPACE_AGENTS_RUNG_WAIT` (default 5) seconds until a shell is in front. After the third rung
   without one: the label is removed, `<t>: did not quit; its park label is removed`, exit 1. A label
@@ -118,8 +124,10 @@ when `$STUB_DIR/ps-fail` exists); `mandate` prints `$STUB_DIR/mandate-out` (defa
 exits with `$STUB_DIR/mandate-rc` (default 0), logging its working directory; `xreview-rpc` prints
 `$STUB_DIR/thread-<id>` (default `{"loaded":true,"status":"idle","running":false}`) and fails when
 `$STUB_DIR/thread-fail` exists. The suite links them into the scratch `$HOME/.local/bin` beside
-`hc`. For the rungs the `hc` stub needs a swap on `keys`: `$STUB_DIR/keyed-<t>.json` becomes
-`get-<t>.json` at the Nth `keys <t>` call, N from `$STUB_DIR/keyed-<t>.after` (default 2).
+`hc`. For the rungs the `hc` stub needs a swap on `keys`: at the Nth `keys <t>` call, N from
+`$STUB_DIR/keyed-<t>.after` (default 2), `$STUB_DIR/keyed-<t>.json` is merged over `get-<t>.json`
+(`jq -s '.[0] * .[1]'`) and removed. A keyed fixture holds only `foreground`, `status` and `title`,
+never `labels`, so the label a later `up` reads is the one `park` wrote.
 
 - [ ] **Step 1: Write the failing cases** in `tests/space-agents.test.sh` (`SPACE_AGENTS_RUNG_WAIT=1`).
   Fixtures: an idle Claude `t1` (pid 100, foreground pid 101, session file under the scratch
@@ -136,6 +144,11 @@ exits with `$STUB_DIR/mandate-rc` (default 0), logging its working directory; `x
   - `mandate` ran in the agent's folder (the stub's logged working directory).
   - the agent turns `working` after the label (a second `get` fixture): no `keys`, the label
     removed, `kept, it changed while parking`.
+  - a shell is in front at the read after the label, before any key: no `keys`, the label removed,
+    `kept, it quit by itself`, exit 0.
+  - `up` on a space with a start slot while a `park` run holds the lock (the stub's `hold-send`
+    pattern on `keys`, `STUB_HOLD_KEYS=1`): `up` with `SPACE_AGENTS_LOCK_WAIT=1` exits 1 with the
+    lock message and sends nothing.
   - it never quits: six `keys` calls, the label removed, `did not quit; its park label is removed`,
     exit 1. With `labelfail-t1` set after the first label: the other wording, exit 1.
   - it quits after the second rung: four `keys`, `parked claude`.
@@ -213,14 +226,21 @@ exits with `$STUB_DIR/mandate-rc` (default 0), logging its working directory; `x
 - `classify`: a seen terminal with a shell in front, a record and `parked` is neither `button` nor
   `lost` and starts no `firstSeen` entry, whatever its pid; its record is marked `quit` when it was
   not (`changed`). An agent in front is handled as today, parked or not.
-- `main.js`: `scan` sets `parked` from the `hc get` it already makes; `send` returns `false` for a
-  terminal whose fresh `hc get` shows a park label (parked between the scan and the send). Header
-  comment: one sentence on parked terminals and `bin/space-agents`.
+- New in `decide.js`: `isParked(labels)` (the label rule above) and `mayType(t, rec, shells)` →
+  whether a resume command may be typed into the terminal `hc get` just answered as `t`: a shell of
+  `shells` in front, the record's pid when it has one, and not `isParked(t.labels)`. It replaces
+  the condition `send` holds inline today.
+- `main.js`: `scan` sets `parked` with `isParked` from the `hc get` it already makes; `send` asks
+  `mayType`, so a terminal parked between the scan and the send gets nothing typed. Header comment:
+  one sentence on parked terminals and `bin/space-agents`.
 
 - [ ] **Step 1: Write the failing cases** in the suite's `classify` block: a parked terminal at a
   shell under its record's pid: not on the button, record marked quit; under another pid, settled
   past `SETTLE`: not lost, no `again`; the same terminal once its label is gone: on the button, as a
   quit one is today; a parked label with the agent still in front: the record is kept as today.
+  `mayType`: a shell under the record's pid: yes; the same with a park label: no; another pid: no;
+  an agent in front: no; a record without a pid: yes. `isParked`: an object under `park`: yes;
+  `{"park":null}`, a start label, bad JSON, no label: no.
 - [ ] **Step 2: Run** `./tests/herdr-app-resume.test.sh`; they fail.
 - [ ] **Step 3: Implement** both files.
 - [ ] **Step 4: Run** `./tests/run.sh herdr-app-resume herdr-app`; green.
@@ -249,16 +269,21 @@ exits with `$STUB_DIR/mandate-rc` (default 0), logging its working directory; `x
   was parked` when empty), `warning` when the exit is not 0. A rejected `exec` is a warning toast.
 - `main.js`: command `park` runs `parkAgents` for the active space in a task of its own, sharing
   `this.starting` with `agents` (one run per space, whichever kind; a press during it does
-  nothing). The overlay copy takes `props.action === "park"` and runs `parkAgents` instead. Header
-  lines for `nav.park` and the prop.
+  nothing). A wake that fails is a failed start: the next `alt-a` on that space jumps to its
+  agents tab, where the cause shows, and the one after tries again (increment A's rule, unchanged;
+  the wake itself still selects nothing). A park that fails changes nothing for later presses. The
+  overlay copy takes `props.action === "park"` and runs `parkAgents` instead. Header lines for
+  `nav.park` and the prop.
 - `keys.json.tmpl`: `"alt-shift-a": "nav.park"` beside `alt-a`.
 
 - [ ] **Step 1: Write the failing cases** in `nav.test.js`: `commands: ["park"]` on a space with a
   running agent execs `park sp1` and toasts its lines; on a remote space, `on: "otherbox"` and the
   bare id; with no running agent, one toast and no `exec`; exit 1 is a warning; a `park` press
   while a start of that space runs does nothing; `alt-a` on a space with only a park label execs
-  `up` and its first toast says Waking; `props: { agents: "sp1", action: "park", overlay: "o" }`
-  parks once and closes the overlay.
+  `up` and its first toast says Waking; a wake that exits 1 selects nothing, the next `alt-a`
+  selects the agents tab without an `exec`, and the one after execs `up` again; a park that exits 1
+  leaves the next `alt-a` and `park` press as they would be; `props: { agents: "sp1", action:
+  "park", overlay: "o" }` parks once and closes the overlay.
 - [ ] **Step 2: Run** `./tests/run.sh herdr-app`; they fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `./tests/run.sh herdr-app herdr-app-link`; green.
@@ -305,9 +330,10 @@ The controller does this task itself.
   and the registry file show the same session ids. Then a second park of a Claude that was never
   sent a message → `up` starts it fresh. Then a Claude running a background Bash command → `park`
   keeps it (`a command is running in it`); if it parks, the rule widens to all descendants (the
-  mandate's expected decision 1), recorded in the spec and reviewed before the fix. Then
-  `herdr-app do nav.park` and `nav.agents` once on the scratch space (the key itself is Michael's
-  after-merge look; a binding that does not fire is the mandate's expected decision 3).
+  mandate's expected decision 1), recorded in the spec and reviewed before the fix. The mods are
+  not part of this check: nothing is deployed, the running app loads the installed mods, and the
+  spec's live check is the scripts. Their decisions are held by the jsc cases; `alt-a`,
+  `alt-shift-a` and the menu on a real space are Michael's look after the merge (done when 11).
 - [ ] **Step 3: The same on hercules** through `hc exec --on hercules`, scripts copied to a scratch
   folder there. Close both scratch spaces (`space.close` with `"confirmed": true`); removing the
   scratch folders waits for the end of the run.
