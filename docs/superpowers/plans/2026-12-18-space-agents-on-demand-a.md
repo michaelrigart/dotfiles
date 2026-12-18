@@ -177,7 +177,9 @@ sees what the first left. Update the stub's header.
 - [ ] **Step 1: Write the failing cases** in `tests/herdr-app.test.sh`, beside the `open-space`
   ones (line ~417). The bare cases use a fixture space of their own, `sp-bare`, with an `agents`
   tab (`tb-agents`: `tB1`, `tB2`) and a `runtime` tab, and an `hc-ls.json` listing `tB1`, `tB2`;
-  the existing `sp-main`/`sp-wt` cases keep their fixtures.
+  the existing `sp-main`/`sp-wt` cases keep their fixtures. `newworld` (line ~51) exports
+  `XDG_STATE_HOME` inside the scratch world, so no case reaches the real lock under
+  `~/.local/state` (the shell exports one).
   - `open-space --no-focus --bare <fresh>`: `space.new` call has no `"argv"`, `pane.split` right
     has no `"argv"`, the log holds `hc-args [label] [tNEW1] [michael.agent={"start":"claude","cwd":"<fresh>"}]`
     and the same for `tNEW3` with `codex`; the runtime tab is still made; exit 0.
