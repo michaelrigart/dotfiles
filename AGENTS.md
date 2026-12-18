@@ -69,10 +69,11 @@ every agent: Claude Code and Codex both load it natively.
   `machine-checklist.tsv` with a verify where one exists. A spec with after-merge steps carries a
   `**Provisioning:**` line (row ids, or `none — <reason>`); after-merge commands are for machines
   already set up; `tests/provisioning.test.sh` holds it. `install-claude-managed-settings.sh` (the
-  Claude Code mods lock): only `configure.sh` runs it, never `chezmoi apply`; running it for real
-  (sudo, `--replace`) is Michael's: agents use its suite and `tests/provision.test.sh`.
-  `forge-protection.sh check` is read-only, its output (repository names) never committed; agents
-  run only its mocked suite. Scripts are mode `755` (not the 644 policy file or an imported module).
+  Claude Code mods lock) and `install-little-snitch-access.sh` (the Little Snitch helper) run from
+  `configure.sh` or Michael's `dotfiles-run`, never `chezmoi apply`; running one for real (sudo) is
+  Michael's: agents use their suites and `tests/provision.test.sh`. `forge-protection.sh check` is
+  read-only, its output (repository names) never committed; agents run only its mocked suite.
+  Scripts are mode `755` (not the 644 policy file, `little-snitch-root.sh` or an imported module).
 - The global pre-push hook and its secret scan live in `dot_config/git/hooks/` and deploy to
   `~/.config/git/hooks` (`core.hooksPath`, which replaces each repository's `.git/hooks`; the hook
   runs the repository's own one after its scan). Edit the source; never the deployed copy.
@@ -216,4 +217,4 @@ suite conventions and the suite-specific gotchas. Claude Code loads it when it r
 
 - "1Password CLI couldn't connect": the app must be running with Settings → Developer → CLI
   integration on; then `eval $(op signin)`.
-- Script permissions wrong: `chmod 755 .scripts/*.sh && git add --chmod=+x .scripts/*.sh`.
+- Script permissions wrong: give each `.scripts/*.sh` its mode from Rules, and `git add --chmod` it.

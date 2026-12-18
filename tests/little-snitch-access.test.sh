@@ -1,0 +1,458 @@
+#!/usr/bin/env bash
+# Tests for the Little Snitch agent access: the root helper (.scripts/little-snitch-root.sh) and
+# its installer (.scripts/install-little-snitch-access.sh).
+# The helper has no test switch. Each run uses a copy whose four fixed-path lines (TOOL,
+# WORK_PARENT, CODESIGN, JQ) are rewritten to a scratch root with stub tools: no sudo, no real
+# Little Snitch tool, nothing under /Library, /private/etc or the real state folder. The installer
+# runs in a scratch root (its test mode, no sudo), and outside test mode only as a copy whose four
+# fixed lines (SUDO, HELPER_DIR, SUDOERS_DIR, VISUDO) point at traps.
+# Fixtures hold invented rules only. Run: ./tests/little-snitch-access.test.sh
+# Sections: A helper, B installer. Further sections go above the "end of sections" marker.
+set -u
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+HELPER="$SRC/.scripts/little-snitch-root.sh"
+pass=0; fail=0; RC=0
+_pass(){ echo "  PASS: $1"; pass=$((pass+1)); }
+_fail(){ echo "  FAIL: $1"; fail=$((fail+1)); }
+ok(){ if "${@:2}"; then _pass "$1"; else _fail "$1"; fi; }
+rc_is(){ [ "$RC" -eq "$1" ] && _pass "$2" || _fail "$2 (rc=$RC)"; }
+
+INSTALLER="$SRC/.scripts/install-little-snitch-access.sh"
+for f in "$HELPER" "$INSTALLER" /usr/sbin/visudo; do
+  [ -f "$f" ] || { echo "missing script under test: $f"; exit 2; }
+done
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/lsaccess.XXXXXX") || { echo "cannot create a temp dir"; exit 2; }
+T=$(cd "$T" && pwd -P)                       # /tmp is a symlink to /private/tmp on macOS
+[ -n "$T" ] && [ -d "$T" ] || { echo "REFUSING: temp root did not resolve"; exit 2; }
+case "$T" in "$HOME"|"$HOME"/*) echo "REFUSING: temp root is inside the real HOME"; rmdir "$T"; exit 2;; esac
+cleanup(){
+  [ -f "$T/k/pid" ] && kill -9 "$(cat "$T/k/pid")" 2>/dev/null
+  [ -n "${HOLDER_PID:-}" ] && kill "$HOLDER_PID" 2>/dev/null
+  rm -rf "$T"
+}
+trap cleanup EXIT
+
+J(){ HOME=/var/empty /usr/bin/jq "$@"; }
+BIG_LIVE=123456789012345678901234567890   # the live setting globalDefaults.big
+BIG_RULE=987654321098765432109876543210   # a rule's serial: a different number, so each is checked at its own field
+REQ='=identifier littlesnitch and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MLZF7K7B5R'
+LIMIT=20971520
+PREFIX='be.netronix.little-snitch: '
+SENTINEL=SENTINEL-RULE-TEXT
+
+# --- the stub tools and the helper copy -----------------------------------------------------
+K="$T/k"; FX="$T/fx"; WORKD="$T/work"; APP="$T/app"
+mkdir -m 700 "$K" "$FX" "$WORKD" "$APP" "$T/bin" "$T/home"
+
+cat > "$APP/littlesnitch" <<EOF
+#!/bin/bash
+{ echo "CALL \$0"; printf '%s\n' "\$@"; } >> "$T/calls"
+echo "pwd=\$(pwd -P) PATH=\$PATH HOME=\$HOME LC_ALL=\${LC_ALL-unset} umask=\$(umask)" >> "$T/toolenv"
+echo $SENTINEL >&2
+if [ -e "$K/hang" ] && [ "\$(cat "$K/hang")" = "\$1" ]; then
+  echo \$\$ > "$K/pid"
+  [ -e "$K/ignoreterm" ] && trap '' TERM
+  exec /bin/sleep 300
+fi
+case "\$1" in
+  export-model)
+    [ -e "$K/export-fail" ] && exit 1
+    /bin/cat "$FX/live.json" ;;
+  restore-model)
+    [ -e "$K/restore-fail" ] && exit 1
+    for a in "\$@"; do last=\$a; done
+    /bin/cp "\$last" "$T/restored.json" ;;
+esac
+EOF
+chmod 755 "$APP/littlesnitch"
+
+cat > "$T/bin/codesign" <<EOF
+#!/bin/bash
+printf '%s\n' "\$@" >> "$T/codesign-calls"
+echo $SENTINEL >&2
+[ -e "$K/codesign-fail" ] && exit 1
+exit 0
+EOF
+chmod 755 "$T/bin/codesign"
+
+# mkhelper <dest> <tool path>: copy the helper, rewriting its four fixed-path lines; exit 2
+# unless each matched exactly one line.
+mkhelper(){
+  local dest=$1 tool=$2 counts
+  counts=$(/usr/bin/awk -v tool="$tool" -v work="$WORKD" -v cs="$T/bin/codesign" -v out="$dest" '
+    BEGIN {
+      pat[1] = "TOOL=\047/Applications/Little Snitch.app/Contents/Components/littlesnitch\047"
+      rep[1] = "TOOL=\047" tool "\047"
+      pat[2] = "WORK_PARENT=/private/var/root"; rep[2] = "WORK_PARENT=" work
+      pat[3] = "CODESIGN=/usr/bin/codesign";    rep[3] = "CODESIGN=" cs
+      pat[4] = "JQ=/usr/bin/jq";                rep[4] = "JQ=/usr/bin/jq"
+    }
+    { line = $0
+      for (i = 1; i <= 4; i++) if ($0 == pat[i]) { n[i]++; line = rep[i] }
+      print line > out }
+    END { print n[1] + 0, n[2] + 0, n[3] + 0, n[4] + 0 }' "$HELPER")
+  [ "$counts" = "1 1 1 1" ] || { echo "the four fixed-path lines did not each match once ($counts)"; exit 2; }
+  chmod 755 "$dest"
+}
+H="$T/helper"
+mkhelper "$H" "$APP/littlesnitch"
+# inject <file> <exact line> <replacement text>: rewrite one line of a helper copy (to put a
+# self-signal where a real one cannot be timed); exit 2 unless it matched exactly once.
+inject(){
+  local n
+  n=$(PAT="$2" REP="$3" /usr/bin/awk 'BEGIN { pat = ENVIRON["PAT"]; rep = ENVIRON["REP"] }
+    $0 == pat { c++; print rep; next } { print } END { print c + 0 > "/dev/stderr" }' "$1" 2>&1 >"$1.new")
+  [ "$n" = 1 ] || { echo "inject: the line did not match exactly once ($n): $2"; exit 2; }
+  mv "$1.new" "$1"; chmod 755 "$1"
+}
+
+# --- fixtures ---------------------------------------------------------------------------------
+LIVE="$FX/live.json"; LIVE_GOOD="$FX/live-good.json"
+printf '%s\n' '{"globalDefaults":{"big":123456789012345678901234567890,"f":0.1,"mode":"example"},"users":[{"uid":0,"name":"root"},{"uid":501,"name":"example"}],"rules":[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"lastUsed":1,"useCount":3},{"action":"deny","process":"/usr/bin/example-two","remote":{"domains":"example.org"}}]}' > "$LIVE_GOOD"
+GOODIN="$T/good-in.json"
+printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":987654321098765432109876543210},{"action":"ask","process":"/usr/bin/example-three"},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
+
+IN=/dev/null; HX_ENV=""; HX_CWD="$T"
+kn_clear(){ rm -f "$K"/*; }
+set_live(){ if [ $# -eq 0 ]; then cp "$LIVE_GOOD" "$LIVE"; else J "$1" "$LIVE_GOOD" > "$LIVE"; fi; }
+set_in(){ IN="$T/in.json"; printf '%s' "$1" > "$IN"; }
+
+# Every run: the helper's stderr is one line or empty, starts with the prefix and holds no
+# rule text; the work parent is empty; the tool that ran is the copy codesign verified.
+hygiene(){
+  local why="" n first path
+  n=$(wc -l < "$T/err" | tr -d ' ')
+  [ "$n" -le 1 ] || why="$why stderr has $n lines;"
+  [ ! -s "$T/err" ] || case "$(cat "$T/err")" in "$PREFIX"*) ;; *) why="$why stderr lacks the prefix;" ;; esac
+  /usr/bin/grep -q "$SENTINEL" "$T/err" && why="$why stderr holds the sentinel;"
+  /usr/bin/grep -q "$SENTINEL" "$T/out" && why="$why stdout holds the sentinel;"
+  if [ -n "$(/bin/ls -A "$WORKD")" ]; then
+    why="$why work parent not empty;"
+    /bin/rm -rf "$WORKD"/.be.netronix.little-snitch.*   # a failure stays in its own case
+  fi
+  if [ -s "$T/calls" ] && [ ! -s "$T/codesign-calls" ]; then why="$why tool ran without codesign;"; fi
+  if [ -s "$T/codesign-calls" ]; then
+    [ "$(wc -l < "$T/codesign-calls" | tr -d ' ')" = 5 ] || why="$why codesign not called once with five arguments;"
+    [ "$(sed -n 1p "$T/codesign-calls")" = --verify ] || why="$why codesign arg 1;"
+    [ "$(sed -n 2p "$T/codesign-calls")" = --strict ] || why="$why codesign arg 2;"
+    [ "$(sed -n 3p "$T/codesign-calls")" = -R ] || why="$why codesign arg 3;"
+    [ "$(sed -n 4p "$T/codesign-calls")" = "$REQ" ] || why="$why codesign requirement;"
+    path=$(sed -n 5p "$T/codesign-calls")
+    case "$path" in "$WORKD"/*) ;; *) why="$why codesign path outside the work parent;" ;; esac
+    [ "$path" != "$APP/littlesnitch" ] || why="$why codesign verified TOOL itself;"
+    if [ -s "$T/calls" ]; then
+      /usr/bin/grep '^CALL ' "$T/calls" | while IFS= read -r first; do
+        [ "$first" = "CALL $path" ] || exit 1
+      done || why="$why a tool ran that codesign did not verify;"
+    fi
+  fi
+  [ -z "$why" ] || echo "    hygiene:$why"
+  [ -z "$why" ]
+}
+
+# hx <label> <args...>: run the helper copy on stdin $IN; sets RC; asserts the hygiene.
+hx(){
+  local label=$1; shift
+  rm -f "$T/calls" "$T/codesign-calls" "$T/restored.json" "$T/out" "$T/err" "$T/toolenv"
+  ( cd "$HX_CWD" && exec /usr/bin/env $HX_ENV "$H" "$@" ) <"$IN" >"$T/out" 2>"$T/err"; RC=$?
+  if hygiene; then _pass "$label: hygiene"; else _fail "$label: hygiene"; fi
+}
+calls_empty(){ [ ! -s "$T/calls" ]; }
+cs_empty(){ [ ! -s "$T/codesign-calls" ]; }
+out_empty(){ [ ! -s "$T/out" ]; }
+no_restore(){ ! /usr/bin/grep -qx restore-model "$T/calls" 2>/dev/null && [ ! -e "$T/restored.json" ]; }
+stdout_is_live(){ cmp -s "$T/out" "$LIVE"; }
+
+echo "A. helper"
+
+echo "A1. the file"
+ok "the helper is a payload, not executable (git mode 644)" test ! -x "$HELPER"
+ok "the helper starts with #!/bin/bash -p" test "$(head -n 1 "$HELPER")" = '#!/bin/bash -p'
+ok "bash -n accepts the helper" /bin/bash -n "$HELPER"
+
+echo "A2. words"
+set_live; kn_clear
+for words in "" "export export" "restore x" "Export" "--help" "/tmp/x" "export restore" "-"; do
+  IN=/dev/null
+  # shellcheck disable=SC2086
+  hx "words '$words'" $words
+  rc_is 64 "words '$words' exit 64"
+  ok "words '$words': the tool was never run" calls_empty
+  ok "words '$words': codesign was never run" cs_empty
+done
+hx "empty argument" ""
+rc_is 64 "an empty argument exits 64"
+ok "an empty argument: no tool, no codesign" test ! -s "$T/calls" -a ! -s "$T/codesign-calls"
+
+echo "A3. export"
+set_live; kn_clear; IN=/dev/null
+hx "export" export
+rc_is 0 "export exits 0"
+ok "export prints the configuration byte for byte" stdout_is_live
+ok "the tool got export-model only" test "$(/usr/bin/grep -v '^CALL ' "$T/calls")" = export-model
+kn_clear; : > "$K/export-fail"
+hx "export-model fails" export
+rc_is 70 "a failing export-model exits 70"
+ok "a failing export-model prints nothing" out_empty
+kn_clear
+for bad in '[]' '{"a":1} {"b":2}' '' '"x"' 'not json'; do
+  printf '%s' "$bad" > "$LIVE"
+  hx "export of '$bad'" export
+  rc_is 66 "an export of '$bad' exits 66"
+  ok "an export of '$bad' prints nothing on stdout" out_empty
+done
+set_live
+
+echo "A4. signature"
+set_live; kn_clear; IN="$GOODIN"; : > "$K/codesign-fail"
+for w in export restore; do
+  hx "codesign fails ($w)" "$w"
+  rc_is 67 "$w: a failing codesign exits 67"
+  ok "$w: a failing codesign: the tool was never run" calls_empty
+  ok "$w: a failing codesign: nothing printed" out_empty
+done
+kn_clear
+hx "codesign arguments" export
+rc_is 0 "a passing codesign lets export through"
+ok "codesign ran once" test "$(wc -l < "$T/codesign-calls" | tr -d ' ')" = 5
+echo "  (arguments, requirement string and the verified path are asserted in every run above)"
+mkhelper "$T/helper-missing" "$T/app/not-there"
+HOLD=$H; H="$T/helper-missing"
+for w in export restore; do
+  hx "missing tool ($w)" "$w"
+  rc_is 67 "$w: a missing tool exits 67"
+  ok "$w: a missing tool: no codesign" cs_empty
+done
+mkdir "$T/app/dir-tool"; mkhelper "$T/helper-dir" "$T/app/dir-tool"; H="$T/helper-dir"
+hx "tool is a directory" export
+rc_is 67 "a tool that is not a regular file exits 67"
+mkfifo "$T/app/fifo-tool"; mkhelper "$T/helper-fifo" "$T/app/fifo-tool"
+rm -f "$T/out" "$T/err" "$T/calls" "$T/codesign-calls"
+"$T/helper-fifo" export </dev/null >"$T/out" 2>"$T/err" & fp=$!
+i=0; while kill -0 "$fp" 2>/dev/null && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+if kill -0 "$fp" 2>/dev/null; then
+  _fail "a FIFO as the tool: the helper is still running after 5 s"
+  /usr/bin/pkill -KILL -P "$fp" 2>/dev/null; kill -9 "$fp" 2>/dev/null
+  /bin/rm -rf "$WORKD"/.be.netronix.little-snitch.*
+fi
+wait "$fp" 2>/dev/null; RC=$?
+rc_is 67 "a FIFO as the tool exits 67 and does not hang"
+ok "a FIFO as the tool: no codesign" cs_empty
+ok "a FIFO as the tool: the work parent is empty" test -z "$(/bin/ls -A "$WORKD")"
+H=$HOLD
+
+echo "A5. input refused (exit 65)"
+set_live; kn_clear
+inputs=('' '{}' '[] []' '["x"]' '[{"action":"block"}]' '[{"process":"/usr/bin/example"}]' '[{"action":"Allow"}]' '[{"action":["allow"]}]' '[1]' 'null' '[{"action":"allow"}' 'allow')
+for i in 0 1 2 3 4 5 6 7 8 9 10 11; do
+  set_in "${inputs[$i]}"
+  hx "input '${inputs[$i]}'" restore
+  rc_is 65 "input '${inputs[$i]}' exits 65"
+  ok "input '${inputs[$i]}': restore-model never called, nothing restored" no_restore
+done
+base='[{"action":"allow","process":"/usr/bin/example"}]'
+pad=$((LIMIT + 1 - ${#base}))
+IN="$T/in.json"; { printf '%s' "$base"; /usr/bin/head -c "$pad" /dev/zero | /usr/bin/tr '\0' ' '; } > "$IN"
+ok "the oversized input is 20971521 bytes" test "$(wc -c < "$IN" | tr -d ' ')" = $((LIMIT + 1))
+hx "oversized input" restore
+rc_is 65 "an input of 20971521 bytes exits 65"
+ok "the oversized input restored nothing" no_restore
+pad=$((LIMIT - ${#base}))
+{ printf '%s' "$base"; /usr/bin/head -c "$pad" /dev/zero | /usr/bin/tr '\0' ' '; } > "$IN"
+ok "the boundary input is 20971520 bytes" test "$(wc -c < "$IN" | tr -d ' ')" = "$LIMIT"
+hx "input at the limit" restore
+rc_is 0 "an input of exactly 20971520 bytes restores"
+
+echo "A6. live configuration refused (exit 66)"
+kn_clear; IN="$GOODIN"
+set_live '.rules[0].action = "xyz"'
+hx "live rule action xyz" restore
+rc_is 66 "a live rule with action xyz exits 66"
+ok "a live rule with action xyz restores nothing" no_restore
+set_live '.rules = {"a": {"action":"allow"}}'
+hx "live rules is an object" restore
+rc_is 66 "live .rules that is an object exits 66"
+ok "live .rules that is an object restores nothing" no_restore
+set_live '.users[1].uid = "abc"'
+hx "live uid abc" restore
+rc_is 66 "a live uid \"abc\" exits 66"
+ok "a live uid \"abc\" restores nothing" no_restore
+set_live '.users[1].uid = -1'
+hx "live uid -1" restore
+rc_is 66 "a live uid of -1 exits 66"
+ok "a live uid of -1 restores nothing" no_restore
+set_live '.users[1].uid = 1.5'
+hx "live uid 1.5" restore
+rc_is 66 "a live uid of 1.5 exits 66"
+ok "a live uid of 1.5 restores nothing" no_restore
+set_live 'del(.users)'
+hx "live without users" restore
+rc_is 66 "a live configuration without users exits 66"
+ok "a live configuration without users restores nothing" no_restore
+set_live 'del(.rules)'
+hx "live without rules" restore
+rc_is 66 "a live configuration without rules exits 66"
+ok "a live configuration without rules restores nothing" no_restore
+printf '%s' '[]' > "$LIVE"
+hx "live is an array" restore
+rc_is 66 "a live configuration that is an array exits 66"
+ok "a live configuration that is an array restores nothing" no_restore
+set_live
+
+echo "A7. good restore"
+set_live; kn_clear; IN="$GOODIN"
+hx "good restore" restore
+rc_is 0 "a good restore exits 0"
+ok "stdout is empty" out_empty
+ok "restored.json minus .rules equals the live configuration minus .rules" \
+  test "$(J -c 'del(.rules)' "$T/restored.json")" = "$(J -c 'del(.rules)' "$LIVE")"
+ok "the live setting keeps its big number digit for digit" /usr/bin/grep -q "\"big\": *$BIG_LIVE[,}]*\$" "$T/restored.json"
+ok "the rule keeps its own big serial digit for digit" /usr/bin/grep -q "\"serial\": *$BIG_RULE[,}]*\$" "$T/restored.json"
+ok "each big number appears once: neither replaced the other" test "$(/usr/bin/grep -c "$BIG_LIVE" "$T/restored.json")$(/usr/bin/grep -c "$BIG_RULE" "$T/restored.json")" = 11
+ok "the 0.1 setting is kept" /usr/bin/grep -q '"f": *0.1' "$T/restored.json"
+ok ".rules equals the input" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
+# The whole ordered argument vector of the last tool call: restore-model, the map as one
+# argument, the terminal access flag, then exactly one path inside the work folder, nothing more.
+last_call_args(){ /usr/bin/awk '/^CALL /{buf = ""; next} { buf = buf $0 "|" } END { print buf }' "$T/calls"; }
+restore_args_ok(){
+  local v rest
+  v=$(last_call_args); rest=${v#'restore-model|--map-users|0 > 0, 501 > 501|--preserve-terminal-access|'}
+  [ "$rest" != "$v" ] || return 1
+  rest=${rest%'|'}
+  case "$rest" in *'|'*|'') return 1 ;; "$WORKD"/*) return 0 ;; *) return 1 ;; esac
+}
+ok "the restore call is restore-model, the map as one argument, the flag, one path in the work folder, nothing more" restore_args_ok
+ok "the tool was run for export-model then restore-model" \
+  test "$(/usr/bin/grep -c -x -e export-model -e restore-model "$T/calls" | tr -d ' ')" = 2
+
+echo "A8. large live list"
+{ printf '%s' '{"globalDefaults":{"big":123456789012345678901234567890},"users":[{"uid":0},{"uid":501}],"rules":[{"action":"allow","process":"/usr/bin/example","notes":"'
+  /usr/bin/head -c $((LIMIT + 10)) /dev/zero | /usr/bin/tr '\0' x
+  printf '%s\n' '"}]}'; } > "$LIVE"
+ok "the live list is over 20971520 bytes" test "$(wc -c < "$LIVE" | tr -d ' ')" -gt "$LIMIT"
+hx "large live list" restore
+rc_is 0 "a live list over the input limit restores a small valid input"
+ok "the large live case restored the input rules" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
+hx "large live list export" export
+rc_is 0 "a live list over the input limit exports"
+ok "the large export is byte for byte" stdout_is_live
+set_live
+
+echo "A9. the tool fails"
+set_live; kn_clear; IN="$GOODIN"; : > "$K/restore-fail"
+hx "restore-model fails" restore
+rc_is 70 "a failing restore-model exits 70"
+ok "a failing restore-model prints nothing on stdout" out_empty
+kn_clear; : > "$K/export-fail"
+hx "restore with a failing export-model" restore
+rc_is 70 "restore with a failing export-model exits 70"
+ok "restore with a failing export-model restores nothing" no_restore
+kn_clear
+
+echo "A10. stopped while the tool hangs"
+# stop_case <label> <word> <hanging subcommand> <ignore TERM: 0|1> <limit in tenths of a second> [signal]
+# The helper is started through python so that SIGINT and SIGPIPE are at their defaults, as
+# under sudo: a shell starts background jobs with SIGINT ignored, python ignores SIGPIPE.
+stop_case(){
+  local label=$1 word=$2 sub=$3 ign=$4 lim=$5 sig=${6:-TERM} i=0 tp hp
+  kn_clear; set_live; IN="$GOODIN"
+  printf '%s' "$sub" > "$K/hang"; [ "$ign" = 1 ] && : > "$K/ignoreterm"
+  rm -f "$T/calls" "$T/codesign-calls" "$T/out" "$T/err"
+  /usr/bin/python3 -I -c 'import os, signal, sys
+for n in (signal.SIGINT, signal.SIGPIPE, signal.SIGQUIT): signal.signal(n, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$H" "$word" <"$IN" >"$T/out" 2>"$T/err" & hp=$!
+  while [ ! -s "$K/pid" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+  if [ ! -s "$K/pid" ]; then _fail "$label: the tool never started"; kill -9 "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; return; fi
+  tp=$(cat "$K/pid")
+  kill -"$sig" "$hp"; i=0
+  while kill -0 "$hp" 2>/dev/null && [ $i -lt "$lim" ]; do /bin/sleep 0.1; i=$((i+1)); done
+  if kill -0 "$hp" 2>/dev/null; then
+    _fail "$label: the helper is still running $((lim / 10)) s after SIG$sig"; kill -9 "$hp" 2>/dev/null
+  else
+    _pass "$label: the helper ended within $((lim / 10)) s"
+  fi
+  wait "$hp" 2>/dev/null; RC=$?
+  rc_is 70 "$label: exit 70"
+  if kill -0 "$tp" 2>/dev/null; then _fail "$label: the tool is still running"; kill -9 "$tp" 2>/dev/null
+  else _pass "$label: the tool is gone"; fi
+  if hygiene; then _pass "$label: hygiene (work folder removed)"; else _fail "$label: hygiene"; fi
+  ok "$label: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
+  rm -f "$K/pid"
+}
+stop_case "export, hung export-model" export export-model 0 50
+stop_case "restore, hung restore-model" restore restore-model 0 50
+stop_case "restore, hung export-model" restore export-model 0 50
+
+echo "A11. a tool that ignores SIGTERM"
+stop_case "export, TERM ignored" export export-model 1 100
+stop_case "restore, TERM ignored" restore restore-model 1 100
+
+echo "A11b. other signals sudo can relay"
+for sig in HUP INT QUIT USR1 USR2 ALRM PIPE; do
+  stop_case "export, SIG$sig" export export-model 0 50 "$sig"
+  stop_case "restore, SIG$sig" restore restore-model 0 50 "$sig"
+done
+kn_clear
+
+echo "A11c. a signal between starting the tool and recording its pid (the tool has started by then)"
+set_live; kn_clear; IN="$GOODIN"
+cp "$H" "$T/helper-gap"; inject "$T/helper-gap" '  "$WORK/littlesnitch" "$@" >"$out" 2>/dev/null &' '  "$WORK/littlesnitch" "$@" >"$out" 2>/dev/null &
+  /bin/sleep 0.5
+  kill -TERM $$'
+HOLD=$H; H="$T/helper-gap"
+printf '%s' export-model > "$K/hang"; rm -f "$K/pid"
+hx "signal in the gap" export
+rc_is 70 "a signal between '&' and TOOLPID=\$! exits 70"
+ok "a signal in the gap: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
+/bin/sleep 1
+ok "a signal in the gap: the tool had started" test -s "$K/pid"
+if [ -s "$K/pid" ] && kill -0 "$(cat "$K/pid")" 2>/dev/null; then
+  _fail "a signal in the gap: the tool is still running"; kill -9 "$(cat "$K/pid")" 2>/dev/null
+else _pass "a signal in the gap: the tool is gone"; fi
+H=$HOLD; kn_clear; rm -f "$K/pid"
+
+echo "A11d. a signal during the cleanup"
+set_live; kn_clear; set_in '{}'
+cp "$H" "$T/helper-cleanup"; inject "$T/helper-cleanup" '  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"' '  kill -TERM $$
+  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"'
+HOLD=$H; H="$T/helper-cleanup"
+hx "signal in the cleanup" restore
+rc_is 65 "a signal during the cleanup keeps the exit code of a refused input"
+ok "a signal during the cleanup leaves one stderr line, the refusal" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
+H=$HOLD; IN=/dev/null
+
+echo "A12. environment"
+set_live; kn_clear
+printf '%s\n' '/usr/bin/touch '"$T"'/marker-bash-env' > "$T/bashenv.sh"
+# a PATH whose first entry holds fakes
+mkdir "$T/fakebin"
+for t in jq cp cat head mktemp rm wc chmod sleep awk; do
+  printf '%s\n' '#!/bin/sh' '/usr/bin/touch '"$T"'/marker-path-'"$t" 'exit 1' > "$T/fakebin/$t"
+  chmod 755 "$T/fakebin/$t"
+done
+printf '%s\n' ')(' > "$T/home/.jq"
+HX_ENV="BASH_ENV=$T/bashenv.sh PATH=$T/fakebin:/usr/bin:/bin HOME=$T/home LC_ALL=de_DE.UTF-8"
+HX_CWD="$T/home"; OLDU=$(umask); umask 000
+EXPECT_ENV='pwd=/ PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/empty LC_ALL=C umask=0077'
+IN=/dev/null
+hx "hostile environment, export" export
+rc_is 0 "export under a hostile environment exits 0"
+ok "export under a hostile environment is byte for byte" stdout_is_live
+ok "the tool saw / , a fixed PATH, HOME=/var/empty, LC_ALL=C and umask 077 (export)" \
+  test "$(sort -u "$T/toolenv")" = "$EXPECT_ENV"
+IN="$GOODIN"
+hx "hostile environment, restore" restore
+rc_is 0 "restore under a hostile environment exits 0"
+ok "restore under a hostile environment restored the input" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
+ok "the tool saw / , a fixed PATH, HOME=/var/empty, LC_ALL=C and umask 077 (restore)" \
+  test "$(sort -u "$T/toolenv")" = "$EXPECT_ENV" -a "$(wc -l < "$T/toolenv" | tr -d ' ')" = 2
+ok "BASH_ENV was not run" test ! -e "$T/marker-bash-env"
+ok "no fake tool on PATH was run" test -z "$(/bin/ls "$T" | /usr/bin/grep '^marker-path-')"
+umask "$OLDU"; HX_ENV=""; HX_CWD="$T"; IN=/dev/null
+
+echo
+# --- end of sections ---------------------------------------------------------------------------
+echo
+echo "RESULT: $pass passed, $fail failed ($pass/$((pass+fail)))"
+[ "$fail" -eq 0 ]
