@@ -65,6 +65,10 @@ USER_NAME=$(/usr/bin/id -un)
 USER_RE='^[a-z_][a-z0-9_-]*$'
 [[ $USER_NAME =~ $USER_RE ]] || { echo "user name not usable in a sudoers rule: $USER_NAME"; exit 1; }
 RULE="$USER_NAME ALL=(root) NOPASSWD: $HELPER_TARGET export, $HELPER_TARGET restore"
+if [ "$TEST_MODE" = 1 ] && [ "${LITTLE_SNITCH_ACCESS_TEST_STAGE:-}" = bad-rule ]; then
+  RULE="$RULE
+this is not a sudoers line ("
+fi
 
 # The only place sudo appears: every privileged command goes through here.
 priv() { if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }
@@ -195,13 +199,7 @@ if ! rule_ok "$RULE_TARGET"; then
   if ! STAGED_RULE=$(priv /usr/bin/mktemp "$SUDOERS_DIR/.little-snitch.XXXXXX"); then
     STAGED_RULE=""; echo "staged copy failed: cannot create a temporary file in $SUDOERS_DIR; target left as it was"; exit 1
   fi
-  if [ "$TEST_MODE" = 1 ] && [ "${LITTLE_SNITCH_ACCESS_TEST_STAGE:-}" = bad-rule ]; then
-    CONTENT="$RULE
-this is not a sudoers line ("
-  else
-    CONTENT="$RULE"
-  fi
-  if ! printf '%s\n' "$CONTENT" | priv /usr/bin/tee "$STAGED_RULE" >/dev/null || ! priv /bin/chmod 0440 "$STAGED_RULE"; then
+  if ! printf '%s\n' "$RULE" | priv /usr/bin/tee "$STAGED_RULE" >/dev/null || ! priv /bin/chmod 0440 "$STAGED_RULE"; then
     echo "staged copy failed: cannot write $STAGED_RULE; rule left as it was"; exit 1
   fi
   if ! rule_ok "$STAGED_RULE"; then
@@ -222,8 +220,14 @@ this is not a sudoers line ("
     STAGED_RULE=""
     echo "removed: $RULE_TARGET: the whole sudo configuration does not pass with it"
     exit 1
+  elif [ "$prc" = 3 ]; then
+    echo "staged copy failed: cannot move the rule into place; rule left as it was"; exit 1
   elif [ "$prc" != 0 ]; then
-    echo "staged copy failed: cannot publish the rule (exit $prc); rule left as it was"; exit 1
+    # Cut short (a signal) after the move may have happened: the whole-configuration check
+    # may not have run, so the rule may be in place without it.
+    STAGED_RULE=""
+    echo "publication interrupted (exit $prc): $RULE_TARGET may be in place without the whole-configuration check; run: sudo visudo -c"
+    exit 1
   fi
   STAGED_RULE=""
 fi

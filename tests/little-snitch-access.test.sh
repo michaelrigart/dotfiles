@@ -517,9 +517,63 @@ rc_is 1 "a writable root: exit 1"
 ok "a writable root: unsafe directory:" iout_has "unsafe directory: $R"
 chmod 755 "$R"
 
+echo "B6b. ACLs and the owner rule"
+# An allow ACL entry makes a directory in the walk, or a target, unsafe; a deny entry does not.
+mkroot; chmod +a "user:$ID allow add_file,delete_child" "$R/sudoers.d"; inst
+rc_is 1 "sudoers.d with an allow ACL: exit 1"
+ok "sudoers.d with an allow ACL: unsafe directory: ... allow ACL entry" iout_has "unsafe directory: $R/sudoers.d: allow ACL entry"
+ok "sudoers.d with an allow ACL: the helper is not installed either" test ! -e "$HT"
+chmod -N "$R/sudoers.d"
+mkroot; chmod +a "user:$ID allow add_file,delete_child" "$R/PrivilegedHelperTools"; inst
+rc_is 1 "PrivilegedHelperTools with an allow ACL: exit 1"
+ok "PrivilegedHelperTools with an allow ACL: unsafe directory: ... allow ACL entry" iout_has "unsafe directory: $R/PrivilegedHelperTools: allow ACL entry"
+ok "PrivilegedHelperTools with an allow ACL: no rule" test ! -e "$RT"
+chmod -N "$R/PrivilegedHelperTools"
+mkroot; chmod +a "user:$ID allow add_file,delete_child" "$R"; inst
+rc_is 1 "the root with an allow ACL: exit 1"
+ok "the root with an allow ACL: unsafe directory: ... allow ACL entry" iout_has "unsafe directory: $R: allow ACL entry"
+chmod -N "$R"
+one_line(){ [ "$(/bin/ls -lde "$1" | /usr/bin/wc -l | tr -d ' ')" = 1 ]; }
+mkroot; inst
+chmod +a "group:everyone allow write" "$HT"; inst
+rc_is 0 "a helper with an allow ACL: exit 0 (it is replaced)"
+ok "a helper with an allow ACL: installed: it" iout_has "installed: $HT"
+ok "a helper with an allow ACL: no ACL is left" one_line "$HT"
+ok "a helper with an allow ACL: the rule is unchanged" iout_has "unchanged: $RT"
+chmod +a "group:everyone allow write" "$RT"; inst
+rc_is 0 "a rule with an allow ACL: exit 0 (it is replaced)"
+ok "a rule with an allow ACL: installed: it" iout_has "installed: $RT"
+ok "a rule with an allow ACL: no ACL is left" one_line "$RT"
+ok "a rule with an allow ACL: unchanged: the helper" iout_has "unchanged: $HT"
+mkroot; inst
+chmod +a "group:everyone deny delete" "$HT" "$RT" "$R/sudoers.d" "$R/PrivilegedHelperTools"; inst
+rc_is 0 "deny-only ACLs on the targets and directories: exit 0"
+ok "deny-only ACLs: unchanged: the helper" iout_has "unchanged: $HT"
+ok "deny-only ACLs: unchanged: the rule" iout_has "unchanged: $RT"
+chmod -N "$HT" "$RT" "$R/sudoers.d" "$R/PrivilegedHelperTools"
+# /usr/share is root-owned: the invoking user is not its owner.
+env LITTLE_SNITCH_ACCESS_TEST_ROOT=/usr/share "$INSTALLER" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a root-owned test root: exit 1"
+ok "a root-owned test root: refused by owner" iout_has "unsafe directory: /usr/share: owner uid 0, expected $(/usr/bin/id -u)"
+ok "a root-owned test root: nothing written" test ! -e /usr/share/PrivilegedHelperTools
+# No test can run the normal branch (it means /Library and sudo), so pin it statically.
+NORMAL=$(/usr/bin/sed -n '/^else$/,/^fi$/p' "$INSTALLER")
+case "$NORMAL" in
+  *'EXPECT_UID=0'*) _pass "the normal run expects root as owner" ;;
+  *) _fail "the normal run expects root as owner" ;;
+esac
+case "$NORMAL" in
+  *HELPER_DIR=*|*SUDOERS_DIR=*) _fail "the normal run keeps the fixed directories" ;;
+  *) _pass "the normal run keeps the fixed directories" ;;
+esac
+
 echo "B7. a bad rule"
+# The stage makes the rule line itself carry an invalid line, so the content check passes and
+# visudo on the staged file is what refuses.
 mkroot; inst LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule
 rc_is 1 "a bad rule: exit 1"
+ok "a bad rule: visudo refuses the rule" iout_has "visudo refuses the rule"
+ok "a bad rule: nothing says removed" iout_hasnt "removed:"
 ok "a bad rule: no rule file" test ! -e "$RT"
 ok "a bad rule: no staged file is left" leftovers_gone
 ok "a bad rule: the whole configuration still passes" visudo_passes
@@ -548,11 +602,12 @@ echo "SUDO \$*" >> "$TRAPC"
 exit 1
 TS
 chmod 755 "$T/trapsudo"
-# mkinst <dest> trap|record <priv record file>: copy the installer, rewriting its fixed lines
-# (trap: the four paths; record: the priv line); exit 2 unless each pattern matched once.
+# mkinst <dest> trap|record|privrep <priv record file | priv line>: copy the installer, rewriting its
+# fixed lines (trap: the four paths; record: the priv line, recording each call to the file;
+# privrep: the priv line, replaced by the text given); exit 2 unless each pattern matched once.
 mkinst(){
   local dest=$1 kind=$2 rec=${3:-} counts
-  counts=$(KIND=$kind REC=$rec TS="$T/trapsudo" TD="$TRAPD" /usr/bin/awk -v out="$dest" '
+  counts=$(KIND=$kind REC=$rec REPL=$rec TS="$T/trapsudo" TD="$TRAPD" /usr/bin/awk -v out="$dest" '
     BEGIN {
       kind = ENVIRON["KIND"]
       if (kind == "trap") {
@@ -563,7 +618,10 @@ mkinst(){
         want = 4
       } else {
         pat[1] = "priv() { if [ \"$TEST_MODE\" = 1 ]; then \"$@\"; else \"$SUDO\" \"$@\"; fi; }"
-        rep[1] = "priv() { { printf CALL; printf \" [%s]\" \"$@\"; printf \"\\n\"; } >> " ENVIRON["REC"] "; \"$@\"; }"
+        if (kind == "record")
+          rep[1] = "priv() { { printf CALL; printf \" [%s]\" \"$@\"; printf \"\\n\"; } >> " ENVIRON["REC"] "; \"$@\"; }"
+        else
+          rep[1] = ENVIRON["REPL"]
         want = 1
       }
     }
@@ -618,6 +676,34 @@ ok "recorded broken run: that call also removes the rule" test "$(/usr/bin/sed -
 ok "recorded broken run: no later call names the rule" \
   test "$(/usr/bin/grep -nF "[$RT]" "$REC" | /usr/bin/tail -n 1 | /usr/bin/cut -d: -f1)" = "$PUBN"
 ok "recorded broken run: no later call at all" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+
+# A bad rule never reaches the publication call.
+mkroot; rm -f "$REC"
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule "$CPR" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "recorded bad rule: exit 1"
+ok "recorded bad rule: visudo refused the staged rule" iout_has "visudo refuses the rule"
+ok "recorded bad rule: no publication call" test "$(/usr/bin/grep -cF "[$R/sudoers]" "$REC")" = 0
+ok "recorded bad rule: no call names the rule's place" test "$(/usr/bin/grep -cF "[$RT]" "$REC")" = 0
+
+echo "B11. a publication call that does not end in 0, 3 or 4"
+mkdir -m 755 "$CP/move" "$CP/signal"; cp "$HELPER" "$CP/move/little-snitch-root.sh"; cp "$HELPER" "$CP/signal/little-snitch-root.sh"
+# The move fails (exit 3): nothing was published.
+mkinst "$CP/move/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then return 3; fi; "$@"; }'
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/move/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a failed move: exit 1"
+ok "a failed move: the rule is left as it was" iout_has "rule left as it was"
+ok "a failed move: not called interrupted" iout_hasnt "interrupted"
+ok "a failed move: no rule file" test ! -e "$RT"
+ok "a failed move: no staged file is left" leftovers_gone
+# The call ran and was then cut short (a signal): the rule may be in place without the check.
+mkinst "$CP/signal/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then "$@"; return 130; fi; "$@"; }'
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/signal/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "an interrupted publication: exit 1"
+ok "an interrupted publication: says so" iout_has "publication interrupted"
+ok "an interrupted publication: names the rule's path" iout_has "$RT"
+ok "an interrupted publication: tells Michael to run sudo visudo -c" iout_has "sudo visudo -c"
+ok "an interrupted publication: does not say the rule was left as it was" iout_hasnt "left as it was"
+ok "an interrupted publication: no success line" iout_hasnt "Little Snitch access in place"
 
 # --- end of sections ---------------------------------------------------------------------------
 echo
