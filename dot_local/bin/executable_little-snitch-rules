@@ -87,10 +87,17 @@ def normalize(value):
     return value
 
 
+def value_key(value):
+    """Equal only for the same JSON: true is not 1, which == would say."""
+    if value is MISSING:
+        return None
+    return json.dumps(normalize(value), sort_keys=True, separators=(",", ":"))
+
+
 def match_key(rule):
     if isinstance(rule, dict):
         rule = dict((key, item) for key, item in rule.items() if key not in IGNORED_KEYS)
-    return json.dumps(normalize(rule), sort_keys=True, separators=(",", ":"))
+    return value_key(rule)
 
 
 def same_rules(a, b):
@@ -133,11 +140,11 @@ def changed_settings(before, after):
         if key == "rules":
             continue
         a, b = before.get(key, MISSING), after.get(key, MISSING)
-        if a == b:
+        if value_key(a) == value_key(b):
             continue
         if isinstance(a, dict) and isinstance(b, dict):
             for sub in sorted(set(a) | set(b)):
-                if a.get(sub, MISSING) != b.get(sub, MISSING):
+                if value_key(a.get(sub, MISSING)) != value_key(b.get(sub, MISSING)):
                     names.append("%s.%s" % (key, sub))
         else:
             names.append(key)
@@ -311,22 +318,35 @@ def stop_helper(proc, sig):
         pass
 
 
+def pass_on(err):
+    try:
+        sys.stderr.buffer.write(err[:4096])
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
 def run_helper(word, data=None):
-    """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc 70); stuck: it ignored that."""
+    """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc 70); stuck: it ignored that.
+
+    The helper's stderr is a pipe of its own, passed on when it ends: a stuck helper must not keep
+    the caller's stderr open, or an ssh that ran this command would wait for it."""
     try:
         proc = subprocess.Popen(HELPER + [word], stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError:
         say("the helper cannot be started")
         return 71, b"", False
     try:
-        out, _ = proc.communicate(data, timeout=HELPER_SECONDS)
+        out, err = proc.communicate(data, timeout=HELPER_SECONDS)
+        pass_on(err)
         return proc.returncode, out, False
     except subprocess.TimeoutExpired:
         pass
     stop_helper(proc, signal.SIGTERM)
     try:
-        out, _ = proc.communicate(timeout=HELPER_GRACE)
+        out, err = proc.communicate(timeout=HELPER_GRACE)
+        pass_on(err)
         return 70, out, False
     except subprocess.TimeoutExpired:
         pass
@@ -335,7 +355,7 @@ def run_helper(word, data=None):
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
         pass
-    for stream in (proc.stdin, proc.stdout):
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
         try:
             stream.close()
         except (OSError, AttributeError):
@@ -564,9 +584,18 @@ def cmd_timer(n, fd):
         os.close(fd)
     except OSError:
         pass
+    give_up = state["deadline"] + UNDO_SECONDS
     while True:
         state = quiet_state(root, n)
-        if state is None or state["state"] != "open":
+        if state is None:
+            # not "not open": a state that cannot be read for a moment is still an armed restore
+            if time.time() >= give_up:
+                note_timer(root, n, "state unreadable")
+                return 0
+            time.sleep(1.0)
+            continue
+        give_up = state["deadline"] + UNDO_SECONDS
+        if state["state"] != "open":
             note_timer(root, n, "not open")
             return 0
         now = time.time()
@@ -576,7 +605,10 @@ def cmd_timer(n, fd):
         lock = take_lock(root)
         try:
             state = quiet_state(root, n)
-            if state is None or state["state"] != "open":
+            if state is None:
+                time.sleep(1.0)
+                continue
+            if state["state"] != "open":
                 note_timer(root, n, "not open")
                 return 0
             if time.time() < state["deadline"]:
