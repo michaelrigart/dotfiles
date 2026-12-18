@@ -351,8 +351,8 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 **Depends on:** in B1's line, Tasks 1–3; in B2's line, Tasks 4–5 and B1's branch.
 
 The controller of each line does this task itself, once per increment (the spec's decision 4).
-Step 1 and the live check of steps 2 to 4 were done in B1's line and are not repeated in B2's:
-B2 changes no script. Step 5 runs in both, each against its own base.
+Step 1 was done in B1's line. Steps 2 to 5 run in both lines, each with its own branch's scripts
+and against its own base: done when 11 asks for the live check before each PR.
 
 - [ ] **Step 1:** In the vault note `1. Inbox/2026-07-14-terminal-ide-cheatsheet.md`: `alt-shift-a`
   parks the space's idle agents, `alt-a` wakes them, and the menu's two items.
