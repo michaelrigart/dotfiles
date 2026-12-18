@@ -33,7 +33,8 @@ cleanup(){
 trap cleanup EXIT
 
 J(){ HOME=/var/empty /usr/bin/jq "$@"; }
-BIG=123456789012345678901234567890
+BIG_LIVE=123456789012345678901234567890   # the live setting globalDefaults.big
+BIG_RULE=987654321098765432109876543210   # a rule's serial: a different number, so each is checked at its own field
 REQ='=identifier littlesnitch and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MLZF7K7B5R'
 LIMIT=20971520
 PREFIX='be.netronix.little-snitch: '
@@ -109,7 +110,7 @@ inject(){
 LIVE="$FX/live.json"; LIVE_GOOD="$FX/live-good.json"
 printf '%s\n' '{"globalDefaults":{"big":123456789012345678901234567890,"f":0.1,"mode":"example"},"users":[{"uid":0,"name":"root"},{"uid":501,"name":"example"}],"rules":[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"lastUsed":1,"useCount":3},{"action":"deny","process":"/usr/bin/example-two","remote":{"domains":"example.org"}}]}' > "$LIVE_GOOD"
 GOODIN="$T/good-in.json"
-printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":123456789012345678901234567890},{"action":"ask","process":"/usr/bin/example-three"},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
+printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":987654321098765432109876543210},{"action":"ask","process":"/usr/bin/example-three"},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
 
 IN=/dev/null; HX_ENV=""; HX_CWD="$T"
 kn_clear(){ rm -f "$K"/*; }
@@ -305,7 +306,9 @@ rc_is 0 "a good restore exits 0"
 ok "stdout is empty" out_empty
 ok "restored.json minus .rules equals the live configuration minus .rules" \
   test "$(J -c 'del(.rules)' "$T/restored.json")" = "$(J -c 'del(.rules)' "$LIVE")"
-ok "the big number appears digit for digit" /usr/bin/grep -q "$BIG" "$T/restored.json"
+ok "the live setting keeps its big number digit for digit" /usr/bin/grep -q "\"big\": *$BIG_LIVE[,}]*\$" "$T/restored.json"
+ok "the rule keeps its own big serial digit for digit" /usr/bin/grep -q "\"serial\": *$BIG_RULE[,}]*\$" "$T/restored.json"
+ok "each big number appears once: neither replaced the other" test "$(/usr/bin/grep -c "$BIG_LIVE" "$T/restored.json")$(/usr/bin/grep -c "$BIG_RULE" "$T/restored.json")" = 11
 ok "the 0.1 setting is kept" /usr/bin/grep -q '"f": *0.1' "$T/restored.json"
 ok ".rules equals the input" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
 # The whole ordered argument vector of the last tool call: restore-model, the map as one
@@ -606,6 +609,23 @@ rc_is 0 "deny-only ACLs on the targets and directories: exit 0"
 ok "deny-only ACLs: unchanged: the helper" iout_has "unchanged: $HT"
 ok "deny-only ACLs: unchanged: the rule" iout_has "unchanged: $RT"
 chmod -N "$HT" "$RT" "$R/sudoers.d" "$R/PrivilegedHelperTools"
+# The ACL check reads `ls -lde` without a here-string: bash 3.2 that cannot make the temp file
+# runs no loop, which read as "no ACL". Here the temp file cannot be written (file size limit 0,
+# SIGXFSZ ignored), the function is the installer's own, and a directory with an allow ACL must
+# still count as allowing.
+mkroot; chmod +a "user:$ID allow add_file,delete_child" "$R/sudoers.d"
+awk '/^has_allow_acl\(\) \{/,/^}/' "$INSTALLER" > "$T/acl-fn.sh"
+ok "the ACL function was cut out of the installer" test -s "$T/acl-fn.sh"
+/bin/bash -c "source '$T/acl-fn.sh'; has_allow_acl '$R/sudoers.d'"; ACLRC=$?
+ok "an allow ACL is seen with room for a temp file" test "$ACLRC" = 0
+/bin/bash -c "source '$T/acl-fn.sh'; trap '' XFSZ; ulimit -f 0; has_allow_acl '$R/sudoers.d'" 2>/dev/null; ACLRC=$?
+ok "an allow ACL is still seen when no temp file can be written" test "$ACLRC" = 0
+chmod -N "$R/sudoers.d"
+/bin/bash -c "source '$T/acl-fn.sh'; trap '' XFSZ; ulimit -f 0; has_allow_acl '$R/sudoers.d'" 2>/dev/null; ACLRC=$?
+ok "no ACL, no temp file to be had: the answer is still right (no ACL)" test "$ACLRC" = 1
+/bin/bash -c "source '$T/acl-fn.sh'; has_allow_acl '$R/sudoers.d'"; ACLRC=$?
+ok "no ACL is seen when there is none" test "$ACLRC" = 1
+ok "the installer has no here-string or here-document" test "$(/usr/bin/grep -cE '<<' "$INSTALLER")" = 0
 # /usr/share is root-owned: the invoking user is not its owner.
 env LITTLE_SNITCH_ACCESS_TEST_ROOT=/usr/share "$INSTALLER" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "a root-owned test root: exit 1"
@@ -617,7 +637,7 @@ echo "B7. a bad rule"
 # visudo on the staged file is what refuses.
 mkroot; inst LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule
 rc_is 1 "a bad rule: exit 1"
-ok "a bad rule: visudo refuses the rule" iout_has "visudo refuses the rule"
+ok "a bad rule: the check of the rule alone refuses it" iout_has "staged copy failed: the check of the rule alone did not pass, or sudo did not run it; rule left as it was"
 ok "a bad rule: nothing says removed" iout_hasnt "removed:"
 ok "a bad rule: no rule file" test ! -e "$RT"
 ok "a bad rule: no staged file is left" leftovers_gone
@@ -684,7 +704,7 @@ replace_case(){
   rc_is 0 "$1: exit 0"
   ok "$1: installed: the rule" iout_has "installed: $RT"
   ok "$1: the new rule is in place" rule_is_expected
-  ok "$1: no previous rule is left" test ! -e "$R/sudoers.d/.little-snitch.previous"
+  ok "$1: no previous rule is left" leftovers_gone
   ok "$1: no staged file is left" leftovers_gone
   ok "$1: the whole configuration passes" visudo_passes
 }
@@ -765,6 +785,15 @@ ok "recorded fresh run: the publication holds the check arguments and the rule's
   test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/grep -F -e "[-c] [-f] [$R/sudoers]" | /usr/bin/grep -cF "[$RT]")" = 1
 ok "recorded fresh run: the publication runs the move" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/grep -c '/bin/mv')" = 1
 ok "recorded fresh run: no other call moves the rule into place" test "$(/usr/bin/grep -F "[$RT]" "$REC" | /usr/bin/grep -cF '/bin/mv')" = 1
+prev_name_ok(){   # the publication record: publish, <staged>, <target>, <prev>
+  local line staged rest prev
+  line=$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash")
+  staged=${line#*\[publish\] \[}; staged=${staged%%\]*}
+  rest=${line#*\[publish\] \[$staged\] \[$RT\] \[}; prev=${rest%%\]*}
+  case "$staged" in "$R/sudoers.d/.little-snitch."?*) ;; *) return 1 ;; esac
+  [ "$prev" = "$staged.previous" ]
+}
+ok "recorded fresh run: the previous-rule name is the staged name plus .previous, a dot name" prev_name_ok
 ok "recorded fresh run: every call is one record" test "$(/usr/bin/grep -vc '^CALL ' "$REC")" = 0
 ok "recorded fresh run: the first call is the whole-configuration check before anything changes" \
   test "$(/usr/bin/sed -n 1p "$REC")" = "CALL [/usr/sbin/visudo] [-c] [-f] [$R/sudoers]"
@@ -775,11 +804,26 @@ ok "recorded broken run: refused" iout_has "$REFUSED"
 ok "recorded broken run: the check is the only privileged call" test "$(cat "$REC")" = "CALL [/usr/sbin/visudo] [-c] [-f] [$R/sudoers]"
 ok "recorded broken run: no helper and no rule file" test ! -e "$HT" -a ! -e "$RT"
 
+# A staged copy that is not the rule (the write did nothing), and a rule that is not there after
+# a publication that reported success: the messages say sudo may not have read it.
+mkdir -m 755 "$CP/nowrite"; cp "$HELPER" "$CP/nowrite/little-snitch-root.sh"
+mkinst "$CP/nowrite/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /usr/bin/tee ]; then /bin/cat >/dev/null; return 0; fi; "$@"; }'
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/nowrite/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a staged copy that is not the rule: exit 1"
+ok "a staged copy that is not the rule: says so, or that sudo did not read it" iout_has ", or sudo did not read it; rule left as it was"
+ok "a staged copy that is not the rule: it names the staged copy" iout_has "staged copy failed: $R/sudoers.d/.little-snitch."
+ok "a staged copy that is not the rule: no rule file" test ! -e "$RT"
+mkdir -m 755 "$CP/nopub"; cp "$HELPER" "$CP/nopub/little-snitch-root.sh"
+mkinst "$CP/nopub/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then return 0; fi; "$@"; }'
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/nopub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a publication that reports success but leaves no rule: exit 1"
+ok "a publication that reports success but leaves no rule: verify failed, or sudo did not read it" iout_has "verify failed: $RT is not the rule, or sudo did not read it"
+
 # A bad rule never reaches the publication call.
 mkroot; rm -f "$REC"
 env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule "$CPR" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "recorded bad rule: exit 1"
-ok "recorded bad rule: visudo refused the staged rule" iout_has "visudo refuses the rule"
+ok "recorded bad rule: the check of the rule alone refused the staged rule" iout_has "staged copy failed: the check of the rule alone did not pass, or sudo did not run it; rule left as it was"
 ok "recorded bad rule: no publication call" test "$(/usr/bin/grep -F "[$R/sudoers]" "$REC" | /usr/bin/grep -c "/bin/bash")" = 0
 ok "recorded bad rule: no call names the rule's place" test "$(/usr/bin/grep -cF "[$RT]" "$REC")" = 0
 
@@ -886,7 +930,7 @@ ok "signals to the publication shell, broken configuration: refused, nothing cha
 ok "signals to the publication shell, broken configuration: no helper and no rule file" test ! -e "$HT" -a ! -e "$RT"
 # A previous rule of the form (another path), which a run replaces.
 PREV_RULE() { printf '%s ALL=(root) NOPASSWD: /usr/bin/example export, /usr/bin/example restore\n' "$ID"; }
-mkprev(){ PREV_RULE > "$RT"; chmod 440 "$RT"; cp "$RT" "$T/prev-before"; PREV_INO=$(/usr/bin/stat -f %i "$RT"); }
+mkprev(){ PREV_RULE > "$RT"; chmod 440 "$RT"; rm -f "$T/prev-before"; cp "$RT" "$T/prev-before"; PREV_INO=$(/usr/bin/stat -f %i "$RT"); }
 only_other_fails(){ test "$(rm -f "$R/sudoers.d/other"; /usr/sbin/visudo -c -f "$R/sudoers" >/dev/null 2>&1; echo $?)" = 0; }
 sigpub_run(){ env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?; }
 LINE6="but the whole sudo configuration still does not pass; run: sudo visudo -c"
@@ -943,13 +987,32 @@ echo "B14. a signal right after the call, and QUIT before any privileged call"
 # line runs the exit trap, which must not call sudo on the staged name once the call has started.
 mkdir -m 755 "$CP/settle"; cp "$HELPER" "$CP/settle/little-snitch-root.sh"
 mkinst "$CP/settle/install-little-snitch-access.sh" record "$REC"
-inject "$CP/settle/install-little-snitch-access.sh" "  trap 'exit 1' HUP INT QUIT TERM" "  trap 'exit 1' HUP INT QUIT TERM
+SETTLE_ANCHOR="  case \"\$prc\" in 0|3|4) trap 'exit 1' HUP INT QUIT TERM ;; esac"
+inject "$CP/settle/install-little-snitch-access.sh" "$SETTLE_ANCHOR" "$SETTLE_ANCHOR
   kill -TERM \$\$"
 mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/settle/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "TERM right after the call: exit 1 through the trap"
 PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/grep "/bin/bash" | /usr/bin/cut -d: -f1)
 ok "TERM right after the call: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
 ok "TERM right after the call: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+# A signal right after the restore, with the publication cut short or the configuration unsure:
+# the restored trap must say exit 3 (cannot say the configuration passes), not exit 1. A copy
+# whose publication call returns a chosen status stands in for the real one.
+for pst in 6 130; do
+  mkdir -m 755 "$CP/settle$pst"; cp "$HELPER" "$CP/settle$pst/little-snitch-root.sh"
+  mkinst "$CP/settle$pst/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then return '"$pst"'; fi; "$@"; }'
+  inject "$CP/settle$pst/install-little-snitch-access.sh" "$SETTLE_ANCHOR" "$SETTLE_ANCHOR
+  kill -TERM \$\$"
+  mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/settle$pst/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+  rc_is 3 "TERM right after a publication that returned $pst: exit 3 through the trap"
+done
+# The same for the outcome that leaves everything as it was: the trap says exit 1.
+mkdir -m 755 "$CP/settle4"; cp "$HELPER" "$CP/settle4/little-snitch-root.sh"
+mkinst "$CP/settle4/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then return 4; fi; "$@"; }'
+inject "$CP/settle4/install-little-snitch-access.sh" "$SETTLE_ANCHOR" "$SETTLE_ANCHOR
+  kill -TERM \$\$"
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/settle4/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "TERM right after a publication that returned 4: exit 1 through the trap"
 # QUIT before any privileged call: bash would die with 131 and skip the EXIT trap, unless the
 # top-level trap covers QUIT. The cleanup is made visible with a marker.
 mkdir -m 755 "$CP/quit"; cp "$HELPER" "$CP/quit/little-snitch-root.sh"; cp "$INSTALLER" "$CP/quit/install-little-snitch-access.sh"

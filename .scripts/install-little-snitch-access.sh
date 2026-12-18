@@ -87,15 +87,24 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT QUIT TERM
 
 # True when `ls -lde` lists an ACL entry that allows anything. The first line is the file
-# itself; entry lines look like " 0: group:everyone inherited allow write". An ls failure
-# counts as allow: erring towards "allow" is the safe direction.
+# itself; entry lines look like " 0: group:everyone inherited allow write". An ls failure, or
+# no output, counts as allow: erring towards "allow" is the safe direction. The lines are walked
+# with parameter expansion: a here-string needs a temp file, and bash 3.2 that cannot make one
+# runs no loop at all, which would read as "no ACL".
 has_allow_acl() {
-  local out line first=1
+  local out rest line first=1
   out=$(/bin/ls -lde "$1" 2>/dev/null) || return 0
-  while IFS= read -r line; do
-    if [ "$first" = 1 ]; then first=0; continue; fi
-    if [[ $line =~ ^[[:space:]]*[0-9]+: ]] && [[ " $line " == *" allow "* ]]; then return 0; fi
-  done <<<"$out"
+  [ -n "$out" ] || return 0
+  rest=$out
+  while :; do
+    case $rest in
+      *$'\n'*) line=${rest%%$'\n'*}; rest=${rest#*$'\n'} ;;
+      *) line=$rest; rest="" ;;
+    esac
+    if [ "$first" = 1 ]; then first=0
+    elif [[ $line =~ ^[[:space:]]*[0-9]+: ]] && [[ " $line " == *" allow "* ]]; then return 0; fi
+    [ -n "$rest" ] || break
+  done
   return 1
 }
 
@@ -245,10 +254,10 @@ if ! rule_ok "$RULE_TARGET"; then
     echo "staged copy failed: cannot write $STAGED_RULE; rule left as it was"; exit 1
   fi
   if ! rule_ok "$STAGED_RULE"; then
-    echo "staged copy failed: $STAGED_RULE is not the rule; rule left as it was"; exit 1
+    echo "staged copy failed: $STAGED_RULE is not the rule, or sudo did not read it; rule left as it was"; exit 1
   fi
   if ! VISUDO_OUT=$(priv "$VISUDO" -c -f "$STAGED_RULE" 2>&1); then
-    echo "staged copy failed: visudo refuses the rule; rule left as it was"
+    echo "staged copy failed: the check of the rule alone did not pass, or sudo did not run it; rule left as it was"
     printf '%s\n' "$VISUDO_OUT"
     exit 1
   fi
@@ -269,13 +278,16 @@ if ! rule_ok "$RULE_TARGET"; then
   # The installer ignores the same signals for the call, so none of them runs the exit trap's
   # sudo cleanup while the configuration may be broken.
   trap '' HUP INT QUIT TERM
-  priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$SUDOERS_DIR/.little-snitch.previous" "$VISUDO" "${CHECK_ARGS[@]}"
+  priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$STAGED_RULE.previous" "$VISUDO" "${CHECK_ARGS[@]}"
   prc=$?
   # Settle the staged name before the exit trap comes back: after the call started nothing may
   # run sudo on it, except when the move itself failed (exit 3) and it is still there.
   STAGED_PATH=$STAGED_RULE
   [ "$prc" = 3 ] || STAGED_RULE=""
-  trap 'exit 1' HUP INT QUIT TERM
+  # A signal after an outcome that leaves the configuration unsure must not read as exit 1,
+  # which says the configuration is known to pass or was never touched.
+  trap 'exit 3' HUP INT QUIT TERM
+  case "$prc" in 0|3|4) trap 'exit 1' HUP INT QUIT TERM ;; esac
   if [ "$prc" = 4 ]; then
     echo "rule left as it was: $RULE_TARGET: the whole-configuration check failed with the new rule in place"
     exit 1
@@ -300,7 +312,7 @@ if ! walk_both; then
   echo "verify failed: unsafe directory $BAD_DIR: $DIR_REASON"; exit 1
 fi
 if ! helper_ok "$HELPER_TARGET"; then echo "verify failed: $HELPER_TARGET is not the helper"; exit 1; fi
-if ! rule_ok "$RULE_TARGET"; then echo "verify failed: $RULE_TARGET is not the rule"; exit 1; fi
+if ! rule_ok "$RULE_TARGET"; then echo "verify failed: $RULE_TARGET is not the rule, or sudo did not read it"; exit 1; fi
 
 echo "$HELPER_STATE: $HELPER_TARGET"
 echo "$RULE_STATE: $RULE_TARGET"

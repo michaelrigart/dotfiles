@@ -842,9 +842,10 @@ has "macOS configuration complete" "a refusal does not stop configure.sh"
   && _pass "the refused run installed no helper" || _fail "the refused run installed no helper"
 hasnt "/private/etc/sudoers.d" "the refused run stays out of /private/etc"
 chmod 755 "$LSA/sudoers.d"
-# Any installer status other than 0 or 3 warns and goes on; 3 (it cannot say the sudo configuration
-# passes) stops configure.sh before any later step. The real installer cannot be made to exit 3
-# here, so these run a scratch copy of .scripts whose installer is a stub with a chosen status.
+# Only status 1 (refused or failed, the sudo configuration known to pass or untouched) and 2 (usage)
+# warn and go on; 3 (it cannot say the sudo configuration passes) and any other status (a kill: 137,
+# a timeout: 75) stop configure.sh before any later step. The real installer cannot be made to exit
+# 3 here, so these run a scratch copy of .scripts whose installer is a stub with a chosen status.
 rm -rf "$T/sc3"; mkdir -p "$T/sc3"; cp -R "$SRC/.scripts" "$T/sc3/.scripts"
 STUBI="$T/sc3/.scripts/install-little-snitch-access.sh"
 for st in 1 2; do
@@ -864,6 +865,17 @@ rc_is 1 "installer status 3 makes configure.sh exit 1"
 hasnt "macOS configuration complete" "installer status 3: configure.sh does not complete"
 hasnt "Loading LaunchAgents" "installer status 3: no later step runs"
 hasnt "Little Snitch access for agents not confirmed" "installer status 3 is not the soft warning"
+for st in 137 75; do
+  printf '#!/bin/sh\necho "stub installer exits %s"\nexit %s\n' "$st" "$st" > "$STUBI"; chmod 755 "$STUBI"
+  CFG_SCRIPT="$T/sc3/.scripts/configure.sh" cfg fenrir fenrir fenrir fenrir
+  has "stub installer exits $st" "the stub installer ran (status $st)"
+  has "The installer ended with status $st." "installer status $st is named in the error"
+  has "Provisioning stops here." "installer status $st stops provisioning"
+  rc_is 1 "installer status $st makes configure.sh exit 1"
+  hasnt "macOS configuration complete" "installer status $st: configure.sh does not complete"
+  hasnt "Loading LaunchAgents" "installer status $st: no later step runs"
+  hasnt "Little Snitch access for agents not confirmed" "installer status $st is not the soft warning"
+done
 
 echo "L. configure.sh with and without LaunchAgents plists"
 # zsh's nomatch turns an empty be.netronix.*.plist glob into a fatal error under set -e.

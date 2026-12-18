@@ -122,9 +122,11 @@ LS_RC=0
 "${0:A:h}/install-little-snitch-access.sh" || LS_RC=$?
 if [ "$LS_RC" -eq 0 ]; then
   log_info "✓ Little Snitch helper for agents in place"
-elif [ "$LS_RC" -eq 3 ]; then
-  # The installer cannot say that the whole sudo configuration passes: no later step may run sudo.
-  log_error "The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."
+elif [ "$LS_RC" -ne 1 ] && [ "$LS_RC" -ne 2 ]; then
+  # Only 1 (it refused or failed, the sudo configuration known to pass or untouched) and 2 (a
+  # usage error) have a known meaning. 3 says it cannot tell, and anything else (a kill: 137) is
+  # unknown: no later step may run sudo.
+  log_error "The installer ended with status $LS_RC. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."
   kill "$KEEPALIVE_PID" 2>/dev/null || true
   exit 1
 else
