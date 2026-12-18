@@ -43,8 +43,9 @@ B='(^|[^[:alnum:]_.-])'
 # The verify lint's forbidden fragments: a name, the ERE that finds it, and a verify that has it.
 F_NAME=(); F_RE=(); F_EX=()
 forbid(){ F_NAME+=("$1"); F_RE+=("$2"); F_EX+=("$3"); }
-forbid "sudo"              "${B}sudo([^[:alnum:]_-]|$)"           'sudo -n true'
-forbid "sudo"              "${B}sudo([^[:alnum:]_-]|$)"           'true && /usr/bin/sudo'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'sudo -n true'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'true && /usr/bin/sudo'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'sudoedit /etc/hosts'
 forbid "op"                "${B}op[[:space:]]"                     'op read op://Private/Item/field'
 forbid "op"                "${B}op[[:space:]]"                     'op inject -i x'
 forbid "op"                "${B}op[[:space:]]"                     'op run -- true'
