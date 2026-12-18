@@ -44,6 +44,8 @@ newworld() {
   export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1
   unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND
   ln -s $stubs/hc $HOME/.local/bin/hc
+  # the agents' programs, first on the PATH the subject pins: what it types is their absolute path
+  local p; for p in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $HOME/.local/bin/$p; chmod 755 $HOME/.local/bin/$p; done
   print -r -- $'# the Codex pane command\n\ncodex --test-flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
   lockfile=$XDG_STATE_HOME/herdr-app/space-agents.lock
   : > $STUB_LOG
@@ -97,8 +99,8 @@ run_up up sp1
 check "both: exit 0" rc_is 0
 check "both: the lock file is created" test -f $lockfile
 check "both: one line per slot" out_is $'t1: started claude\nt2: started codex'
-check "both: claude typed after a cd" did "hc-args [send] [t1] [cd '/r' && claude]"
-check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd '/r' && codex --test-flag one]"
+check "both: claude typed after a cd" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude']"
+check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd '/r' && '$HOME/.local/bin/codex' --test-flag one]"
 check "both: exactly two sends" counts '^hc-args \[send\]' 2
 check "both: t1's label removed" did "hc-args [label] [t1] [michael.agent=]"
 check "both: t2's label removed" did "hc-args [label] [t2] [michael.agent=]"
@@ -114,7 +116,7 @@ newworld quoted
 slot t1 claude "/r/a b'c"
 get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
-check "quoted cwd: typed in single quotes, a quote as '\\'' " did "hc-args [send] [t1] [cd '/r/a b'\\''c' && claude]"
+check "quoted cwd: typed in single quotes, a quote as '\\'' " did "hc-args [send] [t1] [cd '/r/a b'\\''c' && '$HOME/.local/bin/claude']"
 check "quoted cwd: started" out_is "t1: started claude"
 
 # a `!` is history expansion in the interactive zsh that receives the text, a quote and a space are not safe bare
@@ -125,14 +127,36 @@ get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
 check "bang cwd: started" out_is "t1: started claude"
 sent_cmd() { sed -n 's/^hc-args \[send\] \[t1\] \[\(.*\)\]$/\1/p' $STUB_LOG }
-check "bang cwd: typed in single quotes" test "$(sent_cmd)" = "cd '$world/r/f!m a b'\\''c' && claude"
+check "bang cwd: typed in single quotes" test "$(sent_cmd)" = "cd '$world/r/f!m a b'\\''c' && '$HOME/.local/bin/claude'"
 typed=$(sent_cmd)
-here_out=$(print -r -- "${typed%claude}"'print -r -- "landed:$PWD"' | zsh -fis 2>$world/ishell-err)
+here_out=$(print -r -- "${typed%\'$HOME/.local/bin/claude\'}"'print -r -- "landed:$PWD"' | zsh -fis 2>$world/ishell-err)
 check "bang cwd: an interactive zsh lands in the folder" test "$here_out" = "landed:$bangdir"
 check "bang cwd: ...with no event not found" test "$(grep -c 'event not found' $world/ishell-err)" = 0
-bare_typed="cd ${(q)bangdir} && print -r -- landed"
-bare_out=$(print -r -- $bare_typed | zsh -fis 2>&1 >/dev/null)
-check "bang cwd: (the backslash form would have failed there)" test "$(grep -c 'event not found' <<<$bare_out)" = 1
+
+# --- the programs are resolved on the pinned PATH, not by the receiving shell --------------------
+newworld hostile
+slot t1 claude /r
+slot t2 codex /r
+mkdir -p $world/evil; for p in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $world/evil/$p; chmod 755 $world/evil/$p; done
+PATH=$world/evil:$PATH run_up up sp1
+check "hostile PATH: started" out_is $'t1: started claude\nt2: started codex'
+check "hostile PATH: Claude typed as the trusted absolute path" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude']"
+check "hostile PATH: Codex typed as the trusted absolute path, the rest of the line kept" did "hc-args [send] [t2] [cd '/r' && '$HOME/.local/bin/codex' --test-flag one]"
+check "hostile PATH: nothing typed names the hostile folder" test "$(grep -c "$world/evil" $STUB_LOG)" = 0
+
+newworld noprog
+slot t1 codex /r
+slot t2 codex /r
+print -r -- 'nosuchagent --flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
+run_up up sp1
+check "no such program: each terminal named, label kept" out_is $'t1: cannot read it (no nosuchagent on the trusted PATH)\nt2: cannot read it (no nosuchagent on the trusted PATH)'
+check "no such program: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
+
+newworld slashprog
+slot t1 codex /r
+print -r -- '/opt/elsewhere/codex --flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
+run_up up sp1
+check "a first word with a slash: typed as is" did "hc-args [send] [t1] [cd '/r' && /opt/elsewhere/codex --flag one]"
 
 # --- the agent never reports --------------------------------------------------------------------
 newworld silent
@@ -255,14 +279,20 @@ get_json get-t3.json "$(label_of claude $'/r/a\tb')" 102 102 zsh ""
 get_json get-t4.json "$(label_of claude $'/r/a\x7fb')" 103 103 zsh ""
 get_json get-t5.json '{"start":"claude","cwd":5}' 104 104 zsh ""
 get_json get-t6.json '{"start":["claude"],"cwd":"/r"}' 105 105 zsh ""
-terminals t1 t2 t3 t4 t5 t6
+get_json get-t7.json '{"start":"other","cwd":"/r/a\tb"}{"start":"codex","cwd":"/r"}' 106 106 zsh ""
+get_json get-t8.json '{"start":"codex","cwd":"/r"} {"start":"claude","cwd":"/r"}' 107 107 zsh ""
+get_json get-t9.json '[{"start":"claude","cwd":"/r"}]' 108 108 zsh ""
+terminals t1 t2 t3 t4 t5 t6 t7 t8 t9
 run_up up sp1
 check "trailing newline, control characters, other types: each refused with its reason" out_is "t1: label refused (cwd is not an absolute path without control characters)
 t2: label refused (start is not claude or codex)
 t3: label refused (cwd is not an absolute path without control characters)
 t4: label refused (cwd is not an absolute path without control characters)
 t5: label refused (cwd is not an absolute path without control characters)
-t6: label refused (start is not claude or codex)"
+t6: label refused (start is not claude or codex)
+t7: label refused (not one JSON object)
+t8: label refused (not one JSON object)
+t9: label refused (not one JSON object)"
 check "trailing newline, control characters, other types: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
 
 # --- hc get fails for one terminal --------------------------------------------------------------

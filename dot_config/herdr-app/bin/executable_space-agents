@@ -2,11 +2,15 @@
 # space-agents up <space-id> — start the agents of a bare space. <space-id> is the bare id of a
 # space on this machine (never machine/…).
 #
-# A bare slot is a plain shell carrying the core label michael.agent, whose value is JSON,
+# A bare slot is a plain shell carrying the core label michael.agent, whose value is one JSON object,
 # exactly {"start":"claude"|"codex","cwd":"/abs"}. `up` types `cd <cwd> && <command>` into each
 # such terminal that has a shell in front, `claude` or the Codex pane command
 # (~/.config/herdr-app/codex-pane-command, its first line that is neither a comment nor empty: the
 # rule open-space and xreview use), into every slot first and then waits for all of them together.
+# The program is resolved here, on the pinned PATH below, never by the receiving shell, whose PATH a
+# repository's mise config can put first: Claude is typed as its single-quoted absolute path, and the
+# Codex line's first word is replaced by its absolute path when it holds no `/` (one that does is typed
+# as is). A program not on the pinned PATH keeps its terminal's label and is named, nothing typed.
 # A label goes once its agent reports in the terminal (SPACE_AGENTS_WAIT seconds, default 20); one
 # that does not report keeps its label, so the next run tries again. A terminal where Claude or
 # Codex already runs (started by hand) loses its label without a word typed; one busy with another
@@ -87,8 +91,12 @@ for t in $terminals; do
   label=$(jq -r '.labels["michael.agent"] // empty' <<<$info 2>/dev/null) || { fail $t "cannot read it (unreadable answer)"; continue }
   [[ -n $label ]] || continue
 
+  # One JSON object and nothing else: jq -e judges only its last result, so several documents in one
+  # label would pass every check below and have their values joined when read.
   jq -e . <<<$label >/dev/null 2>&1 || { fail $t "label refused (not JSON)"; continue }
-  jq -e 'type == "object" and (keys == ["cwd", "start"])' <<<$label >/dev/null 2>&1 ||
+  jq -se 'length == 1 and (.[0] | type == "object")' <<<$label >/dev/null 2>&1 ||
+    { fail $t "label refused (not one JSON object)"; continue }
+  jq -e 'keys == ["cwd", "start"]' <<<$label >/dev/null 2>&1 ||
     { fail $t "label refused (not exactly start and cwd)"; continue }
   # Checked in jq: `$(…)` would trim a trailing newline off a value, and a control character typed
   # into a terminal is a key, so neither reaches a command line.
@@ -116,10 +124,19 @@ for t in $terminals; do
     continue
   fi
 
-  cmd=claude
+  # The receiving shell's PATH can hold a repository's own `claude` or `codex` first, so the program
+  # is found here, on the pinned PATH, and typed as an absolute path.
   if [[ $start == codex ]]; then
     codex_command || { fail $t "cannot read it (no Codex pane command)"; continue }
     cmd=$codex_cmd
+    prog=${codex_cmd%%[[:space:]]*}
+    if [[ $prog != */* ]]; then
+      abs=$(whence -p -- $prog) || { fail $t "cannot read it (no $prog on the trusted PATH)"; continue }
+      cmd="${(qq)abs}${codex_cmd#$prog}"
+    fi
+  else
+    abs=$(whence -p -- claude) || { fail $t "cannot read it (no claude on the trusted PATH)"; continue }
+    cmd=${(qq)abs}
   fi
   hcall send $t "cd ${(qq)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
   pend_t+=$t pend_n+=$start

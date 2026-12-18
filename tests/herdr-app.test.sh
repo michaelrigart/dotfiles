@@ -63,6 +63,8 @@ newworld() {
   # trusted stubs are there, whatever the caller's PATH holds.
   mkdir -p $world/home/.local/bin
   local s; for s in herdr-app hc fzf wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
+  # space-agents types the agents' absolute paths, found on that same PATH
+  for s in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $world/home/.local/bin/$s; chmod 755 $world/home/.local/bin/$s; done
   unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE STUB_SHIPPED CODEX_HOME XDG_CONFIG_HOME
   : > $LOG; : > $STUB_DIR/closed
   main=$world/repos/proj; wt=$world/repos/proj-feat
@@ -909,8 +911,8 @@ codex_first=$(grep -v '^[[:space:]]*#' ${bin:h}/codex-pane-command | grep . | he
 newworld bare-up; bare_space $world/repos/fresh
 "$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
 check "opening a space with start labels succeeds" test $rc -eq 0
-check "...types Claude into its shell" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && claude\\]"
-check "...and the Codex pane command into the other" did "hc-args \\[send\\] \\[tB2\\] \\[cd '$world/repos/fresh' && $codex_first\\]"
+check "...types Claude into its shell" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/claude'\\]"
+check "...and the Codex pane command into the other" did "hc-args \\[send\\] \\[tB2\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/codex'${codex_first#codex}\\]"
 check "...selects the space" did 'space.select {"id":"sp-bare"}'
 check "...then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
 check "...makes no space" not_did 'space.new'
