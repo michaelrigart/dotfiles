@@ -1029,7 +1029,7 @@ echo "C. installer"
 CLOSING='Little Snitch access in place: the helper and its sudo rule.'
 CI=""
 # inst: run the installer (or the copy named by CI) in the scratch root R; keeps RC and OUT.
-inst(){ OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "${CI:-$INSTALLER}" 2>&1); RC=$?; }
+inst(){ OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "${CI:-$GI}" 2>&1); RC=$?; }
 out_has(){ case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 last_line(){ printf '%s\n' "$OUT" | tail -n 1; }
 last_ends(){ case "$(last_line)" in *"$1") return 0 ;; *) return 1 ;; esac; }
@@ -1043,14 +1043,18 @@ mkcopy(){
   cp "$INSTALLER" "$CD/install-little-snitch-access.sh"; cp "$HELPER" "$CD/little-snitch-root.sh"
   cp "$1" "$CD/little-snitch-sudo-rule.sh"
   chmod 755 "$CD/install-little-snitch-access.sh"; CI="$CD/install-little-snitch-access.sh"
+  [ "${2:-}" = raw ] || inject "$CI" 'VISUDO=/usr/sbin/visudo' "VISUDO=$VREAL"
 }
+# Every installer run of this section goes through a copy whose visudo is the scratch-only
+# wrapper: GI is the plain one (the real helper and rule script beside it).
+mkcopy "$RS"; GI=$CI; CI=""
 # mkstubrule <shell body>: a stub rule script.
 mkstubrule(){ printf '#!/bin/bash -p\n%s\n' "$1" > "$T/stubrule"; }
 PRIV_LINE='priv() { if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }'
 # bounded <seconds*10>: run the installer in the background, at most that long; keeps RC, OUT.
 bounded(){
   local lim=$1 i=0
-  ( LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" exec "${CI:-$INSTALLER}" ) >"$T/bo" 2>&1 </dev/null & BG_PID=$!
+  ( LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" exec "${CI:-$GI}" ) >"$T/bo" 2>&1 </dev/null & BG_PID=$!
   while kill -0 "$BG_PID" 2>/dev/null && [ $i -lt "$lim" ]; do /bin/sleep 0.1; i=$((i+1)); done
   if kill -0 "$BG_PID" 2>/dev/null; then kill -9 "$BG_PID" 2>/dev/null; wait "$BG_PID" 2>/dev/null; RC=999
   else wait "$BG_PID" 2>/dev/null; RC=$?; fi
@@ -1168,7 +1172,7 @@ rc_is 1 "a sudoers.d with an allow ACL entry exits 1"
 ok "sudoers.d ACL: unsafe directory:" out_has "unsafe directory: $R/sudoers.d"
 ok "sudoers.d ACL: the helper is not installed" test ! -e "$HT"
 OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{XFSZ} = "IGNORE"; exec @ARGV' \
-  /bin/bash -c 'ulimit -f 0; exec "$@"' x "$INSTALLER" 2>&1); RC=$?
+  /bin/bash -c 'ulimit -f 0; exec "$@"' x "$GI" 2>&1); RC=$?
 rc_is 1 "with no room for a temp file the ACL on sudoers.d is still found (exit 1)"
 ok "no temp file: unsafe directory:" out_has "unsafe directory: $R/sudoers.d"
 ok "no temp file: the helper is not installed" test ! -e "$HT"
@@ -1237,7 +1241,7 @@ privcheck(){ # <label> <rule script> <expected last-line check>
   inject "$CI" "$PRIV_LINE" 'priv() { printf "%s\n" "$*" >> '"$T/privcalls"'; if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }'
   inst; CI=""
   ok "$1: exactly one call names the rule script" test "$(/usr/bin/grep -c 'little-snitch-sudo-rule.sh' "$T/privcalls")" = 1
-  ok "$1: it is the last record" test "$(tail -n 1 "$T/privcalls")" = "/bin/bash -p $CD/little-snitch-sudo-rule.sh $R/sudoers.d $LINE /usr/sbin/visudo -c -f $R/sudoers"
+  ok "$1: it is the last record" test "$(tail -n 1 "$T/privcalls")" = "/bin/bash -p $CD/little-snitch-sudo-rule.sh $R/sudoers.d $LINE $VREAL -c -f $R/sudoers"
 }
 privcheck "real rule script" "$RS"
 rc_is 0 "real rule script: exit 0"
@@ -1293,7 +1297,7 @@ echo "C14. outside test mode"
 TR="$T/trap"; mkdir "$TR" "$TR/h" "$TR/s"; chmod 755 "$TR" "$TR/h" "$TR/s"
 printf '#!/bin/bash\necho called >> "%s/sudo-calls"\nexit 1\n' "$TR" > "$TR/sudo"; chmod 755 "$TR/sudo"
 printf '#!/bin/bash\necho called >> "%s/visudo-calls"\nexit 1\n' "$TR" > "$TR/visudo"; chmod 755 "$TR/visudo"
-mkstubrule 'exit 0'; mkcopy "$T/stubrule"
+mkstubrule 'exit 0'; mkcopy "$T/stubrule" raw
 inject "$CI" 'SUDO=/usr/bin/sudo' "SUDO=$TR/sudo"
 inject "$CI" 'HELPER_DIR=/Library/PrivilegedHelperTools' "HELPER_DIR=$TR/h"
 inject "$CI" 'SUDOERS_DIR=/private/etc/sudoers.d' "SUDOERS_DIR=$TR/s"

@@ -734,12 +734,12 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # since they call /usr/bin/sudo by absolute path). Second, configure.sh always runs from the
 # prepared scratch copy of .scripts in $CFG_BASE, whose Little Snitch installer has its four fixed
 # lines (SUDO, HELPER_DIR, SUDOERS_DIR, VISUDO) pointed into $LSTRAP: a sudo that records its call
-# and fails, empty folders, and a visudo that records and fails any call without -f (the test
-# mode's whole check always has -f and runs the real one). If the first barrier were lost, the
+# and fails, empty folders, and a visudo that records and fails any call without -f and a path
+# under $T (the test mode's whole check always has both and runs the real one). If the first barrier were lost, the
 # installer would meet the trap and not the machine; assert_ls_trap checks that nothing reached it.
 LSTRAP="$T/ls-trap"; mkdir -m 755 "$LSTRAP" "$LSTRAP/h" "$LSTRAP/s"
 printf '#!/bin/bash\necho "$*" >> "%s/sudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/sudo"
-printf '#!/bin/bash\ncase " $* " in *" -f "*) exec /usr/sbin/visudo "$@" ;; esac\necho "$*" >> "%s/visudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/visudo"
+printf '#!/bin/bash\nprev=""; for a in "$@"; do\n  if [ "$prev" = -f ]; then case $a in "%s"/*) exec /usr/sbin/visudo "$@" ;; esac; fi\n  prev=$a\ndone\necho "$*" >> "%s/visudo-calls"\nexit 1\n' "$T" "$LSTRAP" > "$LSTRAP/visudo"
 chmod 755 "$LSTRAP/sudo" "$LSTRAP/visudo"
 # The loader finds the plist templates at ../Library of its own folder: the copy sits in a tree
 # of its own with a link to the checkout's Library.
