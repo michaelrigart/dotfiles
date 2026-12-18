@@ -90,10 +90,14 @@ for t in $terminals; do
   jq -e . <<<$label >/dev/null 2>&1 || { fail $t "label refused (not JSON)"; continue }
   jq -e 'type == "object" and (keys == ["cwd", "start"])' <<<$label >/dev/null 2>&1 ||
     { fail $t "label refused (not exactly start and cwd)"; continue }
-  start=$(jq -r '.start | strings' <<<$label)
-  [[ $start == (claude|codex) ]] || { fail $t "label refused (start is not claude or codex)"; continue }
-  cwd=$(jq -r '.cwd | strings' <<<$label)
-  [[ $cwd == /* ]] || { fail $t "label refused (cwd is not an absolute path)"; continue }
+  # Checked in jq: `$(…)` would trim a trailing newline off a value, and a control character typed
+  # into a terminal is a key, so neither reaches a command line.
+  jq -e '.start | IN("claude", "codex")' <<<$label >/dev/null 2>&1 ||
+    { fail $t "label refused (start is not claude or codex)"; continue }
+  jq -e '.cwd | type == "string" and startswith("/") and (explode | any(. < 32 or . == 127) | not)' <<<$label >/dev/null 2>&1 ||
+    { fail $t "label refused (cwd is not an absolute path without control characters)"; continue }
+  start=$(jq -r .start <<<$label)
+  cwd=$(jq -r .cwd <<<$label)
 
   fields=$(jq -r '[.pid, .foreground.pid, .foreground.name, .status.app] | map(. // "" | tostring) | join("\u001f")' <<<$info 2>/dev/null) ||
     { fail $t "cannot read it (unreadable answer)"; continue }
@@ -117,7 +121,7 @@ for t in $terminals; do
     codex_command || { fail $t "cannot read it (no Codex pane command)"; continue }
     cmd=$codex_cmd
   fi
-  hcall send $t "cd ${(q)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
+  hcall send $t "cd ${(qq)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
   pend_t+=$t pend_n+=$start
 done
 

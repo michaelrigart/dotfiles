@@ -97,8 +97,8 @@ run_up up sp1
 check "both: exit 0" rc_is 0
 check "both: the lock file is created" test -f $lockfile
 check "both: one line per slot" out_is $'t1: started claude\nt2: started codex'
-check "both: claude typed after a cd" did "hc-args [send] [t1] [cd /r && claude]"
-check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd /r && codex --test-flag one]"
+check "both: claude typed after a cd" did "hc-args [send] [t1] [cd '/r' && claude]"
+check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd '/r' && codex --test-flag one]"
 check "both: exactly two sends" counts '^hc-args \[send\]' 2
 check "both: t1's label removed" did "hc-args [label] [t1] [michael.agent=]"
 check "both: t2's label removed" did "hc-args [label] [t2] [michael.agent=]"
@@ -114,8 +114,25 @@ newworld quoted
 slot t1 claude "/r/a b'c"
 get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
-check "quoted cwd: typed with zsh quoting" did "hc-args [send] [t1] [cd /r/a\\ b\\'c && claude]"
+check "quoted cwd: typed in single quotes, a quote as '\\'' " did "hc-args [send] [t1] [cd '/r/a b'\\''c' && claude]"
 check "quoted cwd: started" out_is "t1: started claude"
+
+# a `!` is history expansion in the interactive zsh that receives the text, a quote and a space are not safe bare
+newworld bang
+bangdir="$world/r/f!m a b'c"; mkdir -p $bangdir
+slot t1 claude $bangdir
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "bang cwd: started" out_is "t1: started claude"
+sent_cmd() { sed -n 's/^hc-args \[send\] \[t1\] \[\(.*\)\]$/\1/p' $STUB_LOG }
+check "bang cwd: typed in single quotes" test "$(sent_cmd)" = "cd '$world/r/f!m a b'\\''c' && claude"
+typed=$(sent_cmd)
+here_out=$(print -r -- "${typed%claude}"'print -r -- "landed:$PWD"' | zsh -fis 2>$world/ishell-err)
+check "bang cwd: an interactive zsh lands in the folder" test "$here_out" = "landed:$bangdir"
+check "bang cwd: ...with no event not found" test "$(grep -c 'event not found' $world/ishell-err)" = 0
+bare_typed="cd ${(q)bangdir} && print -r -- landed"
+bare_out=$(print -r -- $bare_typed | zsh -fis 2>&1 >/dev/null)
+check "bang cwd: (the backslash form would have failed there)" test "$(grep -c 'event not found' <<<$bare_out)" = 1
 
 # --- the agent never reports --------------------------------------------------------------------
 newworld silent
@@ -225,10 +242,28 @@ terminals t1 t2 t3 t4 t5
 run_up up sp1
 check "refused: each named with its reason" out_is "t1: label refused (not JSON)
 t2: label refused (start is not claude or codex)
-t3: label refused (cwd is not an absolute path)
+t3: label refused (cwd is not an absolute path without control characters)
 t4: label refused (not exactly start and cwd)
 t5: label refused (not exactly start and cwd)"
 check "refused: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
+
+# --- values that command substitution would trim, or a terminal would read as keys ---------------
+newworld trailing
+get_json get-t1.json "$(label_of claude $'/r/project\n')" 100 100 zsh ""
+get_json get-t2.json "$(label_of $'claude\n' /r)" 101 101 zsh ""
+get_json get-t3.json "$(label_of claude $'/r/a\tb')" 102 102 zsh ""
+get_json get-t4.json "$(label_of claude $'/r/a\x7fb')" 103 103 zsh ""
+get_json get-t5.json '{"start":"claude","cwd":5}' 104 104 zsh ""
+get_json get-t6.json '{"start":["claude"],"cwd":"/r"}' 105 105 zsh ""
+terminals t1 t2 t3 t4 t5 t6
+run_up up sp1
+check "trailing newline, control characters, other types: each refused with its reason" out_is "t1: label refused (cwd is not an absolute path without control characters)
+t2: label refused (start is not claude or codex)
+t3: label refused (cwd is not an absolute path without control characters)
+t4: label refused (cwd is not an absolute path without control characters)
+t5: label refused (cwd is not an absolute path without control characters)
+t6: label refused (start is not claude or codex)"
+check "trailing newline, control characters, other types: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
 
 # --- hc get fails for one terminal --------------------------------------------------------------
 newworld getfail

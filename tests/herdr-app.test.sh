@@ -817,6 +817,9 @@ check "focusing a line's space opens none for its main checkout" after_ok not_di
 mainspace resume
 "$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
 check "the line's resume commands do not reach its main checkout's Claude: its space is bare" after_ok not_did 'space.new.*"folder":"'$prime'".*"argv"'
+check "...and that space is made" after_ok did 'space.new.*"folder":"'$prime'","tab":"agents"}'
+check "...its Claude shell labeled for the main folder" did 'hc-args \[label\].*"start":"claude","cwd":"'$prime'"'
+check "...its Codex shell labeled for the main folder" did 'hc-args \[label\].*"start":"codex","cwd":"'$prime'"'
 check "...nor its Codex: the first pane to get one is the line's" before 'space.new.*"folder":"'$line'"' 'pane.split.*codex resume x'
 # --codex-cmd spares the line the pane command file; open-space still reads it for the main checkout's bare space.
 mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
@@ -906,8 +909,8 @@ codex_first=$(grep -v '^[[:space:]]*#' ${bin:h}/codex-pane-command | grep . | he
 newworld bare-up; bare_space $world/repos/fresh
 "$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
 check "opening a space with start labels succeeds" test $rc -eq 0
-check "...types Claude into its shell" did 'hc-args \[send\] \[tB1\] \[cd '$world'/repos/fresh && claude\]'
-check "...and the Codex pane command into the other" did 'hc-args \[send\] \[tB2\] \[cd '$world'/repos/fresh && '$codex_first'\]'
+check "...types Claude into its shell" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && claude\\]"
+check "...and the Codex pane command into the other" did "hc-args \\[send\\] \\[tB2\\] \\[cd '$world/repos/fresh' && $codex_first\\]"
 check "...selects the space" did 'space.select {"id":"sp-bare"}'
 check "...then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
 check "...makes no space" not_did 'space.new'
