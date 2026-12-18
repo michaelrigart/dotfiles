@@ -12,6 +12,8 @@ set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CMD="$SRC/dot_local/bin/executable_little-snitch-rules"
 [ -f "$CMD" ] || { echo "missing script under test: $CMD" >&2; exit 2; }
+ROOT_HELPER="$SRC/.scripts/little-snitch-root.sh"
+[ -f "$ROOT_HELPER" ] || { echo "missing the root helper the command is checked against: $ROOT_HELPER" >&2; exit 2; }
 JQ=/usr/bin/jq; [ -x "$JQ" ] || JQ=$(command -v jq) || { echo "no jq" >&2; exit 2; }
 PY=/usr/bin/python3; [ -x "$PY" ] || { echo "no $PY" >&2; exit 2; }
 pass=0; fail=0
@@ -616,6 +618,13 @@ check "settings: restore exits 0" rc_is 0
 check "settings: the output names the changed setting" grep -q 'settings changed: .*globalDefaults\.x' "$C/out"
 check "settings: no value in the output" sh -c "! grep -q SENTINEL-SETTING-VALUE '$C/out' '$C/err'"
 lsr fen rollback 1
+
+# ---- the root helper and the command accept the same rule actions ----
+CMD_ACTIONS=$(grep '^RULE_ACTIONS = ' "$CMD" | grep -o '"[a-z]*"' | tr -d '"' | sort | tr '\n' ' ')
+HELPER_ACTIONS=$(sed -n 's/.*def rules_ok:.*IN(\([^)]*\)).*/\1/p' "$ROOT_HELPER" | tr ',' '\n' | tr -d '" ' | sort | tr '\n' ' ')
+rc=0; C="$T"
+check "rule actions: the command names some" test -n "$CMD_ACTIONS"
+check "rule actions: the helper names the same ones (command: $CMD_ACTIONS; helper: $HELPER_ACTIONS)" eq "$CMD_ACTIONS" "$HELPER_ACTIONS"
 
 # ---- no rule text in any message ----
 check "no message quoted a rule's text" sh -c "! grep -q 'SENTINEL-RULE-TEXT\|SENTINEL-SETTING-VALUE' '$T/alloutput'"
