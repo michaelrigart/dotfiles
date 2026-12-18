@@ -757,28 +757,31 @@ PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
 ok "a recorded interrupted publication: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
 ok "a recorded interrupted publication: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
 
+# The cases that signal the installer start it through a perl that resets HUP, INT, QUIT and TERM
+# to their defaults. A suite started in the background has INT and QUIT ignored, which bash cannot
+# undo, and such a case would pass with its trap removed.
 echo "B12. a signal that reaches the installer during the publication"
-# The publication child sends INT and QUIT to the installer, as a Ctrl-C or a kill would. The installer
-# ignores it for the call, so the move, the check and any removal run to the end together.
+# The publication child sends HUP, INT, QUIT and TERM to the installer, as a Ctrl-C, a closed terminal
+# or a kill would. The installer ignores them for the call, so the move, the check and any removal run to the end together.
 read -r -d '' SIGINT_PRIV <<'EOS'
-priv() { if [ "$1" = /bin/bash ]; then /bin/bash -c 'kill -INT $PPID; kill -QUIT $PPID; /bin/sleep 0.2; "$@"' sh "$@"; return $?; fi; "$@"; }
+priv() { if [ "$1" = /bin/bash ]; then /bin/bash -c 'for s in HUP INT QUIT TERM; do kill -$s $PPID; done; /bin/sleep 0.2; "$@"' sh "$@"; return $?; fi; "$@"; }
 EOS
 SIGINT_PRIV=${SIGINT_PRIV%$'\n'}
 mkdir -m 755 "$CP/sigint"; cp "$HELPER" "$CP/sigint/little-snitch-root.sh"
 mkinst "$CP/sigint/install-little-snitch-access.sh" privrep "$SIGINT_PRIV"
-mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-rc_is 0 "INT and QUIT during the publication: exit 0"
-ok "INT and QUIT during the publication: installed: the rule" iout_has "installed: $RT"
-ok "INT and QUIT during the publication: the rule is in place" rule_is_expected
-ok "INT and QUIT during the publication: the whole configuration passes" visudo_passes
-ok "INT and QUIT during the publication: no staged file is left" leftovers_gone
-ok "INT and QUIT during the publication: no interrupted message" iout_hasnt "interrupted"
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 0 "HUP, INT, QUIT and TERM during the publication: exit 0"
+ok "HUP, INT, QUIT and TERM during the publication: installed: the rule" iout_has "installed: $RT"
+ok "HUP, INT, QUIT and TERM during the publication: the rule is in place" rule_is_expected
+ok "HUP, INT, QUIT and TERM during the publication: the whole configuration passes" visudo_passes
+ok "HUP, INT, QUIT and TERM during the publication: no staged file is left" leftovers_gone
+ok "HUP, INT, QUIT and TERM during the publication: no interrupted message" iout_hasnt "did not finish cleanly"
 mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
-env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-rc_is 1 "INT and QUIT during a failing publication: exit 1"
-ok "INT and QUIT during a failing publication: removed: the rule" iout_has "removed: $RT"
-ok "INT and QUIT during a failing publication: no rule file" test ! -e "$RT"
-ok "INT and QUIT during a failing publication: no staged file is left" leftovers_gone
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "HUP, INT, QUIT and TERM during a failing publication: exit 1"
+ok "HUP, INT, QUIT and TERM during a failing publication: removed: the rule" iout_has "removed: $RT"
+ok "HUP, INT, QUIT and TERM during a failing publication: no rule file" test ! -e "$RT"
+ok "HUP, INT, QUIT and TERM during a failing publication: no staged file is left" leftovers_gone
 
 echo "B13. a signal that reaches the publication shell itself"
 # sudo starts the command with HUP, INT, QUIT and TERM at their defaults, so the copy's priv puts
@@ -788,6 +791,7 @@ echo "B13. a signal that reaches the publication shell itself"
 PIDF="$T/pubpid"
 cat > "$T/sigstub.sh" <<STUB
 #!/bin/bash
+echo ran > "$T/stubran"
 pid=\$(cat "$PIDF")
 for s in INT QUIT HUP TERM; do kill -\$s "\$pid"; /bin/sleep 0.1; done
 exec /usr/sbin/visudo "\$@"
@@ -799,8 +803,8 @@ EOS
 SIGPUB_PRIV=${SIGPUB_PRIV%$'\n'}; SIGPUB_PRIV=${SIGPUB_PRIV//@STUB@/$T/sigstub.sh}; SIGPUB_PRIV=${SIGPUB_PRIV//@PIDFILE@/$PIDF}
 mkdir -m 755 "$CP/sigpub"; cp "$HELPER" "$CP/sigpub/little-snitch-root.sh"
 mkinst "$CP/sigpub/install-little-snitch-access.sh" privrep "$SIGPUB_PRIV"
-mkroot; rm -f "$PIDF"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-ok "signals to the publication shell: the stub ran (the shell's pid was recorded)" test -s "$PIDF"
+mkroot; rm -f "$PIDF" "$T/stubran"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+ok "signals to the publication shell: the stub ran" test -s "$T/stubran"
 rc_is 0 "signals to the publication shell: exit 0"
 ok "signals to the publication shell: installed: the rule" iout_has "installed: $RT"
 ok "signals to the publication shell: the rule is in place" rule_is_expected
@@ -813,12 +817,28 @@ ok "signals to the publication shell, broken configuration: removed: the rule" i
 ok "signals to the publication shell, broken configuration: no rule file" test ! -e "$RT"
 ok "signals to the publication shell, broken configuration: no staged file is left" leftovers_gone
 
-echo "B14. the staged name is settled before the exit trap comes back"
-SETTLE=$(/usr/bin/grep -n '\[ "\$prc" = 3 \] || STAGED_RULE=""' "$INSTALLER" | /usr/bin/cut -d: -f1)
-RESTORE=$(/usr/bin/awk -v after="$SETTLE" 'NR > after && $0 == "  trap '"'"'exit 1'"'"' HUP INT QUIT TERM" { print NR; exit }' "$INSTALLER")
-ok "the installer settles the staged name after the call" test -n "$SETTLE"
-ok "the exit trap comes back after the staged name is settled" test -n "$RESTORE" -a "${RESTORE:-0}" -gt "${SETTLE:-1}"
-ok "every installer trap on signals covers QUIT" test -z "$(/usr/bin/grep -E "^ *trap ('exit 1'|'') " "$INSTALLER" | /usr/bin/grep -v QUIT)"
+echo "B14. a signal right after the call, and QUIT before any privileged call"
+# The exit trap comes back only after the staged name is settled: a TERM right after the restore
+# line runs the exit trap, which must not call sudo on the staged name once the call has started.
+mkdir -m 755 "$CP/settle"; cp "$HELPER" "$CP/settle/little-snitch-root.sh"
+mkinst "$CP/settle/install-little-snitch-access.sh" record "$REC"
+inject "$CP/settle/install-little-snitch-access.sh" "  trap 'exit 1' HUP INT QUIT TERM" "  trap 'exit 1' HUP INT QUIT TERM
+  kill -TERM \$\$"
+mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/settle/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "TERM right after the call: exit 1 through the trap"
+PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
+ok "TERM right after the call: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
+ok "TERM right after the call: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+# QUIT before any privileged call: bash would die with 131 and skip the EXIT trap, unless the
+# top-level trap covers QUIT. The cleanup is made visible with a marker.
+mkdir -m 755 "$CP/quit"; cp "$HELPER" "$CP/quit/little-snitch-root.sh"; cp "$INSTALLER" "$CP/quit/install-little-snitch-access.sh"
+inject "$CP/quit/install-little-snitch-access.sh" '[ -f "$SOURCE" ] || { echo "missing helper source: $SOURCE"; exit 1; }' 'kill -QUIT $$
+[ -f "$SOURCE" ] || { echo "missing helper source: $SOURCE"; exit 1; }'
+inject "$CP/quit/install-little-snitch-access.sh" "cleanup() {" "cleanup() { echo ran > \"$T/cleanup-ran\""
+mkroot; rm -f "$T/cleanup-ran"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$CP/quit/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "QUIT before any privileged call: exit 1 through the trap"
+ok "QUIT before any privileged call: the EXIT cleanup ran" test -s "$T/cleanup-ran"
+ok "QUIT before any privileged call: nothing written" test -z "$(/bin/ls -A "$R/PrivilegedHelperTools")$(/bin/ls -A "$R/sudoers.d")"
 
 # --- end of sections ---------------------------------------------------------------------------
 echo
