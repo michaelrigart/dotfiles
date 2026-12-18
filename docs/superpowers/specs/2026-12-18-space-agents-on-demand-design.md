@@ -5,10 +5,10 @@
 
 **Sign-off:** pending
 
-**Size:** about 500 lines of non-test code. Increment A about 295: a new `bin/space-agents` 110,
+**Size:** about 525 lines of non-test code. Increment A about 305: a new `bin/space-agents` 130,
 `bin/open-space` 45, `dot_config/zsh/functions` 35 (`dev`, `_code_script`, `_code_dev_handover`),
-the nav mod 45, `patches/worktree-actions.js` and `bin/patch-mod` 30, `xreview` 30. Increment B
-about 200: `space-agents` park and wake 140, the resume mod 20, the nav mod 25, the menu 15, one
+the nav mod 45, `patches/worktree-actions.js` and `bin/patch-mod` 30, `xreview` 20. Increment B
+about 220: `space-agents` park and wake 160, the resume mod 20, the nav mod 25, the menu 15, one
 line of `keys.json`. It rests on those files as read at `592d8a0`.
 
 **Provisioning:** none — every change is a file `chezmoi apply` deploys (mods hot-reload, the
@@ -35,8 +35,9 @@ two shells, which works the same on both machines. The cost is two idle shells, 
 - **Done when.**
   Increment A, spaces without agents, started on demand:
   1. `dev --bare <repo>` opens a space whose agents tab holds two plain shells (Claude's place left,
-     Codex's right) and whose runtime tab holds two shells: no Claude, no Codex. A suite case checks
-     the tabs and labels made.
+     Codex's right) and whose runtime tab holds two shells, best effort as today: no Claude, no
+     Codex. A suite case checks the tabs and labels made, and the warning when the runtime split
+     fails.
   2. Opening a worktree no longer starts agents in its main checkout's space: that space comes up
      bare when it did not exist yet. Suite case.
   3. `dev <repo>` on a bare space starts Claude and Codex in its agents tab and selects that tab; a
@@ -48,26 +49,28 @@ two shells, which works the same on both machines. The cost is two idle shells, 
   6. `wt <branch>` lines and retire's reopen still open full spaces. Existing suites green.
   Increment B, park and wake one space:
   7. `alt-shift-a` and the menu's "Park agents" park the current space: its idle Claude and Codex
-     quit to their shells. A working, blocked or unknown agent, any agent of a checkout with an
-     active mandate, and a Claude with a live background shell or sub-agent terminal keep running,
-     and the toast names each with its reason. Suite case for the rule; with `ps`, no agent
+     quit to their shells. A working, blocked or unknown agent, any agent of a checkout whose
+     mandate is active or unreadable, a Claude with a live background shell or sub-agent terminal,
+     a Codex whose thread runs a turn or cannot be read, and an agent with no shell under it keep
+     running, and the toast names each with its reason. Suite case for the rule; with `ps`, no agent
      processes are left for that space.
-  8. `alt-a` and the menu's "Wake agents" wake a parked space: each agent resumes its exact session
-     (same session id). `cmd-shift-r` (resume.all) and the resume button no longer wake parked
-     terminals. Suite case in the resume tests.
-  9. `dev <repo>` and `xreview` on a parked space wake it first. Suite case.
+  8. `alt-a` and the menu's "Wake agents" wake a parked space: each agent whose session was written
+     resumes it (same session id), one never written starts fresh. `cmd-shift-r` (resume.all) and
+     the resume button no longer wake parked terminals. Suite case in the resume tests.
+  9. `dev <repo>` and `xreview` on a parked space wake it first, a partly parked one included.
+     Suite case.
   10. `./tests/run.sh --changed` green on each increment's final commit, reported as passed/total.
   11. Before each PR, the line's live check passes on fenrir and on hercules with the branch's
       scripts (see Checks); after the merge, Michael tries `alt-a`, `alt-shift-a` and the menu once
       on a local and on a hercules space.
-- **May touch.** This repository only: `dot_config/herdr-app/bin/open-space`, a new
+- **May touch.** In this repository only: `dot_config/herdr-app/bin/open-space`, a new
   `dot_config/herdr-app/bin/space-agents`; `dev`, `wt` and the `_code_*` hand-over in
   `dot_config/zsh/functions`; `dot_config/herdr-app/mods/nav/` and `mods/resume/`;
   `dot_config/herdr-app/patches/` and `bin/patch-mod`; `dot_config/herdr-app/keys.json.tmpl`;
   `dot_local/bin/executable_xreview` and `executable_xreview-app-pane`; the matching `tests/`
-  suites, fixtures and `tests/subjects/` maps; this spec and its plans. The vault: this item's queue
-  notes and the cheatsheet note `1. Inbox/2026-07-14-terminal-ide-cheatsheet.md` (keys). Nothing
-  deployed.
+  suites, fixtures and `tests/subjects/` maps; this spec and its plans. No other repository.
+  Outside it, as you approved: this item's queue notes and the vault's cheatsheet note
+  `1. Inbox/2026-07-14-terminal-ide-cheatsheet.md` (keys). Nothing deployed.
 - **Increments.** See Increments: A, then B stacked on A.
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
@@ -80,16 +83,16 @@ two shells, which works the same on both machines. The cost is two idle shells, 
      recorded.
   4. A reviewer asks for the old shape (no agents tab in a bare space): I keep the shells, for the
      reason in the Summary, and record it.
-  5. Toast and menu wording: I decide.
+  5. Toast and menu wording: I decide. `xreview-rpc` cannot be asked: that Codex is kept, named.
   6. An increment passes its estimate by half: I split it and record the split.
   7. B is stacked on A: it polls A's PR state for 24 hours, then rebases, reviews and retargets.
 
 ## Increments
 
-- **A — bare spaces, started on demand** (done when 1–6, 10, 11; about 295 lines). `--bare`,
+- **A — bare spaces, started on demand** (done when 1–6, 10, 11; about 305 lines). `--bare`,
   `space-agents up` for bare slots, `alt-a` and "Start agents", `dev` and `xreview` starting a bare
   space. Main works alone: nothing parks yet, and every existing path still opens full spaces.
-- **B — park and wake** (done when 7–11; about 200 lines). `space-agents park`, `up` waking parked
+- **B — park and wake** (done when 7–11; about 220 lines). `space-agents park`, `up` waking parked
   slots, the resume mod's exclusion, `alt-shift-a`, "Park agents" and "Wake agents". Stacked on A.
 
 ## Design
@@ -104,25 +107,30 @@ window sees them (probed: a JSON value round-trips) and they go when the termina
 A space is **bare** when a terminal has a start label, **parked** when one has a park label.
 
 **`bin/space-agents up|park <space-id>`** (new, zsh) runs on the space's machine and needs only its
-core: it lists the space's terminals with `hc ls --json` (label `herdr.space`), drops the caller's
-terminal identity from every `hc` call (an agent's `hc send` would otherwise be wrapped as a
-message), and takes a per-machine lock so two callers never act twice. It prints one line per
+core: `hc ls --json --label herdr.space=<id>` lists the space's terminals and `hc get` reads each
+one's labels, root process, foreground and parent. It drops the caller's terminal identity from
+every `hc` call (an agent's `hc send` would otherwise be wrapped as a message) and holds a
+per-machine lock for the whole run, so two callers never act twice. It prints one line per
 terminal acted on or kept, which callers show; it exits 1 when it could not act.
 - `up`: each labeled terminal that has a shell in front gets its command, typed as the resume mod
-  does (`hc send … "cd <cwd> && <cmd>"`), and loses its label once the send succeeds. A start slot
-  gets `claude` or the Codex pane command (the file `open-space` and `xreview` already read). A park
-  slot (B) gets its `cmd`, or `fresh` when `bin/session-written` says the session was never written,
-  and is skipped (label kept, line printed) while `bin/session-running` does not answer 1. A labeled
-  terminal with something other than a shell in front loses its stale label.
+  does (`hc send … "cd <cwd> && <cmd>"`). A start slot gets `claude` or the Codex pane command (the
+  file `open-space` and `xreview` already read). A park slot (B) gets its `cmd`, or `fresh` when
+  `bin/session-written` says the session was never written, and is skipped (label kept, line
+  printed) while `bin/session-running` does not answer 1. A label goes only once that agent reports
+  in the terminal (up to 20 seconds); one that does not start keeps its label, so the next `up`
+  tries again. A labeled terminal where Claude or Codex already runs (started by hand) loses its
+  label; one busy with another program keeps it and is named.
 - `park` (B): each terminal whose foreground is `claude` or `codex` is parked unless one of these
   holds, each printed as the reason it was kept: its status is working, blocked or unknown; `mandate
-  status`, run in its folder, prints `active`; for a Claude, a child process is a shell or
+  status`, run in its folder, says anything but `none` or `ended` with exit 0; its root process is
+  not a shell (quitting would close the terminal); for a Claude, a child process is a shell or
   `sandbox-exec` (Claude runs every Bash command, background ones included, in one; MCP servers are
-  not shells), or a live terminal names it as `parent`; no resume record in the app's `shared.json`
-  carries the session now running there (Claude's registry file, Codex's title). Then it sets the
-  park label first and quits the agent with Ctrl+C pairs, up to three, until a shell is in front:
-  xreview's way of freeing its pane. SIGTERM was probed and rejected: Codex leaves mouse tracking
-  on.
+  not shells), or a live terminal names it as `parent`; for a Codex, `xreview-rpc thread-status`
+  does not report its thread idle (xreview's own check before it frees its pane); no resume record
+  in the app's `shared.json` carries the session now running there (Claude's registry file, Codex's
+  title). Then it sets the park label first and quits the agent with Ctrl+C pairs, up to three,
+  each sent only while the same agent process is still in front: xreview's way of freeing its
+  pane. SIGTERM was probed and rejected: Codex leaves mouse tracking on.
 
 **`open-space` and `dev`.** `open-space --bare` makes the same space as today (agents tab by
 `space.new`, split right, runtime tab best effort) with plain shells in the agents tab, labeled
@@ -147,9 +155,10 @@ menu's New worktree does with the popup mod.
 lost terminal, not on the button, not by `cmd-shift-r`. Its record is still marked quit. The rule
 sits in `decide.js`, where the suite runs it.
 
-**`xreview` (A).** When `find_pane` finds no Codex pane and a local space at the pane root is bare
-or parked, it runs `space-agents up` and waits up to 30 seconds for the Codex pane to report; a
-space that is neither, or no space, dies as today.
+**`xreview` (A).** Before `find_pane`, xreview runs `space-agents up` for the local space at the
+pane root, which does nothing when no terminal there is labeled and waits for what it starts. A
+partly parked space is woken whole, even when its Codex runs. No space, or no Codex pane after
+that, dies as today.
 
 **Remote.** Everything acts where the space lives: the nav mod through `exec … {on}`, `dev` through
 its hand-over, `xreview` locally (it runs on the checkout's machine). The home's own window owns its
@@ -168,11 +177,13 @@ against a double resume.
   `--bare` on an existing one, the main checkout's bare space; jsc cases for the nav mod's
   decisions and the menu items.
 - `dev`: `--bare` in both orders, the hand-over's arguments and its tab select. `xreview`: a bare
-  space is started and the review goes on; no space still stops.
+  space is started and the review goes on; a partly parked one is woken; no space still stops.
 - Resume suite (B): `classify` keeps a parked terminal off the button and off the lost list.
 - Live check by the line before each PR, with the branch's scripts on a scratch space, on fenrir
-  and on hercules (through `hc exec`): bare, `up`, (B) `park` with `ps` showing no agent of that
-  space, `up` resuming the same session ids. The scratch space is closed afterwards.
+  and on hercules (through `hc exec`): bare, `up`, (B) one short message to each agent so its
+  session is written, `park` with `ps` showing no agent of that space, `up` resuming the same
+  session ids, and a parked agent never written starting fresh. The scratch space is closed
+  afterwards.
 
 ## Risks
 
