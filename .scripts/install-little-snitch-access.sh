@@ -176,6 +176,20 @@ rule_ok() {
 if ! walk_both; then
   echo "unsafe directory: $BAD_DIR: $DIR_REASON"; exit 1
 fi
+# One run at a time. A run whose check fails puts the previous rule back; if another run had
+# replaced that rule in the meantime, the put-back would undo the other run's success. The lock
+# is a flock on the open file description of fd 9 (the directory, known to be root-owned and not a
+# link after the walk): it outlives the perl that takes it and the kernel drops it when this
+# process ends, however it ends, so it cannot go stale. It is taken before the first check, so the
+# checks, the publication and the final verify all run under it.
+if ! exec 9<"$SUDOERS_DIR"; then echo "refused: cannot lock $SUDOERS_DIR; nothing changed"; exit 1; fi
+/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<&=9") or exit 2; flock($f, LOCK_EX|LOCK_NB) or exit 75'
+LOCKRC=$?
+if [ "$LOCKRC" = 75 ]; then
+  echo "refused: another run of this installer holds the lock on $SUDOERS_DIR; nothing changed"; exit 1
+elif [ "$LOCKRC" != 0 ]; then
+  echo "refused: cannot lock $SUDOERS_DIR; nothing changed"; exit 1
+fi
 for t in "$HELPER_TARGET" "$RULE_TARGET"; do
   if ! check_kind "$t"; then echo "refused: $t: $REASON"; exit 1; fi
 done
@@ -269,12 +283,15 @@ if ! rule_ok "$RULE_TARGET"; then
   # configuration, even after a SIGKILL or a power loss. The previous rule is a hard link under
   # a dot name (sudo ignores it), so the live path holds it until the atomic rename. The check
   # after the move stays as the proof, and another one follows a put-back. The command also
-  # ignores HUP, INT, QUIT and TERM itself (its children inherit that), whatever sudo does with
-  # signals, so a Ctrl-C or a closed terminal cannot stop it halfway. Exit 3: the rule could not
-  # be put in place, nothing moved. Exit 4: the new rule failed the check, the rule is back as it
-  # was and the configuration passes. Exit 5: putting the rule back failed. Exit 6: the rule is
-  # back as it was, but the configuration still does not pass.
-  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; prev=$3; visudo=$4; shift 4; /bin/rm -f "$prev" || exit 3; if [ -e "$target" ]; then /bin/ln "$target" "$prev" || exit 3; fi; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && { /bin/rm -f "$prev"; exit 0; }; printf "%s\n" "$out" >&2; if [ -e "$prev" ]; then /bin/mv -f "$prev" "$target" || exit 5; else /bin/rm -f "$target" || exit 5; fi; out=$("$visudo" "$@" 2>&1) && exit 4; printf "%s\n" "$out" >&2; exit 6'
+  # ignores HUP, INT, QUIT, TERM and PIPE itself (its children inherit that), whatever sudo does
+  # with signals, so a Ctrl-C, a closed terminal or a closed stderr pipe cannot stop it halfway.
+  # The check outputs are kept in variables and printed only at the end, after the rule is back,
+  # so no write can come between the move and the put-back. Exit 3: the rule could not be put in
+  # place, nothing moved (a link made to the previous rule is removed again). Exit 4: the new
+  # rule failed the check, the rule is back as it was and the configuration passes. Exit 5:
+  # putting the rule back failed. Exit 6: the rule is back as it was, but the configuration
+  # still does not pass.
+  PUBLISH='trap "" HUP INT QUIT TERM PIPE; staged=$1; target=$2; prev=$3; visudo=$4; shift 4; /bin/rm -f "$prev" || exit 3; if [ -e "$target" ]; then /bin/ln "$target" "$prev" || exit 3; fi; /bin/mv -f "$staged" "$target" || { /bin/rm -f "$prev"; exit 3; }; out=$("$visudo" "$@" 2>&1) && { /bin/rm -f "$prev"; exit 0; }; if [ -e "$prev" ]; then /bin/mv -f "$prev" "$target" || { printf "%s\n" "$out" >&2; exit 5; }; else /bin/rm -f "$target" || { printf "%s\n" "$out" >&2; exit 5; }; fi; out2=$("$visudo" "$@" 2>&1) && { printf "%s\n" "$out" >&2; exit 4; }; printf "%s\n%s\n" "$out" "$out2" >&2; exit 6'
   # The installer ignores the same signals for the call, so none of them runs the exit trap's
   # sudo cleanup while the configuration may be broken.
   trap '' HUP INT QUIT TERM

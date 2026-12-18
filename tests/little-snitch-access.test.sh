@@ -28,6 +28,7 @@ T=$(cd "$T" && pwd -P)                       # /tmp is a symlink to /private/tmp
 case "$T" in "$HOME"|"$HOME"/*) echo "REFUSING: temp root is inside the real HOME"; rmdir "$T"; exit 2;; esac
 cleanup(){
   [ -f "$T/k/pid" ] && kill -9 "$(cat "$T/k/pid")" 2>/dev/null
+  [ -n "${HOLDER_PID:-}" ] && kill "$HOLDER_PID" 2>/dev/null
   rm -rf "$T"
 }
 trap cleanup EXIT
@@ -704,8 +705,7 @@ replace_case(){
   rc_is 0 "$1: exit 0"
   ok "$1: installed: the rule" iout_has "installed: $RT"
   ok "$1: the new rule is in place" rule_is_expected
-  ok "$1: no previous rule is left" leftovers_gone
-  ok "$1: no staged file is left" leftovers_gone
+  ok "$1: no staged or previous file is left" leftovers_gone
   ok "$1: the whole configuration passes" visudo_passes
 }
 mkroot
@@ -981,6 +981,71 @@ rc_is 0 "a replacement under signals: exit 0"
 ok "a replacement under signals: the new rule is in place" rule_is_expected
 ok "a replacement under signals: no previous rule is left" leftovers_gone
 rm -f "$T/plant"
+
+# A closed stderr pipe: the publication prints the failed check's output only after the rule is
+# back, and ignores PIPE. The call gets a stderr pipe whose reader is already closed (a perl makes it). The first check fails slowly (so the reader has gone), the second passes.
+cat > "$T/failslow.sh" <<STUB
+#!/bin/bash
+if [ ! -e "$T/failed-once" ]; then : > "$T/failed-once"; /bin/sleep 0.5; echo "simulated failure"; exit 1; fi
+exec /usr/sbin/visudo "\$@"
+STUB
+chmod 755 "$T/failslow.sh"
+mkdir -m 755 "$CP/pipe"; cp "$HELPER" "$CP/pipe/little-snitch-root.sh"
+PIPE_PRIV='priv() { if [ "$1" = /bin/bash ]; then set -- "${@:1:8}" '"$T"'/failslow.sh "${@:10}"; /usr/bin/perl -e '"'"'pipe(R, W) or exit 99; close R; open(STDERR, ">&", \*W) or exit 98; close W; exec @ARGV'"'"' "$@"; return $?; fi; "$@"; }'
+mkinst "$CP/pipe/install-little-snitch-access.sh" privrep "$PIPE_PRIV"
+rm -f "$T/failed-once"; mkroot; mkprev
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/pipe/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+ok "a closed stderr pipe: the first check failed" test -e "$T/failed-once"
+rc_is 1 "a closed stderr pipe: exit 1 (the publication ended with its own code 4)"
+ok "a closed stderr pipe: the 4-line" iout_has "rule left as it was: $RT: the whole-configuration check failed with the new rule in place"
+ok "a closed stderr pipe: the previous rule is back byte for byte" /usr/bin/cmp -s "$RT" "$T/prev-before"
+ok "a closed stderr pipe: the same inode" test "$(/usr/bin/stat -f %i "$RT")" = "$PREV_INO"
+ok "a closed stderr pipe: the whole configuration passes" visudo_passes
+ok "a closed stderr pipe: no staged or previous file is left" leftovers_gone
+# The rename of the staged rule fails after the previous rule was linked: the link goes again.
+mkdir -m 755 "$CP/nomv"; cp "$HELPER" "$CP/nomv/little-snitch-root.sh"
+mkinst "$CP/nomv/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then /bin/rm -f "$6"; fi; "$@"; }'
+mkroot; mkprev
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/nomv/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a failed rename after the link: exit 1"
+ok "a failed rename after the link: the 3-line" iout_has "staged copy failed: cannot put the rule in place; rule left as it was"
+ok "a failed rename after the link: the rule is unchanged byte for byte" /usr/bin/cmp -s "$RT" "$T/prev-before"
+ok "a failed rename after the link: no previous-rule link is left" leftovers_gone
+
+echo "B13b. two runs at once"
+# A run holds a flock on the rule folder; the installer must refuse, change nothing, and work once
+# the holder has let go. The holder is a perl that waits for a file, or for the folder to go.
+hold_start(){   # hold_start <dir>
+  rm -f "$T/held" "$T/release"
+  /usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<", $ARGV[0]) or exit 2; flock($f, LOCK_EX|LOCK_NB) or exit 75; open(my $o, ">", $ARGV[1]); close $o; sleep 1 until -e $ARGV[2] or !-d $ARGV[0]' "$1" "$T/held" "$T/release" &
+  HOLDER_PID=$!
+  local n=0; while [ ! -e "$T/held" ] && [ $n -lt 100 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  [ -e "$T/held" ]
+}
+hold_stop(){ : > "$T/release"; [ -n "${HOLDER_PID:-}" ] && wait "$HOLDER_PID" 2>/dev/null; HOLDER_PID=""; }
+mkroot
+ok "the holder has the lock" hold_start "$R/sudoers.d"
+inst
+rc_is 1 "a lock held by another run: exit 1"
+ok "a lock held by another run: refused with the 75 line" iout_has "refused: another run of this installer holds the lock on $R/sudoers.d; nothing changed"
+ok "a lock held by another run: no helper and no rule" test ! -e "$HT" -a ! -e "$RT"
+ok "a lock held by another run: no staged file is left" leftovers_gone
+ok "a lock held by another run: no success line" iout_hasnt "Little Snitch access in place"
+hold_stop
+inst
+rc_is 0 "the lock let go: a run succeeds"
+ok "the lock let go: the rule is in place" rule_is_expected
+inst
+rc_is 0 "a second run after the first: the lock is not left behind"
+# A lock the installer cannot take for another reason is refused as such.
+mkdir -m 755 "$CP/nolock"; cp "$HELPER" "$CP/nolock/little-snitch-root.sh"
+/usr/bin/sed 's|/usr/bin/perl -MFcntl|/usr/bin/false -MFcntl|' "$INSTALLER" > "$CP/nolock/install-little-snitch-access.sh"; chmod 755 "$CP/nolock/install-little-snitch-access.sh"
+ok "the lock command was swapped in the copy" /usr/bin/grep -q '/usr/bin/false -MFcntl' "$CP/nolock/install-little-snitch-access.sh"
+mkroot
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/nolock/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a lock that fails otherwise: exit 1"
+ok "a lock that fails otherwise: refused, cannot lock" iout_has "refused: cannot lock $R/sudoers.d; nothing changed"
+ok "a lock that fails otherwise: nothing installed" test ! -e "$HT" -a ! -e "$RT"
 
 echo "B14. a signal right after the call, and QUIT before any privileged call"
 # The exit trap comes back only after the staged name is settled: a TERM right after the restore

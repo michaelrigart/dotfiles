@@ -290,7 +290,15 @@ do not share code with it: each installer stays readable alone before Michael ru
     rewritten to append its arguments (one record per call) to a file and then run them:
     - a fresh run records exactly one call that holds both the move of the rule into place and the
       whole-configuration check;
-    - when the check fails once, that same call also puts the rule back, and no later call is made.
+    - when the check fails once, that same call also puts the rule back, and no later call is made;
+    - with that call's stderr a pipe whose reader has closed, a failing-once check still ends with
+      the rule back and exit 4 (PIPE is ignored, and the outputs are printed last);
+    - when the staged file is gone before the call, the rename fails: exit 1, the rule unchanged and
+      no `.previous` link left.
+  - **Two runs at once.** A suite-held flock on `<root>/sudoers.d` (a background perl on an open
+    descriptor, released through a file) makes the installer refuse with exit 1 and the 75 line,
+    changing nothing; once released a run succeeds. A copy whose lock command fails otherwise gets
+    `refused: cannot lock`.
 
 - [ ] **Step 2: Run it; expect the installer cases to fail.**
 
@@ -302,7 +310,13 @@ do not share code with it: each installer stays readable alone before Michael ru
   - **The user:** refuse uid 0 ("run it as your own user; it uses sudo itself"). `id -un` must
     match `^[a-z_][a-z0-9_-]*$`.
   - **Order:**
-    1. Walk both directories (none written yet). Then check the whole configuration with the
+    1. Walk both directories (none written yet). Then take the lock: open `$SUDOERS_DIR` on fd 9
+       and `flock` it exclusively without blocking (`perl`, `LOCK_EX|LOCK_NB`); it belongs to the
+       open file description, so it outlives the perl and the kernel drops it when the installer
+       ends. Held by another run: `refused: another run of this installer holds the lock on
+       <SUDOERS_DIR>; nothing changed`, exit 1; any other failure: `refused: cannot lock
+       <SUDOERS_DIR>; nothing changed`, exit 1. One run's put-back must not undo another run's
+       success. Then check the whole configuration with the
        publication's arguments, on every path: when it fails, change nothing (`refused:`, exit 1).
        Then the form check: an existing rule file that does not pass `rule_ok` is read with
        `priv /bin/cat` and must be one line, a user name, `ALL=(root) NOPASSWD: `, an absolute path
@@ -316,11 +330,11 @@ do not share code with it: each installer stays readable alone before Michael ru
     4. Publication, in one privileged call, so that no sudo has to start once the configuration may
        be broken: `priv /bin/bash -p -c '<fixed script>' publish <staged> <target> <prev>
        <visudo> [<whole-check args>]`, where `<prev>` is `<staged>.previous` (a dot name, one per run).
-       The script ignores HUP, INT, QUIT and TERM, removes a stale `<prev>`, hard-links an existing
-       target to `<prev>`, moves the staged file over the target, and runs the whole-configuration
+       The script ignores HUP, INT, QUIT, TERM and PIPE, removes a stale `<prev>`, hard-links an existing
+       target to `<prev>`, moves the staged file over the target (when that fails it removes `<prev>` and exits 3), and runs the whole-configuration
        check (`$VISUDO -c`, or `-c -f <root>/sudoers` in test mode). It passes: it removes `<prev>`,
        exit 0. It fails: it moves `<prev>` back over the target (or removes the target when there
-       was none), runs the check again, and exits 4 when that passes, 6 when it fails, 5 when the
+       was none), runs the check again, prints the diagnostics last, and exits 4 when that passes, 6 when it fails, 5 when the
        putting back failed; 3 when it could not put the rule in place. The installer answers 4 with
        `rule left as it was` (exit 1); 3 with `staged copy failed` (exit 1); 5, 6 and any other code
        with a line naming `sudo visudo -c` (exit 3). The signal trap the installer sets once the call
