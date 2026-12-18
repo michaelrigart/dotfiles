@@ -818,7 +818,7 @@ mainspace resume
 "$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
 check "the line's resume commands do not reach its main checkout's Claude: its space is bare" after_ok not_did 'space.new.*"folder":"'$prime'".*"argv"'
 check "...nor its Codex: the first pane to get one is the line's" before 'space.new.*"folder":"'$line'"' 'pane.split.*codex resume x'
-# --codex-cmd spares the line the pane command file, which its main checkout's space still needs.
+# --codex-cmd spares the line the pane command file; open-space still reads it for the main checkout's bare space.
 mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --codex-cmd 'codex resume x' $line >/dev/null 2>$world/err; rc=$?
 check "a main space that cannot be opened leaves the line's" after_ok did 'space.new.*"folder":"'$line'"'
