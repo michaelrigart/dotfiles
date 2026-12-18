@@ -80,7 +80,7 @@ cleanup() {
   return 0
 }
 trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT QUIT TERM
 
 # True when `ls -lde` lists an ACL entry that allows anything. The first line is the file
 # itself; entry lines look like " 0: group:everyone inherited allow write". An ls failure
@@ -211,27 +211,30 @@ if ! rule_ok "$RULE_TARGET"; then
     exit 1
   fi
   # One privileged call: move the rule into place, check the whole configuration, and take the
-  # rule out again when that fails, with no later sudo needed. Exit 3: the move failed. Exit 4:
-  # the rule was removed.
-  PUBLISH='staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target"; printf "%s\n" "$out" >&2; exit 4'
-  # HUP, INT and TERM are ignored for the call, and sudo passes that on to the command, so the
-  # move, the check and any removal run to the end together instead of the installer leaving
-  # (and running a sudo cleanup) while the configuration may be broken.
-  trap '' HUP INT TERM
+  # rule out again when that fails, with no later sudo needed. The command ignores HUP, INT, QUIT
+  # and TERM itself (its children inherit that), whatever sudo does with signals, so a Ctrl-C or
+  # a closed terminal cannot stop it between the move and the removal. Exit 3: the move failed.
+  # Exit 4: the rule was removed.
+  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target"; printf "%s\n" "$out" >&2; exit 4'
+  # The installer ignores the same signals for the call, so none of them runs the exit trap's
+  # sudo cleanup while the configuration may be broken.
+  trap '' HUP INT QUIT TERM
   priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$VISUDO" "${CHECK_ARGS[@]}"
   prc=$?
-  trap 'exit 1' HUP INT TERM
+  # Settle the staged name before the exit trap comes back: after the call started nothing may
+  # run sudo on it, except when the move itself failed (exit 3) and it is still there.
+  STAGED_PATH=$STAGED_RULE
+  [ "$prc" = 3 ] || STAGED_RULE=""
+  trap 'exit 1' HUP INT QUIT TERM
   if [ "$prc" = 4 ]; then
-    STAGED_RULE=""
     echo "removed: $RULE_TARGET: the whole sudo configuration does not pass with it"
     exit 1
   elif [ "$prc" = 3 ]; then
     echo "staged copy failed: cannot move the rule into place; rule left as it was"; exit 1
   elif [ "$prc" != 0 ]; then
-    # Cut short (a signal) after the move may have happened: the whole-configuration check
-    # may not have run, so the rule may be in place without it.
-    STAGED_RULE=""
-    echo "publication interrupted (exit $prc): $RULE_TARGET may be in place without the whole-configuration check; run: sudo visudo -c"
+    # Any other code may be a cut-short call or sudo's own exit 1 (a cancelled password prompt,
+    # when nothing moved): say neither more nor less than what is known.
+    echo "publication did not finish cleanly (exit $prc): $RULE_TARGET may or may not be in place, and the staged copy $STAGED_PATH may remain (sudo ignores it); run: sudo visudo -c"
     exit 1
   fi
   STAGED_RULE=""

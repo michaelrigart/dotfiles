@@ -393,6 +393,7 @@ hx "signal in the gap" export
 rc_is 70 "a signal between '&' and TOOLPID=\$! exits 70"
 ok "a signal in the gap: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
 /bin/sleep 1
+ok "a signal in the gap: the tool had started" test -s "$K/pid"
 if [ -s "$K/pid" ] && kill -0 "$(cat "$K/pid")" 2>/dev/null; then
   _fail "a signal in the gap: the tool is still running"; kill -9 "$(cat "$K/pid")" 2>/dev/null
 else _pass "a signal in the gap: the tool is gone"; fi
@@ -400,7 +401,7 @@ H=$HOLD; kn_clear; rm -f "$K/pid"
 
 echo "A11d. a signal during the cleanup"
 set_live; kn_clear; set_in '{}'
-cp "$H" "$T/helper-cleanup"; inject "$T/helper-cleanup" '  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"' '  kill -INT $$
+cp "$H" "$T/helper-cleanup"; inject "$T/helper-cleanup" '  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"' '  kill -TERM $$
   [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"'
 HOLD=$H; H="$T/helper-cleanup"
 hx "signal in the cleanup" restore
@@ -738,7 +739,7 @@ ok "a failed move: no staged file is left" leftovers_gone
 mkinst "$CP/signal/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = /bin/bash ]; then "$@"; return 130; fi; "$@"; }'
 mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/signal/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "an interrupted publication: exit 1"
-ok "an interrupted publication: says so" iout_has "publication interrupted"
+ok "an interrupted publication: says so" iout_has "publication did not finish cleanly"
 ok "an interrupted publication: names the rule's path" iout_has "$RT"
 ok "an interrupted publication: tells Michael to run sudo visudo -c" iout_has "sudo visudo -c"
 ok "an interrupted publication: does not say the rule was left as it was" iout_hasnt "left as it was"
@@ -751,33 +752,73 @@ SIGREC_PRIV='priv() { { printf CALL; printf " [%s]" "$@"; printf "\n"; } >> '"$R
 mkinst "$CP/signalrec/install-little-snitch-access.sh" privrep "$SIGREC_PRIV"
 mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/signalrec/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "a recorded interrupted publication: exit 1"
-ok "a recorded interrupted publication: says so" iout_has "publication interrupted"
+ok "a recorded interrupted publication: says so" iout_has "publication did not finish cleanly"
 PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
 ok "a recorded interrupted publication: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
 ok "a recorded interrupted publication: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
 
 echo "B12. a signal that reaches the installer during the publication"
-# The publication child sends INT to the installer, as a Ctrl-C or a kill would. The installer
+# The publication child sends INT and QUIT to the installer, as a Ctrl-C or a kill would. The installer
 # ignores it for the call, so the move, the check and any removal run to the end together.
 read -r -d '' SIGINT_PRIV <<'EOS'
-priv() { if [ "$1" = /bin/bash ]; then /bin/bash -c 'kill -INT $PPID; /bin/sleep 0.2; "$@"' sh "$@"; return $?; fi; "$@"; }
+priv() { if [ "$1" = /bin/bash ]; then /bin/bash -c 'kill -INT $PPID; kill -QUIT $PPID; /bin/sleep 0.2; "$@"' sh "$@"; return $?; fi; "$@"; }
 EOS
 SIGINT_PRIV=${SIGINT_PRIV%$'\n'}
 mkdir -m 755 "$CP/sigint"; cp "$HELPER" "$CP/sigint/little-snitch-root.sh"
 mkinst "$CP/sigint/install-little-snitch-access.sh" privrep "$SIGINT_PRIV"
 mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-rc_is 0 "INT during the publication: exit 0"
-ok "INT during the publication: installed: the rule" iout_has "installed: $RT"
-ok "INT during the publication: the rule is in place" rule_is_expected
-ok "INT during the publication: the whole configuration passes" visudo_passes
-ok "INT during the publication: no staged file is left" leftovers_gone
-ok "INT during the publication: no interrupted message" iout_hasnt "interrupted"
+rc_is 0 "INT and QUIT during the publication: exit 0"
+ok "INT and QUIT during the publication: installed: the rule" iout_has "installed: $RT"
+ok "INT and QUIT during the publication: the rule is in place" rule_is_expected
+ok "INT and QUIT during the publication: the whole configuration passes" visudo_passes
+ok "INT and QUIT during the publication: no staged file is left" leftovers_gone
+ok "INT and QUIT during the publication: no interrupted message" iout_hasnt "interrupted"
 mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
 env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
-rc_is 1 "INT during a failing publication: exit 1"
-ok "INT during a failing publication: removed: the rule" iout_has "removed: $RT"
-ok "INT during a failing publication: no rule file" test ! -e "$RT"
-ok "INT during a failing publication: no staged file is left" leftovers_gone
+rc_is 1 "INT and QUIT during a failing publication: exit 1"
+ok "INT and QUIT during a failing publication: removed: the rule" iout_has "removed: $RT"
+ok "INT and QUIT during a failing publication: no rule file" test ! -e "$RT"
+ok "INT and QUIT during a failing publication: no staged file is left" leftovers_gone
+
+echo "B13. a signal that reaches the publication shell itself"
+# sudo starts the command with HUP, INT, QUIT and TERM at their defaults, so the copy's priv puts
+# the publication behind a perl that resets them (bash cannot un-ignore a signal), and swaps the
+# visudo argument for a stub that sends INT, QUIT, HUP and TERM to the publication shell before
+# running the real visudo. Only the command's own trap can keep the call whole.
+PIDF="$T/pubpid"
+cat > "$T/sigstub.sh" <<STUB
+#!/bin/bash
+pid=\$(cat "$PIDF")
+for s in INT QUIT HUP TERM; do kill -\$s "\$pid"; /bin/sleep 0.1; done
+exec /usr/sbin/visudo "\$@"
+STUB
+chmod 755 "$T/sigstub.sh"
+read -r -d '' SIGPUB_PRIV <<'EOS'
+priv() { if [ "$1" = /bin/bash ]; then set -- "${@:1:7}" @STUB@ "${@:9}"; /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); open(F, ">", shift) or exit 99; print F $$; close F; exec @ARGV' @PIDFILE@ "$@"; return $?; fi; "$@"; }
+EOS
+SIGPUB_PRIV=${SIGPUB_PRIV%$'\n'}; SIGPUB_PRIV=${SIGPUB_PRIV//@STUB@/$T/sigstub.sh}; SIGPUB_PRIV=${SIGPUB_PRIV//@PIDFILE@/$PIDF}
+mkdir -m 755 "$CP/sigpub"; cp "$HELPER" "$CP/sigpub/little-snitch-root.sh"
+mkinst "$CP/sigpub/install-little-snitch-access.sh" privrep "$SIGPUB_PRIV"
+mkroot; rm -f "$PIDF"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+ok "signals to the publication shell: the stub ran (the shell's pid was recorded)" test -s "$PIDF"
+rc_is 0 "signals to the publication shell: exit 0"
+ok "signals to the publication shell: installed: the rule" iout_has "installed: $RT"
+ok "signals to the publication shell: the rule is in place" rule_is_expected
+ok "signals to the publication shell: the whole configuration passes" visudo_passes
+ok "signals to the publication shell: no staged file is left" leftovers_gone
+mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigpub/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "signals to the publication shell, broken configuration: exit 1"
+ok "signals to the publication shell, broken configuration: removed: the rule" iout_has "removed: $RT"
+ok "signals to the publication shell, broken configuration: no rule file" test ! -e "$RT"
+ok "signals to the publication shell, broken configuration: no staged file is left" leftovers_gone
+
+echo "B14. the staged name is settled before the exit trap comes back"
+SETTLE=$(/usr/bin/grep -n '\[ "\$prc" = 3 \] || STAGED_RULE=""' "$INSTALLER" | /usr/bin/cut -d: -f1)
+RESTORE=$(/usr/bin/awk -v after="$SETTLE" 'NR > after && $0 == "  trap '"'"'exit 1'"'"' HUP INT QUIT TERM" { print NR; exit }' "$INSTALLER")
+ok "the installer settles the staged name after the call" test -n "$SETTLE"
+ok "the exit trap comes back after the staged name is settled" test -n "$RESTORE" -a "${RESTORE:-0}" -gt "${SETTLE:-1}"
+ok "every installer trap on signals covers QUIT" test -z "$(/usr/bin/grep -E "^ *trap ('exit 1'|'') " "$INSTALLER" | /usr/bin/grep -v QUIT)"
 
 # --- end of sections ---------------------------------------------------------------------------
 echo
