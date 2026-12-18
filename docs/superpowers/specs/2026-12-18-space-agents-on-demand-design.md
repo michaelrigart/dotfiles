@@ -221,7 +221,8 @@ against a double resume.
    Options: block the loop; select the tab at once and run in a task of its own (rejected in the
    spec review: someone typing at once types into the plain shell, and the start command is
    appended to their input); run in a task of its own and select the tab when it ends. Taken: the
-   last, and the tab is selected only when the focused pane is still the one of the key press, so
+   last, and the tab is selected only when the focused pane stayed the one of the key press for the
+   whole run (checked every 200 ms while it runs; a move away counts even if focus came back), so
    nobody who moved on is taken back. One start per space at a time: an `alt-a` on a space whose
    start runs does nothing; another bare space still starts. The menu's Start agents follows the
    same rule. To reverse: await the start in nav's loop in `mods/nav/main.js`, and select the tab
