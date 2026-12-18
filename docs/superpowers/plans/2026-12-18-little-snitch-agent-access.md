@@ -134,6 +134,8 @@ d385025). Read it before your task.
   - **Stopped while the tool hangs.** On a knob the stub tool writes its pid to a file and sleeps
     300 s. The test sends SIGTERM to the helper once the pid file exists. Within 5 s the helper
     exits 70, the stub tool's pid is gone (`kill -0` fails), and `$T/work` is empty.
+  - **A tool that ignores SIGTERM.** The same, with the stub tool trapping TERM to nothing. Within
+    10 s the helper exits 70, and the stub tool's pid is gone.
   - **Nothing left behind.** `$T/work` is empty after every case above (assert after each).
   - **Environment.** A run with `BASH_ENV` naming a script that creates a marker, and with a `PATH`
     whose first entry holds a fake `jq` and `cp` that create markers, still exports correctly, and
@@ -153,9 +155,10 @@ d385025). Read it before your task.
     helper prints only its own fixed reasons.
   - **Work folder:** `WORK=$(/usr/bin/mktemp -d "$WORK_PARENT/.be.netronix.little-snitch.XXXXXX")`,
     exit 71 on failure, and a trap on EXIT removes it.
-  - **Stopping:** the tool runs in the background with `wait` on it, and a trap on HUP, INT and
-    TERM kills it, waits for it and exits 70. sudo relays the caller's signals, so the command can
-    stop a hung restore.
+  - **Stopping:** the tool runs in the background with `wait` on it. A trap on HUP, INT and TERM
+    sends it TERM, waits up to 5 s for it to end, then sends KILL and reaps it, and only then exits
+    70. The helper is root, so it can stop the tool. sudo relays the caller's signals, so the
+    command can stop a hung restore, and when the helper has exited, its tool has too.
   - **Tool check:** `TOOL` must be a regular file (exit 67). `/bin/cp` it to `$WORK/littlesnitch`
     and `/bin/chmod 700`. Run `$CODESIGN --verify --strict -R "$REQUIREMENT"` on the copy (exit 67
     on failure). Only the copy is ever run.
@@ -167,7 +170,8 @@ d385025). Read it before your task.
     2. The rule test on the input, or exit 65. It is one jq definition, used for both the input and
        the live list:
        `def rules_ok: type == "array" and all(.[]; type == "object" and (.action | IN("allow","deny","ask","suggestion")));`
-       with `-s 'length == 1 and (.[0] | rules_ok)'`.
+       with `jq -e -s 'length == 1 and (.[0] | rules_ok)'`. Every jq predicate in the helper runs
+       with `-e`, so a `false` fails the guard.
     3. Export the live configuration (as above, exit 70).
     4. It must be one object whose `.rules | rules_ok` holds and whose `.users[].uid` are all
        non-negative integers; otherwise exit 66.
@@ -341,6 +345,7 @@ do not share code with it: each installer stays readable alone before Michael ru
 - The fixed lines, each alone on its line, exactly (the suite rewrites them in a copy):
   - `HELPER = ["/usr/bin/sudo", "-n", "/Library/PrivilegedHelperTools/be.netronix.little-snitch"]`
   - `HELPER_SECONDS = 120`
+  - `HELPER_GRACE = 20`
   - `UNDO_SECONDS = 600`
   - `FULL_REPLACE_HOSTS = ("fenrir",)`
   - `RULE_ACTIONS = ("allow", "deny", "ask", "suggestion")`
@@ -402,17 +407,21 @@ do not share code with it: each installer stays readable alone before Michael ru
       file, or missing: refused, the lock released (a following `export` works).
   - **Restore returns other rules** (`return-other`): rolled back at once, exit 1, state
     `rolled-back`.
-  - **A hanging restore.** On a copy with `HELPER_SECONDS = 2`, the one-shot knob `hang` makes the
-    stub apply the new rules and then sleep 300 s (it exits on SIGTERM). Within 30 s `restore`
-    exits 1, the stub process is gone, the rollback has run (`inputs` ends with the old rules),
-    the state is `rolled-back` and the lock is free.
+  - **A hanging restore.** On a copy with `HELPER_SECONDS = 2` and `HELPER_GRACE = 2`, the
+    one-shot knob `hang` makes the stub apply the new rules and then sleep 300 s (it exits on
+    SIGTERM). Within 30 s `restore` exits 1, the stub process is gone, the rollback has run
+    (`inputs` ends with the old rules), the state is `rolled-back` and the lock is free.
+  - **A stuck helper.** The same with `hang-ignore`, where the stub ignores SIGTERM: `restore`
+    exits 1 within 30 s, no rollback call is made (`inputs` holds one record), the state is
+    `rollback-failed`, and the lock is free.
   - **Second restore.** Refused while one is open, naming the open number.
   - **Old timer and old confirm.**
     1. Restore 1. Restore 2 is refused (1 is open). `rollback 1`.
     2. Restore 2; at once set its `deadline` in `state.json` 60 s ahead.
-    3. Set restore 1's `deadline` in the past, delete its `timer` file, and run `_timer 1` yourself,
-       synchronously, with `/dev/null` as its descriptor. It writes `not open` and calls no
-       helper `restore` (`inputs` unchanged).
+    3. Wait (bound 10 s) until restore 1's own timer has written its `timer` file, so it has
+       exited. Then set restore 1's `deadline` in the past, delete that file, and run `_timer 1`
+       yourself, synchronously, with `/dev/null` as its descriptor. It writes `not open` and calls
+       no helper `restore` (`inputs` unchanged).
     4. `confirm 1` is refused. Restore 2 is still `open` and its rules are live.
     5. `rollback 2`; its `timer` file appears within 10 s, saying `not open`.
   - **A failing automatic rollback.** Restore, set the one-shot `fail` knob, and let the timer
@@ -460,9 +469,12 @@ do not share code with it: each installer stays readable alone before Michael ru
     a new rule equal to it without `lifetime`. Every unmatched new rule must be an `allow`.
   - `run_helper(word, stdin_bytes=None) -> (rc, stdout_bytes)`: the helper's stderr passes
     through; it holds only the helper's fixed reasons. Each call is bounded by `HELPER_SECONDS`.
-    Past it, SIGTERM, 10 s, then SIGKILL, and the call counts as a failure that may have changed
-    the configuration (rc 70). A failed restore is then rolled back, itself bounded the same way,
-    so the lock is always released and the timer can run.
+    Past it, SIGTERM, which sudo relays and the helper answers by stopping its tool. A helper that
+    has exited counts as a failure that may have changed the configuration (rc 70), and a failed
+    restore is then rolled back, bounded the same way. A helper still running `HELPER_GRACE`
+    seconds after the SIGTERM gets SIGKILL and counts as `stuck`. Nothing is rolled back after a
+    stuck call, since its restore may still be running. The state becomes `rollback-failed` with
+    the by-hand message. So the lock is always released and the timer can run.
   - `read_file(path, limit) -> bytes`: opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, refuses
     unless `fstat` shows a regular file, then reads at most `limit + 1` bytes. Every file the
     command reads goes through it: inputs, `state.json`, `old-rules.json`.
@@ -508,7 +520,7 @@ do not share code with it: each installer stays readable alone before Michael ru
   - `confirm(n)`: the restore must be open and `time.time() < deadline`; otherwise refuse, saying
     which: `confirmed`, `rolled back`, or `past its undo deadline`.
   - `_timer(n, fd)`: reads `state.json`. If the restore is open, it sends `ready` on `fd` and
-    closes it; otherwise it exits.
+    closes it; otherwise it writes `not open` and exits.
     - It then sleeps in steps of at most 1 s, reading `state.json` again each step, so that a
       changed deadline counts. It exits early, writing `not open`, once the restore is no longer
       open.
