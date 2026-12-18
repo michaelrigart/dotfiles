@@ -165,10 +165,12 @@ d385025). Read it before your task.
     helper prints only its own fixed reasons.
   - **Work folder:** `WORK=$(/usr/bin/mktemp -d "$WORK_PARENT/.be.netronix.little-snitch.XXXXXX")`,
     exit 71 on failure, and a trap on EXIT removes it.
-  - **Stopping:** the tool runs in the background with `wait` on it. A trap on HUP, INT and TERM
-    sends it TERM, waits up to 5 s for it to end, then sends KILL and reaps it, and only then exits
-    70. The helper is root, so it can stop the tool. sudo relays the caller's signals, so the
-    command can stop a hung restore, and when the helper has exited, its tool has too.
+  - **Stopping:** the helper works from `/`. The tool runs in the background with `wait` on it. A
+    trap on HUP, INT, QUIT, TERM, USR1, USR2, ALRM and PIPE (every signal sudo can relay) sends
+    every background child TERM, waits up to 5 s for them to end, then sends KILL and reaps them,
+    and only then exits 70; the EXIT cleanup ignores those signals. The helper is root, so it can
+    stop the tool. sudo relays the caller's signals, so the command can stop a hung restore, and
+    when the helper has exited, its tool has too.
   - **Tool check:** `TOOL` must be a regular file (exit 67). `/bin/cp` it to `$WORK/littlesnitch`
     and `/bin/chmod 700`. Run `$CODESIGN --verify --strict -R "$REQUIREMENT"` on the copy (exit 67
     on failure). Only the copy is ever run.
