@@ -418,9 +418,12 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
 
 - **Task 1:** a terminal that closed between `hc ls` and `hc get` (the real hc answers exit 3 with a
   `not_found` error on stderr) is skipped without a line; any other failed get is still named.
-- **Task 4:** `alt-a` never holds nav's command loop: it selects the agents tab at once and starts
-  the agents in a task of its own; an `alt-a` pressed while a start runs only jumps. `startAgents`
-  selects the tab before it runs `space-agents`, not after.
+- **Task 4:** `alt-a` never holds nav's command loop, and a start selects no tab (the spec's
+  decision 1): `startAgents` shows a start toast, runs `space-agents`, then its outcome toast; nav
+  starts a bare space in a task of its own, one per space at a time (a press on a space whose start
+  runs does nothing).
+- **Task 5:** Start agents opens the nav mod's copy and selects nothing, not the space either:
+  focus stays where it was, as with `alt-a`.
 - **Task 6:** a `space-agents` that fails is a warning on stderr with its exit status and output,
   not a refusal; the dispatch goes on, and `find_pane`'s "no Codex pane" refusal covers a Codex
   slot that did not start. The spec's rule is unchanged.
