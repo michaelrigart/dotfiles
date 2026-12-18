@@ -2,10 +2,15 @@
 # Stub mandate for tests/space-agents.test.sh, logging "mandate <arguments> cwd=<working directory>" to $STUB_LOG.
 # It prints $STUB_DIR/mandate-out (default "none") and exits with $STUB_DIR/mandate-rc (default 0).
 #   $STUB_DIR/mandate-out-2 is printed from the Nth call on, N in $STUB_DIR/mandate-after
+#   $STUB_DIR/mandate-run.<folder>.<n> is run with sh at the nth call in that folder (what changes while it is asked)
 #   $STUB_DIR/mandate-out.<folder> and mandate-rc.<folder> (the working directory's basename) answer for that folder alone, first
 echo "mandate $* cwd=$(pwd)" >> "$STUB_LOG"
 n=$(( $(cat "$STUB_DIR/mandate-calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/mandate-calls"
 d=$(basename -- "$(pwd)")
+if ls "$STUB_DIR"/mandate-run."$d".* >/dev/null 2>&1; then
+  k=$(( $(cat "$STUB_DIR/mandate-calls.$d" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$STUB_DIR/mandate-calls.$d"
+  [ ! -f "$STUB_DIR/mandate-run.$d.$k" ] || sh "$STUB_DIR/mandate-run.$d.$k"
+fi
 if [ -f "$STUB_DIR/mandate-out.$d" ]; then cat "$STUB_DIR/mandate-out.$d"
 elif [ -f "$STUB_DIR/mandate-out-2" ] && [ -f "$STUB_DIR/mandate-after" ] && [ "$n" -ge "$(cat "$STUB_DIR/mandate-after")" ]; then cat "$STUB_DIR/mandate-out-2"
 elif [ -f "$STUB_DIR/mandate-out" ]; then cat "$STUB_DIR/mandate-out"

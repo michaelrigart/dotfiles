@@ -194,7 +194,7 @@ export SPACE_AGENTS_WAIT=5
 run_up up sp1
 check "later poll: started once it reports" out_is "t1: started claude"
 check "later poll: exit 0" rc_is 0
-check "later poll: one look before the lock, then polled until the third answer" counts '^hc get t1 ' 5
+check "later poll: a look before the lock, one under it, one before the keys, then polled until the third answer" counts '^hc get t1 ' 6
 check "later poll: label removed once" counts '^hc-args \[label\]' 1
 
 newworld later2
@@ -644,7 +644,8 @@ parkcase "no session file"; rm $HOME/.claude/sessions/101.json; run_park
 kept t1 "t1: kept, no resume record for its session"
 typeset -i nbad=0
 for bad in "'claude'; rm -rf x" "'claude' '--resume' '$cid1'; rm -rf x" "'claude' \$(x) '$cid1'" $'\'claude\' \'--resume\' \'11111111-1111-4111-8111-111111111111\'\nrm' \
-           "'claude' --resume '$cid1'" "'codex' 'resume' '$cid1'" "'claude' '--resume'" "'claude' '--resume' '$cid1' extra"; do
+           "'claude' --resume '$cid1'" "'codex' 'resume' '$cid1'" "'claude' '--resume'" "'claude' '--resume' '$cid1' extra" \
+           "'claude' 'a"$'\x03'"b' '--resume' '$cid1'" "'claude' 'a"$'\n'"b' '--resume' '$cid1'"; do
   parkcase "a record whose cmd is shell syntax, $((++nbad))"
   jq --arg c "$bad" '.["resume.sessions"].t1.cmd = $c' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json
   run_park
@@ -717,6 +718,38 @@ print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid
 check "a thread turns active: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
 check "a thread turns active: no key for t2, the label removed" test "$(count '^hc-args \[keys\] \[t2\]')$(label_gone t2 && print gone)" = 0gone
 
+# what changes while the re-check reads (its mandate, its thread): the last read before the keys sees it
+flipper() { print -r -- "jq '$3' $STUB_DIR/$2 > $STUB_DIR/$2.flip && mv $STUB_DIR/$2.flip $STUB_DIR/$2" > $STUB_DIR/$1 }
+t1_changed() {
+  check "$casename: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+  check "$casename: no key for t1, the label removed" test "$(keys_of t1)$(label_gone t1 && print gone)" = 0gone
+  check "$casename: exit 0" rc_is 0
+}
+t2_changed() {
+  check "$casename: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
+  check "$casename: no key for t2, the label removed" test "$(keys_of t2)$(label_gone t2 && print gone)" = 0gone
+  check "$casename: exit 0" rc_is 0
+}
+parkcase "a turn starts while a Claude is re-checked"
+flipper mandate-run.r1.2 get-t1.json '.status.state = "working"'; run_park
+t1_changed
+check "$casename: it was asked in the rung" counts "^mandate status cwd=$world/r1\$" 2
+parkcase "a turn starts while a Codex is re-checked"
+flipper thread-run-$cid2.2 get-t2.json '.status.state = "working"'; run_park
+t2_changed
+parkcase "a Codex is renamed while it is re-checked"
+flipper thread-run-$cid2.2 get-t2.json ".title = \"${cid3[1,29]}... | task | /r\""; run_park
+t2_changed
+parkcase "the foreground of a Claude changes while it is re-checked"
+flipper mandate-run.r1.2 get-t1.json '.foreground.pid = 300'; run_park
+t1_changed
+parkcase "the status app of a Claude changes while it is re-checked"
+flipper mandate-run.r1.2 get-t1.json '.status.app = "codex"'; run_park
+t1_changed
+parkcase "a done Claude is parked after a re-check that leaves it done"
+flipper mandate-run.r1.2 get-t1.json '.status.state = "done"'; run_park
+parked_both
+
 parkcase "a mandate turns active between the rungs"
 rm $STUB_DIR/keyed-t1.json
 print 'active docs/spec.md since now' > $STUB_DIR/mandate-out-2; print 3 > $STUB_DIR/mandate-after; print none > $STUB_DIR/mandate-out.r2
@@ -729,6 +762,11 @@ parkcase "another program in front after the label"
 print '{"foreground":{"name":"vim","pid":300}}' > $STUB_DIR/labeled-t1.json; run_park
 check "vim after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
 check "vim after the label: no key, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone
+
+parkcase "another process of the same agent in front after the label"
+print '{"foreground":{"pid":300}}' > $STUB_DIR/labeled-t1.json; print -r -- "{\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/300.json; run_park
+check "same agent, other pid after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "same agent, other pid after the label: no key, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone
 
 parkcase "a shell in front after the label"
 print '{"foreground":{"name":"zsh","pid":100}}' > $STUB_DIR/labeled-t1.json; run_park
@@ -800,6 +838,35 @@ rm -f $STUB_DIR/hold-send
 wait $runner
 check "up while park sends: park parked both" test "$(<$world/outA)" = $'t1: parked claude\nt2: parked codex'
 check "up while park sends: park exits 0" test "$(<$world/rcA)" = 0
+
+parkcase "park is terminated while it keys"
+: > $STUB_DIR/hold-send
+STUB_HOLD_KEYS=1 "$subject" park sp1 >$world/outA 2>$world/errA &
+runner=$!
+waitfor $STUB_DIR/keying-t1
+kill -TERM $runner
+rm -f $STUB_DIR/hold-send
+for i in {1..100}; do kill -0 $runner 2>/dev/null || break; sleep 0.1; done
+if kill -0 $runner 2>/dev/null; then kill -KILL $runner; ended=no; else ended=yes; fi
+wait $runner 2>/dev/null; rc=$?
+check "terminated while keying: the script ended" test $ended = yes
+check "terminated while keying: exit 1" rc_is 1
+check "terminated while keying: its park label is removed" label_gone t1
+check "terminated while keying: nothing after it was labeled" test "$(count '^hc-args \[label\] \[t2\]')" = 0
+
+for sig in INT HUP; do
+  parkworld pk-$sig; casename=$sig
+  : > $STUB_DIR/hold-send
+  STUB_HOLD_KEYS=1 "$subject" park sp1 >$world/outA 2>$world/errA &
+  runner=$!
+  waitfor $STUB_DIR/keying-t1
+  kill -$sig $runner
+  rm -f $STUB_DIR/hold-send
+  for i in {1..100}; do kill -0 $runner 2>/dev/null || break; sleep 0.1; done
+  if kill -0 $runner 2>/dev/null; then kill -KILL $runner; ended=no; else ended=yes; fi
+  wait $runner 2>/dev/null
+  check "$sig while keying: ended, label removed" test "$ended$(label_gone t1 && print gone)" = yesgone
+done
 
 parkcase "the listing fails"
 : > $STUB_DIR/hc-ls-fail; run_park
@@ -924,6 +991,9 @@ good=$(precord claude $cid1 /r)
 bads=( "cmd is shell syntax after a quote|$(jq -c '.cmd = "'"'"'claude'"'"'; rm -rf x"' <<<$good)"
        "cmd holds a substitution|$(jq -c '.cmd = "'"'"'claude'"'"' $(x) '"'$cid1'"'"' <<<$good)"
        "cmd holds a newline|$(jq -c --arg c $'\'claude\' \'--resume\' \''$cid1$'\'\nrm' '.cmd = $c' <<<$good)"
+       "cmd holds a control character inside a quoted word|$(jq -c --arg c "'claude' 'a"$'\x03'"b' '--resume' '$cid1'" '.cmd = $c' <<<$good)"
+       "cmd holds a newline inside a quoted word|$(jq -c --arg c "'claude' 'a"$'\n'"b' '--resume' '$cid1'" '.cmd = $c' <<<$good)"
+       "fresh holds a control character inside a quoted word|$(jq -c --arg c "'claude' 'a"$'\x03'"b'" '.fresh = $c' <<<$good)"
        "cmd has an unquoted word|$(jq -c '.cmd = "'"'"'claude'"'"' --resume '"'$cid1'"'"' <<<$good)"
        "cmd is the other app's|$(jq -c '.cmd = "'"'"'codex'"'"' '"'$cid1'"'"' <<<$good)"
        "cmd lacks the id|$(jq -c '.cmd = "'"'"'claude'"'"' '"'--resume'"'"' <<<$good)"
@@ -956,6 +1026,56 @@ get_json get-t2.json "$(jq -nc --argjson r "$good" '{park: $r}')" 101 200 claude
 run_up up sp1
 check "wake, another program in front: kept and named; an agent already there: label removed" test "$(<$world/out)$rc" = $'t1: kept, vim is running there\nt2: label removed, claude already runs1'
 check "wake, in front: nothing typed or keyed, one label call" test "$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 010
+
+# the last read before a command is typed shows a shell in front, whatever ran in between
+untouched() { test "$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 000 }
+wakeworld recheck-start; slot t1 claude /r
+get_json get-t1.n3.json "$(label_of claude /r)" 100 300 vim ""
+run_up up sp1
+check "start slot, vim in front at the last read: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, vim is running there1"
+check "start slot, vim in front at the last read: nothing typed, keyed or labeled" untouched
+
+wakeworld recheck-start-agent; slot t1 claude /r
+get_json get-t1.n3.json "$(label_of claude /r)" 100 200 claude claude-code
+run_up up sp1
+check "start slot, an agent in front at the last read: label removed, nothing typed" test "$(<$world/out)$rc$(sends)$(count '^hc-args \[keys\]')$(labelings)" = "t1: label removed, claude already runs0001"
+
+# a wrapper for the helper that changes the terminal while it runs, as a slow helper would
+slowhelper() { # <jq filter for get-t1.json>
+  mv $HOME/.config/herdr-app/bin/session-written $HOME/.config/herdr-app/bin/session-written.real
+  print -r -- "#!/bin/sh
+jq '$1' $STUB_DIR/get-t1.json > $STUB_DIR/get-t1.json.flip && mv $STUB_DIR/get-t1.json.flip $STUB_DIR/get-t1.json
+exec $HOME/.config/herdr-app/bin/session-written.real \"\$@\"" > $HOME/.config/herdr-app/bin/session-written
+  chmod 755 $HOME/.config/herdr-app/bin/session-written
+}
+wakeworld recheck-park; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+slowhelper '.foreground = {argv: ["vim"], cwd: "/", name: "vim", pid: 300}'
+run_up up sp1
+check "park slot, vim started while its session was looked up: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, vim is running there1"
+check "park slot, vim started while its session was looked up: nothing typed, keyed or labeled" untouched
+
+wakeworld recheck-park-agent; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+slowhelper '.foreground = {argv: ["claude"], cwd: "/", name: "claude", pid: 300} | .status = {app: "claude-code", state: "idle"}'
+run_up up sp1
+check "park slot, an agent started while its session was looked up: label removed, nothing typed" test "$(<$world/out)$rc$(sends)$(count '^hc-args \[keys\]')$(labelings)" = "t1: label removed, claude already runs0001"
+
+wakeworld wake-written-missing; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+rm $HOME/.config/herdr-app/bin/session-written
+run_up up sp1
+check "wake, session-written missing: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, whether its session was written cannot be told1"
+check "wake, session-written missing: nothing typed, keyed or labeled" untouched
+
+wakeworld wake-written-broken; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+print -r -- $'#!/bin/sh\nexit 2' > $HOME/.config/herdr-app/bin/session-written
+run_up up sp1
+check "wake, session-written fails: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, whether its session was written cannot be told1"
+check "wake, session-written fails: nothing typed, keyed or labeled" untouched
+
+wakeworld wake-written-not-executable; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+chmod 644 $HOME/.config/herdr-app/bin/session-written
+run_up up sp1
+check "wake, session-written not executable: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, whether its session was written cannot be told1"
+check "wake, session-written not executable: nothing typed, keyed or labeled" untouched
 
 # a park, then an up: the session typed is the one parked
 parkcase "a round trip"
