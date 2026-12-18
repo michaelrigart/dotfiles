@@ -303,6 +303,14 @@ def note_timer(root, n, outcome):
 
 # ---- the helper ----
 
+def stop_helper(proc, sig):
+    """sudo runs as root, so a signal from here may be refused; the caller then finds it stuck."""
+    try:
+        proc.send_signal(sig)
+    except OSError:
+        pass
+
+
 def run_helper(word, data=None):
     """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc 70); stuck: it ignored that."""
     try:
@@ -316,13 +324,13 @@ def run_helper(word, data=None):
         return proc.returncode, out, False
     except subprocess.TimeoutExpired:
         pass
-    proc.send_signal(signal.SIGTERM)
+    stop_helper(proc, signal.SIGTERM)
     try:
         out, _ = proc.communicate(timeout=HELPER_GRACE)
         return 70, out, False
     except subprocess.TimeoutExpired:
         pass
-    proc.kill()
+    stop_helper(proc, signal.SIGKILL)
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:

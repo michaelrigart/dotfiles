@@ -85,6 +85,20 @@ mkcopy herc "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=()
 mkcopy slow "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2"
 mkcopy notimer "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "TIMER_ARGV=[\"/usr/bin/false\"]"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
+# nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
+# does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
+# through the same harness
+cat > "$T/harness.py" <<'EOF'
+import runpy, subprocess, sys
+def deny(*args, **kwargs):
+    raise PermissionError(1, "Operation not permitted")
+subprocess.Popen.send_signal = deny
+subprocess.Popen.kill = deny
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+EOF
+mkcopy nosigbody "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2" "TIMER_ARGV=[\"$PY\", \"-I\", \"$T/harness.py\", \"$T/cmd-nosigbody\", \"_timer\"]"
+printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cmd-nosigbody" > "$T/cmd-nosig" && chmod 755 "$T/cmd-nosig" || exit 2
 for f in HELPER_SECONDS HELPER_GRACE UNDO_SECONDS FULL_REPLACE_HOSTS RULE_ACTIONS TIMER_ARGV; do
   [ "$(grep -c "^$f = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $f does not match once" >&2; exit 2; }
 done
@@ -333,6 +347,26 @@ check "stuck restore: rollback exits 0" rc_is 0
 check "stuck restore: state rolled-back" state_is 1 rolled-back
 check "stuck restore: the old rules are live" live_is_old
 
+# ---- a helper that cannot be signalled ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/hang"
+runb 30 nosig restore "$C/files/new.json" "$EXP"
+check "unsignalled restore: exit 1 within 30 s" rc_is 1
+check "unsignalled restore: the message says rollback" grep -q 'rollback 1' "$C/err"
+check "unsignalled restore: state stuck" state_is 1 stuck
+check "unsignalled restore: no rollback call beside the running helper" eq "$(inputs_n)" 1
+lsr nosig confirm 1
+check "unsignalled restore: confirm is refused" rc_is 1
+
+newcase
+restore_with nosig "$DROP"
+check "unsignalled timer rollback: restore exits 0" rc_is 0
+touch "$C/knob/hang"
+check "unsignalled timer rollback: the timer writes 'rollback stuck'" until_true 25 timer_is 1 "rollback stuck"
+check "unsignalled timer rollback: state stuck" state_is 1 stuck
+lsr nosig confirm 1
+check "unsignalled timer rollback: confirm is refused" rc_is 1
+
 # ---- a stuck export ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/export-hang-ignore-first"
@@ -355,22 +389,22 @@ check "stuck export after the restore: the old rules are live" live_is_old
 # ---- a second restore while one is open ----
 newcase
 doexport; newrules "$DROP"
-lsr fen restore "$C/files/new.json" "$EXP"
-lsr fen restore "$C/files/new.json" "$EXP"
+lsr long restore "$C/files/new.json" "$EXP"
+lsr long restore "$C/files/new.json" "$EXP"
 check "second restore: refused while one is open" rc_is 1
 check "second restore: names the open number" grep -q 'restore 1' "$C/err"
 check "second restore: no second helper restore" eq "$(inputs_n)" 1
-lsr fen rollback 1
+lsr long rollback 1
 
 # ---- an old timer and an old confirm ----
 newcase
 doexport; newrules "$DROP"
-lsr fen restore "$C/files/new.json" "$EXP"
+lsr long restore "$C/files/new.json" "$EXP"
 check "old timer: restore 1 exits 0" rc_is 0
 doexport
-lsr fen restore "$C/files/new.json" "$EXP"
+lsr long restore "$C/files/new.json" "$EXP"
 check "old timer: restore 2 is refused while 1 is open" rc_is 1
-lsr fen rollback 1
+lsr long rollback 1
 check "old timer: rollback 1 exits 0" rc_is 0
 doexport; newrules "$DROP"
 lsr fen restore "$C/files/new.json" "$EXP"
