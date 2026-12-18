@@ -110,10 +110,12 @@ non-test code. `space-agents` about 250, the nav mod 50, the menu 30, the resume
   after a rung, with `<t>: parked <app>`; before the first rung the agent stopped by itself, so the
   label is removed and the line is `<t>: kept, it quit by itself` (it was never parked, and falls
   to the resume button as any quit agent does). Anything else in front than the same
-  `.foreground.pid` and name, a session that is no longer the label's, a state other than `idle`
-  or `done`, or check 4 or 5 holding on fresh reads (background work or a turn that began since),
-  removes the label and prints `<t>: kept, it changed while parking`. Neither changes the exit
-  status. Otherwise `hc keys <t>
+  `.foreground.pid` and name, a session that is no longer the label's, or any of checks 1 to 6
+  holding now, removes the label and prints `<t>: kept, it changed while parking`. Neither changes
+  the exit status. The checks before a rung are the same function as the first pass, run again on
+  fresh reads of everything (`hc get`, `ps`, the listing, `mandate status`, `thread-status`, the
+  registry file and `shared.json`), so no rule has one copy for the first look and another for the
+  rungs. Otherwise `hc keys <t>
   ctrl+c`, half a second, `hc keys <t> ctrl+c`, then `hc get` each second for up to
   `SPACE_AGENTS_RUNG_WAIT` (default 5) seconds until a shell is in front. After the third rung
   without one: the label is removed, `<t>: did not quit; its park label is removed`, exit 1. A label
@@ -152,7 +154,9 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
     `hc-ls-all-2.json` from its second unfiltered listing on): the second Claude is kept with `a
     sub-agent terminal is open`; and one that appears between a candidate's label and its first
     rung: no `keys`, the label removed, `kept, it changed while parking`. The same for a thread
-    that turns `active` between a Codex's label and its first rung.
+    that turns `active` between a Codex's label and its first rung, and for a mandate that turns
+    active between the first rung and the second (the `mandate` stub answers `mandate-out-2` from
+    its Nth call on, N in `mandate-after`): two `keys` in all, the label removed.
   - a shell is in front at the read after the label, before any key: no `keys`, the label removed,
     `kept, it quit by itself`, exit 0.
   - `up` on a space with a start slot while a `park` run holds the lock (the stub's `hold-send`
@@ -180,7 +184,9 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 - Modify: `dot_config/herdr-app/bin/executable_space-agents`
 - Modify: `tests/space-agents.test.sh`, `tests/subjects/space-agents.tsv` (rows for
   `bin/executable_session-running` and `executable_session-written`, `sh -`),
-  `tests/herdr-app.test.sh` (one `open-space` case)
+  `tests/herdr-app.test.sh` (one `open-space` case; its scratch bin, line ~20, gains
+  `session-running` beside the `space-agents` and `session-written` it already stages),
+  `tests/subjects/herdr-app.tsv` if that row is missing
 
 **Interfaces:**
 - `up` accepts a park label beside a start label. One that is not exactly `{"park":<valid
