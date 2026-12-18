@@ -105,7 +105,15 @@ pane_json() {
 case "$1 $2" in
   # LIST_FAIL: the pane list fails with no output (the app's window closed).
   "pane list") [ -n "${LIST_FAIL:-}" ] && exit 1
+              # LIST_HIDDEN_BEFORE=<n>: the app lists no pane until its <n>th `pane list`.
+              if [ -n "${LIST_HIDDEN_BEFORE:-}" ]; then
+                n=$(cat "$P/list_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$P/list_n"
+                if [ "$n" -lt "$LIST_HIDDEN_BEFORE" ]; then printf '{"result":{"panes":[]}}\n'; exit 0; fi
+              fi
               printf '{"result":{"panes":[%s%s]}}\n' "$(pane_json)" "${EXTRA_PANES:-}" ;;
+  # $P/space_ids: the ids `space ids` names for any folder, one a line; SPACE_IDS_FAIL: the listing fails.
+  "space ids") [ -n "${SPACE_IDS_FAIL:-}" ] && exit 1
+               cat "$P/space_ids" 2>/dev/null ;;
   "pane get")
     # A closed pane gets the driver's real answer: exit 1 and a pane_not_found envelope on stderr.
     # GONE_AFTER_KEYS and GONE_AFTER_RUN close it mid-dispatch (T4).
@@ -195,6 +203,17 @@ case "$1 $2" in
 esac
 exit 0
 H
+# The space-agents that XREVIEW_SPACE_AGENTS names: it logs its arguments and starts Codex in the pane.
+# $P/agents_out is what it prints, and $P/agents_fail makes it fail.
+cat > "$STUB/space-agents" <<'H'
+#!/bin/sh
+printf 'space-agents %s\n' "$*" >> "$CALLS"
+[ -r "$P/agents_out" ] && cat "$P/agents_out"
+[ -e "$P/agents_fail" ] && exit 1
+printf codex > "$P/agent"
+exit 0
+H
+export XREVIEW_SPACE_AGENTS="$STUB/space-agents"
 # A `herdr` on PATH is never run: it only records that it was, in the sentinel the suite ends on.
 export HERDR_SENTINEL="$ROOT/herdr-sentinel"; : > "$HERDR_SENTINEL"
 cat > "$STUB/herdr" <<'H'
@@ -392,7 +411,8 @@ fresh() { # a pane showing U0, idle, its TUI not connected to the daemon; clean 
         PROCINFO_FAIL PRESESSION GONE_AFTER_KEYS GONE_AFTER_RUN LSOF_FAIL READ_FAIL \
         RPC_STATUS_FAIL_FOR RPC_STATUS_NOBOOL_FOR CODEX_CHILD XREVIEW_RUNG_WAIT GET_FAIL PROCINFO_BAD RPC_RESOLVE_RC PROCINFO_FG \
         SNAP_LEDGER XREVIEW_LEDGER_LOCK_WAIT RPC_TURNS_FAIL RPC_COMPACTED RPC_REPORT_TURN LOCK_PROBE ENSURE_MARK \
-        ENSURE_WRITES_CONF RPC_ARCHIVE_FAIL_FOR RPC_RESOLVE_OUT LIST_FAIL
+        ENSURE_WRITES_CONF RPC_ARCHIVE_FAIL_FOR RPC_RESOLVE_OUT LIST_FAIL \
+        LIST_HIDDEN_BEFORE SPACE_IDS_FAIL XREVIEW_AGENTS_WAIT
   export NEW_UUID="$U1"
   packets
   printf codex > "$P/agent"; printf '%s | t | d' "$(trunc "$U0")" > "$P/title"; echo idle > "$P/status"
@@ -400,7 +420,7 @@ fresh() { # a pane showing U0, idle, its TUI not connected to the daemon; clean 
   rm -f "$P/packet" "$P/reset_calls" "$P/reset_pending" "$P/newtitle" \
         "$P/exit_delay_active" "$P/exit_delay_calls"
   rm -f "$P/connected" "$P/argv" "$P/screen" "$P/gone" "$P/procinfo_fail_once"
-  rm -f "$P"/running.* "$P/ledger-at-start"
+  rm -f "$P"/running.* "$P/ledger-at-start" "$P/space_ids" "$P/list_n" "$P/agents_out" "$P/agents_fail"
   rm -f "$P/uuids" "$P"/answer.* "$P"/rc.* "$P"/compacted.* "$P"/start_rc.* "$P"/unfound.* \
         "$P"/hold.* "$P"/holding.* "$P"/waiting.* "$P/ensured" "$P"/start_dir.* "$P"/start_sh.* \
         "$P/thread_start_sh" "$P"/thread_start_sh.* "$P"/start_pre_sh.* "$P/at_start" "$P/release" \
@@ -1386,6 +1406,71 @@ SPSTATE="$XDG_STATE_HOME/xreview/$(printf '%s' "$SPCWD" | tr '/' '_' | sed 's/^_
 is "its state lands in its own directory" "$(cat "$SPSTATE/review-thread" 2>/dev/null)" "$U1"
 cd "$ROOT/repo" || exit 1
 
+echo "SA. a bare space's agents are started before the pane is looked for (spec 2026-12-18)"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>"$ROOT/sa-err")"; rc=$?
+is "SA1 no Codex pane and a space: space-agents up runs for it, and the review goes on" \
+   "$rc/$(printf '%s' "$out" | grep -c '^xr-')/$(grep -cx 'space-agents up sp1' "$CALLS")" "0/1/1"
+is "SA1 the space is asked for by the pane root" "$(grep -c "^app-pane space ids $CWD\$" "$CALLS")" 1
+is "SA1 it runs inside the lock, before the pane is looked for" \
+   "$([ "$(first 'space-agents up')" -lt "$(first 'app-pane pane list')" ] && echo yes || echo no)" yes
+is "SA1 a review thread was started on the started pane" "$(called 'xreview-rpc turn-start')" 1
+fresh; printf 'sp1\n' > "$P/space_ids"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"
+is "SA2 a Codex pane that is already there: space-agents up still runs (a partly parked space), the review goes on" \
+   "$(called 'space-agents up sp1')/$(printf '%s' "$out" | grep -c '^xr-')" "1/1"
+fresh; : > "$P/agent"; printf 'sp1\nsp2\n' > "$P/space_ids"
+bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
+is "SA3 every space of the folder is started, in order" "$(grep '^space-agents' "$CALLS" | tr '\n' ,)" "space-agents up sp1,space-agents up sp2,"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; printf 'a line\nanother\n' > "$P/agents_out"
+bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>"$ROOT/sa-err"
+is "SA4 what space-agents prints goes to stderr" "$(grep -c '^a line$' "$ROOT/sa-err")/$(grep -c '^another$' "$ROOT/sa-err")" "1/1"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; : > "$P/agents_fail"; printf 'sp1 is stuck\n' > "$P/agents_out"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA5 a space-agents that fails refuses, naming the root, what it said and that no review started" \
+   "$rc/$(printf '%s' "$out" | grep -cxF "xreview: could not start the agents of $CWD's space: sp1 is stuck; no review was started")" "1/1"
+is "SA5 no turn, no pane keystroke" "$(untouched)" yes
+is "SA5 its cleanup trap ran: no packets are left" "$(ls "$STATE/turns" 2>/dev/null | wc -l | tr -d ' ')" 0
+fresh; : > "$P/agent"; printf 'sp1\nsp2\n' > "$P/space_ids"; : > "$P/agents_fail"
+bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
+is "SA5 a failure stops at the first space" "$(called 'space-agents up')" 1
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"
+out="$(XREVIEW_MAX_ROUNDS=0 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA6 the round cap refuses before any space is started" \
+   "$rc/$(printf '%s' "$out" | grep -c 'exceeds the cap')/$(called 'space-agents')/$(called 'space ids')/$(called 'pane list')" "1/1/0/0/0"
+is "SA6 the counter still advanced" "$(bash "$XREVIEW" round)" 1
+is "SA6 and nothing else was touched" "$(untouched)" yes
+fresh; : > "$P/agent"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA7 no space and no Codex pane: the no-pane refusal as before, no space-agents call" \
+   "$rc/$(printf '%s' "$out" | grep -c "no Codex pane for $CWD")/$(called 'space-agents')" "1/1/0"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; export SPACE_IDS_FAIL=1
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA8 a failed space listing is skipped: the no-pane refusal, no space-agents call" \
+   "$rc/$(printf '%s' "$out" | grep -c "no Codex pane for $CWD")/$(called 'space-agents')" "1/1/0"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; export LIST_HIDDEN_BEFORE=3
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA9 a pane the app lists only from its third list: it is waited for and the review goes on" \
+   "$rc/$(printf '%s' "$out" | grep -c '^xr-')/$(called 'space-agents up sp1')" "0/1/1"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; export LIST_HIDDEN_BEFORE=99 XREVIEW_AGENTS_WAIT=2
+start=$SECONDS
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA10 a pane that never appears: the no-pane refusal after the wait" \
+   "$rc/$(printf '%s' "$out" | grep -c "no Codex pane for $CWD")/$(called 'space-agents up sp1')/$(untouched)" "1/1/1/yes"
+is "SA10 the wait is bounded by XREVIEW_AGENTS_WAIT" "$([ $((SECONDS - start)) -ge 2 ] && [ $((SECONDS - start)) -lt 10 ] && echo yes || echo no)" yes
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; export LIST_FAIL=1
+start=$SECONDS
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA11 an app that cannot list its panes refuses at once, without waiting out the bound" \
+   "$rc/$(printf '%s' "$out" | grep -c "cannot list the Herdr app's panes")/$([ $((SECONDS - start)) -lt 10 ] && echo fast || echo slow)" "1/1/fast"
+fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"
+rm -f "$STUB/space-agents.off"; mv "$STUB/space-agents" "$STUB/space-agents.off"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+mv "$STUB/space-agents.off" "$STUB/space-agents"
+is "SA12 a space-agents that is not there is skipped: the no-pane refusal as before" \
+   "$rc/$(printf '%s' "$out" | grep -c "no Codex pane for $CWD")" "1/1"
+fresh
+
 echo "P. one dispatch at a time per pane (spec 2026-10-01 §4.9)"
 LOCKF="$XDG_STATE_HOME/xreview/locks/$(printf '%s' "$CWD" | shasum -a 256 | cut -c1-64).lock"
 fresh; mkdir -p "$(dirname "$LOCKF")"; rm -f "$ROOT/held"
@@ -1397,7 +1482,7 @@ for _ in $(seq 50); do [ -e "$ROOT/held" ] && break; sleep 0.1; done
 out="$(XREVIEW_LOCK_WAIT=0.5 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "P1 a held pane refuses at the bound" "$rc" 1
 is "P1 with the exact message" \
-   "$(printf '%s' "$out" | grep -cx 'xreview: another dispatch is using the Codex pane w1:p2; no review was started - wait for it, then dispatch again')" 1
+   "$(printf '%s' "$out" | grep -cxF "xreview: another dispatch is using the Codex pane of $CWD; no review was started - wait for it, then dispatch again")" 1
 is "P1 R28 the message ends with its own step, never the marker" \
    "$(refusal_msg 'another dispatch is using' "$out" | tail -n 1 | grep -c 'wait for it, then dispatch again$')/$(refusal_msg 'another dispatch is using' "$out" | grep -cF "$MARK")" "1/0"
 is "P1 untouched" "$(untouched)" yes
@@ -1493,13 +1578,13 @@ for variant in nolock exit1 timeout; do
   out="$(bash "$ROOT/xreview-$variant" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
   if [ "$variant" = nolock ] || [ "$variant" = exit1 ]; then
     is "P8 a helper that cannot lock ($variant) refuses as 'cannot lock'" \
-       "$rc/$(printf '%s' "$out" | grep -c "^xreview: cannot lock the Codex pane w1:p2 (.*/$(printf '%s' "$CWD" | shasum -a 256 | cut -c1-64).lock); no review was started. $MARK\$")" "1/1"
+       "$rc/$(printf '%s' "$out" | grep -c "^xreview: cannot lock the Codex pane of $CWD (.*/$(printf '%s' "$CWD" | shasum -a 256 | cut -c1-64).lock); no review was started. $MARK\$")" "1/1"
     is "P8 R20 ($variant) and the message ends with the marker" "$(refusal_msg 'cannot lock the Codex pane' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
     is "P8 and never as contention" "$(printf '%s' "$out" | grep -c 'another dispatch')" 0
     is "P8 and no traceback" "$(printf '%s' "$out" | grep -c 'Traceback')" 0
   else
     is "P8 a helper that times out (exit 75) refuses as 'another dispatch'" \
-       "$rc/$(printf '%s' "$out" | grep -c '^xreview: another dispatch is using the Codex pane w1:p2; no review was started - wait for it, then dispatch again$')" "1/1"
+       "$rc/$(printf '%s' "$out" | grep -cxF "xreview: another dispatch is using the Codex pane of $CWD; no review was started - wait for it, then dispatch again")" "1/1"
   fi
   is "P8 $variant: untouched" "$(untouched)" yes
 done
@@ -1512,7 +1597,7 @@ for variant in exit1 emptykey; do
   fresh
   out="$(bash "$ROOT/xreview-key-$variant" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
   is "P8b a lock key that cannot be made ($variant) refuses" \
-     "$rc/$(printf '%s' "$out" | grep -cx "xreview: cannot name the lock for the Codex pane w1:p2; no review was started. $MARK")" "1/1"
+     "$rc/$(printf '%s' "$out" | grep -cxF "xreview: cannot name the lock for the Codex pane of $CWD; no review was started. $MARK")" "1/1"
   is "P8b R38 ($variant) and the message ends with the marker" "$(refusal_msg 'cannot name the lock' "$out" | tail -n 1 | grep -c "$MARK_END")" 1
   is "P8b $variant: untouched" "$(untouched)" yes
 done

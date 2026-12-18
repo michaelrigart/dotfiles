@@ -18,6 +18,7 @@
 #   pane send-keys <id> ctrl+c
 #   pane run <id> <text>
 #   pane read <id> --source visible --lines <n> --format text
+#   space ids <folder>   the ids of the local spaces whose folder is exactly <folder>, one a line
 #
 # Scope: `list` names only local terminals whose agent is Codex. The calls on one id also take
 # a terminal with no agent, as a Codex pane that xreview has just quit is one; a terminal of
@@ -68,6 +69,11 @@ the_core() {
   got=$out
 }
 
+if [[ ${1:-} == space ]]; then
+  (( $# == 3 )) && [[ $2 == ids && -n $3 ]] || unsupported "$@"
+  app_ls | jq -r --arg f $3 '.spaces[] | select(.machine == null and .folder == $f) | .id'
+  exit
+fi
 [[ ${1:-} == pane ]] || unsupported "$@"
 shift
 case ${1:-} in
