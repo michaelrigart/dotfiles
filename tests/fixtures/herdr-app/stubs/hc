@@ -15,6 +15,7 @@
 #   send <t>  logged like keys; then it writes $STUB_DIR/sending-<t> and, when its caller has STUB_HOLD_SEND=1, waits (10 s at most)
 #             while $STUB_DIR/hold-send exists; then $STUB_DIR/sent-<t>.json, when it exists, becomes get-<t>.json (the
 #             program the send started is now in front)
+#             with $STUB_DIR/sent-<t>.after holding N the swap waits instead: it happens at the Nth `get <t>` after the send
 #   label <t> <k>=<v>   logged like keys; when get-<t>.json exists, sets .labels[k] there, or deletes it for an empty
 #             value, so a second run sees what the first left
 #             $STUB_DIR/labelfail-<t> makes `label <t> …` log and exit 1, changing nothing
@@ -27,6 +28,10 @@ case "$1" in
     [ ! -f "$STUB_DIR/fail-$2" ] || exit 1
     if [ -f "$STUB_DIR/gone-$2" ]; then
       echo "{\"error\":{\"hint\":\"see \`hc ls --all\`\",\"kind\":\"not_found\",\"message\":\"no terminal \\\"$2\\\"\"}}"; exit 3
+    fi
+    if [ -f "$STUB_DIR/gets-$2" ] && [ -f "$STUB_DIR/sent-$2.json" ]; then
+      n=$(( $(cat "$STUB_DIR/gets-$2") + 1 )); echo "$n" > "$STUB_DIR/gets-$2"
+      if [ "$n" -ge "$(cat "$STUB_DIR/sent-$2.after")" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
     fi
     if [ -f "$STUB_DIR/get-$2.json" ]; then cat "$STUB_DIR/get-$2.json"; exit 0; fi
     name=zsh; cwd=/
@@ -41,7 +46,8 @@ case "$1" in
       if [ "${STUB_HOLD_SEND-}" = 1 ]; then
         n=0; while [ -f "$STUB_DIR/hold-send" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
       fi
-      if [ -f "$STUB_DIR/sent-$2.json" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
+      if [ -f "$STUB_DIR/sent-$2.json" ] && [ -f "$STUB_DIR/sent-$2.after" ]; then echo 0 > "$STUB_DIR/gets-$2"
+      elif [ -f "$STUB_DIR/sent-$2.json" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
     fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2" ]; then exit 1; fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/get-$2.json" ]; then

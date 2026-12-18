@@ -2,9 +2,9 @@
 # Tests for bin/space-agents (`up`): the start labels of a space's terminals, answered from the hc
 # stub (tests/fixtures/herdr-app/stubs). Run: ./tests/space-agents.test.sh
 #
-# hc and herdr-app are stubs linked into the scratch HOME's .local/bin, the first folder of the PATH
+# hc is a stub linked into the scratch HOME's .local/bin, the first folder of the PATH
 # the subject pins; every call lands in one log, so what is asserted is what was typed and labeled.
-# The real hc and herdr-app are never run, and neither is anything under the real HOME or state.
+# The real hc is never run, and neither is anything under the real HOME or state.
 emulate -L zsh
 setopt no_unset pipe_fail no_bg_nice
 PATH=/usr/bin:$PATH  # the system jq: a mise shim reads the real home's config, which this suite never touches
@@ -13,7 +13,7 @@ here=${0:A:h}
 SRC=${0:A:h:h}
 subject=$SRC/dot_config/herdr-app/bin/executable_space-agents
 stubs=$here/fixtures/herdr-app/stubs
-for f in $subject $stubs/hc $stubs/herdr-app; do
+for f in $subject $stubs/hc; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 root=$(mktemp -d "${TMPDIR:-/tmp}/space-agents-tests.XXXXXX") || exit 1
@@ -43,7 +43,7 @@ newworld() {
   export STUB_DIR=$world/state STUB_LOG=$world/state/log
   export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1
   unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND
-  local s; for s in hc herdr-app; do ln -s $stubs/$s $HOME/.local/bin/$s; done
+  ln -s $stubs/hc $HOME/.local/bin/hc
   print -r -- $'# the Codex pane command\n\ncodex --test-flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
   lockfile=$XDG_STATE_HOME/herdr-app/space-agents.lock
   : > $STUB_LOG
@@ -127,6 +127,36 @@ check "silent: exit 1" rc_is 1
 check "silent: command typed once" counts '^hc-args \[send\]' 1
 check "silent: no label call" counts '^hc-args \[label\]' 0
 
+# --- the agent reports on a later poll ----------------------------------------------------------
+newworld later
+slot t1 claude /r
+get_json get-t2.json "" 101 101 zsh ""
+print 3 > $STUB_DIR/sent-t1.after
+export SPACE_AGENTS_WAIT=5
+run_up up sp1
+check "later poll: started once it reports" out_is "t1: started claude"
+check "later poll: exit 0" rc_is 0
+check "later poll: polled until the third answer" counts '^hc get t1 ' 4
+check "later poll: label removed once" counts '^hc-args \[label\]' 1
+
+newworld later2
+slot t1 claude /r
+get_json get-t2.json "" 101 101 zsh ""
+print 2 > $STUB_DIR/sent-t1.after
+run_up up sp1
+check "second poll, wait 1: started" out_is "t1: started claude"
+check "second poll, wait 1: exit 0" rc_is 0
+
+newworld wait0
+slot t1 claude /r
+get_json get-t2.json "" 101 101 zsh ""
+print 2 > $STUB_DIR/sent-t1.after
+export SPACE_AGENTS_WAIT=0
+run_up up sp1
+check "wait 0: one poll, then named" out_is "t1: not started in 0 s; its label is kept"
+check "wait 0: exit 1" rc_is 1
+check "wait 0: label kept" counts '^hc-args \[label\]' 0
+
 # --- an agent started by hand -------------------------------------------------------------------
 newworld byhand
 lab=$(label_of claude /r)
@@ -156,6 +186,14 @@ run_up up sp1
 check "vim: named, label kept (a child of the shell; and exec'd over it)" out_is $'t1: kept, vim is running there\nt2: kept, vim is running there'
 check "vim: exit 1" rc_is 1
 check "vim: nothing typed, no label call" test "$(sends)$(labelings)" = 00
+
+newworld nested
+lab=$(label_of claude /r)
+get_json get-t1.json "$lab" 100 300 zsh ""
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "nested shell: another process is in front, named" out_is "t1: kept, zsh is running there"
+check "nested shell: exit 1, nothing typed" test "$rc$(sends)" = 10
 
 # --- no process ---------------------------------------------------------------------------------
 newworld noproc
@@ -200,6 +238,14 @@ check "get fails: the terminal is named, the other started" out_is $'t1: cannot 
 check "get fails: exit 1" rc_is 1
 check "get fails: t2 typed and unlabeled" test "$(sends)$(labelings)" = 11
 
+# --- a terminal that closed since the listing ---------------------------------------------------
+newworld gone
+slot t2 codex /r
+: > $STUB_DIR/gone-t1
+run_up up sp1
+check "gone: no line for it, the other started" out_is "t2: started codex"
+check "gone: exit 0" rc_is 0
+
 # --- the lock -----------------------------------------------------------------------------------
 newworld locked
 slot t1 claude /r
@@ -215,6 +261,22 @@ check "lock held: exit 1" rc_is 1
 check "lock held: named on stderr" err_is "space-agents: another run holds the lock"
 check "lock held: nothing typed" counts '^hc-args \[send\]' 0
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
+
+# --- a lock that is let go in time ----------------------------------------------------------------
+newworld lockwait
+slot t1 claude /r
+slot t2 codex /r
+mkdir -p ${lockfile:h}; : > $lockfile
+zsh -c 'zmodload zsh/system; zsystem flock -f fd "$1" && touch "$2" && sleep 1' _ $lockfile $world/ready &
+holder=$!
+waitfor $world/ready
+export SPACE_AGENTS_LOCK_WAIT=5
+run_up up sp1
+unset SPACE_AGENTS_LOCK_WAIT
+wait $holder 2>/dev/null
+check "lock wait: the run waits and starts both" out_is $'t1: started claude\nt2: started codex'
+check "lock wait: exit 0" rc_is 0
+check "lock wait: one send per slot" counts '^hc-args \[send\]' 2
 
 # --- two runs that overlap ----------------------------------------------------------------------
 newworld overlap
