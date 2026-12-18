@@ -8,15 +8,21 @@
 #
 #   --no-focus          leave the user's focus where it was: space.new always takes it, so the
 #                       active space is noted first and selected again at the end.
+#   --bare              make the space without agents: both shells are plain, each labeled
+#                       michael.agent={"start":"claude"|"codex","cwd":<folder>}, for space-agents
+#                       to start. It takes no --claude-cmd, --codex-cmd or --pick.
 #   --claude-cmd <cmd>  start Claude with this shell command instead of plain `claude`.
 #   --codex-cmd <cmd>   start Codex with this shell command instead of the TUI's pane command.
 #                       Both are for retire's reopen, which brings agents back with their
 #                       recorded resume commands; without them nothing below changes.
 #
 # A new space gets two tabs: "agents" (Claude left, Codex right) and "runtime" (two shells
-# stacked). A folder that already has a space is focused instead. The runtime tab is best effort:
+# stacked). A folder that already has a space is focused instead, and its bare slots are started
+# first (bin/space-agents up; what it says goes to stderr and its exit status is this one's, and the
+# agents tab is selected when it said anything). The runtime tab is best effort:
 # if it fails, a line on stderr says so and the agents tab is still open and the exit status 0.
-# A linked checkout's new space brings one for its main checkout along, when that has none.
+# A linked checkout's new space brings one for its main checkout along, when that has none, a bare
+# one: nothing runs in it until someone starts it.
 #
 # Claude starts as plain `claude`. Codex runs the Codex pane command
 # (~/.config/herdr-app/codex-pane-command) on the shared launchd daemon: this pane is the
@@ -47,12 +53,13 @@ pane_of() {
 }
 
 here=${0:A:h}
-pick= on= nofocus= claude_cmd= codex_cmd=
+pick= on= nofocus= bare= claude_cmd= codex_cmd=
 while (( $# )); do
   case $1 in
     --pick) pick=1 ;;
     --on) [[ -n ${2-} ]] || die "--on needs a machine"; on=$2; shift ;;
     --no-focus) nofocus=1 ;;
+    --bare) bare=1 ;;
     --claude-cmd) (( $# > 1 )) || die "--claude-cmd needs a command"; claude_cmd=$2; shift ;;
     --codex-cmd) (( $# > 1 )) || die "--codex-cmd needs a command"; codex_cmd=$2; shift ;;
     --) shift; break ;;
@@ -63,6 +70,8 @@ while (( $# )); do
 done
 
 [[ -z $on || ( -n $pick && -n ${1-} ) ]] || die "--on needs --pick and a folder"
+[[ -z $bare || ( -z $claude_cmd && -z $codex_cmd ) ]] || die "--bare starts no agents, so it takes no agent command"
+[[ -z $bare || -z $pick ]] || die "--bare takes no --pick: the pickers open a full space"
 
 # The popup closes with this command, so what must be read holds it open.
 hold() {
@@ -139,8 +148,18 @@ fi
 
 existing=$(listing | jq -r --arg f "$repo" 'first(.spaces[] | select(.folder == $f and .machine == null) | .id) // empty')
 if [[ -n $existing ]]; then
-  [[ -n $nofocus ]] || app do space.select "$(jq -nc --arg id "$existing" '{id: $id}')" >/dev/null
-  exit 0
+  rc=0 out=
+  [[ -n $bare ]] || out=$("$here/space-agents" up "$existing") || rc=$?
+  [[ -z $out ]] || print -ru2 -- "$out"
+  (( rc == 0 )) || pick=  # a --pick tab stays open, with this on screen
+  if [[ -z $nofocus ]]; then
+    app do space.select "$(jq -nc --arg id "$existing" '{id: $id}')" >/dev/null
+    if [[ -n $out ]]; then
+      tab=$(listing | jq -r --arg id "$existing" 'first(.spaces[] | select(.id == $id) | .tabs[] | select(.name == "agents") | .id) // empty')
+      [[ -z $tab ]] || app do tab.select "$(jq -nc --arg id "$tab" '{id: $id}')" >/dev/null
+    fi
+  fi
+  exit $rc
 fi
 
 # The TUI's pane command, read the way xreview reads it (its pane_command): the first line that
@@ -160,7 +179,7 @@ fi
 if [[ -f $repo/.git ]]; then
   said=$({
     main=$(source "$HOME/.config/zsh/functions" && builtin cd -q -- "$repo" && _wt_primary) &&
-      [[ -d $main/.git ]] && "${0:A}" --no-focus -- "$main" ||
+      [[ -d $main/.git ]] && "${0:A}" --no-focus --bare -- "$main" ||
       print -r -- "open-space: no complete space for the main checkout (${main:-not found}); opening $repo all the same."
   } 2>&1)
   if [[ -n $said ]]; then
@@ -169,8 +188,17 @@ if [[ -f $repo/.git ]]; then
   fi
 fi
 
-made=$(app do space.new "$(jq -nc --arg n "${repo:t}" --arg f "$repo" --arg c "$claude_cmd" \
-  '{name: $n, folder: $f, tab: "agents", argv: (if $c == "" then ["claude"] else ["eval", $c] end)}')")
+# A bare space's two shells run nothing; each is labeled for space-agents instead. A label that
+# fails is noted in $unlabeled and said at the end, once the runtime tab is made.
+unlabeled=
+label_slot() { # <terminal> <claude|codex>
+  local value; value=$(jq -nc --arg s "$2" --arg c "$repo" '{start: $s, cwd: $c}')
+  [[ -n $1 ]] && env -u HC_TERMINAL_ID -u HC_SCOPE "$HOME/.local/bin/hc" label "$1" "michael.agent=$value" >/dev/null 2>&1 ||
+    unlabeled=${unlabeled:+$unlabeled, }${1:-the $2 shell}
+}
+
+made=$(app do space.new "$(jq -nc --arg n "${repo:t}" --arg f "$repo" --arg c "$claude_cmd" --arg bare "$bare" \
+  '{name: $n, folder: $f, tab: "agents"} + (if $bare != "" then {} else {argv: (if $c == "" then ["claude"] else ["eval", $c] end)} end)')")
 space=$(jq -er .space <<<"$made")
 agents=$(jq -er .tab <<<"$made")
 pane=$(pane_of "$(jq -er .terminal <<<"$made")")
@@ -181,9 +209,13 @@ pane=$(pane_of "$(jq -er .terminal <<<"$made")")
 # its line, `exec` included. A caught INT keeps the line going; the trap is not inherited
 # as one, so Codex still gets Ctrl+C as usual.
 sh=${SHELL:-/bin/zsh}
-split=$(jq -nc --arg p "$pane" --arg sh "$sh" --arg c "$codex_cmd" \
-  '{direction: "right", pane: $p, argv: [$sh, "-lic", "trap : INT; eval \"$1\"; exec \"$0\" -li", $sh, $c]}')
-app do pane.split "$split" >/dev/null
+split=$(jq -nc --arg p "$pane" --arg sh "$sh" --arg c "$codex_cmd" --arg bare "$bare" \
+  '{direction: "right", pane: $p} + (if $bare != "" then {} else {argv: [$sh, "-lic", "trap : INT; eval \"$1\"; exec \"$0\" -li", $sh, $c]} end)')
+split_made=$(app do pane.split "$split")
+if [[ -n $bare ]]; then
+  label_slot "$(jq -er .terminal <<<"$made")" claude
+  label_slot "$(jq -r '.terminal // empty' <<<"$split_made")" codex
+fi
 
 # The runtime tab is best effort: the app can turn a tab made by tab.new into an adopted one whose
 # split fails. A line needs its agents tab, not this one, so a failure here is a warning, set
@@ -204,3 +236,8 @@ if ! runtime_tab; then
 fi
 
 app do tab.select "$(jq -nc --arg id "$agents" '{id: $id}')" >/dev/null
+if [[ -n $unlabeled ]]; then
+  pick=  # a --pick tab stays open, with this on screen
+  print -ru2 -- "open-space: $repo is open, but its agents cannot be started (labeling $unlabeled failed)"
+  exit 1
+fi

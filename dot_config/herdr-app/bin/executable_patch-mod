@@ -41,19 +41,27 @@ EDITS = {
     "menu": [
         # 1. Load the worktree actions.
         ('} from "herdr";\n',
-         '} from "herdr";\nimport { worktree, checkoutPlan } from "./worktree-actions.js";\n'),
+         '} from "herdr";\nimport { worktree, checkoutPlan, agentItems, agents } from "./worktree-actions.js";\n'),
         # 2. Remove becomes Retire, offered from `retire`: the checkout of the space's own
-        #    folder, worked out below. New and Open stay on the shipped, live-folder rule.
-        ('function items(p, git) {\n', 'function items(p, git, retire) {\n'),
+        #    folder, worked out below. New and Open stay on the shipped, live-folder rule. Start
+        #    agents comes second, from `agentRows`, which init works out once, as the menu opens.
+        ('    this.git = null;\n',
+         '    this.git = null;\n    this.agentRows = props()?.tab === "space" ? agentItems(props().target?.id) : [];\n'),
+        ('function items(p, git) {\n', 'function items(p, git, retire, agentRows = []) {\n'),
+        ('        ["Rename", "space.rename", { id: tg.id }],\n',
+         '        ["Rename", "space.rename", { id: tg.id }],\n        ...agentRows,\n'),
         ('        ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),\n',
          '        ...(retire ? [["Retire worktree", "worktree", { space: tg.id, action: "retire" }]] : []),\n'),
-        ('    const it = items(props(), this.git)[i];\n', '    const it = items(props(), this.git, this.retirePlan)[i];\n'),
-        ('    const list = items(props(), this.git);\n', '    const list = items(props(), this.git, this.retirePlan);\n'),
+        ('    const it = items(props(), this.git)[i];\n', '    const it = items(props(), this.git, this.retirePlan, this.agentRows)[i];\n'),
+        ('    const list = items(props(), this.git);\n', '    const list = items(props(), this.git, this.retirePlan, this.agentRows);\n'),
         # 3. The three items run the actions instead of opening the worktree dialog. They
         #    must not wait for anything: the overlay's unfinished tasks end when it closes.
         ('    if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", '
          '...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });\n',
          '    if (it[1] === "worktree") worktree(it[2], it[2].action === "retire" ? this.retirePlan : this.plan);\n'),
+        #    Start agents hands over to the nav mod's copy the same way.
+        ('    else run(it[1], it[2]);\n',
+         '    else if (it[1] === "agents") agents(it[2]);\n    else run(it[1], it[2]);\n'),
         # 4. What the actions need is worked out here, while the menu is open, on the space's
         #    machine. It is stored in one step, after the last answer: another machine takes a
         #    few tenths of a second, and items that came one by one would move under the pointer.

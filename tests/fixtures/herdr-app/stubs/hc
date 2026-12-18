@@ -4,14 +4,22 @@
 #   get <t>   what runs in it and where it is NOW (.foreground.name from $STUB_DIR/fg-<t>,
 #             .foreground.cwd from $STUB_DIR/cwd-<t>, default "/"); fails if $STUB_DIR/fail-<t>.
 #             tests/xreview-app-pane.test.sh: $STUB_DIR/get-<t>.json is answered whole when it exists, and
-#             $STUB_DIR/gone-<t> makes it answer as the real one does for a terminal it lacks
+#             $STUB_DIR/gone-<t> makes it answer as the real one does for a terminal it lacks: exit 3, the not_found error on stderr
 #   ls        fails (exit 1) when $STUB_DIR/hc-ls-fail exists
 #   read <t>  $STUB_DIR/read-<t>
 #   machine ls   $STUB_DIR/hc-machines.json when it exists (what lists the machines connected), else {}
 #   exec … -- <program> …   $STUB_DIR/exec-<program> when it exists, else {}; with $STUB_DIR/exec-<program>-rc it says
 #             "hc: stub" on stderr and exits with that number. For zsh, $STUB_DIR/ls-after.json, when it exists,
 #             first becomes the app's listing ($STUB_LS): what the far side opened
-#   keys, send   only logged; "hc-args" gives their arguments one by one, as they were split
+#   keys      only logged; "hc-args" gives its arguments one by one, as they were split
+#   send <t>  logged like keys; then it writes $STUB_DIR/sending-<t> and, when its caller has STUB_HOLD_SEND=1, waits (10 s at most)
+#             while $STUB_DIR/hold-send exists; then $STUB_DIR/sent-<t>.json, when it exists, becomes get-<t>.json (the
+#             program the send started is now in front)
+#             with $STUB_DIR/sent-<t>.after holding N the swap waits instead: it happens at the Nth `get <t>` after the send
+#   label <t> <k>=<v>   logged like keys; when get-<t>.json exists, sets .labels[k] there, or deletes it for an empty
+#             value, so a second run sees what the first left
+#             $STUB_DIR/labelfail-<t> makes `label <t> …` log and exit 1, changing nothing
+#             $STUB_DIR/keysfail-<t> makes `keys <t> …` log and exit 1
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
 case "$1" in
@@ -20,7 +28,11 @@ case "$1" in
   get)
     [ ! -f "$STUB_DIR/fail-$2" ] || exit 1
     if [ -f "$STUB_DIR/gone-$2" ]; then
-      echo "{\"error\":{\"hint\":\"see \`hc ls --all\`\",\"kind\":\"not_found\",\"message\":\"no terminal \\\"$2\\\"\"}}"; exit 3
+      echo "{\"error\":{\"hint\":\"see \`hc ls --all\`\",\"kind\":\"not_found\",\"message\":\"no terminal \\\"$2\\\"\"}}" >&2; exit 3
+    fi
+    if [ -f "$STUB_DIR/gets-$2" ] && [ -f "$STUB_DIR/sent-$2.json" ]; then
+      n=$(( $(cat "$STUB_DIR/gets-$2") + 1 )); echo "$n" > "$STUB_DIR/gets-$2"
+      if [ "$n" -ge "$(cat "$STUB_DIR/sent-$2.after")" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
     fi
     if [ -f "$STUB_DIR/get-$2.json" ]; then cat "$STUB_DIR/get-$2.json"; exit 0; fi
     name=zsh; cwd=/
@@ -28,8 +40,23 @@ case "$1" in
     [ ! -f "$STUB_DIR/cwd-$2" ] || cwd=$(cat "$STUB_DIR/cwd-$2")
     printf '{"foreground":{"name":"%s","cwd":"%s"}}\n' "$name" "$cwd" ;;
   read) [ ! -f "$STUB_DIR/read-$2" ] || cat "$STUB_DIR/read-$2" ;;
-  keys|send)
-    printf 'hc-args' >> "$STUB_LOG"; for a in "$@"; do printf ' [%s]' "$a" >> "$STUB_LOG"; done; echo >> "$STUB_LOG" ;;
+  keys|send|label)
+    printf 'hc-args' >> "$STUB_LOG"; for a in "$@"; do printf ' [%s]' "$a" >> "$STUB_LOG"; done; echo >> "$STUB_LOG"
+    if [ "$1" = send ]; then
+      : > "$STUB_DIR/sending-$2"
+      if [ "${STUB_HOLD_SEND-}" = 1 ]; then
+        n=0; while [ -f "$STUB_DIR/hold-send" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+      fi
+      if [ -f "$STUB_DIR/sent-$2.json" ] && [ -f "$STUB_DIR/sent-$2.after" ]; then echo 0 > "$STUB_DIR/gets-$2"
+      elif [ -f "$STUB_DIR/sent-$2.json" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
+    fi
+    if [ "$1" = keys ] && [ -f "$STUB_DIR/keysfail-$2" ]; then exit 1; fi
+    if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2" ]; then exit 1; fi
+    if [ "$1" = label ] && [ -f "$STUB_DIR/get-$2.json" ]; then
+      k=${3%%=*}; v=${3#*=}
+      jq --arg k "$k" --arg v "$v" 'if $v == "" then del(.labels[$k]) else .labels[$k] = $v end' \
+        "$STUB_DIR/get-$2.json" > "$STUB_DIR/get-$2.json.new" && mv "$STUB_DIR/get-$2.json.new" "$STUB_DIR/get-$2.json"
+    fi ;;
   machine) if [ "$2" = ls ] && [ -f "$STUB_DIR/hc-machines.json" ]; then cat "$STUB_DIR/hc-machines.json"; else echo '{}'; fi ;;
   exec)
     while [ "$#" -gt 1 ] && [ "$1" != -- ]; do shift; done

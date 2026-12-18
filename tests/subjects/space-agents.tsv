@@ -1,0 +1,3 @@
+dot_config/herdr-app/bin/executable_space-agents	zsh	own,guard
+dot_config/herdr-app/codex-pane-command	data	-
+tests/fixtures/herdr-app/stubs/hc	sh	-

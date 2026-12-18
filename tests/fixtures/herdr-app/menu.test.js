@@ -2,7 +2,7 @@
 // (./menu-stubs.js stands in for the app's modules): which items a space gets, here and on another
 // machine, and that they come in one step. exec is answered as two checkouts would: /r, a main one,
 // and /r-feat, linked to it.
-import Menu, { items } from "./menu.js";
+import Menu from "./menu.js";
 
 const check = (what, ok, got) => print(`  ${ok ? "PASS" : "FAIL"}: ${what}${ok ? "" : ` (got ${JSON.stringify(got)})`}`);
 const is = (what, got, want) => check(what, got === want, got);
@@ -18,16 +18,26 @@ const git = async (command, args, options) => {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const target = { tab: "space", target: { id: "s1" } };
 
+const cx = { notify() {}, focus_handle: () => ({ focus() {} }), spawn: (f) => f(cx) };
+
 // The menu opened on space s1, once everything that can answer has.
 const open = async (space, exec = git, rest = {}) => {
   globalThis.__herdr = { spaces: [{ id: "s1", ...space }], calls: [], props: { overlay: "o", ...target }, exec, ...rest };
-  const cx = { notify() {}, focus_handle: () => ({ focus() {} }), spawn: (f) => f(cx) };
   const menu = new Menu();
   menu.init({}, cx);
   await settle();
   return menu;
 };
-const labels = (menu) => items(target, menu.git, menu.retirePlan).map(([label]) => label).join(", ");
+// The rows the menu draws as it renders itself, as the app does: their labels, and a click on the row drawn for a label,
+// by the index it was drawn at. Nothing here passes the menu its rows, so a render that drops one shows it.
+const rendered = (menu) => {
+  globalThis.__herdr.drawn = [];
+  globalThis.__herdr.clicks = [];
+  menu.render(cx);
+  const { drawn, clicks } = globalThis.__herdr;
+  return { drawn, click: (label) => clicks[drawn.indexOf(label)]?.({}, cx) };
+};
+const labels = (menu) => rendered(menu).drawn.join(", ");
 const execs = () => globalThis.__herdr.calls.filter(([name]) => name === "exec").map(([, args]) => args);
 
 const ALL = "Rename, New worktree, Open worktree, Retire worktree, Close";
@@ -80,3 +90,38 @@ chosen.choose(3, {});
 const tab = globalThis.__herdr.calls.find(([name, args]) => name === "run" && args[0] === "tab.new")?.[1][1];
 check("choosing Retire runs it in that machine's main checkout's space",
   tab?.space === "s2" && tab.argv.join(" ") === "/app/bin/retire /r-feat", globalThis.__herdr.calls);
+
+// Start agents: second, when the space has a bare slot; the row is the one shown when it was opened.
+const slot = (address, space, start = "claude") =>
+  ({ address, labels: { "herdr.space": space, "michael.agent": JSON.stringify({ start, cwd: "/r-feat" }) } });
+const starting = async (space, terminals, exec = git) => open(space, exec, { terminals });
+// A space on another machine has the machine in its id; its terminals' labels carry the bare id.
+const far = { ...away, id: "otherbox/s1" };
+const farProps = { overlay: "o", tab: "space", target: { id: "otherbox/s1" } };
+const startingFar = async (terminals) => { const m = await open(far, git, { terminals, props: farProps }); return m; };
+const WITH = "Rename, Start agents, New worktree, Open worktree, Retire worktree, Close";
+is("a space with a bare slot offers Start agents second", labels(await starting({ folder: "/r-feat" }, [slot("t1", "s1")])), WITH);
+is("...also when git has no answer, on another machine", labels(await open(far, async () => { throw new Error("unreachable"); }, { terminals: [slot("otherbox/t1", "s1")], props: farProps })), "Rename, Start agents, Close");
+is("a space whose terminals have no start label has none", labels(await starting({ folder: "/r-feat" }, [{ address: "t1", labels: { "herdr.space": "s1" } }])), ALL);
+is("a start label of another space does not count", labels(await starting({ folder: "/r-feat" }, [slot("t1", "s2")])), ALL);
+is("a local terminal does not count for a remote space", labels(await startingFar([slot("t1", "s1")])), ALL);
+is("a remote space has it for its machine's terminals", labels(await startingFar([slot("otherbox/t1", "s1")])), WITH);
+
+const bare = await starting({ folder: "/r-feat" }, [slot("t1", "s1")]);
+const bareView = rendered(bare);
+globalThis.__herdr.calls = [];
+bareView.click("Start agents");
+const names = globalThis.__herdr.calls.map(([name, args]) => (name === "run" ? `run ${args[0]}` : name));
+is("choosing Start agents closes the menu and opens the nav mod's copy, selecting nothing (focus stays put)",
+  names.join(", "), "closeOverlay, openOverlay");
+const copy = globalThis.__herdr.calls.find(([name]) => name === "openOverlay")?.[1][0];
+check("...as an invisible window carrying the space", copy?.mod === "nav" && copy.kind === "window" && copy.frame === "none" && copy.props?.agents === "s1", copy);
+
+const gone = await starting({ folder: "/r-feat" }, [slot("t1", "s1")]);
+const goneView = rendered(gone);
+globalThis.__herdr.terminals = [];
+globalThis.__herdr.calls = [];
+goneView.click("Start agents");
+const after = globalThis.__herdr.calls.find(([name]) => name === "openOverlay")?.[1][0];
+check("a label that went before the choice still chooses Start agents, not another row",
+  after?.props?.agents === "s1" && !globalThis.__herdr.calls.some(([name, args]) => name === "run" && args[0] === "space.close"), globalThis.__herdr.calls);

@@ -8,6 +8,7 @@
 #                            prints {"error":"stub"} and exits 1 when that exists or the source is missing
 #   $STUB_DIR/clonefail-<as> `mod.clone` to that name prints {"error":"stub"} over three lines and exits 1, whatever else holds
 #   $STUB_DIR/clonepartial-<as> `mod.clone` to that name makes its folder with nothing in it, answers {} and exits 0
+#   `pane.split` answers {"pane":"pNEW","terminal":"tNEW3"}, as the app does
 #   $STUB_DIR/splitfail-<pane> `pane.split` of that pane prints {"error":"stub"} and exits 1
 #   $STUB_DIR/splitfail-once-<pane> the same, for the first such split only
 #   $STUB_DIR/lsmiss-<terminal> `ls` leaves that terminal out of every tab
@@ -38,7 +39,7 @@ EOT
       pane.split)
         pane=$(printf '%s' "$3" | jq -r .pane)
         if rm "$STUB_DIR/splitfail-once-$pane" 2>/dev/null || [ -f "$STUB_DIR/splitfail-$pane" ]; then echo '{"error":"stub"}'; exit 1; fi
-        echo '{}' ;;
+        echo '{"pane":"pNEW","terminal":"tNEW3"}' ;;
       space.new) echo '{"space":"spNEW","tab":"tbNEW","terminal":"tNEW1"}' ;;
       tab.new) echo '{"space":"spNEW","tab":"tbNEW2","terminal":"tNEW2"}' ;;
       mod.clone)

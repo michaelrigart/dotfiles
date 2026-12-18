@@ -17,7 +17,7 @@ SRC=${0:A:h:h}
 # The installed Herdr app's own mods, which the patch-mod checks read; taken before any
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
-for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,wt-app} \
+for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,space-agents,wt-app} \
          dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions .scripts/machine-checklist.tsv; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
@@ -51,17 +51,20 @@ before() { local a b; a=$(at "$1"); b=$(at "$2"); (( a > 0 && b > a )) }
 newworld() {
   PATH=$PATH_BASE  # a case that shadowed programs on PATH must not reach the next world's setup
   world=$root/$1; mkdir -p $world/home/.config $world/app $world/state $world/repos/fresh
-  ln -s $SRC/dot_config/zsh $world/home/.config/zsh
+  ln -sfn $SRC/dot_config/zsh $world/home/.config/zsh
   # The Codex pane command, as open-space and xreview read it: the shipped file, as rendered.
   mkdir -p $world/home/.config/herdr-app
   cp ${bin:h}/codex-pane-command $world/home/.config/herdr-app/codex-pane-command
   export HOME=$world/home HERDR_APP_HOME=$world/app STUB_DIR=$world/state LOG=$world/state/log
+  export XDG_STATE_HOME=$world/xdgstate SPACE_AGENTS_WAIT=1 SPACE_AGENTS_LOCK_WAIT=2
   export STUB_LOG=$LOG STUB_LS=$world/state/ls.json
   export RETIRE_WT_RM=$here/fixtures/herdr-app/stubs/wt-rm STUB_CHECKOUT_SPACES=$bin/checkout-spaces HC_TERMINAL_ID=t9 DEV_OPEN_SPACE=$bin/open-space HC_SCOPE=space
   # open-space and close-own-tab pin their PATH, whose first folder is $HOME/.local/bin: the
   # trusted stubs are there, whatever the caller's PATH holds.
   mkdir -p $world/home/.local/bin
   local s; for s in herdr-app hc fzf wt-rm ps lsof; do ln -s $here/fixtures/herdr-app/stubs/$s $world/home/.local/bin/$s; done
+  # space-agents types the agents' absolute paths, found on that same PATH
+  for s in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $world/home/.local/bin/$s; chmod 755 $world/home/.local/bin/$s; done
   unset STUB_WTRM_RC STUB_WTRM_WARN STUB_DOWN STUB_LS_DOWN STUB_WTRM_CLOSE STUB_SHIPPED CODEX_HOME XDG_CONFIG_HOME
   : > $LOG; : > $STUB_DIR/closed
   main=$world/repos/proj; wt=$world/repos/proj-feat
@@ -673,12 +676,13 @@ remote_space() { # <id> <folder>: a space the app shows for a checkout that is o
 cfg_other='{"default_machine":"otherbox","projects":{}}'
 tabclosed() { did 'tab.close {"id":"tb-r","confirmed":true}' }
 after_ok() { (( rc == 0 )) && "$@" }  # the last run succeeded, and <command> holds
+after_ok_not() { (( rc != 0 )) && "$@" }  # the last run failed, and <command> holds
 count_is() { test "$(grep -c -- "$2" $LOG)" -eq $1 }
 
 homeworld home-other $cfg_other
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick with the home on another machine succeeds" test $rc -eq 0
-check "...hands the primary checkout to otherbox, as a path under ~/Code" did 'hc exec --on otherbox .* dev Org/repo Org/repo primary id='
+check "...hands the primary checkout to otherbox, as a path under ~/Code" did 'hc exec --on otherbox .* dev Org/repo Org/repo primary  id='
 check "...makes no space here and selects none" test "$(grep -c 'space\.\(new\|select\)' $LOG)" -eq 0
 check "...and closes its own tab" tabclosed
 homeworld home-other-linked $cfg_other; lastrow
@@ -691,7 +695,7 @@ check "--pick follows the project's own entry over the default" after_ok did 'hc
 homeworld home-other-detached $cfg_other detach; lastrow
 pick_in $HOME/Code/Org/repo; rc=$?
 check "--pick of a detached checkout with the home elsewhere makes no space here" after_ok not_did 'space.new'
-check "...and hands it over for the home machine to refuse or open" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo detached id='
+check "...and hands it over for the home machine to refuse or open" did 'hc exec --on otherbox .* dev Org/repo-feat Org/repo detached  id='
 check "...closing its own tab" tabclosed
 homeworld home-other-focus $cfg_other; lastrow; remote_space otherbox/spR $HOME/Code/Org/repo-feat
 pick_in $HOME/Code/Org/repo; rc=$?
@@ -814,9 +818,12 @@ mainspace closed; add_space sp-line $line tL idle
 check "focusing a line's space opens none for its main checkout" after_ok not_did 'space.new'
 mainspace resume
 "$bin/open-space" --claude-cmd 'claude --resume c' --codex-cmd 'codex resume x' $line >/dev/null 2>&1; rc=$?
-check "the line's resume commands do not reach its main checkout's Claude" after_ok did 'space.new.*"folder":"'$prime'".*"argv":\["claude"\]'
+check "the line's resume commands do not reach its main checkout's Claude: its space is bare" after_ok not_did 'space.new.*"folder":"'$prime'".*"argv"'
+check "...and that space is made" after_ok did 'space.new.*"folder":"'$prime'","tab":"agents"}'
+check "...its Claude shell labeled for the main folder" did 'hc-args \[label\].*"start":"claude","cwd":"'$prime'"'
+check "...its Codex shell labeled for the main folder" did 'hc-args \[label\].*"start":"codex","cwd":"'$prime'"'
 check "...nor its Codex: the first pane to get one is the line's" before 'space.new.*"folder":"'$line'"' 'pane.split.*codex resume x'
-# --codex-cmd spares the line the pane command file, which its main checkout's space still needs.
+# --codex-cmd spares the line the pane command file; open-space still reads it for the main checkout's bare space.
 mainspace fails; rm $HOME/.config/herdr-app/codex-pane-command
 "$bin/open-space" --codex-cmd 'codex resume x' $line >/dev/null 2>$world/err; rc=$?
 check "a main space that cannot be opened leaves the line's" after_ok did 'space.new.*"folder":"'$line'"'
@@ -843,6 +850,128 @@ git -C $world/sep worktree add -q -b feat $world/sep-feat
 "$bin/open-space" $world/sep-feat >/dev/null 2>$world/err; rc=$?
 check "a line whose main checkout git does not name opens alone" after_ok count_is 1 'space.new'
 check "...with the warning" grep -q 'open-space: no complete space for the main checkout' $world/err
+
+# --- a bare space: two plain shells that carry the agents' start labels --------------------------
+# --bare makes the space without argv, and labels the two shells (michael.agent, JSON); opening a
+# space that has such labels starts them, through bin/space-agents, which the stubs answer.
+newworld bare-new
+"$bin/open-space" --no-focus --bare $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "open-space --bare makes the space" test $rc -eq 0
+check "...with no program in either shell" not_did '"argv"'
+check "...a Codex shell split to the right of the first" did 'pane.split {"direction":"right","pane":"pN1"}'
+check "...the first shell labeled claude, as the app's terminal named it" \
+  did 'hc-args \[label\] \[tNEW1\] \[michael.agent={"start":"claude","cwd":"'$world'/repos/fresh"}\]'
+check "...the split's terminal labeled codex" \
+  did 'hc-args \[label\] \[tNEW3\] \[michael.agent={"start":"codex","cwd":"'$world'/repos/fresh"}\]'
+check "...with nothing else labeled" count_is 2 'hc-args \[label\]'
+check "...every label call without the caller's identity" count_is 2 'hc label .* id=unset scope=unset'
+check "...the runtime tab as for a full space" did 'tab.new.*"name":"runtime"'
+check "...and nothing typed into a shell" not_did 'hc-args \[send\]'
+check "...nothing on stderr" test ! -s $world/err
+
+newworld bare-runtime-fails; : > $STUB_DIR/splitfail-pN2
+"$bin/open-space" --no-focus --bare $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "a bare space whose runtime tab fails still succeeds" test $rc -eq 0
+check "...with the incomplete-runtime warning once" test "$(grep -c 'the runtime tab of .* is incomplete' $world/err)" -eq 1
+check "...and both shells labeled" count_is 2 'hc-args \[label\]'
+
+newworld bare-label-fails; : > $STUB_DIR/labelfail-tNEW3
+"$bin/open-space" --no-focus --bare $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "a bare space whose label fails exits 1" test $rc -eq 1
+check "...saying the space is open but its agents cannot be started" \
+  grep -qF "open-space: $world/repos/fresh is open, but its agents cannot be started (labeling tNEW3 failed)" $world/err
+check "...with the space and its runtime tab made all the same" after_ok_not did 'tab.new.*"name":"runtime"'
+
+for opt in --codex-cmd --claude-cmd; do
+  newworld bare-$opt
+  "$bin/open-space" --no-focus --bare $opt x $world/repos/fresh >$world/out 2>$world/err; rc=$?
+  check "--bare with $opt is refused" test $rc -eq 1
+  check "...saying why" grep -qF 'open-space: --bare starts no agents, so it takes no agent command' $world/err
+  check "...making no space" not_did 'space.new'
+done
+
+# the pickers' hand-overs open a full space on the other side, so --bare cannot go with --pick
+typeset -i bp=0
+for args in "--pick --bare" "--bare --pick" "--pick --on otherbox --bare FOLDER"; do
+  (( ++bp ))
+  { newworld bare-pick-$bp; } 2>$root/bare-pick-setup-$bp
+  check "open-space $args: its world is set up without a word on stderr" test ! -s $root/bare-pick-setup-$bp
+  "$bin/open-space" ${=args//FOLDER/$world/repos/fresh} >$world/out 2>$world/err; rc=$?
+  check "open-space $args: refused" test $rc -eq 1
+  check "...saying why" grep -qF 'open-space: --bare takes no --pick' $world/err
+  check "...with no app or hc call" test ! -s $LOG
+done
+
+# bare_space <folder> — the space sp-bare for a folder: an agents tab (tB1, tB2) and a runtime tab.
+bare_space() {
+  jq --arg f $1 '.spaces += [{id: "sp-bare", name: "bare", folder: $f, machine: null, active: false, tabs: [
+    {id: "tb-runtime", name: "runtime", terminals: [{terminal: "tB3", pane: "pB3", status: null, app: null, sub_agents: []}]},
+    {id: "tb-agents", name: "agents", terminals: [
+      {terminal: "tB1", pane: "pB1", status: null, app: null, sub_agents: []},
+      {terminal: "tB2", pane: "pB2", status: null, app: null, sub_agents: []}]}]}]' $STUB_LS > $STUB_LS.new
+  mv $STUB_LS.new $STUB_LS
+  jq -n '{terminals: [{address: "tB1"}, {address: "tB2"}]}' > $STUB_DIR/hc-ls.json
+  local t s; for t s in tB1 claude tB2 codex; do
+    jq -n --arg l "$(jq -nc --arg s $s --arg c $1 '{start: $s, cwd: $c}')" \
+      '{pid: 100, labels: {"michael.agent": $l}, foreground: {argv: ["zsh"], cwd: "/", name: "zsh", pid: 100}, status: null}' > $STUB_DIR/get-$t.json
+    # the label survives the send: only space-agents' own `hc label` call clears it
+    jq -n --arg l "$(jq -nc --arg s $s --arg c $1 '{start: $s, cwd: $c}')" --arg a $([[ $s == claude ]] && print claude-code || print codex) --arg n $s \
+      '{pid: 100, labels: {"michael.agent": $l}, foreground: {argv: [$n], cwd: "/", name: $n, pid: 200}, status: {app: $a, state: "idle"}}' > $STUB_DIR/sent-$t.json
+  done
+}
+codex_first=$(grep -v '^[[:space:]]*#' ${bin:h}/codex-pane-command | grep . | head -1)
+
+newworld bare-up; bare_space $world/repos/fresh
+"$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "opening a space with start labels succeeds" test $rc -eq 0
+check "...types Claude into its shell" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/claude'\\]"
+check "...and the Codex pane command into the other" did "hc-args \\[send\\] \\[tB2\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/codex'${codex_first#codex}\\]"
+check "...selects the space" did 'space.select {"id":"sp-bare"}'
+check "...then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
+check "...makes no space" not_did 'space.new'
+check "...each label released by a call of space-agents" test "$(grep -c 'hc-args \[label\] \[tB[12]\] \[michael.agent=\]' $LOG)" -eq 2
+check "...and the labels are gone" test "$(jq -r '.labels | length' $STUB_DIR/get-tB1.json)$(jq -r '.labels | length' $STUB_DIR/get-tB2.json)" = 00
+check "...and prints what space-agents said on stderr" grep -qF 'tB1: started claude' $world/err
+
+newworld bare-up-nofocus; bare_space $world/repos/fresh
+"$bin/open-space" --no-focus $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "--no-focus starts the agents of a space with start labels" test $rc -eq 0 -a "$(grep -c 'hc-args \[send\]' $LOG)" -eq 2
+check "...selecting no tab and not that space" not_did 'tab.select\|space.select {"id":"sp-bare"}'
+
+newworld bare-up-fails; bare_space $world/repos/fresh; : > $STUB_DIR/hc-ls-fail
+"$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "a failed run of space-agents with no output fails open-space" test $rc -eq 1
+check "...with the reason on stderr" grep -qF 'space-agents: cannot list the terminals of sp-bare' $world/err
+check "...no tab selected" not_did 'tab.select'
+
+newworld bare-up-reports; bare_space $world/repos/fresh; rm $STUB_DIR/sent-tB1.json
+"$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "an agent that does not report fails open-space" test $rc -eq 1
+check "...saying so on stderr" grep -qF 'tB1: not started in 1 s; its label is kept' $world/err
+check "...and still selects the space and its agents tab" did 'tab.select {"id":"tb-agents"}'
+
+newworld bare-unlabeled
+jq -n '{terminals: [{address: "t1"}, {address: "t2"}]}' > $STUB_DIR/hc-ls.json
+"$bin/open-space" $wt >$world/out 2>$world/err; rc=$?
+check "an existing space without labels is focused as before" test $rc -eq 0 -a -z "$(<$world/err)"
+check "...selecting the space" did 'space.select {"id":"sp-wt"}'
+check "...and no tab" not_did 'tab.select'
+check "...typing nothing" not_did 'hc-args \[send\]'
+
+newworld bare-existing; bare_space $world/repos/fresh
+"$bin/open-space" --bare $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "--bare on a folder with a space succeeds" test $rc -eq 0
+check "...and only focuses it" did 'space.select {"id":"sp-bare"}'
+check "...asking the core nothing, typing nothing" not_did '^hc '
+
+# A line's space brings its main checkout's along as a bare space; its own is full.
+mainspace bare-main
+"$bin/open-space" $line >/dev/null 2>$world/err; rc=$?
+check "a line's main checkout space is made bare" after_ok not_did 'space.new.*"folder":"'$prime'".*"argv"'
+check "...with its two shells labeled for the main folder" count_is 2 'hc-args \[label\].*"cwd":"'$prime'"'
+check "...the line's own space full, and none of it labeled" after_ok did 'space.new.*"folder":"'$line'".*"argv":\["claude"\]'
+check "...no label for the line" not_did 'hc-args \[label\].*"cwd":"'$line'"'
+check "...and nothing typed" not_did 'hc-args \[send\]'
 
 # --codex-cmd names the command itself, so the file is not needed then.
 newworld panecmd-given; rm $HOME/.config/herdr-app/codex-pane-command
@@ -932,6 +1061,12 @@ check "folder-gone: an unreadable parent is unknown, not gone" test $rc_unknown 
 # The edits, against copies of the shipped mods' main.js (Herdr's own, read-only here). They need
 # the installed app's mods; on a machine without them the 37 checks are skipped, not failed.
 have_shipped() { [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]] }
+# The patched menu's import from worktree-actions.js binds worktree, checkoutPlan, agentItems and agents, in any order.
+imports_actions() {
+  local line n
+  line=$(grep -F 'from "./worktree-actions.js";' $1) || return 1
+  for n in worktree checkoutPlan agentItems agents; do print -r -- $line | grep -qE "[{ ,]${n}[ ,}]" || return 1; done
+}
 if have_shipped; then
 for mod in menu spaces new-menu tabs; do
   newworld patch-$mod; d=$world/$mod; mkdir -p $d; cp $shipped/$mod/main.js $d/main.js
@@ -1009,8 +1144,8 @@ fi
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,menu-stubs}.js; do
+         $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/mods/nav/{main,agents,nvim}.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -1019,15 +1154,18 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,menu-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js $d/
   # Each start of the guard the test makes is a fresh copy, so its module state is new and the stubs' shared values are not.
   for n in {1..24}; do stubbed $SRC/dot_config/herdr-app/mods/respaces-guard/main.js > $d/respaces-guard-$n.js; done
   stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
   check "rows.js, phases.js, the usage mod and the respaces guard import only what the stubs stand in for" \
     test -z "$(grep -h '^import .* from "[^.]' $d/phases.js $d/rows.js $d/usage.js $d/respaces-guard-1.js)"
   stubbed $SRC/dot_config/herdr-app/mods/popup/main.js menu-stubs.js > $d/popup.js
-  check "worktree-actions.js and the popup mod import only what menu-stubs.js stands in for" \
-    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js $d/popup.js)"
+  stubbed $SRC/dot_config/herdr-app/mods/nav/main.js menu-stubs.js > $d/nav.js
+  stubbed $SRC/dot_config/herdr-app/mods/nav/agents.js menu-stubs.js > $d/agents.js
+  stubbed $SRC/dot_config/herdr-app/mods/nav/nvim.js menu-stubs.js > $d/nvim.js
+  check "worktree-actions.js, the popup mod and the nav mod's main.js, agents.js and nvim.js import only what menu-stubs.js stands in for" \
+    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js $d/popup.js $d/nav.js $d/agents.js $d/nvim.js)"
   jstest() {
     js_out=$($jsc -m $d/$1.test.js 2>&1); js_rc=$?
     print -r -- $js_out
@@ -1035,7 +1173,7 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   }
-  for t in rows hidden usage remote local respaces-guard plus popup; do jstest $t; done
+  for t in rows hidden usage remote local respaces-guard plus popup nav twins; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
   if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
@@ -1047,7 +1185,7 @@ if [[ -x $jsc ]]; then
     mkdir -p $d/m; cp $shipped/menu/main.js $d/m/main.js; $bin/patch-mod menu $d/m >/dev/null 2>&1
     { stubbed $d/m/main.js menu-stubs.js; print 'export { items };' } > $d/menu.js
     check "the patched menu imports only what menu-stubs.js stands in for, and the actions" \
-      test -z "$(grep -h '^import .* from "[^.]' $d/menu.js)" -a -n "$(grep -F 'import { worktree, checkoutPlan } from "./worktree-actions.js";' $d/menu.js)"
+      test -z "$(grep -h '^import .* from "[^.]' $d/menu.js)" -a "$(imports_actions $d/menu.js; print $?)" = 0
     jstest menu
   else
     skipped+=4; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 4 patched menu and new-menu checks did not run"
@@ -1132,7 +1270,7 @@ end"
   check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=44; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup and patched menu and new-menu checks did not run"
+  skipped+=46; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav, twins and patched menu and new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.
@@ -1176,7 +1314,7 @@ if have_shipped; then
   check "respaces from two old clones exits 0" test $rc -eq 0
   built=(${${=$(clones)}#*>})
   check "respaces seeds michael-tabs, then clones menu, spaces, new-menu and tabs" test "$(clones)" = "tabs>michael-tabs menu>michael-menu spaces>michael-spaces new-menu>michael-new-menu tabs>michael-tabs "
-  check "respaces patches michael-menu" clone_has michael-menu 'import { worktree, checkoutPlan }'
+  check "respaces patches michael-menu" imports_actions $HERDR_APP_HOME/mods/michael-menu/main.js
   check "respaces patches michael-spaces" clone_has michael-spaces 'import { Rows } from "./rows.js";'
   check "respaces patches michael-new-menu" clone_has michael-new-menu 'plusRow("open", space)'
   check "respaces gives michael-new-menu the worktree actions" test -f $HERDR_APP_HOME/mods/michael-new-menu/worktree-actions.js
