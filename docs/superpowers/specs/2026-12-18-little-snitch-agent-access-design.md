@@ -1,6 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** In progress
+**Status:** Implemented (increment 1 on `feat/little-snitch-agent-access`, increment 2 on
+`feat/little-snitch-rules`; a PR each)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
