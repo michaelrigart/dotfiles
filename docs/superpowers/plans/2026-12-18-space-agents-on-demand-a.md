@@ -128,10 +128,11 @@ sees what the first left. Update the stub's header.
     when missing.
   - two `up` runs that overlap, on the same two slots: the hc stub's `send` writes
     `$STUB_DIR/sending-<t>` and then waits while `$STUB_DIR/hold-send` exists (add this to the stub).
-    With `hold-send` present, run A in the background, wait for `sending-t1`, start B in the
-    background with `SPACE_AGENTS_LOCK_WAIT=5`, remove `hold-send`, wait for both: exactly one `send`
-    per slot in the log, both exit 0. A script that let go of the lock before its sends would send
-    twice.
+    With `hold-send` present, run A in the background and wait for `sending-t1`. While A is held
+    there, run B in the foreground with `SPACE_AGENTS_LOCK_WAIT=1`: B exits 1 with the lock message
+    and sends nothing. Remove `hold-send`, wait for A (exit 0), then run B again: no output, exit
+    0, and the log holds exactly one `send` per slot. A script that let go of the lock before its
+    sends would let B send while A is held.
   - usage: no argument, `park` (until B), `up hercules/sp1`: exit 2.
 - [ ] **Step 2: Run it; it fails.** `./tests/space-agents.test.sh` → exit 2 (subject missing).
 - [ ] **Step 3: Write the script** to the Interfaces above. Header comment in the style of
@@ -215,9 +216,9 @@ sees what the first left. Update the stub's header.
 - `_code_script dev` refuses a fifth argument other than empty or `--bare` (`dev: unknown option
   <x> from the hand-over`) and ends `dev --no-focus ${5:+--bare} "$p"`.
 - New `_code_space_waiting <listing> <machine> <folder>`: from one `herdr-app ls` answer already
-  read, the id of the first tab named `agents` of the space on `<machine>` at `<folder>` when one
-  of that tab's terminals has a `michael.agent` label (`hc get <terminal> --json`, identity
-  dropped); nothing otherwise. `_code_dev_handover`, unless nofocus or bare, reads the listing
+  read, the id of the first tab named `agents` of the space on `<machine>` at `<folder>` when any
+  terminal of that space, in any tab, has a `michael.agent` label (`hc get <terminal> --json`,
+  identity dropped); nothing otherwise, and nothing when the space has no tab named `agents`. `_code_dev_handover`, unless nofocus or bare, reads the listing
   once before the hand-over, passes it, and after `_code_focus` runs `herdr-app do tab.select
   {"id": <tab>}` with what it printed. So the preflight costs exactly one listing.
 
@@ -227,8 +228,10 @@ sees what the first left. Update the stub's header.
   trailing newlines). L2's expectation gains the empty branch argument. L14 counts the preflight's
   one listing: the delayed space sets `MOCK_APP_LS_FROM=4` and expects four listings (one
   preflight, three in the wait) and the two one-second waits as before; an already listed space,
-  two listings and no wait; a space that never appears, eleven listings. Under `--no-focus` or
-  `--bare` there is no preflight: L14's zero listings there stay. In `tests/herdr-app.test.sh` the two
+  two listings and no wait; a space that never appears, eleven listings. Under `--no-focus` there
+  is no preflight and no wait: L14's zero listings there stay. Under `--bare` alone there is no
+  preflight, but the wait after the hand-over runs as today: the space is selected, and no
+  `tab.select` follows. A labeled terminal outside the agents tab still selects the agents tab. In `tests/herdr-app.test.sh` the two
   `--pick` hand-over patterns (lines ~681, ~694) become `… primary  id=` and `… detached  id=`
   (the empty branch is an empty word in the stub's joined log). New cases:
   `--bare` and `--bare --no-focus` and `--no-focus --bare` hand over with `--bare` last and the
