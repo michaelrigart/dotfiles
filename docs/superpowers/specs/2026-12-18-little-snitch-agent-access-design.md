@@ -275,11 +275,19 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    its later sudo steps.
    - Options: keep removing, as The installer says; refuse to replace an existing rule; keep the
      previous rule aside and put it back.
-   - Taken: the publication keeps the previous rule aside under a dot name (sudo ignores it) and
-     puts it back when the check fails, so a failed publication leaves the rule file as it was. When
-     the installer cannot tell that the sudo configuration still passes (putting the rule back
-     failed, or the call ended without a known outcome), it exits 3 and `configure.sh` stops there
-     with that message instead of running its later sudo steps. Any other failure exits 1 and
-     provisioning goes on, as before. Refusing to replace would make every rule change a hand step.
+   - Taken: the candidate is valid in the whole configuration before it is published, by
+     construction. The configuration passes as it is (checked first), the new rule passes alone, and
+     neither the new rule nor a rule it replaces defines an alias or a Defaults line: an existing
+     rule file that is not one line of this rule's form (a user, `ALL=(root) NOPASSWD:`, a path with
+     `export`, the same path with `restore`) is refused, and nothing changes. Swapping one such line
+     for another therefore keeps the configuration passing. The publication then keeps a hard link
+     to the previous rule under a dot name (sudo ignores it), so the live path holds it until the
+     atomic rename, and when the check after the move still fails (something else changed the
+     configuration during the call) it renames the previous rule back, or removes the new one when
+     there was none: a failed publication leaves the rule file as it was. Only when that fails too,
+     or the call ends without a known outcome, does the installer exit 3, saying the configuration
+     may not pass; `configure.sh` then stops there instead of running its later sudo steps. Any
+     other failure exits 1 and provisioning goes on, as before. Refusing every replacement would
+     make each rule change a hand step.
    - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
      `configure.sh`; The installer's "removes it again" then holds as written.
