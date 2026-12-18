@@ -59,7 +59,7 @@ Rulings carried over from the task reviews, no code:
 
 **Depends on:** Tasks 1 and 2. **Who:** the controller. **Review:** controller's check.
 
-- [ ] **Step 1: The helper and the command agree on rule actions.** In
+- [x] **Step 1: The helper and the command agree on rule actions.** In
   `tests/little-snitch-rules.test.sh`, one case parses the action list out of the `RULE_ACTIONS`
   line of the command and out of the `rules_ok` jq definition (`IN(…)`) in
   `.scripts/little-snitch-root.sh`, and asserts the two sorted sets are equal and not empty. The
