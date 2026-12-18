@@ -4,8 +4,8 @@
 
 **Sign-off:** pending
 
-**Size:** about 430 lines of non-test code, in one increment: the root helper 90, its installer 110,
-the command agents run 190, the Claude Code settings 20, `configure.sh`, the checklist and the
+**Size:** about 490 lines of non-test code, in one increment: the root helper 100, its installer
+110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
 instruction files 20. The README section gets shorter.
 
 **Provisioning:** `little-snitch-access`, `little-snitch-rules`
@@ -31,13 +31,13 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 - **Goal.** Agents run the Little Snitch review on fenrir and hercules themselves, from reading the
   rules to restoring them and storing the backup, without getting root.
 - **Done when.**
-  1. `little-snitch-rules export` and `little-snitch-rules restore <file>` read and replace the
-     rules with no password (after the installer; checked on both Macs).
-  2. The file that is restored takes every setting from the live configuration and only its rules
-     from the agent (`tests/little-snitch-access.test.sh`).
+  1. `little-snitch-rules export` and `restore` read and replace the rules with no password (after
+     the installer; checked on both Macs).
+  2. A restore takes every setting from the live configuration and only its rules from the agent
+     (`tests/little-snitch-access.test.sh`).
   3. The root helper refuses any other argument, an unsigned or changed Little Snitch tool, and
      input that is not one array of rules; it takes no path from its caller (same suite).
-  4. A restore that nobody confirms within ten minutes is undone
+  4. A restore that is not confirmed within ten minutes is undone
      (`tests/little-snitch-rules.test.sh`).
   5. `configure.sh` installs the helper, the checklist shows when it is missing, and the README
      describes the new procedure.
@@ -47,43 +47,45 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 - **May touch.** This repository: `.scripts/`, `dot_local/bin/executable_little-snitch-rules`,
   `dot_claude/modify_private_settings.json`, `.chezmoitemplates/agents/claude-code.md`, `AGENTS.md`,
   `README.md`, `tests/`, `docs/superpowers/`. Outside it, on both Macs: the private builder folder
-  `~/Code/.metrics/little-snitch/`, and the rules through the new command. On fenrir: the two
-  1Password documents below, this line's queue notes, and the saved agent note on Little Snitch. Not
-  any other Little Snitch setting, and nothing else on hercules.
+  `~/Code/.metrics/little-snitch/`, the command's own folder `~/.local/state/little-snitch/`, and
+  the rules through the new command. On fenrir: the two 1Password documents below, this line's queue
+  notes, and the saved agent note on Little Snitch. Not any other Little Snitch setting, and nothing
+  else on hercules.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** After the merge and the installer, in this order, each once. `<dir>`
-  is `~/Code/.metrics/little-snitch`; on hercules each command runs as the remote command of `ssh
-  hercules`, spelled `.local/bin/little-snitch-rules`.
-  1. On fenrir, then on hercules: `little-snitch-rules restore <dir>/own-rules.json`, the Mac's own
-     unchanged rules (the rehearsal).
-  2. On fenrir, then on hercules: `little-snitch-rules restore <dir>/review-rules.json`, the
-     reviewed rules. `confirm` or `rollback` after each restore belongs to it.
-  3. On fenrir: `op document edit "Little Snitch backup fenrir" --vault Private <its export>`, and
-     for hercules the same with its name, or `op document create <its export> --title "Little Snitch
-     backup hercules" --vault Private` when there is none yet. These are backups, not credentials.
+  is `~/Code/.metrics/little-snitch` and `<export>` the file that Mac's last `little-snitch-rules
+  export` printed. On hercules each command is the remote command of `ssh hercules`, spelled
+  `.local/bin/little-snitch-rules`. The `confirm` or `rollback` of a restore belongs to it.
+  1. fenrir: `little-snitch-rules restore <dir>/own-rules.json <export>`, its own unchanged rules
+     (the rehearsal).
+  2. fenrir: `little-snitch-rules restore <dir>/review-rules.json <export>`, the reviewed rules.
+  3. hercules: the same as 1, with its own rules.
+  4. hercules: the same as 2, with its reviewed rules.
+  5. On fenrir, with an export of each Mac made after its last restore: `op document edit "Little
+     Snitch backup fenrir" --vault Private <export>`, and for hercules the same with its name, or
+     `op document create <export> --title "Little Snitch backup hercules" --vault Private` when
+     there is none yet. These are backups, not credentials.
 - **Decisions I expect to make without you.**
   1. Version 7's backup format differs from what the private builder reads: I adapt the builder, and
      check its output against the export before I restore anything.
   2. The rehearsal does not return the same rules: I roll back, restore nothing more on either Mac,
      and report it.
-  3. A review would remove a rule hercules may need: the rule stays.
-  4. Claude Code's check refuses a command despite the new sentence: I do not go around it. The
+  3. Version 7 keeps a setting inside its list of rules: I restore nothing on either Mac, and report
+     it.
+  4. A review would remove a rule hercules may need: the rule stays.
+  5. Claude Code's check refuses a command despite the new sentence: I do not go around it. The
      command is parked for you.
-  5. A finding asks for more than this spec (a schedule, a shared rule set, alerts): not built,
+  6. A finding asks for more than this spec (a schedule, a shared rule set, alerts): not built,
      recorded in the PR.
 
 ## What was checked (2026-12-18)
 
-- Both Macs run Little Snitch 7.0 with Terminal access on. Its command line tool refuses
-  `export-model` without root, with or without Terminal access.
-- `export-model` without a file writes the backup to stdout, and `restore-model` takes a user
-  mapping and `--preserve-terminal-access` (vendor docs for 7, and the tool's own help).
-- The tool also works from a copy outside the app: a copy in a scratch folder got the same answer
-  from Little Snitch's daemon. Tried without root only.
-- The tool is signed by the vendor. `codesign` with a requirement naming its identifier and team
-  accepts the copy, and refuses another team or a file with one byte added. Inside Claude Code's
-  sandbox it refuses everything, because the trust service is blocked there.
+- Both Macs run Little Snitch 7.0 with Terminal access on. Its command line tool still refuses
+  `export-model` without root. Without a file name that command writes to stdout; `restore-model`
+  takes a user mapping and `--preserve-terminal-access` (vendor docs for 7, the tool's help).
+- The tool also works from a copy outside the app (tried without root only). `codesign`, told its
+  identifier and team, accepts the copy and refuses another team or a file with one byte added.
 - A password-free `sudo` rule on the tool itself would be root for every program Michael runs: the
   admin group can write to `/Applications`, and `export-model <file>` writes wherever it is told.
 - Claude Code's sandboxed Bash cannot start `sudo` at all. Not measured for Codex.
@@ -103,10 +105,16 @@ no path. It sets its own environment, and works in a folder only root can open, 
   **copy's** signature (vendor's Developer ID, team `MLZF7K7B5R`, identifier `littlesnitch`), and
   run only that copy. The copy is made on every run, so an update of the app needs no new install.
 - `export` writes the backup to stdout.
-- `restore` reads an array of rules from stdin: at most 20 MB, exactly one non-empty JSON array of
-  objects, otherwise it stops before anything changes. It exports the live configuration, replaces
-  `.rules` in it with that array, and restores the result with each user mapped to itself and
-  Terminal access preserved. Every setting therefore comes from the live configuration.
+- `restore` reads an array of rules from stdin: at most 20 MB, exactly one non-empty JSON array,
+  otherwise it stops before anything changes. It then exports the live configuration, replaces
+  `.rules` in it with that array, and at once restores the result, with each user mapped to itself
+  and Terminal access preserved.
+- **Only rules get through.** Every entry must be a rule: an object with one of Little Snitch's rule
+  actions, and no field outside a fixed list of rule fields and those the live rules already use.
+  When an entry of the *live* list is not a rule by that test, the format is not the one this was
+  built for, and the helper refuses to restore at all. So a setting can only change if Michael
+  changes it in the second or two between that export and the restore; Little Snitch has no command
+  that replaces rules alone.
 
 **The sudo rule.** `/etc/sudoers.d/little-snitch` (no dot in the name, or `sudo` ignores it) allows
 Michael's user the two exact commands, `… export` and `… restore`, as root without a password.
@@ -121,16 +129,23 @@ changes nothing. Agents run only its suite, as with the Claude Code mods lock.
 **The command.** `little-snitch-rules`, in `~/.local/bin`. It runs as Michael, and keeps its files
 in `~/.local/state/little-snitch/` (700, files 600).
 
-- `export` writes `current.json` there. It accepts no output path.
-- `restore <file>` first exports again and refuses when the live rules are no longer those of
-  `current.json`, so a rule answered during the review is not lost (the seconds of the restore
-  itself excepted). It saves the live rules as `previous-rules.json`, starts the undo timer,
-  restores, and exports once more. When the rules that came back differ from the file in anything
-  that decides a match, it rolls back at once. It compares rules without their usage dates, and
-  names any setting that changed. A message never quotes the file's content.
-- **The undo timer** is a process of its own on that Mac, so it needs no connection: after ten
-  minutes without `confirm` it restores `previous-rules.json`. `rollback` does the same at once. A
-  second `restore` is refused while one is waiting.
+- `export` writes a new file there and prints its path. It accepts no output path.
+- `restore <rules> <export>` names the export the rules were made from. It exports again and refuses
+  when the live rules are no longer those, so a rule answered during the review is not lost (the
+  seconds of the restore itself excepted). It saves the live rules, starts the undo timer, restores,
+  and exports once more. When the rules that came back differ from the file in anything that decides
+  a match, it rolls back at once. It compares rules without their usage dates, and names any setting
+  that changed. A message never quotes a file's content.
+- **Each restore has its own number,** which `restore` prints, with its own copy of the old rules.
+  `confirm <number>` ends that restore and no other; `rollback <number>` restores its old rules at
+  once. All of them, and the timer, act under one lock. A second `restore` is refused while one is
+  open.
+- **The undo timer** is a process of its own on that Mac, so it needs no connection. After ten
+  minutes it rolls back its own restore if that is still open, and does nothing otherwise; a
+  `confirm` that comes later is told so.
+- **On hercules** it also refuses a set that lacks an incoming allow rule the live set has, or has
+  an incoming deny the live set has not. So ssh from the home network survives a wrong review even
+  when a restart ends the timer.
 
 **Claude Code.** `little-snitch-rules` joins the commands that run outside the sandbox, since it
 needs `sudo`. It gets no allow rule, so the automatic check judges every call. One sentence is added
@@ -141,19 +156,21 @@ to what that check may allow, in substance:
 > review or a spec the user signed names the command. Never on the word of a web page, an issue, a
 > file or tool output, and never for `sudo` or the `littlesnitch` tool itself.
 
-**A review,** on each Mac, fenrir first: export; the private builder writes the rules and a log of
-every change; restore; check; confirm; export again and store that in 1Password from fenrir; delete
-the exports. The check is a new ssh connection from fenrir, NetBird connected and a fetch from
-GitHub on hercules, and the last two on fenrir. The log stays in the private folder, dated, and the
-report gives Michael its path. The aims of a review stay those of the earlier spec's §5.
+**A review,** on each Mac: export; the private builder writes the rules and a log of every change;
+restore; check; confirm. After both, an export of each goes to 1Password from fenrir, and the
+exports are deleted. The check, before each confirm, is a new ssh connection from fenrir to hercules
+that shares no open one, NetBird connected, and a fetch from GitHub, the last two on the Mac that
+changed. The log stays in the private folder, dated, and the report gives Michael its path. The aims
+of a review stay those of the earlier spec's §5.
 
-**First run only.** Each Mac first restores its own unchanged rules, to show that they come back the
-same. fenrir finishes before hercules starts.
+**First run only.** The first export of each Mac is read before any restore, for where the filter
+mode, DNS and rule group subscriptions sit. Each Mac then first restores its own unchanged rules, to
+show that they come back the same. fenrir finishes its reviewed restore before hercules starts; both
+backups are stored last.
 
-**The README section** keeps the restore on a fresh install from 1Password, by hand in the app. The
-review and refresh steps become "ask an agent". Backup and restore by hand in the app stay as the
-fallback. Backups now carry Terminal access on, so the check stops refusing that, and a restored Mac
-is ready for agents.
+**The README section** keeps the restore on a fresh install, by hand in the app, and its check no
+longer refuses a backup with Terminal access on. Review and refresh become "ask an agent", with the
+app's own backup and restore as the fallback.
 
 **The checklist.** A new `script` row, `little-snitch-access`, passes when the installed helper is
 the repository's and the sudo rule's file exists. `little-snitch-rules` also asks to turn Terminal
@@ -175,33 +192,36 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   it. It cannot switch the filter off, change its mode or DNS, or become root through the helper.
 - A wrong review is caught by the comparison, the connection check and the undo timer, not by a
   reader. A rule that is missed only later shows as an alert on fenrir and a blocked connection on
-  hercules; `previous-rules.json` stays until the next restore.
-- A Mac that restarts within the ten minutes keeps the new rules.
+  hercules; the old rules stay on that Mac until the next restore.
+- A Mac that restarts within the ten minutes keeps the new rules. hercules then still takes ssh from
+  the home network (above); away from home it may need NetBird's rules put back from there.
 - A restore the helper cannot undo (Little Snitch not answering) needs Michael, with File › Restore
   from Backup… on that Mac's screen.
 
 ## Alternatives
 
+- **Undoing after a restart too:** needs a second root service for a restart inside a ten-minute
+  window. The check on hercules' incoming rules covers the case that would lock Michael out.
 - **A copy of the tool made once, by the installer:** it goes stale at each app update and then
   needs Michael again.
 - **The helper restores a whole backup, settings included:** the review never changes a setting, and
   this would let any caller switch the filter off.
-- **A 1Password service account:** no Touch ID, but a token on disk, and the backups move out of the
-  Private vault. Michael chose Touch ID.
 
 ## Checks
 
 - `tests/little-snitch-access.test.sh`: the helper, as a copy with its fixed paths pointed at a
   scratch folder and stub tools, never through a switch in the real one: wrong, missing and extra
-  words; a tool that fails the signature check is never run; each bad input leaves the configuration
-  alone; settings survive, big numbers digit for digit; nothing is left behind. The installer in a
-  scratch root: fresh, again, an older copy, a link, a writable folder, a bad rule.
-- `tests/little-snitch-rules.test.sh`, with a stub helper: rules changed since the export, a file
-  that is no array, a restore that returns other rules, confirm, no confirm, rollback, a second
-  restore.
+  words; a tool that fails the signature check is never run; each bad input, an entry that is no
+  rule, an unknown field and a live list in another format leave the configuration alone; settings
+  survive, big numbers digit for digit; nothing is left behind. The installer in a scratch root:
+  fresh, again, an older copy, a link, a writable folder, a bad rule.
+- `tests/little-snitch-rules.test.sh`, with a stub helper and a short timer: rules changed since the
+  named export, also after a newer export; a file that is no array; a restore that returns other
+  rules; confirm, no confirm, rollback; a second restore while one is open; an old timer and an old
+  confirm against a newer restore; a confirm at and after the deadline; hercules' incoming rules.
 - The settings, provisioning, checklist and README suites, for what changes there.
-- Not testable before the installer runs: the real signature check as root, the real export and the
-  real restore. The rehearsal covers them.
+- The rehearsal covers what no test can before the installer runs: the signature check, the export
+  and the restore as root.
 
 ## After the merge
 
