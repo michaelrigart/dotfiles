@@ -127,10 +127,13 @@ sees what the first left. Update the stub's header.
     stderr `space-agents: another run holds the lock`, no `send`. The script creates its lock file
     when missing.
   - two `up` runs that overlap, on the same two slots: the hc stub's `send` writes
-    `$STUB_DIR/sending-<t>` and then waits while `$STUB_DIR/hold-send` exists (add this to the stub).
-    With `hold-send` present, run A in the background and wait for `sending-t1`. While A is held
-    there, run B in the foreground with `SPACE_AGENTS_LOCK_WAIT=1`: B exits 1 with the lock message
-    and sends nothing. Remove `hold-send`, wait for A (exit 0), then run B again: no output, exit
+    `$STUB_DIR/sending-<t>` and, only when its caller has `STUB_HOLD_SEND=1`, waits while
+    `$STUB_DIR/hold-send` exists, for at most 10 seconds (add this to the stub). The test's EXIT
+    trap removes `hold-send`, and every wait of the test for a marker is bounded too. With
+    `hold-send` present, run A in the background with `STUB_HOLD_SEND=1` and wait for `sending-t1`. While A is held
+    there, run B in the foreground without `STUB_HOLD_SEND` and with `SPACE_AGENTS_LOCK_WAIT=1`:
+    B exits 1 with the lock message and sends nothing (a regression lets B send at once, which fails
+    this assertion rather than hanging). Remove `hold-send`, wait for A (exit 0), then run B again: no output, exit
     0, and the log holds exactly one `send` per slot. A script that let go of the lock before its
     sends would let B send while A is held.
   - usage: no argument, `park` (until B), `up hercules/sp1`: exit 2.
