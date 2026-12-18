@@ -578,6 +578,25 @@ rc_is 0 "L21 an empty fifth argument is no option"
 eq "$(<$OS_ARG)" "--no-focus
 $RR1" "L21 ... and the remote open-space gets no --bare"
 
+# a home whose functions predate this change (no _code_space_waiting) would take --bare for the repository
+OH="$LROOT/oldhome"; mkdir -p "$OH/.config/zsh" "$OH/.config/code"
+awk '/^_code_space_waiting\(\) \{/ { skip = 1 } !skip { print } skip && /^\}/ { skip = 0 }' "$FUNCS" > "$OH/.config/zsh/functions"
+print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$OH/.config/code/config.json"
+OR1=$(mkrepo "$OH/Code/Org/repo")
+l_old() {   # <arg>... — the remote script on the old home
+  : > "$OS_ARG"
+  OUT="$(cd "$OH/Code" && HOME="$OH" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
+}
+( source "$OH/.config/zsh/functions"; (( $+functions[_code_space_waiting] )) ) && _fail "L21 the old home's functions lack _code_space_waiting" || _pass "L21 the old home's functions lack _code_space_waiting"
+l_old Org/repo Org/repo primary "" --bare
+rc_is 1 "L21 a home that predates --bare refuses it"
+has "dev: dev on this computer predates --bare; run chezmoi apply here." "L21 ... saying to apply there"
+eq "$(<$OS_ARG)" "" "L21 ... and opens nothing"
+l_old Org/repo Org/repo primary ""
+rc_is 0 "L21 the same home without --bare still opens"
+eq "$(<$OS_ARG)" "--no-focus
+$OR1" "L21 ... as before"
+
 # a space that had a start or park label before the hand-over gets its agents tab selected here
 cat > "$LROOT/get.json" <<'J'
 {"otherbox/t5": {"labels": {"michael.agent": "{\"start\":\"claude\",\"cwd\":\"/r\"}"}},
