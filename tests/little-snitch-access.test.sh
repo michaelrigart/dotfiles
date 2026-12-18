@@ -483,6 +483,12 @@ ok "fresh: the rule is mode 440" test "$(mode_of "$RT")" = 440
 ok "fresh: the whole sudo configuration passes" visudo_passes
 ok "fresh: no staged file is left" leftovers_gone
 ok "fresh: it says what agents can run" iout_has "Little Snitch access in place: agents can run little-snitch-rules."
+mkroot; rmdir "$R/PrivilegedHelperTools"; inst
+rc_is 0 "fresh, no helper folder yet: exit 0"
+ok "fresh, no helper folder yet: the folder is created at 755" test "$(mode_of "$R/PrivilegedHelperTools")" = 755
+ok "fresh, no helper folder yet: the helper is the payload" /usr/bin/cmp -s "$HELPER" "$HT"
+ok "fresh, no helper folder yet: the rule is in place" rule_is_expected
+ok "fresh, no helper folder yet: the whole sudo configuration passes" visudo_passes
 
 echo "B3. again"
 I1=$(ident_of "$HT"); I2=$(ident_of "$RT"); inst
@@ -596,16 +602,6 @@ env LITTLE_SNITCH_ACCESS_TEST_ROOT=/usr/share "$INSTALLER" >"$T/iout" 2>&1; RC=$
 rc_is 1 "a root-owned test root: exit 1"
 ok "a root-owned test root: refused by owner" iout_has "unsafe directory: /usr/share: owner uid 0, expected $(/usr/bin/id -u)"
 ok "a root-owned test root: nothing written" test ! -e /usr/share/PrivilegedHelperTools
-# No test can run the normal branch (it means /Library and sudo), so pin it statically.
-NORMAL=$(/usr/bin/sed -n '/^else$/,/^fi$/p' "$INSTALLER")
-case "$NORMAL" in
-  *'EXPECT_UID=0'*) _pass "the normal run expects root as owner" ;;
-  *) _fail "the normal run expects root as owner" ;;
-esac
-case "$NORMAL" in
-  *HELPER_DIR=*|*SUDOERS_DIR=*) _fail "the normal run keeps the fixed directories" ;;
-  *) _pass "the normal run keeps the fixed directories" ;;
-esac
 
 echo "B7. a bad rule"
 # The stage makes the rule line itself carry an invalid line, so the content check passes and
@@ -689,7 +685,7 @@ rc_is 2 "a relative test root with a stage: exit 2"
 ok "a relative test root with a stage: sudo and the trap folder untouched" trap_clean
 env -u LITTLE_SNITCH_ACCESS_TEST_ROOT -u LITTLE_SNITCH_ACCESS_TEST_STAGE "$CPI" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "no variables, scratch directories owned by the user: exit 1"
-ok "no variables: unsafe directory:" iout_has "unsafe directory: "
+ok "no variables: refused by owner, expecting root" iout_has ": owner uid $(/usr/bin/id -u), expected 0"
 ok "no variables: sudo and the trap folder untouched" trap_clean
 
 echo "B10. the publication is one privileged call"
@@ -732,7 +728,7 @@ mkinst "$CP/move/install-little-snitch-access.sh" privrep 'priv() { if [ "$1" = 
 mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/move/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
 rc_is 1 "a failed move: exit 1"
 ok "a failed move: the rule is left as it was" iout_has "rule left as it was"
-ok "a failed move: not called interrupted" iout_hasnt "interrupted"
+ok "a failed move: not called unfinished" iout_hasnt "did not finish cleanly"
 ok "a failed move: no rule file" test ! -e "$RT"
 ok "a failed move: no staged file is left" leftovers_gone
 # The call ran and was then cut short (a signal): the rule may be in place without the check.

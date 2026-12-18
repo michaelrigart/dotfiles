@@ -217,4 +217,4 @@ suite conventions and the suite-specific gotchas. Claude Code loads it when it r
 
 - "1Password CLI couldn't connect": the app must be running with Settings → Developer → CLI
   integration on; then `eval $(op signin)`.
-- Script permissions wrong: `chmod 755 .scripts/*.sh && git add --chmod=+x .scripts/*.sh`.
+- Script permissions wrong: give each `.scripts/*.sh` its mode from Rules, and `git add --chmod` it.

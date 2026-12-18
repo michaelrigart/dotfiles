@@ -8,8 +8,9 @@
 > branch. Tasks 3 and 5, the rest of Task 4, and Task 2 Step 7's change to the
 > `little-snitch-rules` row were built and reviewed here, then moved to increment 2
 > (`feat/little-snitch-rules`), whose own plan finishes them. Its line also does the pre-merge
-> checks of those parts (Task 6's run of the command and the settings and README suites) and Task
-> 7 Step 1's `Implemented`: the spec stays `In progress` through increment 1. Task 7 Steps 2 to 6
+> checks of those parts (Task 6 Step 1's agreement case, Task 6's run of the command and the
+> settings and README suites) and Task 7 Step 1's `Implemented`: the spec stays `In progress`
+> through increment 1. Task 7 Steps 2 to 6
 > (the queue note, this PR, the watch, the review run and the close) stay with this line, which
 > holds the pre-authorised actions; the review run starts only once both PRs have merged.
 
