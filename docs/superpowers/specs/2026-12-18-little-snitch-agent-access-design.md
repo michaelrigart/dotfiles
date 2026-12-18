@@ -52,8 +52,9 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
   `README.md`, `tests/`, `docs/superpowers/`. Outside it, on both Macs: the private builder folder
   `~/Code/.metrics/little-snitch/`, the command's own folder `~/.local/state/little-snitch/`, and
   the rules through the new command. On fenrir: the two 1Password documents below, this line's queue
-  notes, and the saved agent note on Little Snitch. Not any other Little Snitch setting, and nothing
-  else on hercules.
+  notes, and the saved agent note on Little Snitch. Not any other Little Snitch setting, except that
+  a setting changed by hand in the second or two a restore takes is put back to its earlier value
+  (Design, the root helper), and nothing else on hercules.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** After the merge and the installer, in this order, each once. `<dir>`
@@ -114,9 +115,9 @@ no path. It sets its own environment, and works in a folder only root can open, 
   restore is put back: Little Snitch has no command that replaces the rules alone (accepted,
   Summary).
 - **Only rules get through.** Each entry of the array must be an object with one of Little Snitch's
-  rule actions. The live list must pass the same test, size included: otherwise the format is not
-  the one this was built for, and the helper restores nothing. So the rules a rollback restores
-  always pass too. Any failed test stops it before anything changes.
+  rule actions. The live list must pass the same test, or the format is not the one this was built
+  for and the helper restores nothing. The size limit is for the input only. Any failed test stops
+  it before anything changes.
 
 **The sudo rule.** `/etc/sudoers.d/little-snitch` (no dot in the name, or `sudo` ignores it) allows
 Michael's user the two exact commands, `… export` and `… restore`, as root without a password.
@@ -134,10 +135,11 @@ in `~/.local/state/little-snitch/` (700, files 600).
 - `export` writes a new file there and prints its path. It accepts no output path.
 - `restore <rules> <export>` names the export the rules were made from. It exports again and refuses
   when the live rules are no longer those, so a rule answered during the review is not lost (the
-  seconds of the restore itself excepted). It saves the live rules, starts the undo timer, restores,
-  and exports once more. When the rules that came back differ from the file in anything that decides
-  a match, it rolls back at once. It compares rules without their usage dates, and names any setting
-  that changed. A message never quotes a file's content.
+  seconds of the restore itself excepted), and when they would not pass the helper's input test
+  themselves, so a rollback can always restore them. It saves the live rules, starts the undo timer,
+  restores, and exports once more. When the rules that came back differ from the file in anything
+  that decides a match, it rolls back at once. It compares rules without their usage dates, and
+  names any setting that changed. A message never quotes a file's content.
 - **Each restore has its own number,** which `restore` prints, with its own copy of the old rules.
   `confirm <number>` ends that restore and no other; `rollback <number>` restores its old rules at
   once. All of them, and the timer, act under one lock. A second `restore` is refused while one is
@@ -215,14 +217,16 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 - `tests/little-snitch-access.test.sh`: the helper, as a copy with its fixed paths pointed at a
   scratch folder and stub tools, never through a switch in the real one: wrong, missing and extra
   words; a tool that fails the signature check is never run; each bad input, an entry that is no
-  rule, a live list in another format or over the size leave the configuration alone; settings
-  survive, big numbers digit for digit; nothing is left behind. The installer in a scratch root:
-  fresh, again, an older copy, a link, a writable folder, a bad rule.
+  rule and a live list in another format leave the configuration alone; settings survive, big
+  numbers digit for digit; nothing is left behind. The installer in a scratch root: fresh, again, an
+  older copy, a link, a writable folder, a bad rule.
 - `tests/little-snitch-rules.test.sh`, with a stub helper and a short timer: rules changed since the
   named export, also after a newer export; a file that is no array; a restore that returns other
   rules; confirm, no confirm, rollback; a second restore while one is open; an old timer and an old
-  confirm against a newer restore; a confirm at and after the deadline; on hercules a removed,
-  changed or added deny or ask rule, and an allow made permanent.
+  confirm against a newer restore; a confirm at and after the deadline; live rules that would not
+  pass as input; a rollback after the live list grew past the input size. On hercules, refused: a
+  missing or changed rule, an allow and a deny or ask alike, and an added deny or ask rule;
+  accepted: an added allow and an allow made permanent.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
