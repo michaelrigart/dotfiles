@@ -92,7 +92,7 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
    `feat/little-snitch-agent-access`, Decisions made without you, 3): the helper, its installer,
    `configure.sh`,
    the `little-snitch-access` row and the `AGENTS.md` sentence, with this spec and the plan. About
-   360 lines estimated, about 560 built (Decisions made without you, 4). `main` works with it alone:
+   360 lines estimated, about 570 built (Decisions made without you, 4). `main` works with it alone:
    provisioning installs a helper that nothing calls yet, and the README keeps the review by hand.
 2. **The command**, `feat/little-snitch-rules`, stacked on 1: `little-snitch-rules`, the Claude Code
    settings and `claude-code.md`, the README section and the `little-snitch-rules` row, with a plan
@@ -338,7 +338,7 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
        the rule process are one safety boundary that is reviewed and tested together: its suite
        runs the installer through the real rule process. A split would give one PR nothing to
        check by itself. The total with increment 2 stays far under the ceiling of 2,000.
-       The pre-merge fixes later added about ten lines.
+       The pre-merge fixes later added about twenty lines.
      - To reverse: move `.scripts/little-snitch-root.sh` and section A of its suite into a PR of
        their own, under this one, with the suite's guard and its subject map cut down to the
        helper there and the two installer rows added back here.
