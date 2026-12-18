@@ -211,3 +211,15 @@ against a double resume.
 - A state file for parked sessions: a label travels with its terminal and every window sees it.
 - Building resume commands in the script: the resume mod already records them, and
   `checkout-spaces` already reads them from `shared.json`.
+
+## Decisions made without you
+
+1. **`alt-a` selects the agents tab first, and starts the agents in the background.** Came up in
+   Task 4's review: run as the Keys paragraph says (`space-agents up`, then select the tab) inside
+   nav's one command loop, every `ctrl-h/j/k/l`, `alt-r` and `alt-e` pressed during the run (seconds,
+   up to 120 s on a far machine) waited, then ran against the focus the run left. Options: keep the
+   order and block the loop; keep the order in a task of its own, which takes someone who moved on
+   back to the agents tab when the run ends; select the tab at once and run in a task of its own.
+   Taken: the last, with one start per space at a time (an `alt-a` on a space whose start runs only
+   jumps; another bare space still starts). The menu's Start agents uses the same order. To
+   reverse: select the tab after `exec` in `mods/nav/agents.js` and await the start in nav's loop.
