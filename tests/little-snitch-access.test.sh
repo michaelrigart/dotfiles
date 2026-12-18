@@ -270,6 +270,19 @@ ok "the boundary input is 20971520 bytes" test "$(wc -c < "$IN" | tr -d ' ')" = 
 hx "input at the limit" restore
 rc_is 0 "an input of exactly 20971520 bytes restores"
 
+echo "A5b. input holding a NUL byte (exit 65)"
+set_live; kn_clear; IN="$T/in.json"; base='[{"action":"allow","process":"/usr/bin/example"}]'
+{ printf '%s' "$base"; printf '\0'; printf '%s' '[{"action":"deny"}]'; } > "$IN"
+hx "input with a NUL and a second value" restore
+rc_is 65 "a valid array, a NUL and a second JSON value exits 65"
+ok "a NUL and a second value: restore-model never called, nothing restored" no_restore
+ok "a NUL and a second value: the refusal is the one for input that is not rules" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
+{ printf '%s' "$base"; printf '\0'; } > "$IN"
+hx "input with a trailing NUL" restore
+rc_is 65 "a valid array and a trailing NUL exits 65"
+ok "a trailing NUL: restore-model never called, nothing restored" no_restore
+ok "a trailing NUL: the refusal is the one for input that is not rules" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
+
 echo "A6. live configuration refused (exit 66)"
 kn_clear; IN="$GOODIN"
 set_live '.rules[0].action = "xyz"'
@@ -620,31 +633,42 @@ nf star 'u1 ALL=(root) NOPASSWD: /opt/x* export, /opt/x* restore\n'
 nf no-newline 'u1 ALL=(root) NOPASSWD: /opt/x/h export, /opt/x/h restore'
 nf nul 'u1 ALL=(root) NOPASSWD: /opt/x/h\0 export, /opt/x/h restore\n'
 nf empty ''
-# a rule path that is a symlink to a rule of the form
-mkroot; vreset
-printf '%s\n' "$EARLIER_LINE" > "$R/real-rule"; chmod 440 "$R/real-rule"; cp -f "$R/real-rule" "$T/nf.copy"
-ln -s "$R/real-rule" "$RT"
-pre=0; whole_passes || pre=1; [ $pre = 0 ] && NFPASS="$NFPASS|symlink|"
-want=24; [ $pre = 1 ] && want=23
-rs "$VS/visudo"
-rc_is $want "not of the form (symlink): status $want"
-ok "not of the form (symlink): the link is untouched" test "$(readlink "$RT")" = "$R/real-rule"
-ok "not of the form (symlink): its target is untouched" /usr/bin/cmp -s "$R/real-rule" "$T/nf.copy"
-ok "not of the form (symlink): the stub's only call is the first whole check" only_first_whole
-post "not of the form (symlink)"
-# a rule path that is a directory
-mkroot; vreset
-mkdir "$RT"
-rs "$VS/visudo"
-want=24; whole_passes || want=23
-rc_is $want "not of the form (directory): status $want"
-ok "not of the form (directory): still a directory" test -d "$RT" -a ! -L "$RT"
-ok "not of the form (directory): the stub's only call is the first whole check" only_first_whole
-post "not of the form (directory)"
-for must in defaults two-lines two-paths empty symlink; do
+for must in defaults two-lines two-paths empty; do
   case "$NFPASS" in *"|$must|"*) _pass "the whole configuration passes with the '$must' file, so it is refused by the form check" ;;
     *) _fail "the whole configuration did not pass with the '$must' file" ;; esac
 done
+
+echo "B5b. not a regular file"
+# rs_bounded: rs, in the background for at most 5 s (a FIFO must not make it hang).
+rs_bounded(){
+  local i=0
+  ( /bin/bash -p "$RSBIN" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" ) >"$T/o" 2>"$T/e" </dev/null & BG_PID=$!
+  while kill -0 "$BG_PID" 2>/dev/null && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+  if kill -0 "$BG_PID" 2>/dev/null; then kill -9 "$BG_PID" 2>/dev/null; wait "$BG_PID" 2>/dev/null; RC=999
+  else wait "$BG_PID" 2>/dev/null; RC=$?; fi
+  BG_PID=""
+}
+mkroot; vreset
+printf '%s\n' "$EARLIER_LINE" > "$R/real-rule"; chmod 440 "$R/real-rule"; cp -f "$R/real-rule" "$T/nf.copy"
+ln -s "$R/real-rule" "$RT"
+rs "$VS/visudo"
+rc_is 24 "a rule path that is a symlink to a rule of the form: status 24"
+ok "symlink: the link is untouched" test "$(readlink "$RT")" = "$R/real-rule"
+ok "symlink: its target is untouched" /usr/bin/cmp -s "$R/real-rule" "$T/nf.copy"
+ok "symlink: the stub visudo was never called" test ! -s "$VC"
+post "symlink"
+mkroot; vreset; mkdir "$RT"
+rs "$VS/visudo"
+rc_is 24 "a rule path that is a directory: status 24"
+ok "directory: still a directory" test -d "$RT" -a ! -L "$RT"
+ok "directory: the stub visudo was never called" test ! -s "$VC"
+post "directory"
+mkroot; vreset; mkfifo "$RT"
+rs_bounded
+rc_is 24 "a rule path that is a FIFO: status 24, and no hang"
+ok "FIFO: still a FIFO" test -p "$RT"
+ok "FIFO: the stub visudo was never called" test ! -s "$VC"
+post "FIFO"
 
 echo "B6. a new rule that is not of the form"
 for badrule in "$LINE"$'\n'"second line" 'Defaults !lecture' "$LINE"$'\n'"Defaults !lecture"; do
@@ -725,6 +749,28 @@ rc_is 31 "a put-back that fails is status 31 (no earlier rule)"
 ok "put-back fails: the rule file holds the new rule" rule_is_line
 post_keep "put-back fails (no earlier rule)"
 
+echo "B11b. statuses 31 and 27 remove nothing that is not this run's"
+# The staged name was consumed by the rename. A file that appears under that name later is not
+# this run's: status 31 and status 27 must leave it. (The previous name tells the old staged name.)
+mkroot; vreset; earlier; knob fail-whole-2
+REUSE='sd="'"$R"'/sudoers.d"; pn=$(/bin/ls -A "$sd" | /usr/bin/grep "[.]previous$"); echo keep > "$sd/${pn%.previous}"; /bin/rm -f "$sd/$pn"'
+before 2 "$REUSE"
+rs "$VS/visudo"
+rc_is 31 "a put-back that cannot find the previous name is status 31"
+ok "status 31: the rule file holds the new rule" rule_is_line
+ok "status 31: the file under the old staged name is still there" test "$(/bin/cat "$R/sudoers.d/$(dot_names | /usr/bin/head -n 1)" 2>/dev/null)" = keep
+ok "status 31: nothing else was removed" test "$(dot_names | wc -l | tr -d ' ')" = 1
+post_keep "status 31 (reused name)"
+mkroot; vreset; earlier; knob fail-whole-2
+REUSE='sd="'"$R"'/sudoers.d"; pn=$(/bin/ls -A "$sd" | /usr/bin/grep "[.]previous$"); echo keep > "$sd/${pn%.previous}"'
+before 2 "$REUSE"
+rs "$VS/visudo"
+rc_is 27 "a put-back that works is status 27"
+ok "status 27: the earlier rule is back, same inode" earlier_back
+ok "status 27: the file under the old staged name is still there" test "$(/bin/cat "$R/sudoers.d/$(dot_names | /usr/bin/head -n 1)" 2>/dev/null)" = keep
+ok "status 27: nothing else was removed" test "$(dot_names | wc -l | tr -d ' ')" = 1
+post_keep "status 27 (reused name)"
+
 echo "B12. the rename reports a failure"
 for mode in fail lose then-fail; do
   for have in none earlier; do
@@ -777,13 +823,14 @@ ok "mv-other (earlier): the earlier rule is back, byte for byte, same inode" ear
 post "mv-other (earlier)"
 
 echo "B14. the rule path cannot be examined"
+# A lookup that fails (here: the probe is killed) is never read as "no rule file". The probe comes
+# before the first check, so the stub visudo is never called.
 mkroot; vreset
-before 1 "chmod 000 \"$R/sudoers.d\""
-rs "$VS/visudo"
-chmod 755 "$R/sudoers.d"
-rc_is 24 "a rule path that cannot be examined is status 24"
+subst "$RS" "$T/rs-noprobe" 'exit 0 if lstat($ARGV[0]);' 'kill 9, $$;'
+RSBIN="$T/rs-noprobe"; rs "$VS/visudo"; RSBIN="$RS"
+rc_is 24 "a rule path whose lookup fails is status 24"
 ok "cannot be examined: nothing was created" test -z "$(/bin/ls -A "$R/sudoers.d")"
-ok "cannot be examined: the stub's only call is the first whole check" only_first_whole
+ok "cannot be examined: the stub visudo was never called" test ! -s "$VC"
 
 echo "B15. dot names that are not this run's"
 plant(){ printf 'one\n' > "$R/sudoers.d/.little-snitch.old1"; printf 'two\n' > "$R/sudoers.d/.little-snitch.x.previous"; }
@@ -990,11 +1037,13 @@ ok "missing folder: the helper is installed" out_has "installed: $HT"
 
 echo "C6. a link, a FIFO"
 mkroot; printf 'elsewhere\n' > "$R/elsewhere"; ln -s "$R/elsewhere" "$HT"
-inst
+rm -f "$T/stub-ran"; mkstubrule ": > \"$T/stub-ran\"; exit 0"; mkcopy "$T/stubrule"
+inst; CI=""
 rc_is 1 "a helper target that is a link exits 1"
 ok "link helper: refused:" out_has "refused: "
 ok "link helper: the link is untouched" test "$(readlink "$HT")" = "$R/elsewhere"
 ok "link helper: its target is untouched" test "$(/bin/cat "$R/elsewhere")" = elsewhere
+ok "link helper: the rule process never started" test ! -e "$T/stub-ran"
 ok "link helper: no rule file" no_rule
 ok "link helper: no closing line" test "$(last_line)" != "$CLOSING"
 mkroot; printf 'elsewhere\n' > "$R/elsewhere"; ln -s "$R/elsewhere" "$RT"
@@ -1003,12 +1052,14 @@ rc_is 1 "a rule target that is a link exits 1"
 ok "link rule: refused:" out_has "refused: "
 ok "link rule: the link is untouched" test "$(readlink "$RT")" = "$R/elsewhere"
 ok "link rule: its target is untouched" test "$(/bin/cat "$R/elsewhere")" = elsewhere
-ok "link rule: no helper is installed" test ! -e "$HT"
+ok "link rule: the helper is installed by then" /usr/bin/cmp -s "$HT" "$HELPER"
+ok "link rule: no closing line" test "$(last_line)" != "$CLOSING"
 mkroot; mkfifo "$RT"
 bounded 50
 rc_is 1 "a rule target that is a FIFO exits 1 and does not hang"
 ok "FIFO rule: refused:" out_has "refused: "
-ok "FIFO rule: no helper is installed" test ! -e "$HT"
+ok "FIFO rule: still a FIFO" test -p "$RT"
+ok "FIFO rule: the helper is installed by then" /usr/bin/cmp -s "$HT" "$HELPER"
 mkroot; mkdir "$R/realtools"; rmdir "$R/PrivilegedHelperTools"; ln -s "$R/realtools" "$R/PrivilegedHelperTools"
 inst
 rc_is 1 "a helper folder that is a link exits 1"

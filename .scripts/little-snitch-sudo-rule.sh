@@ -13,7 +13,8 @@
 #   75  another run holds the lock; nothing changed
 #   22  the folder cannot be opened or locked, or the arguments are unusable; nothing changed
 #   23  the whole configuration did not pass before anything changed
-#   24  the rule file cannot be examined, is not a regular file, or is not one rule of this form
+#   24  the rule file cannot be examined or is not a regular file (decided before the first
+#       check), or is not one rule of this form
 #   25  the new rule could not be staged, or did not pass alone; the rule file is as it was
 #   27  the new rule was not confirmed after the rename; the previous rule is back and the
 #       configuration passes
@@ -51,12 +52,13 @@ STAGED=0
 PREV=""
 LINKED=0
 
-# The one end of every path. Status 30 removes nothing. Every other status removes the staged
-# file when this run made it, and status 0 removes the link to the previous rule; every other
-# path that made the link renamed it back (27, 32) or keeps it (31).
+# The one end of every path. Statuses 30 and 31 remove nothing. Every other status removes the
+# staged file while that name is still this run's (STAGED, cleared once the rename succeeded),
+# and status 0 removes the link to the previous rule; every other path that made the link
+# renamed it back (27, 32) or keeps it (30, 31).
 finish() {
   local st=$1
-  if [ "$st" != 30 ] && [ "$STAGED" = 1 ]; then /bin/rm -f "$NEW" 2>/dev/null; fi
+  if [ "$st" != 30 ] && [ "$st" != 31 ] && [ "$STAGED" = 1 ]; then /bin/rm -f "$NEW" 2>/dev/null; fi
   if [ "$st" = 0 ] && [ "$LINKED" = 1 ]; then /bin/rm -f "$PREV" 2>/dev/null; fi
   if [ -n "$KEPT" ]; then printf '%s\n' "$KEPT" >&2 || :; fi
   exit "$st"
@@ -117,21 +119,24 @@ case $? in
   *) finish 22 ;;
 esac
 
-# 1. The whole configuration passes before anything changes.
-run_visudo "${CHECK[@]}" || finish 23
-
-# 2. The new rule is one rule of the form.
-form_ok "$RULE" || finish 25
-
-# 3. The rule file.
+# 0. Whether anything is at the rule path, and that it is a regular file, before the first check:
+# visudo never reads a FIFO or follows a link at that path.
 /usr/bin/perl -e 'exit 0 if lstat($ARGV[0]); exit($!{ENOENT} ? 3 : 4)' "$TARGET" 2>/dev/null
 case $? in
   0) HAVE=1 ;;
   3) HAVE=0 ;;
   *) finish 24 ;;
 esac
+if [ "$HAVE" = 1 ] && { [ -L "$TARGET" ] || [ ! -f "$TARGET" ]; }; then finish 24; fi
+
+# 1. The whole configuration passes before anything changes.
+run_visudo "${CHECK[@]}" || finish 23
+
+# 2. The new rule is one rule of the form.
+form_ok "$RULE" || finish 25
+
+# 3. The rule file, when step 0 found one.
 if [ "$HAVE" = 1 ]; then
-  if [ -L "$TARGET" ] || [ ! -f "$TARGET" ]; then finish 24; fi
   if line_matches "$TARGET" && [ -O "$TARGET" ] \
      && [ "$(/usr/bin/stat -f %Lp "$TARGET" 2>/dev/null)" = 440 ] && acl_free "$TARGET"; then
     finish 20
@@ -161,6 +166,7 @@ fi
 
 # 6. The one rename. A reported failure is not classified: nothing more is touched.
 "$MV" -f "$NEW" "$TARGET" 2>/dev/null || finish 30
+STAGED=0
 
 # 7. The whole configuration again, and the rule file is the rule.
 if run_visudo "${CHECK[@]}" && line_matches "$TARGET"; then finish 0; fi

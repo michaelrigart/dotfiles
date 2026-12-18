@@ -4,8 +4,8 @@
 # lets the invoking user run its two words, as /private/etc/sudoers.d/little-snitch.
 #   install-little-snitch-access.sh        (no argument)
 # It refuses a directory above either target that is a link, not owned by root or writable by
-# others, and a target that is not a plain file. It installs the helper (staged, checked, moved),
-# then starts ONE `sudo` call: little-snitch-sudo-rule.sh, which holds the lock, checks the whole
+# others, and a helper target that is not a plain file (the rule path is the rule process's).
+# It installs the helper (staged, checked, moved), then starts ONE `sudo` call: little-snitch-sudo-rule.sh, which holds the lock, checks the whole
 # sudo configuration, publishes the rule and puts the previous one back when it cannot confirm
 # it. Nothing privileged runs after that call; its status is mapped here.
 # Exit 0: both pieces are in place. 1: it refused or failed and the whole sudo configuration is
@@ -151,11 +151,10 @@ if [ ! -d "$SUDOERS_DIR" ] && [ ! -L "$SUDOERS_DIR" ]; then
   echo "unsafe directory: $SUDOERS_DIR: not a directory"; exit 1
 fi
 if ! walk_dirs "$SUDOERS_DIR"; then echo "unsafe directory: $BAD_DIR: $DIR_REASON"; exit 1; fi
-for t in "$HELPER" "$RULE_FILE"; do
-  if { [ -e "$t" ] || [ -L "$t" ]; } && { [ -L "$t" ] || [ ! -f "$t" ]; }; then
-    echo "refused: $t: not a regular file"; exit 1
-  fi
-done
+# The rule path is not looked at here: the rule process decides everything about it, under its lock.
+if { [ -e "$HELPER" ] || [ -L "$HELPER" ]; } && { [ -L "$HELPER" ] || [ ! -f "$HELPER" ]; }; then
+  echo "refused: $HELPER: not a regular file"; exit 1
+fi
 
 if helper_ok "$HELPER"; then
   echo "unchanged: $HELPER"
