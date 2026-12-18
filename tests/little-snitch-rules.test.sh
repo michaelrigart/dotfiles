@@ -91,8 +91,8 @@ mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
-# through the same harness. With LS_FAIL_STATE_WRITE set, every write of a stuck state fails after
-# its file was created, as a full disk would make it
+# through the same harness. LS_FAIL_STATE_WRITE names a state: every write of it fails after its
+# file was created, as a full disk would make it
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
 def deny(*args, **kwargs):
@@ -102,7 +102,7 @@ subprocess.Popen.kill = deny
 if os.environ.get("LS_FAIL_STATE_WRITE"):
     real_write = os.write
     def write(fd, data):
-        if bytes(data).startswith(b'{"state": "stuck"'):
+        if bytes(data).startswith(b'{"state": "%s"' % os.environ["LS_FAIL_STATE_WRITE"].encode()):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_write(fd, data)
     os.write = write
@@ -183,7 +183,7 @@ DROP='.rules | map(select(.process != "/usr/bin/example-d"))'
 restore_with() { doexport; newrules "$2"; lsr "$1" restore "$C/files/new.json" "$EXP"; }
 # a timer ends once its restore is not open; where pgrep cannot list processes (the sandbox), wait for
 # every restore of every case to leave `open`, then for the timers' last step
-no_open_restore() { ! grep -qs '"state": *"open"' "$T"/c*/state/little-snitch/restores/*/state.json; }
+no_open_restore() { ! grep -qsE '"state": *"(open|restoring)"' "$T"/c*/state/little-snitch/restores/*/state.json; }
 wait_idle() {
   pgrep -f "$T/" >/dev/null 2>&1; [ $? -le 1 ] || { until_true 40 no_open_restore && sleep 1.5; return; }
   until_true 40 sh -c "! pgrep -f '$T/(cmd-|stubhelper)' >/dev/null"
@@ -439,27 +439,70 @@ check "stuck and unwritable: a new restore is refused" rc_is 1
 check "stuck and unwritable: rollback exits 0 once the helper has ended" until_true 40 sh -c "HOME='$C/home' XDG_STATE_HOME='$C/state' LS_CASE='$C' '$T/cmd-nosig' rollback 1 >/dev/null 2>&1"
 check "stuck and unwritable: the old rules are live" live_is_old
 
-# ---- a stuck helper whose state cannot be written: its gate holds everything off ----
+# ---- a state that cannot be written after a helper call stays the cautious one ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/hang"
-LS_FAIL_STATE_WRITE=1 runb 30 nosig restore "$C/files/new.json" "$EXP"
+LS_FAIL_STATE_WRITE=stuck runb 30 nosig restore "$C/files/new.json" "$EXP"
 check "unwritten stuck state: restore exits 1 within 30 s" rc_is 1
-check "unwritten stuck state: the state is still open" state_is 1 open
+check "unwritten stuck state: the state is still restoring" state_is 1 restoring
 check "unwritten stuck state: no temporary file is left" sh -c "! ls '$CST/restores/1' | grep -q tmp"
-lsr nosig confirm 1
-check "unwritten stuck state: confirm is refused while the helper runs" rc_is 1
-check "unwritten stuck state: it stays open" state_is 1 open
-LS_FAIL_STATE_WRITE=1 lsr nosig rollback 1
+LS_FAIL_STATE_WRITE=stuck lsr nosig rollback 1
 check "unwritten stuck state: rollback is refused while the helper runs" rc_is 1
 doexport
 lsr nosig restore "$C/files/new.json" "$EXP"
 check "unwritten stuck state: a new restore is refused" rc_is 1
-check "unwritten stuck state: one helper restore in all" eq "$(inputs_n)" 1
 check "unwritten stuck state: the timer starts no helper beside it" until_true 20 timer_is 1 "rollback stuck"
 check "unwritten stuck state: still one helper restore" eq "$(inputs_n)" 1
-check "unwritten stuck state: rollback exits 0 once the helper has ended" until_true 40 sh -c "HOME='$C/home' XDG_STATE_HOME='$C/state' LS_CASE='$C' '$T/cmd-nosig' rollback 1 >/dev/null 2>&1"
+until_true 40 sh -c "! kill -0 $(tail -n 1 "$C/hang.pid") 2>/dev/null"
+set_deadline 1 60
+lsr nosig confirm 1
+check "unwritten stuck state: once the helper has ended, with time left, confirm is still refused" rc_is 1
+check "unwritten stuck state: it is not confirmed" sh -c "! grep -q confirmed '$CST/restores/1/state.json'"
+lsr nosig rollback 1
+check "unwritten stuck state: rollback exits 0 once the helper has ended" rc_is 0
 check "unwritten stuck state: state rolled-back" state_is 1 rolled-back
 check "unwritten stuck state: the old rules are live" live_is_old
+
+# ---- a restore whose check passed but whose open state cannot be written ----
+newcase
+doexport; newrules "$DROP"
+LS_FAIL_STATE_WRITE=open lsr nosig restore "$C/files/new.json" "$EXP"
+check "unverified restore: a restore whose open state cannot be written exits 1" rc_is 1
+check "unverified restore: it says it cannot be confirmed" grep -q 'cannot be confirmed' "$C/err"
+set_deadline 1 60
+lsr nosig confirm 1
+check "unverified restore: confirm is refused" rc_is 1
+set_deadline 1 0
+check "unverified restore: the timer rolls it back" until_true 20 state_is 1 rolled-back
+check "unverified restore: the old rules are live" live_is_old
+
+# ---- a rollback whose outcome cannot be written is not repeated by the timer ----
+newcase
+restore_with nosig "$DROP"
+check "unwritten rollback: restore exits 0" rc_is 0
+LS_FAIL_STATE_WRITE=rolled-back lsr nosig rollback 1
+check "unwritten rollback: rollback exits 1" rc_is 1
+check "unwritten rollback: it says to run rollback again" grep -q 'rolled back, but .*rollback 1 again' "$C/err"
+check "unwritten rollback: the state is rolling-back" state_is 1 rolling-back
+check "unwritten rollback: the old rules are live" live_is_old
+$JQ "$ADD | {rules: .}" "$C/live.json" > "$C/added.json" && $JQ --slurpfile a "$C/added.json" '.rules = $a[0].rules' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+check "unwritten rollback: the timer leaves it alone" until_true 20 timer_is 1 "not open"
+sleep 5
+check "unwritten rollback: no second rollback after the deadline" eq "$(inputs_n)" 2
+check "unwritten rollback: a rule made since is still live" $JQ -e '[.rules[] | select(.process == "/usr/bin/added")] | length == 1' "$C/live.json"
+lsr nosig rollback 1
+check "unwritten rollback: rollback again exits 0" rc_is 0
+
+# ---- a timer that cannot write "rolling-back" sends nothing ----
+newcase
+doexport; newrules "$DROP"
+LS_FAIL_STATE_WRITE=rolling-back lsr nosig restore "$C/files/new.json" "$EXP"
+check "unwritten intent: restore exits 0" rc_is 0
+check "unwritten intent: the timer gives up after its second period" until_true 30 timer_is 1 "state unwritable"
+check "unwritten intent: it sent nothing" eq "$(inputs_n)" 1
+check "unwritten intent: the restore is still open" state_is 1 open
+lsr nosig rollback 1
+check "unwritten intent: rollback exits 0" rc_is 0
 
 # ---- a stuck export ----
 newcase
