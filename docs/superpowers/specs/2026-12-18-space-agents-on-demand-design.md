@@ -135,9 +135,9 @@ terminal acted on or kept, which callers show; it exits 1 when it could not act.
   `unknown`); no resume record in the app's `shared.json` carries the session now running there
   (Claude's registry file, Codex's title). Then it sets the park label first and quits the agent
   with Ctrl+C pairs, up to three: xreview's way of freeing its pane. Right before each pair it reads
-  the terminal again and stops unless the same agent process is in front and its status is neither
-  working nor blocked. An agent that stopped or did not quit loses its park label and is named.
-  SIGTERM was probed and rejected: Codex leaves mouse tracking on.
+  the terminal again and stops unless the same agent process is in front, still on the session its
+  label names, with its status idle or done. An agent that stopped or did not quit loses its park
+  label and is named. SIGTERM was probed and rejected: Codex leaves mouse tracking on.
 
 **`open-space` and `dev`.** `open-space --bare` makes the same space as today (agents tab by
 `space.new`, split right, runtime tab best effort) with plain shells in the agents tab, labeled
@@ -164,8 +164,9 @@ sits in `decide.js`, where the suite runs it.
 
 **`xreview` (A).** Before `find_pane`, xreview runs `space-agents up` for the local space at the
 pane root, which does nothing when no terminal there is labeled and waits for what it starts. A
-partly parked space is woken whole, even when its Codex runs. `dispatch` checks its round cap
-first, so an over-cap dispatch still touches no terminal. No space, or no Codex pane after that,
+partly parked space is woken whole, even when its Codex runs. `dispatch` takes its checkout lock
+and checks its round cap before it runs `up`, and holds the lock through the round, so an over-cap
+dispatch still touches no terminal. No space, or no Codex pane after that,
 dies as today.
 
 **Remote.** Everything acts where the space lives: the nav mod through `exec … {on}`, `dev` through
