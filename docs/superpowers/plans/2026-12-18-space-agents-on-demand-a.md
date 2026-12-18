@@ -427,3 +427,10 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
 - **Task 6:** a `space-agents` that fails is a warning on stderr with its exit status and output,
   not a refusal; the dispatch goes on, and `find_pane`'s "no Codex pane" refusal covers a Codex
   slot that did not start. The spec's rule is unchanged.
+- **Final review:** `space-agents up` reads the space's labels once before the lock and exits 0,
+  printing nothing, when no terminal holds one, so focusing a full space never waits behind another
+  run (Done when 3); any doubt takes the lock and reads again. A hand-over that fails after it was
+  sent still selects the space, and its agents tab, when one listing shows it, as a local
+  `open-space` does. After a failed start the next `alt-a` on that space jumps to its agents tab,
+  where the cause shows. `tests/fixtures/herdr-app/twins.test.js` holds `slots` and `agentItems`
+  to one rule.
