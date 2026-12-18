@@ -393,7 +393,8 @@ agents read and replace the rules with `little-snitch-rules`, through a root hel
 commands and a sudo rule that `configure.sh` installs. On a machine already set up, install them
 with `dotfiles-run install-little-snitch-access`, which asks for your password. The backup is plain
 text, so outside 1Password it exists only in `/tmp` for the minutes a restore by hand takes, and in
-`~/.local/state/little-snitch/` while an agent runs a review. Reasons and design:
+`~/.local/state/little-snitch/` (mode 700): an export while an agent runs a review, and under
+`restores/<n>/` the rules each restore replaced, kept as its undo. Reasons and design:
 `docs/superpowers/specs/2026-11-25-little-snitch-provisioning-design.md` and
 `docs/superpowers/specs/2026-12-18-little-snitch-agent-access-design.md`.
 
@@ -530,8 +531,10 @@ To try again, start the part again from its first step.
    - At the end it stores both backups (step 4) and gives you the log of every change, kept in
      `~/Code/.metrics/little-snitch/`.
 
-   To undo a confirmed review, use File › Restore from Backup… on that machine and choose the
-   automatic copy Little Snitch made before the restore.
+   To undo a confirmed review on fenrir, ask an agent to restore the rules it replaced,
+   `~/.local/state/little-snitch/restores/<n>/old-rules.json`. On hercules, where the command only
+   adds rules, or as the fallback: File › Restore from Backup… on that machine, with the automatic
+   copy from before the restore if Little Snitch lists one.
 
 ---
 
