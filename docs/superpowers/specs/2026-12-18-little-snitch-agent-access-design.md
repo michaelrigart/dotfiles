@@ -2,7 +2,7 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
 **Size:** about 490 lines of non-test code, in one increment: the root helper 100, its installer
 110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
