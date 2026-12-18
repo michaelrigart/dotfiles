@@ -91,8 +91,8 @@ mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
-# through the same harness. With LS_FAIL_STATE_WRITE set, the first write of a stuck state fails
-# after its file was created, as a full disk would make it
+# through the same harness. With LS_FAIL_STATE_WRITE set, the first write of a stuck state (every
+# one, when it is "always") fails after its file was created, as a full disk would make it
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
 def deny(*args, **kwargs):
@@ -102,7 +102,7 @@ subprocess.Popen.kill = deny
 if os.environ.get("LS_FAIL_STATE_WRITE"):
     real_write, failed = os.write, []
     def write(fd, data):
-        if not failed and bytes(data).startswith(b'{"state": "stuck"'):
+        if (not failed or os.environ["LS_FAIL_STATE_WRITE"] == "always") and bytes(data).startswith(b'{"state": "stuck"'):
             failed.append(1)
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_write(fd, data)
@@ -110,8 +110,14 @@ if os.environ.get("LS_FAIL_STATE_WRITE"):
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
-mkcopy nosigbody "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2" "TIMER_ARGV=[\"$PY\", \"-I\", \"$T/harness.py\", \"$T/cmd-nosigbody\", \"_timer\"]"
-printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cmd-nosigbody" > "$T/cmd-nosig" && chmod 755 "$T/cmd-nosig" || exit 2
+# mknosig <name> <line>=<value>...: a harness copy; nosigfew gives up on a state write after 3 tries
+mknosig() {
+  local name=$1; shift
+  mkcopy "${name}body" "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2" "TIMER_ARGV=[\"$PY\", \"-I\", \"$T/harness.py\", \"$T/cmd-${name}body\", \"_timer\"]" "$@"
+  printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cmd-${name}body" > "$T/cmd-$name" && chmod 755 "$T/cmd-$name" || exit 2
+}
+mknosig nosig
+mknosig nosigfew "STATE_TRIES=3"
 for f in HELPER_SECONDS HELPER_GRACE UNDO_SECONDS FULL_REPLACE_HOSTS RULE_ACTIONS TIMER_ARGV; do
   [ "$(grep -c "^$f = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $f does not match once" >&2; exit 2; }
 done
@@ -435,6 +441,21 @@ check "failed state write: restore exits 1 within 30 s" rc_is 1
 check "failed state write: the next try records stuck" state_is 1 stuck
 check "failed state write: no temporary file is left" sh -c "! ls '$CST/restores/1' | grep -q tmp"
 
+# ---- a state that can never be written: the restore is closed, not left open ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/hang"
+LS_FAIL_STATE_WRITE=always runb 40 nosigfew restore "$C/files/new.json" "$EXP"
+check "unwritable state: restore exits 1" rc_is 1
+check "unwritable state: the message names the restore and says by hand" grep -q 'restore 1: .*by hand' "$C/err"
+check "unwritable state: no state says open" sh -c "! grep -qs open '$CST/restores/1/state.json'"
+lsr nosigfew confirm 1
+check "unwritable state: confirm is refused" rc_is 1
+doexport
+lsr nosigfew restore "$C/files/new.json" "$EXP"
+check "unwritable state: a new restore is refused" rc_is 1
+check "unwritable state: the timer gives up without a helper call" until_true 30 timer_is 1 "state unreadable"
+check "unwritable state: one helper restore in all" eq "$(inputs_n)" 1
+
 # ---- a stuck export ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/export-hang-ignore-first"
@@ -561,7 +582,7 @@ check "unfit live rules: no restore folder" no_restores
 
 # ---- a grown live list ----
 newcase
-restore_with fen "$DROP"
+restore_with long "$DROP"
 "$PY" - "$C/live.json" "$LIMIT" <<'EOF'
 import json, sys
 cfg = json.load(open(sys.argv[1]))
@@ -570,7 +591,7 @@ cfg["rules"] = [dict(rule, id=i) for i in range(int(sys.argv[2]) // 140 + 1)]
 json.dump(cfg, open(sys.argv[1], "w"))
 EOF
 check "grown live list: the fixture is over the limit" test "$(wc -c < "$C/live.json" | tr -d ' ')" -gt "$LIMIT"
-lsr fen rollback 1
+lsr long rollback 1
 check "grown live list: rollback exits 0" rc_is 0
 check "grown live list: state rolled-back" state_is 1 rolled-back
 check "grown live list: the old rules are live" live_is_old

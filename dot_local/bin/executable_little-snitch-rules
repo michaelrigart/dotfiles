@@ -580,8 +580,18 @@ def record(root, n, outcome):
             return set_state(root, n, outcome)
         except Die:
             if left == 1:
-                raise
+                break
             time.sleep(1.0)
+    # it cannot be written: take the state away, so the restore is closed to confirm, to the timer
+    # and to a rollback, and blocks the next one, instead of staying open as if nothing happened
+    folder = restore_dir(root, n)
+    try:
+        os.rename(os.path.join(folder, "state.json"), os.path.join(folder, "state.unwritten"))
+    except OSError:
+        pass
+    raise Die("restore %d: its state (%s) could not be written, so it is closed; check the rules and restore by "
+              "hand with File \u203a Restore from Backup\u2026 if they are wrong, then remove %s"
+              % (n, outcome.replace("-", " "), folder))
 
 
 def quiet_state(root, n):
