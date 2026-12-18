@@ -527,7 +527,7 @@ def blocking_restore(root):
 
 
 def start_timer(root, n):
-    """Start the undo timer of restore n and wait until it reports ready."""
+    """Start the undo timer of restore n and wait until it reports ready: the timer, or None."""
     read_end, write_end = os.pipe()
     proc = None
     ready = False
@@ -554,9 +554,27 @@ def start_timer(root, n):
         os.close(read_end)
         if write_end is not None:
             os.close(write_end)
-    if not ready and proc is not None and proc.poll() is None:
+    if not ready:
+        stop_timer(proc)
+        return None
+    return proc
+
+
+def stop_timer(proc):
+    if proc is not None and proc.poll() is None:
         proc.terminate()
-    return ready
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def refuse(root, n, timer, why):
+    """End a restore that changed nothing. Its timer is stopped first, so that even with a state
+    that cannot be written nothing rolls back later, over rules made since."""
+    stop_timer(timer)
+    record(root, n, "refused")
+    raise Die("restore %d: %s; nothing was restored" % (n, why))
 
 
 def cmd_restore(root, rules_path, export_path):
@@ -607,20 +625,18 @@ def cmd_restore(root, rules_path, export_path):
     except OSError:
         raise Die("restores/%d cannot be created" % n)
     restore_dir(root, n)
-    if not start_timer(root, n):
-        set_state(root, n, "refused")
-        raise Die("restore %d: the undo timer did not start; nothing was restored" % n)
+    timer = start_timer(root, n)
+    if timer is None:
+        refuse(root, n, None, "the undo timer did not start")
     gate = helper_gate(root, n)
     if gate is None:
-        set_state(root, n, "refused")
-        raise Die("restore %d: a helper is already running for it; nothing was restored" % n)
+        refuse(root, n, timer, "a helper is already running for it")
     rc, _, stuck = run_helper("restore", raw, gate)
     if stuck:
         record(root, n, "stuck")
         raise Die(rollback_message(n, "stuck"))
     if rc in REFUSED_BY_HELPER:
-        set_state(root, n, "refused")
-        raise Die("restore %d: the helper refused it (exit %d); nothing was restored" % (n, rc))
+        refuse(root, n, timer, "the helper refused it (exit %d)" % rc)
     if rc != 0:
         outcome, recorded = do_rollback(root, n)
         raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc, recorded))
