@@ -891,9 +891,12 @@ for opt in --codex-cmd --claude-cmd; do
 done
 
 # the pickers' hand-overs open a full space on the other side, so --bare cannot go with --pick
-for args in "--pick --bare" "--bare --pick" "--pick --on otherbox --bare $world/repos/fresh"; do
-  newworld bare-pick
-  "$bin/open-space" ${=args} >$world/out 2>$world/err; rc=$?
+typeset -i bp=0
+for args in "--pick --bare" "--bare --pick" "--pick --on otherbox --bare FOLDER"; do
+  (( ++bp ))
+  { newworld bare-pick-$bp; } 2>$root/bare-pick-setup-$bp
+  check "open-space $args: its world is set up without a word on stderr" test ! -s $root/bare-pick-setup-$bp
+  "$bin/open-space" ${=args//FOLDER/$world/repos/fresh} >$world/out 2>$world/err; rc=$?
   check "open-space $args: refused" test $rc -eq 1
   check "...saying why" grep -qF 'open-space: --bare takes no --pick' $world/err
   check "...with no app or hc call" test ! -s $LOG

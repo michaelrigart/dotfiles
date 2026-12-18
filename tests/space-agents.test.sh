@@ -222,6 +222,7 @@ check "by hand: labels go, apps named" out_is $'t1: label removed, claude alread
 check "by hand: exit 0" rc_is 0
 check "by hand: nothing typed" counts '^hc-args \[send\]' 0
 check "by hand: both labels removed" test "$(labelings)" = 2
+check "by hand: no Ctrl+C sent to a running agent" counts '^hc-args \[keys\]' 0
 
 newworld byhand2
 lab=$(label_of codex /r)
@@ -230,6 +231,7 @@ get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
 check "by hand, no status yet: the foreground name tells" out_is "t1: label removed, claude already runs"
 check "by hand, no status yet: nothing typed" counts '^hc-args \[send\]' 0
+check "by hand, no status yet: no Ctrl+C sent to a running agent" counts '^hc-args \[keys\]' 0
 
 # --- another program in front -------------------------------------------------------------------
 newworld vim
@@ -240,6 +242,7 @@ run_up up sp1
 check "vim: named, label kept (a child of the shell; and exec'd over it)" out_is $'t1: kept, vim is running there\nt2: kept, vim is running there'
 check "vim: exit 1" rc_is 1
 check "vim: nothing typed, no label call" test "$(sends)$(labelings)" = 00
+check "vim: no Ctrl+C sent to the program in front" counts '^hc-args \[keys\]' 0
 
 newworld nested
 lab=$(label_of claude /r)
@@ -248,6 +251,7 @@ get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
 check "nested shell: another process is in front, named" out_is "t1: kept, zsh is running there"
 check "nested shell: exit 1, nothing typed" test "$rc$(sends)" = 10
+check "nested shell: no Ctrl+C sent to the program in front" counts '^hc-args \[keys\]' 0
 
 # --- no process ---------------------------------------------------------------------------------
 newworld noproc
@@ -257,6 +261,7 @@ jq -n --arg l "$lab" '{labels: {"michael.agent": $l}, foreground: {name: "zsh", 
 run_up up sp1
 check "no process: named when the answer has no foreground or no pid" out_is $'t1: cannot read it (no process)\nt2: cannot read it (no process)'
 check "no process: exit 1, nothing typed" test "$rc$(sends)" = 10
+check "no process: no Ctrl+C sent" counts '^hc-args \[keys\]' 0
 
 # --- the listing fails --------------------------------------------------------------------------
 newworld lsfail
@@ -282,6 +287,7 @@ t3: label refused (cwd is not an absolute path without control characters)
 t4: label refused (not exactly start and cwd)
 t5: label refused (not exactly start and cwd)"
 check "refused: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
+check "refused: no Ctrl+C sent" counts '^hc-args \[keys\]' 0
 
 # --- values that command substitution would trim, or a terminal would read as keys ---------------
 newworld trailing
@@ -334,6 +340,14 @@ get_json get-t2.json "" 101 101 zsh ""
 run_up up sp1
 check "tcsh: kept like any other program in front" out_is "t1: kept, tcsh is running there"
 check "tcsh: exit 1, nothing typed, no keys, no label call" test "$rc$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 1000
+
+# --- fish reads a backslash in single quotes as an escape ---------------------------------------
+newworld fish
+slot t1 claude /r fish
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "fish: kept like any other program in front" out_is "t1: kept, fish is running there"
+check "fish: exit 1, nothing typed, no keys, no label call" test "$rc$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 1000
 
 # --- a terminal that closed since the listing ---------------------------------------------------
 newworld gone
