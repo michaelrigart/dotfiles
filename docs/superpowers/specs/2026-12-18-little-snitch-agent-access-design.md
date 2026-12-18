@@ -326,9 +326,10 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      chose, in this line's pane, one more round with the simplest rule: a rename that reports a
      failure is never classified. The rule process ends as unsure, the installer exits 3 and names
      `sudo visudo -c`, nothing is touched after it, and the link to the previous rule stays in the
-     folder under a dot name, which sudo ignores. A put-back that reports a failure ends the same
-     way. This stays inside decision 2 (an unsure outcome stops provisioning). The plan review
-     approved it two rounds later.
+     folder under a dot name, which sudo ignores. A put-back that reports a failure stops
+     provisioning the same way, and is not classified either: the rule file then holds the new rule
+     or the previous one, and the link may or may not remain. This stays inside decision 2 (an
+     unsure outcome stops provisioning). The plan review approved it two rounds later.
    - The increment came out at 548 lines of non-test code against 360 estimated, 8 over the limit
      of 540 (360 and half again): the helper 140, the installer 204, the rule process 178,
      `configure.sh` 25, the checklist row 1.
@@ -338,4 +339,5 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
        runs the installer through the real rule process. A split would give one PR nothing to
        check by itself. The total with increment 2 stays far under the ceiling of 2,000.
      - To reverse: move `.scripts/little-snitch-root.sh` and section A of its suite into a PR of
-       their own, under this one.
+       their own, under this one, with the suite's guard and its subject map cut down to the
+       helper there and the two installer rows added back here.
