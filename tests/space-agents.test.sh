@@ -74,6 +74,13 @@ slot() {
 }
 run_up() { "$subject" "$@" >$world/out 2>$world/err; rc=$? }
 no_send_in() { ! grep -q '^hc-args \[send\]' $1 2>/dev/null }
+# sent_after_keys <t> — the Ctrl+C for <t> is logged, and the send for it comes after it
+sent_after_keys() {
+  local k s
+  k=$(grep -n "^hc-args \[keys\] \[$1\] \[ctrl+c\]\$" $STUB_LOG | head -1 | cut -d: -f1)
+  s=$(grep -n "^hc-args \[send\] \[$1\] " $STUB_LOG | head -1 | cut -d: -f1)
+  [[ -n $k && -n $s ]] && (( k < s ))
+}
 sends() { count '^hc-args \[send\]' }
 labelings() { count '^hc-args \[label\]' }
 # waitfor <file> — a marker, for 10 seconds at most.
@@ -102,6 +109,11 @@ check "both: one line per slot" out_is $'t1: started claude\nt2: started codex'
 check "both: claude typed after a cd" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude']"
 check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd '/r' && '$HOME/.local/bin/codex' --test-flag one]"
 check "both: exactly two sends" counts '^hc-args \[send\]' 2
+check "both: both listings, the one before the lock and the one under it, ask for the space" counts '^hc ls --json --label herdr.space=sp1 ' 2
+check "both: no other listing" counts '^hc ls ' 2
+check "both: Ctrl+C before each send, to clear what a person left on the line" test "$(grep -c '^hc-args \[keys\] \[t[12]\] \[ctrl+c\]$' $STUB_LOG)" = 2
+check "both: t1 gets Ctrl+C, then its command" sent_after_keys t1
+check "both: t2 gets Ctrl+C, then its command" sent_after_keys t2
 check "both: t1's label removed" did "hc-args [label] [t1] [michael.agent=]"
 check "both: t2's label removed" did "hc-args [label] [t2] [michael.agent=]"
 check "both: every hc call drops the caller's identity" test "$(grep '^hc ' $STUB_LOG | grep -vc 'id=unset scope=unset')" = 0
@@ -303,6 +315,25 @@ run_up up sp1
 check "get fails: the terminal is named, the other started" out_is $'t1: cannot read it (hc get failed)\nt2: started codex'
 check "get fails: exit 1" rc_is 1
 check "get fails: t2 typed and unlabeled" test "$(sends)$(labelings)" = 11
+
+# --- Ctrl+C fails for one terminal --------------------------------------------------------------
+newworld keysfail
+slot t1 claude /r
+slot t2 codex /r
+: > $STUB_DIR/keysfail-t1
+run_up up sp1
+check "keys fails: the terminal is named, the other started" out_is $'t1: cannot read it (hc keys failed)\nt2: started codex'
+check "keys fails: exit 1" rc_is 1
+check "keys fails: nothing sent to t1, label kept" test "$(count '^hc-args \[send\] \[t1\]')$(count '^hc-args \[label\] \[t1\]')" = 00
+check "keys fails: t2 typed and unlabeled" test "$(count '^hc-args \[send\] \[t2\]')$(count '^hc-args \[label\] \[t2\]')" = 11
+
+# --- tcsh does not keep single-quoted text literal (history expansion) ---------------------------
+newworld tcsh
+slot t1 claude /r tcsh
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "tcsh: kept like any other program in front" out_is "t1: kept, tcsh is running there"
+check "tcsh: exit 1, nothing typed, no keys, no label call" test "$rc$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 1000
 
 # --- a terminal that closed since the listing ---------------------------------------------------
 newworld gone

@@ -4,7 +4,9 @@
 #
 # A bare slot is a plain shell carrying the core label michael.agent, whose value is one JSON object,
 # exactly {"start":"claude"|"codex","cwd":"/abs"}. `up` types `cd <cwd> && <command>` into each
-# such terminal that has a shell in front, `claude` or the Codex pane command
+# such terminal that has a shell in front (zsh, bash, sh, dash, ksh or fish: single quotes keep text
+# literal in each, unlike tcsh's history expansion; Ctrl+C is sent first, so a line someone left
+# unfinished there is not run with the start), `claude` or the Codex pane command
 # (~/.config/herdr-app/codex-pane-command, its first line that is neither a comment nor empty: the
 # rule open-space and xreview use), into every slot first and then waits for all of them together.
 # The program is resolved here, on the pinned PATH below, never by the receiving shell, whose PATH a
@@ -119,7 +121,7 @@ for t in $terminals; do
     release $t && say $t "label removed, $running already runs" || fail $t "cannot read it (hc label failed)"
     continue
   fi
-  if [[ $fpid != $pid || ${fname#-} != (zsh|bash|sh|fish|dash|ksh|tcsh) ]]; then
+  if [[ $fpid != $pid || ${fname#-} != (zsh|bash|sh|fish|dash|ksh) ]]; then
     fail $t "kept, $fname is running there"
     continue
   fi
@@ -138,6 +140,8 @@ for t in $terminals; do
     abs=$(whence -p -- claude) || { fail $t "cannot read it (no claude on the trusted PATH)"; continue }
     cmd=${(qq)abs}
   fi
+  # hc send pastes after what is on the command line, so a person's unfinished line would run with the start.
+  hcall keys $t ctrl+c >/dev/null || { fail $t "cannot read it (hc keys failed)"; continue }
   hcall send $t "cd ${(qq)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
   pend_t+=$t pend_n+=$start
 done

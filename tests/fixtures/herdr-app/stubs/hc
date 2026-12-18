@@ -19,6 +19,7 @@
 #   label <t> <k>=<v>   logged like keys; when get-<t>.json exists, sets .labels[k] there, or deletes it for an empty
 #             value, so a second run sees what the first left
 #             $STUB_DIR/labelfail-<t> makes `label <t> …` log and exit 1, changing nothing
+#             $STUB_DIR/keysfail-<t> makes `keys <t> …` log and exit 1
 #   every call's log line ends with the caller's identity as the stub got it: "id=<HC_TERMINAL_ID> scope=<HC_SCOPE>", "unset" for none
 echo "hc $* id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$STUB_LOG"
 case "$1" in
@@ -49,6 +50,7 @@ case "$1" in
       if [ -f "$STUB_DIR/sent-$2.json" ] && [ -f "$STUB_DIR/sent-$2.after" ]; then echo 0 > "$STUB_DIR/gets-$2"
       elif [ -f "$STUB_DIR/sent-$2.json" ]; then mv "$STUB_DIR/sent-$2.json" "$STUB_DIR/get-$2.json"; fi
     fi
+    if [ "$1" = keys ] && [ -f "$STUB_DIR/keysfail-$2" ]; then exit 1; fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/labelfail-$2" ]; then exit 1; fi
     if [ "$1" = label ] && [ -f "$STUB_DIR/get-$2.json" ]; then
       k=${3%%=*}; v=${3#*=}
