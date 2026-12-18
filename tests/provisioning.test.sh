@@ -43,7 +43,9 @@ B='(^|[^[:alnum:]_.-])'
 # The verify lint's forbidden fragments: a name, the ERE that finds it, and a verify that has it.
 F_NAME=(); F_RE=(); F_EX=()
 forbid(){ F_NAME+=("$1"); F_RE+=("$2"); F_EX+=("$3"); }
-forbid "sudo"              "${B}sudo"                              'sudo -n true'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'sudo -n true'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'true && /usr/bin/sudo'
+forbid "sudo"              "${B}sudo(edit)?([^[:alnum:]_-]|$)"    'sudoedit /etc/hosts'
 forbid "op"                "${B}op[[:space:]]"                     'op read op://Private/Item/field'
 forbid "op"                "${B}op[[:space:]]"                     'op inject -i x'
 forbid "op"                "${B}op[[:space:]]"                     'op run -- true'
@@ -246,6 +248,10 @@ for v in 'true >/dev/null' 'true > /dev/null' 'true 2>/dev/null' 'true &>/dev/nu
   { printf '%s\n' "$GOOD"; row r1 all script "Redirects" "$v"; } > "$fx"
   lint_of; rc_is 0 "'$v' is allowed"
 done
+
+echo "== read-only: a path naming sudoers is no sudo"
+{ printf '%s\n' "$GOOD"; row s1 all script "Sudoers" '[ -f /private/etc/sudoers.d/x ]'; } > "$fx"
+lint_of; rc_is 0 "a verify that tests a file in /private/etc/sudoers.d is allowed"
 
 echo "== read-only: ssh reads no config and learns no host key"
 SSH_OK='ssh -F /dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -T git@x'
