@@ -1,7 +1,8 @@
 // What the nav mod does for alt+a, run headless under jsc by tests/herdr-app.test.sh
 // (./menu-stubs.js stands in for the app's modules): on a bare space it starts the space's agents
-// with bin/space-agents and selects the agents tab, else it jumps to that tab as before; the menu's
-// overlay copy (props.agents) does the same once and closes itself. Then startAgents on its own.
+// with bin/space-agents in a task of its own, never selecting a tab, else it jumps to that tab as
+// before; the menu's overlay copy (props.agents) starts them once and closes itself. Then startAgents
+// on its own.
 import Nav from "./nav.js";
 import { slots, startAgents } from "./agents.js";
 
@@ -26,21 +27,24 @@ const start = async (world) => {
 const names = (calls) => calls.map(([name, args]) => (name === "run" ? `run ${args[0]}` : name));
 const call = (calls, name) => calls.filter(([n]) => n === name);
 
+const selected = (calls) => calls.filter(([n, a]) => n === "run" && a[0] === "tab.select").map(([, a]) => a[1].id);
+const toast = (calls, i) => call(calls, "notify")[i][1][0];
+
 // alt+a on an active space.
 let app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [slot, { address: "t2", labels: {} }] });
-is("alt+a on a bare space selects the agents tab, then runs space-agents up and tells", names(app.calls), ["run tab.select", "exec", "notify"]);
+is("alt+a on a bare space tells it is starting, runs space-agents up and tells the outcome, selecting nothing", names(app.calls), ["notify", "exec", "notify"]);
+is("...the first toast", toast(app.calls, 0), { title: "Starting agents in r", level: "info", timeout: 2500 });
 is("...exec: the script, the bare id, here, with room for the lock wait and the agents",
   call(app.calls, "exec")[0][1], ["/app/bin/space-agents", ["up", "sp1"], { on: null, timeout: 120000 }]);
-is("...the tab", call(app.calls, "run")[0][1], ["tab.select", { id: "tb-agents" }]);
+is("...the outcome", toast(app.calls, 1), { title: "Agents in r", body: "t1: started claude", level: "info", timeout: 4000 });
 
 app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [{ address: "t2", labels: {} }] });
-is("alt+a on a space with no slot selects the agents tab and runs nothing", names(app.calls), ["run tab.select"]);
+is("alt+a on a space with no slot selects the agents tab and runs nothing", [names(app.calls), selected(app.calls)], [["run tab.select"], ["tb-agents"]]);
 app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local([])], terminals: [] });
 is("alt+a on a space with no slot and no agents tab warns as before",
   [names(app.calls), app.calls[0]?.[1][0]?.title, app.calls[0]?.[1][0]?.level], [["notify"], "No agents tab in r", "warning"]);
 app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local([{ id: "tb-x", name: "chat" }])], terminals: [slot] });
-is("alt+a on a space with slots whose agents tab was renamed runs space-agents, then warns",
-  [names(app.calls), app.calls.at(-1)[1][0].title], [["exec", "notify", "notify"], "No agents tab in r"]);
+is("alt+a on a space with slots and no agents tab starts them, with no warning", names(app.calls), ["notify", "exec", "notify"]);
 app = await start({ props: { overlay: null }, commands: ["runtime"], spaces: [local([{ id: "tb-rt", name: "runtime" }])], terminals: [slot] });
 is("alt+r is still a plain jump", names(app.calls), ["run tab.select"]);
 
@@ -56,42 +60,66 @@ const live = async (world) => {
   return { app, press, finish: async () => { ends.splice(0).forEach((f) => f()); await settle(); } };
 };
 const sofar = (app) => names(app.calls).join(", ");
-const typed = { focused: { terminal: "t9" } };
 
-let w = await live({ spaces: [local([tab, { id: "tb-rt", name: "runtime" }])], terminals: [slot], ...typed });
+let w = await live({ spaces: [local([tab, { id: "tb-rt", name: "runtime" }])], terminals: [slot], focused: { terminal: "t9" } });
 await w.press("agents");
-is("alt+a on a bare space selects the tab and starts the run, which has not ended", sofar(w.app), "run tab.select, exec");
+is("alt+a on a bare space tells and starts the run, which has not ended", sofar(w.app), "notify, exec");
 await w.press("left");
 await w.press("runtime");
 is("a move and alt+r pressed while a start runs are handled at once, before it ends",
-  [sofar(w.app), call(w.app.calls, "hc").slice(-1)[0]?.[1][0]], ["run tab.select, exec, hc, hc, run tab.select", ["keys", "t9", "ctrl+h"]]);
+  [sofar(w.app), call(w.app.calls, "hc").slice(-1)[0]?.[1][0]], ["notify, exec, hc, hc, run tab.select", ["keys", "t9", "ctrl+h"]]);
 await w.press("agents");
-is("alt+a pressed during a start only selects the agents tab, no second run", sofar(w.app), "run tab.select, exec, hc, hc, run tab.select, run tab.select");
-is("...the tab it selects", call(w.app.calls, "run").slice(-1)[0][1], ["tab.select", { id: "tb-agents" }]);
+is("alt+a pressed during its own space's start does nothing: no jump, no second run", sofar(w.app), "notify, exec, hc, hc, run tab.select");
 await w.finish();
-is("the run ending tells once", sofar(w.app), "run tab.select, exec, hc, hc, run tab.select, run tab.select, notify");
+is("the run ending tells once and selects no tab", [sofar(w.app), selected(w.app.calls)], ["notify, exec, hc, hc, run tab.select, notify", ["tb-rt"]]);
 await w.press("agents");
 is("alt+a after the run ended starts again when the space still has a slot (a label stays when its agent did not report)",
-  sofar(w.app), "run tab.select, exec, hc, hc, run tab.select, run tab.select, notify, run tab.select, exec");
+  sofar(w.app).split(", ").slice(-2).join(", "), "notify, exec");
 await w.finish();
 w.app.terminals = [];
 await w.press("agents");
 is("alt+a after the run ended, on a space with no slot left, only selects the agents tab",
-  sofar(w.app).split(", ").slice(-3).join(", "), "exec, notify, run tab.select");
+  [sofar(w.app).split(", ").slice(-2).join(", "), selected(w.app.calls)], ["notify, run tab.select", ["tb-rt", "tb-agents"]]);
 is("...and runs space-agents no more", call(w.app.calls, "exec").length, 2);
 
-app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [slot], exec: async () => { throw new Error("boom"); } });
-is("alt+a whose run fails warns and can start again", [names(app.calls), call(app.calls, "notify")[0][1][0].level], [["run tab.select", "exec", "notify"], "warning"]);
+// One space's start does not stop another's.
+const other = { id: "sp3", name: "b", active: false, tabs: [{ id: "tb-b-agents", name: "agents" }] };
+const slotB = { address: "t3", labels: { "herdr.space": "sp3", "michael.agent": claude } };
+w = await live({ spaces: [local(), other], terminals: [slot, slotB], focused: { terminal: "t9" } });
+await w.press("agents");
+w.app.spaces[0].active = false; w.app.spaces[1].active = true;
+await w.press("agents");
+is("alt+a on another bare space while the first one's start runs starts that one too, both held at once",
+  [call(w.app.calls, "exec").map((c) => c[1][1].join(" ")), sofar(w.app)], [["up sp1", "up sp3"], "notify, exec, notify, exec"]);
+await w.press("agents");
+is("...and a press on that space while its own start runs does nothing", [call(w.app.calls, "exec").length, sofar(w.app)], [2, "notify, exec, notify, exec"]);
+await w.finish();
+is("...both ending tell, and select nothing", [sofar(w.app), selected(w.app.calls)], ["notify, exec, notify, exec, notify, notify", []]);
+w.app.spaces[0].active = true; w.app.spaces[1].active = false;
+await w.press("agents");
+is("once both starts ended nothing is held: alt+a starts again", call(w.app.calls, "exec").length, 3);
+
+// A start that fails outside its exec (here terminals() throws once, inside startAgents) warns, clears
+// its entry, and the next press starts.
+w = await live({ spaces: [local()], terminals: [slot] });
+let reads = 0;
+const all = w.app.terminals;
+Object.defineProperty(w.app, "terminals", { get() { if (++reads === 2) throw new Error("terminals gone"); return all; } });
+await w.press("agents");
+is("alt+a whose start throws warns",
+  [names(w.app.calls), toast(w.app.calls, 0).level, toast(w.app.calls, 0).body], [["notify"], "warning", "terminals gone"]);
+await w.press("agents");
+is("...and the next press starts the agents", names(w.app.calls), ["notify", "notify", "exec"]);
 
 // The menu's overlay copy.
 app = await start({ props: { overlay: "o", agents: "sp1" }, commands: ["agents"], spaces: [local()], terminals: [slot] });
-is("the overlay copy starts the agents of its space once and closes itself", names(app.calls), ["run tab.select", "exec", "notify", "closeOverlay"]);
+is("the overlay copy starts the agents of its space once, selects no tab and closes itself", names(app.calls), ["notify", "exec", "notify", "closeOverlay"]);
 is("...closing its own overlay", call(app.calls, "closeOverlay")[0][1], ["o"]);
 is("...and reads no command", app.commands, ["agents"]);
 app = await start({ props: { overlay: "o", agents: "sp9" }, spaces: [local()], terminals: [slot] });
 is("the overlay copy of a space that is gone only closes", names(app.calls), ["closeOverlay"]);
 app = await start({ props: { overlay: "o", agents: "sp1" }, spaces: [local()], terminals: [slot], exec: async () => { throw new Error("boom"); } });
-is("the overlay copy closes after a run that failed", names(app.calls), ["run tab.select", "exec", "notify", "closeOverlay"]);
+is("the overlay copy closes after a run that failed", names(app.calls), ["notify", "exec", "notify", "closeOverlay"]);
 
 // startAgents itself.
 const go = async (space, world) => {
@@ -100,15 +128,14 @@ const go = async (space, world) => {
   return [r, globalThis.__herdr.calls];
 };
 let [r, calls] = await go(local(), { terminals: [slot, { address: "t2", labels: {} }] });
-is("a local space with a slot: true, tab.select, then exec, one notify", [r, names(calls)], [true, ["run tab.select", "exec", "notify"]]);
+is("a local space with a slot: true, a start toast, exec, one outcome toast, no tab", [r, names(calls)], [true, ["notify", "exec", "notify"]]);
 is("...exec", call(calls, "exec")[0][1], ["/app/bin/space-agents", ["up", "sp1"], { on: null, timeout: 120000 }]);
-is("...select", call(calls, "run")[0][1], ["tab.select", { id: "tb-agents" }]);
-is("...the toast: its title, the script's lines, info", [call(calls, "notify")[0][1][0]],
-  [{ title: "Agents in r", body: "t1: started claude", level: "info", timeout: 4000 }]);
+is("...the toasts", [toast(calls, 0), toast(calls, 1)],
+  [{ title: "Starting agents in r", level: "info", timeout: 2500 }, { title: "Agents in r", body: "t1: started claude", level: "info", timeout: 4000 }]);
 
 [r, calls] = await go(remote, { terminals: [{ address: "otherbox/t5", labels: { "herdr.space": "sp2", "michael.agent": claude } }] });
 is("a remote space: up sp2 on its machine", [r, call(calls, "exec")[0][1]], [true, ["/app/bin/space-agents", ["up", "sp2"], { on: "otherbox", timeout: 120000 }]]);
-is("...and its tab", call(calls, "run")[0][1], ["tab.select", { id: "otherbox/tb-agents" }]);
+is("...and no tab", selected(calls), []);
 [r, calls] = await go(remote, { terminals: [{ address: "t5", labels: { "herdr.space": "sp2", "michael.agent": claude } }] });
 is("a local terminal labeled for the remote space's id does not count", [r, names(calls)], [false, []]);
 [r, calls] = await go(local(), { terminals: [{ address: "otherbox/t1", labels: { "herdr.space": "sp1", "michael.agent": claude } }] });
@@ -126,13 +153,17 @@ is("slots names the address and the label",
   slots(local(), [slot, { address: "t2", labels: {} }]), [{ address: "t1", label: { start: "claude", cwd: "/r" } }]);
 
 [r, calls] = await go(local(), { terminals: [slot], exec: done("t1: busy with vim\n", 1) });
-is("exec answering 1: a warning toast, still true", [r, call(calls, "notify")[0][1][0].level, call(calls, "notify")[0][1][0].body], [true, "warning", "t1: busy with vim"]);
-is("...the tab was selected before the run", names(calls), ["run tab.select", "exec", "notify"]);
+is("exec answering 1: a warning toast, still true", [r, toast(calls, 1).level, toast(calls, 1).body], [true, "warning", "t1: busy with vim"]);
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 1, stdout: "", stderr: "space-agents: lock busy\n" }) });
-is("a failure that only wrote to stderr shows it", call(calls, "notify")[0][1][0].body, "space-agents: lock busy");
+is("a failure that only wrote to stderr shows it", toast(calls, 1).body, "space-agents: lock busy");
+[r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 1, stdout: "", stderr: "" }) });
+is("a failure with no output shows its exit code", [toast(calls, 1).body, toast(calls, 1).level], ["exit 1", "warning"]);
+[r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 0, stdout: "", stderr: "" }) });
+is("a clean run with no output tells only that it started", names(calls), ["notify", "exec"]);
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => { throw new Error("no such host"); } });
 is("an exec that rejects: a warning with its message, true",
-  [r, names(calls), call(calls, "notify")[0][1][0].level, call(calls, "notify")[0][1][0].body], [true, ["run tab.select", "exec", "notify"], "warning", "no such host"]);
-[r, calls] = await go(local([]), { terminals: [slot] });
-is("a space with a slot and no agents tab: the run, then today's warning",
-  [r, names(calls), call(calls, "notify")[1][1][0].title, call(calls, "notify")[1][1][0].level], [true, ["exec", "notify", "notify"], "No agents tab in r", "warning"]);
+  [r, names(calls), toast(calls, 1).level, toast(calls, 1).body], [true, ["notify", "exec", "notify"], "warning", "no such host"]);
+for (const [what, tabs] of [["no tab", []], ["an agents tab", [tab]], ["a renamed one", [{ id: "tb-x", name: "chat" }]]]) {
+  [r, calls] = await go(local(tabs), { terminals: [slot] });
+  is(`a space with ${what}: the run, and no tab selected or warned about`, [r, names(calls), toast(calls, 1).level], [true, ["notify", "exec", "notify"], "info"]);
+}

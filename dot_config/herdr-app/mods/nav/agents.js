@@ -3,7 +3,7 @@
 // for ({"start":"claude"|"codex","cwd":"/abs"}); bin/space-agents up types the commands in. The
 // twin of `slots` in patches/worktree-actions.js (its agentItems) decides the same membership.
 
-import { terminals, spaces, exec, run, notify, appHome } from "herdr";
+import { terminals, exec, notify, appHome } from "herdr";
 
 // A remote space's id and its terminals' addresses carry `<machine>/`; the herdr.space label on
 // that machine's terminals does not.
@@ -35,12 +35,12 @@ export function slots(space, all = terminals()) {
 }
 
 // false: the space has no slot, so nothing was done. true: the agents were asked for and the
-// outcome shown, whatever it was. The space's agents tab is selected first, before the run: a
-// person who has moved elsewhere while it runs is not taken back.
+// outcome shown, whatever it was. No tab is selected, before or after: the slots are plain shells
+// until their commands are typed, and where the person is while the run lasts is theirs. Once the
+// agents are up, the slots hold no label and alt+a jumps to the agents tab.
 export async function startAgents(space) {
   if (slots(space).length === 0) return false;
-  const tab = ((spaces().find((s) => s.id === space.id) ?? space).tabs ?? []).find((t) => t.name === "agents");
-  if (tab) run("tab.select", { id: tab.id });
+  notify({ title: `Starting agents in ${space.name}`, level: "info", timeout: 2500 });
   let r;
   try {
     r = await exec(`${appHome()}/bin/space-agents`, ["up", bareId(space)], { on: space.machine ?? null, timeout: 120000 });
@@ -52,6 +52,5 @@ export async function startAgents(space) {
   if (body || r.code !== 0) {
     notify({ title: `Agents in ${space.name}`, body: body || `exit ${r.code}`, level: r.code === 0 ? "info" : "warning", timeout: 4000 });
   }
-  if (!tab) notify({ title: `No agents tab in ${space.name}`, level: "warning", timeout: 2500 });
   return true;
 }
