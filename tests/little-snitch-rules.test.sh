@@ -320,9 +320,12 @@ check "stuck restore: it names the stuck number" grep -q 'restore 1' "$C/err"
 check "stuck restore: the timer writes 'not open'" until_true 10 timer_is 1 "not open"
 sleep 2.5
 check "stuck restore: the timer called nothing" eq "$(inputs_n)" 1
+set_deadline 1 60
+cp "$CST/restores/1/state.json" "$C/state.before"
 lsr slow confirm 1
-check "stuck restore: confirm is refused" rc_is 1
+check "stuck restore: confirm is refused, also before its deadline" rc_is 1
 check "stuck restore: still stuck" state_is 1 stuck
+check "stuck restore: its state file is unchanged" cmp -s "$C/state.before" "$CST/restores/1/state.json"
 lsr slow rollback 1
 check "stuck restore: rollback exits 0" rc_is 0
 check "stuck restore: state rolled-back" state_is 1 rolled-back
@@ -371,6 +374,7 @@ doexport; newrules "$DROP"
 lsr fen restore "$C/files/new.json" "$EXP"
 check "old timer: restore 2 exits 0" rc_is 0
 check "old timer: restore 2 is number 2" state_is 2 open
+OD=$($JQ .deadline "$CST/restores/2/state.json")
 set_deadline 2 60
 check "old timer: restore 1's own timer has exited" until_true 10 test -f "$CST/restores/1/timer"
 set_deadline 1 -60
@@ -379,8 +383,15 @@ before=$(inputs_n)
 ( HOME="$C/home" XDG_STATE_HOME="$C/state" LS_CASE="$C" "$T/cmd-fen" _timer 1 3 3>/dev/null >/dev/null 2>&1 )
 check "old timer: _timer 1 writes 'not open'" timer_is 1 "not open"
 check "old timer: _timer 1 called no helper restore" eq "$(inputs_n)" "$before"
+check "old timer: restore 2's original deadline has passed" until_true 10 "$PY" -c "import sys,time;sys.exit(0 if time.time()>float(sys.argv[1])+1.5 else 1)" "$OD"
+check "old timer: restore 2 is still open, its timer counting the moved deadline" state_is 2 open
+check "old timer: restore 2's timer has not finished" test ! -e "$CST/restores/2/timer"
+set_deadline 1 60
+cp "$CST/restores/1/state.json" "$C/state.before"
 lsr fen confirm 1
-check "old confirm: confirm 1 is refused" rc_is 1
+check "old confirm: confirm 1 is refused, also before its deadline" rc_is 1
+check "old confirm: restore 1 stays rolled back, its state file unchanged" cmp -s "$C/state.before" "$CST/restores/1/state.json"
+check "old confirm: restore 1 is rolled-back" state_is 1 rolled-back
 check "old confirm: restore 2 is still open" state_is 2 open
 check "old confirm: its rules are live" live_is_file "$C/files/new.json"
 lsr fen rollback 2

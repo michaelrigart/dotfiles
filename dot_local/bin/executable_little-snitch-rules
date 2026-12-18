@@ -377,15 +377,15 @@ def run_rollback(root, n):
     return "rolled-back"
 
 
-def rollback_report(n, outcome, reason=None):
-    """Print the outcome of a rollback; the exit code is 0 only for a clean one."""
+def rollback_message(n, outcome, why=None):
+    """The one place that words a rollback's outcome; why is what made a restore roll back."""
     if outcome == "rolled-back":
-        return "restore %d: %s" % (n, reason or "rolled back")
+        return "restore %d: %s" % (n, "%s; rolled back" % why if why else "rolled back")
     if outcome == "stuck":
-        raise Die("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
-                  "idle, run: little-snitch-rules rollback %d" % (n, n))
-    raise Die("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
-              "(Little Snitch kept a copy of what the restore replaced)" % n)
+        return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
+                "idle, run: little-snitch-rules rollback %d" % (n, n))
+    return ("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
+            "(Little Snitch kept a copy of what the restore replaced)" % n)
 
 
 # ---- the words ----
@@ -492,32 +492,25 @@ def cmd_restore(root, rules_path, export_path):
     rc, _, stuck = run_helper("restore", raw)
     if stuck:
         set_state(root, n, "stuck")
-        raise_for(n, "stuck", "")
+        raise Die(rollback_message(n, "stuck"))
     if rc in REFUSED_BY_HELPER:
         set_state(root, n, "refused")
         raise Die("restore %d: the helper refused it (exit %d); nothing was restored" % (n, rc))
     if rc != 0:
         outcome = run_rollback(root, n)
         set_state(root, n, outcome)
-        raise_for(n, outcome, "the helper's restore failed (exit %d)" % rc)
+        raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc))
     after, _, why = fetch_live()
     if after is None or not same_rules(after["rules"], new):
         outcome = run_rollback(root, n)
         set_state(root, n, outcome)
-        raise_for(n, outcome, "the rules that came back differ from %s" % rules_path)
+        raise Die(rollback_message(n, outcome, "the rules that came back differ from %s" % rules_path))
     print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
           % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
     changed = changed_settings(before, after)
     if changed:
         print("settings changed: %s" % ", ".join(changed))
     return 0
-
-
-def raise_for(n, outcome, why):
-    """A restore that was rolled back (or not) after a failure: always exit 1."""
-    if outcome == "rolled-back":
-        raise Die("restore %d: %s; rolled back" % (n, why))
-    rollback_report(n, outcome)
 
 
 def cmd_confirm(root, n):
@@ -539,7 +532,9 @@ def cmd_rollback(root, n):
         raise Die("restore %d is %s, nothing to roll back" % (n, state["state"]))
     outcome = run_rollback(root, n)
     set_state(root, n, outcome)
-    print(rollback_report(n, outcome))
+    if outcome != "rolled-back":
+        raise Die(rollback_message(n, outcome))
+    print(rollback_message(n, outcome))
     return 0
 
 
