@@ -4,16 +4,17 @@
 #
 # hc is a stub linked into the scratch HOME's .local/bin, the first folder of the PATH
 # the subject pins; every call lands in one log, so what is asserted is what was typed and labeled.
-# The real hc is never run, and neither is anything under the real HOME or state.
+# The real hc is never run, and neither is anything under the real HOME or state. The subject runs as a
+# copy beside copies of the two helpers it finds next to itself, under their deployed names.
 emulate -L zsh
 setopt no_unset pipe_fail no_bg_nice
 PATH=/usr/bin:$PATH  # the system jq: a mise shim reads the real home's config, which this suite never touches
 
 here=${0:A:h}
 SRC=${0:A:h:h}
-subject=$SRC/dot_config/herdr-app/bin/executable_space-agents
+bins=$SRC/dot_config/herdr-app/bin
 stubs=$here/fixtures/herdr-app/stubs
-for f in $subject $stubs/{hc,ps,mandate,xreview-rpc}; do
+for f in $bins/executable_{space-agents,session-running,session-written} $stubs/{hc,ps,mandate,xreview-rpc}; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 root=$(mktemp -d "${TMPDIR:-/tmp}/space-agents-tests.XXXXXX") || exit 1
@@ -44,6 +45,9 @@ newworld() {
   export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1 SPACE_AGENTS_RUNG_WAIT=1 HERDR_APP_HOME=$world/happ
   unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND STUB_HOLD_KEYS
   local s; for s in hc ps mandate xreview-rpc; do ln -s $stubs/$s $HOME/.local/bin/$s; done
+  mkdir -p $HOME/.config/herdr-app/bin
+  for s in space-agents session-running session-written; do cp $bins/executable_$s $HOME/.config/herdr-app/bin/$s; done
+  subject=$HOME/.config/herdr-app/bin/space-agents
   # the agents' programs, first on the PATH the subject pins: what it types is their absolute path
   local p; for p in claude codex; do print -r -- $'#!/bin/sh\nexit 0' > $HOME/.local/bin/$p; chmod 755 $HOME/.local/bin/$p; done
   print -r -- $'# the Codex pane command\n\ncodex --test-flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
@@ -285,7 +289,7 @@ check "refused: each named with its reason" out_is "t1: label refused (not JSON)
 t2: label refused (start is not claude or codex)
 t3: label refused (cwd is not an absolute path without control characters)
 t4: label refused (not exactly start and cwd)
-t5: label refused (not exactly start and cwd)"
+t5: label refused (not a valid park record)"
 check "refused: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
 check "refused: no Ctrl+C sent" counts '^hc-args \[keys\]' 0
 
@@ -785,6 +789,157 @@ check "park, get fails: exit 1" rc_is 1
 parkcase "no terminal"
 terminals; run_park
 check "park, no terminal: no output, exit 0" test "$(<$world/out)$rc" = 0
+
+# --- up wakes parked slots ------------------------------------------------------------------------
+# precord <app> <id> <cwd> [cmd [fresh]] — a park record, as the resume mod keeps it
+precord() {
+  local cmd fresh
+  [[ $1 == claude ]] && cmd="'claude' '--resume' '$2'" || cmd="'codex' 'resume' '$2'"
+  fresh="'$1'"
+  jq -nc --arg app $1 --arg id $2 --arg cwd $3 --arg cmd "${4:-$cmd}" --arg fresh "${5:-$fresh}" '{app: $app, id: $id, cwd: $cwd, cmd: $cmd, fresh: $fresh}'
+}
+# pslot <t> <label> <app> — a slot with a shell in front whose send brings the agent
+pslot() {
+  get_json get-$1.json "$2" 100 100 zsh ""
+  get_json sent-$1.json "$2" 100 200 $3 "$(app_of $3)"
+}
+# wakeworld <name> — t1 is empty of labels; each case sets its slots
+wakeworld() {
+  newworld $1
+  get_json get-t1.json "" 100 100 zsh ""
+  get_json get-t2.json "" 101 101 zsh ""
+}
+transcript() { mkdir -p $HOME/.claude/projects/x && : > $HOME/.claude/projects/x/$1.jsonl }
+rollout() { mkdir -p $HOME/.codex/sessions/2026/12/18 && : > $HOME/.codex/sessions/2026/12/18/rollout-2026-12-18T00-00-00-$1.jsonl }
+nothing_typed() { test "$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 000 }
+
+wakeworld wake-claude; pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude; transcript $cid1
+run_up up sp1
+check "wake claude: resumed, exit 0" test "$(<$world/out)$rc" = "t1: resumed claude0"
+check "wake claude: the resume command typed with the absolute program" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude' '--resume' '$cid1']"
+check "wake claude: Ctrl+C first, one send" test "$(sent_after_keys t1 && print yes)$(sends)" = yes1
+check "wake claude: the label removed" did "hc-args [label] [t1] [michael.agent=]"
+
+wakeworld wake-fresh; pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude
+run_up up sp1
+check "wake without a transcript: started fresh, exit 0" test "$(<$world/out)$rc" = "t1: started claude fresh (its session was never written)0"
+check "wake without a transcript: the fresh command typed" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude']"
+check "wake without a transcript: the label removed" did "hc-args [label] [t1] [michael.agent=]"
+
+wakeworld wake-codex
+pslot t1 "$(jq -nc --argjson r "$(precord codex $cid2 /r "'codex' 'resume' '--sandbox' 'read-only' '$cid2'" "'codex' '--sandbox' 'read-only'")" '{park: $r}')" codex; rollout $cid2
+run_up up sp1
+check "wake codex: resumed, exit 0" test "$(<$world/out)$rc" = "t1: resumed codex0"
+check "wake codex: the flags as written, the program absolute" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/codex' 'resume' '--sandbox' 'read-only' '$cid2']"
+
+wakeworld wake-codex-fresh
+pslot t1 "$(jq -nc --argjson r "$(precord codex $cid2 /r "'codex' 'resume' '--sandbox' 'read-only' '$cid2'" "'codex' '--sandbox' 'read-only'")" '{park: $r}')" codex
+run_up up sp1
+check "wake codex without a rollout: its fresh command with the flags" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/codex' '--sandbox' 'read-only']"
+check "wake codex without a rollout: said so" out_is "t1: started codex fresh (its session was never written)"
+
+wakeworld wake-running; transcript $cid1
+pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude
+mkdir -p $HOME/.claude/sessions; sleep 60 & live=$!
+print -r -- "{\"pid\":$live,\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/$live.json
+run_up up sp1
+kill $live 2>/dev/null; wait $live 2>/dev/null
+check "wake, session runs: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, its session runs elsewhere or cannot be told1"
+check "wake, session runs: nothing typed, keyed or labeled" nothing_typed
+
+wakeworld wake-cannot-tell; transcript $cid1
+pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude
+mkdir -p $HOME/.claude/sessions; sleep 60 & live=$!
+print -r -- "{\"pid\":$live}" > $HOME/.claude/sessions/$live.json
+run_up up sp1
+kill $live 2>/dev/null; wait $live 2>/dev/null
+check "wake, registry unreadable: kept and named, exit 1" test "$(<$world/out)$rc" = "t1: kept, its session runs elsewhere or cannot be told1"
+check "wake, registry unreadable: nothing typed, keyed or labeled" nothing_typed
+
+wakeworld wake-silent; pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude; transcript $cid1
+rm $STUB_DIR/sent-t1.json
+run_up up sp1
+check "wake, the agent never reports: named, label kept" test "$(<$world/out)$rc$(labelings)" = "t1: not started in 1 s; its label is kept10"
+
+wakeworld wake-quoted; pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 "/r/a b'c")" '{park: $r}')" claude; transcript $cid1
+run_up up sp1
+check "wake, a cwd with a space and a quote: single-quoted" did "hc-args [send] [t1] [cd '/r/a b'\\''c' && '$HOME/.local/bin/claude' '--resume' '$cid1']"
+
+wakeworld wake-hostile; pslot t1 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude; transcript $cid1
+mkdir -p $world/evil; print -r -- $'#!/bin/sh\nexit 0' > $world/evil/claude; chmod 755 $world/evil/claude
+PATH=$world/evil:$PATH run_up up sp1
+check "wake, hostile PATH: the trusted absolute program typed" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude' '--resume' '$cid1']"
+check "wake, hostile PATH: nothing typed names the hostile folder" test "$(grep -c "$world/evil" $STUB_LOG)" = 0
+
+# a space with a start slot, a park slot and a running agent
+wakeworld wake-mixed; transcript $cid1
+slot t1 claude /r
+pslot t2 "$(jq -nc --argjson r "$(precord claude $cid1 /r)" '{park: $r}')" claude
+get_json get-t3.json "$(label_of claude /r)" 102 300 claude claude-code
+terminals t1 t2 t3
+run_up up sp1
+check "wake, mixed space: each slot has its line, exit 0" test "$(sort $world/out)$rc" = $'t1: started claude\nt2: resumed claude\nt3: label removed, claude already runs0'
+check "wake, mixed space: the start slot's command" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude']"
+check "wake, mixed space: the park slot's command" did "hc-args [send] [t2] [cd '/r' && '$HOME/.local/bin/claude' '--resume' '$cid1']"
+check "wake, mixed space: exactly two sends, nothing typed for the running agent" counts '^hc-args \[send\]' 2
+
+# a label that is not exactly a valid park record
+typeset -i nwb=0
+refuse_wake() { # <description> <label>
+  wakeworld wake-refused-$((++nwb)); pslot t1 "$2" claude; transcript $cid1
+  run_up up sp1
+  check "wake refused, $1: named, exit 1" test "$(<$world/out)$rc" = "t1: label refused (not a valid park record)1"
+  check "wake refused, $1: nothing typed, keyed or labeled" nothing_typed
+}
+good=$(precord claude $cid1 /r)
+bads=( "cmd is shell syntax after a quote|$(jq -c '.cmd = "'"'"'claude'"'"'; rm -rf x"' <<<$good)"
+       "cmd holds a substitution|$(jq -c '.cmd = "'"'"'claude'"'"' $(x) '"'$cid1'"'"' <<<$good)"
+       "cmd holds a newline|$(jq -c --arg c $'\'claude\' \'--resume\' \''$cid1$'\'\nrm' '.cmd = $c' <<<$good)"
+       "cmd has an unquoted word|$(jq -c '.cmd = "'"'"'claude'"'"' --resume '"'$cid1'"'"' <<<$good)"
+       "cmd is the other app's|$(jq -c '.cmd = "'"'"'codex'"'"' '"'$cid1'"'"' <<<$good)"
+       "cmd lacks the id|$(jq -c '.cmd = "'"'"'claude'"'"' '"'--resume'"'"' <<<$good)"
+       "fresh is shell syntax|$(jq -c '.fresh = "'"'"'claude'"'"' && x"' <<<$good)"
+       "the id is in upper case|$(jq -c '.id = "AAAAAAAA-1111-4111-8111-111111111111"' <<<$good)"
+       "the cwd is relative|$(jq -c '.cwd = "r"' <<<$good)"
+       "the cwd holds a control character|$(jq -c '.cwd = "/r\u0001"' <<<$good)"
+       "a sixth key|$(jq -c '.extra = 1' <<<$good)"
+       "a missing key|$(jq -c 'del(.fresh)' <<<$good)"
+       "the app is neither claude nor codex|$(jq -c '.app = "bash"' <<<$good)" )
+for b in $bads; do refuse_wake ${b%%|*} "$(jq -nc --argjson r ${b#*|} '{park: $r}')"; done
+refuse_wake "the record is a string" '{"park":"x"}'
+refuse_wake "the record is null" '{"park":null}'
+
+wakeworld wake-park-and-start; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r, start: "claude"}')" claude; transcript $cid1
+run_up up sp1
+check "wake, park and start keys together: refused, exit 1" test "$(<$world/out)$rc" = "t1: label refused (not exactly start and cwd)1"
+check "wake, park and start keys together: nothing typed, keyed or labeled" nothing_typed
+
+# the label text holds two JSON documents, the park value of each fine
+wakeworld wake-two-docs; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}') $(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+run_up up sp1
+check "wake, two JSON documents in the label: refused, exit 1" test "$(<$world/out)$rc" = "t1: label refused (not one JSON object)1"
+check "wake, two JSON documents in the label: nothing typed, keyed or labeled" nothing_typed
+
+# what is in front of a park slot is judged as for a start slot
+wakeworld wake-front; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+get_json get-t1.json "$(jq -nc --argjson r "$good" '{park: $r}')" 100 300 vim ""
+get_json get-t2.json "$(jq -nc --argjson r "$good" '{park: $r}')" 101 200 claude claude-code
+run_up up sp1
+check "wake, another program in front: kept and named; an agent already there: label removed" test "$(<$world/out)$rc" = $'t1: kept, vim is running there\nt2: label removed, claude already runs1'
+check "wake, in front: nothing typed or keyed, one label call" test "$(sends)$(labelings)$(count '^hc-args \[keys\]')" = 010
+
+# a park, then an up: the session typed is the one parked
+parkcase "a round trip"
+run_park
+rm -f $HOME/.claude/sessions/101.json; transcript $cid1; rollout $cid2
+jq '.foreground = {argv: ["claude"], cwd: "/", name: "claude", pid: 301} | .status = {app: "claude-code", state: "idle"}' $STUB_DIR/get-t1.json > $STUB_DIR/sent-t1.json
+jq '.foreground = {argv: ["codex"], cwd: "/", name: "codex", pid: 302} | .status = {app: "codex", state: "idle"}' $STUB_DIR/get-t2.json > $STUB_DIR/sent-t2.json
+: > $STUB_LOG
+run_up up sp1
+check "round trip: both resumed, exit 0" test "$(<$world/out)$rc" = $'t1: resumed claude\nt2: resumed codex0'
+check "round trip: Claude's parked session typed" did "hc-args [send] [t1] [cd '/r' && '$HOME/.local/bin/claude' '--resume' '$cid1']"
+check "round trip: Codex's parked session typed" did "hc-args [send] [t2] [cd '/r' && '$HOME/.local/bin/codex' 'resume' '$cid2']"
+check "round trip: both labels removed" test "$(label_gone t1 && label_gone t2 && print yes)" = yes
 
 # --- usage --------------------------------------------------------------------------------------
 newworld usage

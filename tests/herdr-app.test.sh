@@ -17,7 +17,7 @@ SRC=${0:A:h:h}
 # The installed Herdr app's own mods, which the patch-mod checks read; taken before any
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
-for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,space-agents,wt-app} \
+for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-running,session-written,space-agents,wt-app} \
          dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions .scripts/machine-checklist.tsv; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
@@ -949,6 +949,26 @@ newworld bare-up-reports; bare_space $world/repos/fresh; rm $STUB_DIR/sent-tB1.j
 check "an agent that does not report fails open-space" test $rc -eq 1
 check "...saying so on stderr" grep -qF 'tB1: not started in 1 s; its label is kept' $world/err
 check "...and still selects the space and its agents tab" did 'tab.select {"id":"tb-agents"}'
+
+# park_space <folder> <claude-id> — the space sp-bare whose agents tab has a parked Claude (tB1), as space-agents park leaves it
+park_space() {
+  bare_space $1
+  local rec lab
+  rec=$(jq -nc --arg c $2 --arg f $1 '{app: "claude", id: $c, cwd: $f, cmd: "'"'"'claude'"'"' '"'"'--resume'"'"' '"'"'\($c)'"'"'", fresh: "'"'"'claude'"'"'"}')
+  lab=$(jq -nc --argjson r "$rec" '{park: $r}')
+  jq --arg l "$lab" '.labels["michael.agent"] = $l' $STUB_DIR/get-tB1.json > $STUB_DIR/get-tB1.json.new && mv $STUB_DIR/get-tB1.json.new $STUB_DIR/get-tB1.json
+  jq --arg l "$lab" '.labels["michael.agent"] = $l' $STUB_DIR/sent-tB1.json > $STUB_DIR/sent-tB1.json.new && mv $STUB_DIR/sent-tB1.json.new $STUB_DIR/sent-tB1.json
+  jq -n '{terminals: [{address: "tB1"}]}' > $STUB_DIR/hc-ls.json
+  rm -f $STUB_DIR/get-tB2.json $STUB_DIR/sent-tB2.json
+}
+newworld bare-parked; park_space $world/repos/fresh 11111111-1111-4111-8111-111111111111
+mkdir -p $HOME/.claude/projects/p; : > $HOME/.claude/projects/p/11111111-1111-4111-8111-111111111111.jsonl
+"$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "opening a space whose terminal is parked succeeds" test $rc -eq 0
+check "...types the resume command of its session" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/claude' '--resume' '11111111-1111-4111-8111-111111111111'\\]"
+check "...selects the space, then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
+check "...the park label released by space-agents" did 'hc-args \[label\] \[tB1\] \[michael.agent=\]'
+check "...and says what space-agents said on stderr" grep -qF 'tB1: resumed claude' $world/err
 
 newworld bare-unlabeled
 jq -n '{terminals: [{address: "t1"}, {address: "t2"}]}' > $STUB_DIR/hc-ls.json
