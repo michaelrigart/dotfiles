@@ -1089,7 +1089,7 @@ ok "no temp file: the helper is not installed" test ! -e "$HT"
 echo "C8. through the real rule script"
 mkroot; printf 'not a sudoers line !!!\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
 inst
-rc_is 1 "a failing configuration exits 1"
+rc_is 3 "a failing configuration exits 3"
 ok "garbage: refused:" out_has "refused: "
 ok "garbage: it names sudo visudo -c" out_has "sudo visudo -c"
 ok "garbage: no rule file" no_rule
@@ -1121,7 +1121,8 @@ for st in 0 20 75 22 23 24 25 27 30 31 32 1 2 99 kill; do
   case "$st" in
     0) wrc=0; pfx='Little Snitch access in place'; ok "status $st: installed: the rule" out_has "installed: $RT" ;;
     20) wrc=0; pfx='Little Snitch access in place'; ok "status $st: unchanged: the rule" out_has "unchanged: $RT" ;;
-    75|22|23|24) wrc=1; pfx='refused: ' ;;
+    75|22|24) wrc=1; pfx='refused: ' ;;
+    23) wrc=3; pfx='refused: ' ;;
     25) wrc=1; pfx='staged copy failed: ' ;;
     27) wrc=1; pfx='rule left as it was: ' ;;
     *) wrc=3; pfx='unsure: ' ;;

@@ -386,8 +386,8 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **The rename succeeded but the rule file is not the rule** (`mv-other`): status 27, with three
     whole checks recorded, the second of which passed (so only the content check sent it back). With no earlier rule: no rule file. With an earlier rule of the form:
     that rule back, byte for byte and the same inode.
-  - **The rule path cannot be examined.** `before-whole-1` makes `sudoers.d` mode 000 (restored
-    afterwards): status 24, nothing created. A lookup that fails is never read as "no rule file".
+  - **The rule path cannot be examined.** On a copy whose probe line is rewritten so the probe is
+    killed: status 24, nothing created, the stub `visudo` never called. A lookup that fails is never read as "no rule file".
   - **Dot names that are not this run's.** A `.little-snitch.old1` and a `.little-snitch.x.previous`
     planted before a run are still there after it, byte for byte, after status 0, 20 and 27 alike:
     a run removes only the two names it made. (A file an explicit `@include` names is then never
@@ -566,7 +566,7 @@ an ACL. No here-string and no here-document anywhere in either script.
     4. Map the status (Interfaces), print, exit. No command runs through `priv` after the call,
        and none reads the rule file: the rule script has checked it as root.
   - **Lines:** `refused:` for 75 names the lock and the folder; for 23 it says the whole sudo
-    configuration did not pass before anything changed and names `sudo visudo -c`; for 24 that the
+    configuration did not pass before the sudo rule was touched and names `sudo visudo -c`; for 24 that the
     rule file could not be examined or holds something other than one rule of this form. Each says
     the rule is as it was.
     The `unsure:` line says what the status means when it is 30, 31 or 32 (for 30: the rename of

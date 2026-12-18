@@ -5,12 +5,13 @@
 #   install-little-snitch-access.sh        (no argument)
 # It refuses a directory above either target that is a link, not owned by root or writable by
 # others, and a helper target that is not a plain file (the rule path is the rule process's).
-# It installs the helper (staged, checked, moved), then starts ONE `sudo` call: little-snitch-sudo-rule.sh, which holds the lock, checks the whole
-# sudo configuration, publishes the rule and puts the previous one back when it cannot confirm
-# it. Nothing privileged runs after that call; its status is mapped here.
+# It installs the helper (staged, checked, moved), then starts ONE `sudo` call:
+# little-snitch-sudo-rule.sh, which holds the lock, checks the whole sudo configuration,
+# publishes the rule and puts the previous one back when it cannot confirm it. Nothing
+# privileged runs after that call; its status is mapped here.
 # Exit 0: both pieces are in place. 1: it refused or failed and the whole sudo configuration is
-# known to pass, or was never touched. 2: an argument or an unusable test root. 3: it cannot say
-# that the whole configuration passes.
+# known to pass, or was not checked and not touched. 2: an argument or an unusable test root.
+# 3: it cannot say that the whole configuration passes, or knows that it does not.
 # Lines start with installed: unchanged: refused: unsafe directory: rule left as it was:
 # staged copy failed: or unsure:. Running it twice changes nothing.
 # Tests: LITTLE_SNITCH_ACCESS_TEST_ROOT=<absolute directory> redirects the helper to
@@ -193,7 +194,7 @@ case $ST in
   20) echo "unchanged: $RULE_FILE"; echo "$CLOSING"; exit 0 ;;
   75) echo "refused: $SUDOERS_DIR: another run holds the lock on it; the rule is as it was"; exit 1 ;;
   22) echo "refused: $SUDOERS_DIR: the folder cannot be opened or locked, or the arguments were unusable; the rule is as it was"; exit 1 ;;
-  23) echo "refused: the whole sudo configuration did not pass before anything changed (check it with: sudo visudo -c); the rule is as it was"; exit 1 ;;
+  23) echo "refused: status 23: the whole sudo configuration did not pass before the sudo rule was touched; the rule is as it was; run: sudo visudo -c"; exit 3 ;;
   24) echo "refused: $RULE_FILE: it could not be examined, or holds something other than one rule of this form; the rule is as it was"; exit 1 ;;
   25) echo "staged copy failed: the new rule could not be staged or did not pass alone; the rule is as it was"; exit 1 ;;
   27) echo "rule left as it was: the new rule was not confirmed after the move; the previous rule is back and the configuration passes"; exit 1 ;;
