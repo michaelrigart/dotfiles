@@ -214,17 +214,16 @@ against a double resume.
 
 ## Decisions made without you
 
-1. **`alt-a` starts the agents in the background, then selects the agents tab unless you moved.**
-   Came up in Task 4's review: run as the Keys paragraph says (`space-agents up`, then select the
-   tab) inside nav's one command loop, every `ctrl-h/j/k/l`, `alt-r` and `alt-e` pressed during the
-   run (seconds, up to 120 s on a far machine) waited, then ran against the focus the run left.
-   Options: block the loop; select the tab at once and run in a task of its own (rejected in the
-   spec review: someone typing at once types into the plain shell, and the start command is
-   appended to their input); run in a task of its own and select the tab when it ends. Taken: the
-   last, and the tab is selected only when no move away was seen during the run and the focused
-   pane is still the key press's, checked again right before. A move is seen when any of nav's keys
-   is pressed (every keyboard move goes through nav) or a check every 200 ms finds another pane;
-   it counts even if focus came back. Only a mouse move away and back within 200 ms goes unseen. One start per space at a time: an `alt-a` on a space whose
-   start runs does nothing; another bare space still starts. The menu's Start agents follows the
-   same rule. To reverse: await the start in nav's loop in `mods/nav/main.js`, and select the tab
-   after `exec` in `mods/nav/agents.js` whatever the focus.
+1. **`alt-a` on a bare space starts its agents in the background and selects no tab.** Came up in
+   Task 4's review: run as the Keys paragraph says (`space-agents up`, then select the tab) inside
+   nav's one command loop, every `ctrl-h/j/k/l`, `alt-r` and `alt-e` pressed during the run
+   (seconds, up to 120 s on a far machine) waited, then ran against the focus the run left.
+   Options: block the loop; select the tab at once and run in a task of its own (someone typing at
+   once types into the plain shell, and the start command is appended to their input); run in a
+   task of its own and select the tab when it ends unless focus moved (three spec review rounds
+   found moves it could not see or wrongly saw); run in a task of its own and select no tab.
+   Taken: the last. A toast says the start began, another its outcome; focus stays where it was,
+   and once the agents are up `alt-a` jumps to them as on any space. One start per space at a time:
+   an `alt-a` on a space whose start runs does nothing; another bare space still starts. The menu's
+   Start agents does the same. Done when 4 asks only that they start. To reverse: await the start
+   in nav's loop (`mods/nav/main.js`) and select the tab after `exec` in `mods/nav/agents.js`.
