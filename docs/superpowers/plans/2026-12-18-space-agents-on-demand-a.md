@@ -411,3 +411,16 @@ The controller does this task itself.
 - [ ] **Step 4:** Record both in the ledger; anything unexpected is a finding for the final review.
 - [ ] **Step 5: The full gate.** On the final commit, `./tests/run.sh --changed`; record passed/total
   and each heavy suite's `needs:` line in the ledger. A red run is fixed before the final review.
+
+## Amendments made in the run
+
+Rulings on task reviews that change this plan's text, inside the spec; each is in the final report.
+
+- **Task 1:** a terminal that closed between `hc ls` and `hc get` (the real hc answers exit 3 with a
+  `not_found` error on stderr) is skipped without a line; any other failed get is still named.
+- **Task 4:** `alt-a` never holds nav's command loop: it selects the agents tab at once and starts
+  the agents in a task of its own; an `alt-a` pressed while a start runs only jumps. `startAgents`
+  selects the tab before it runs `space-agents`, not after.
+- **Task 6:** a `space-agents` that fails is a warning on stderr with its exit status and output,
+  not a refusal; the dispatch goes on, and `find_pane`'s "no Codex pane" refusal covers a Codex
+  slot that did not start. The spec's rule is unchanged.
