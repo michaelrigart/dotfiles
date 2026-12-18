@@ -21,7 +21,8 @@
 #             $STUB_DIR/labelfail-<t> makes `label <t> …` log and exit 1, changing nothing
 #             $STUB_DIR/keysfail-<t> makes `keys <t> …` log and exit 1
 #   tests/space-agents.test.sh, each only when its file exists:
-#   ls --json (unfiltered)  $STUB_DIR/hc-ls-all.json, and $STUB_DIR/hc-ls-all-2.json from the second such listing on
+#   ls --json (unfiltered)  $STUB_DIR/hc-ls-all.json, and $STUB_DIR/hc-ls-all-2.json from the second such listing on (the real listing carries no
+#             parent: a terminal's parent is .parent of its own get answer)
 #   keys <t>  at the Nth call, N in $STUB_DIR/keyed-<t>.after (default 2), $STUB_DIR/keyed-<t>.json is merged over get-<t>.json
 #             and removed; with STUB_HOLD_KEYS=1 it writes $STUB_DIR/keying-<t> and waits like send does
 #   label <t> <k>=<v>  with a value, $STUB_DIR/labeled-<t>.json is merged over get-<t>.json once; $STUB_DIR/labelfail-<t>.after

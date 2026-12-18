@@ -465,6 +465,8 @@ record() {
     '.["resume.sessions"][$t] = {app: $app, id: $id, cwd: "/r", cmd: $cmd, fresh: $fresh, pid: 1, quit: false, sent: 0}' $f > $f.new &&
     mv $f.new $f
 }
+# child <t> <parent> — a sub-agent terminal, as its own hc get answers (the listing carries no parent)
+child() { jq -n --arg p $2 '{pid: 700, labels: {}, parent: $p, foreground: {name: "claude", pid: 701, cwd: "/"}, status: null}' > $STUB_DIR/get-$1.json }
 edit() { jq "$2" $STUB_DIR/$1 > $STUB_DIR/$1.new && mv $STUB_DIR/$1.new $STUB_DIR/$1 }
 # parkworld <name> — an idle Claude t1 and an idle Codex t2, each with a session and a record
 parkworld() {
@@ -525,6 +527,10 @@ parkcase "done"; edit get-t1.json '.status.state = "done"'; run_park
 parked_both
 parkcase "no status"; edit get-t1.json '.status = null'; run_park
 kept t1 "t1: kept, it is unknown"
+parkcase "status of another app"; edit get-t1.json '.status.app = "codex"'; run_park
+kept t1 "t1: kept, it is unknown"
+parkcase "status without an app"; edit get-t1.json 'del(.status.app)'; run_park
+kept t1 "t1: kept, it is unknown"
 parkcase "root is the agent"; print claude > $STUB_DIR/comm-100; run_park
 kept t1 "t1: kept, no shell under it"
 parkcase "login shell root"; print -- -zsh > $STUB_DIR/comm-100; run_park
@@ -550,13 +556,21 @@ parked_both
 parkcase "a shell child of another process"; print '300 555 zsh' > $STUB_DIR/ps-all; run_park
 parked_both
 parkcase "a live sub-agent terminal"
-print '{"terminals":[{"address":"t1","parent":null,"state":"live"},{"address":"t7","parent":"t1","state":"live"}]}' > $STUB_DIR/hc-ls-all.json
+child t7 t1; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
 kept t1 "t1: kept, a sub-agent terminal is open"
-parkcase "a finished sub-agent terminal"
-print '{"terminals":[{"address":"t7","parent":"t1","state":"closed"}]}' > $STUB_DIR/hc-ls-all.json
+parkcase "a listed terminal of nobody"
+child t7 t5; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
 parked_both
+parkcase "a listed terminal that closed since the listing"
+: > $STUB_DIR/gone-t7; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
+run_park
+parked_both
+parkcase "a listed terminal that cannot be read"
+: > $STUB_DIR/fail-t7; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
+run_park
+kept t1 "t1: kept, its processes cannot be read"
 parkcase "ps fails"; : > $STUB_DIR/ps-fail; run_park
 kept t1 "t1: kept, its processes cannot be read"
 parkcase "no id in the title"; edit get-t2.json '.title = "no id here"'; run_park
@@ -610,14 +624,14 @@ check "working after the label: no park label left" label_gone t1
 parkcase "a sub-agent terminal appears for the next candidate"
 agent t2 claude 200 201 $world/r2 ""; print "{\"sessionId\":\"$cid2\"}" > $HOME/.claude/sessions/201.json; record t2 claude $cid2
 print '{"terminals":[]}' > $STUB_DIR/hc-ls-all.json
-print '{"terminals":[{"address":"t7","parent":"t2","state":"live"}]}' > $STUB_DIR/hc-ls-all-2.json
+child t7 t2; print '{"terminals":[{"address":"t7"}]}' > $STUB_DIR/hc-ls-all-2.json
 run_park
 check "a sub-agent terminal appears later: the second Claude is kept" out_is $'t1: parked claude\nt2: kept, a sub-agent terminal is open'
 check "a sub-agent terminal appears later: exit 0, no key for t2" test "$rc$(count '^hc-args \[keys\] \[t2\]')" = 00
 
 parkcase "a sub-agent terminal appears after the label"
 print '{"terminals":[]}' > $STUB_DIR/hc-ls-all.json
-print '{"terminals":[{"address":"t7","parent":"t1","state":"live"}]}' > $STUB_DIR/hc-ls-all-2.json
+child t7 t1; print '{"terminals":[{"address":"t7"}]}' > $STUB_DIR/hc-ls-all-2.json
 run_park
 check "a sub-agent after the label: kept, it changed while parking" out_is $'t1: kept, it changed while parking\nt2: parked codex'
 check "a sub-agent after the label: no key for t1, the label removed" test "$(count '^hc-args \[keys\] \[t1\]')$(label_gone t1 && print gone)" = 0gone

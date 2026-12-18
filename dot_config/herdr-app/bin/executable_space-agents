@@ -35,7 +35,8 @@
 # terminal whose foreground is claude or codex is kept, with `<terminal>: kept, <reason>`, unless every
 # check holds, in this order: its status is idle or done; its root process is a shell; its checkout
 # has no active mandate (`mandate status`, run in the agent's folder); Claude has no shell or
-# sandbox-exec child and no live sub-agent terminal; Codex's thread is idle or not loaded; and the
+# sandbox-exec child and no live terminal whose parent it is (every terminal `hc ls` lists is read
+# with `hc get`: the listing carries no parent); Codex's thread is idle or not loaded; and the
 # resume mod holds a valid park record of exactly the session now running (shared.json,
 # `resume.sessions`, cut down to app, id, cwd, cmd and fresh). The label michael.agent={"park":<that
 # record>} is written before any key is sent, so a quit agent is never left unlabeled; then up to three
@@ -129,13 +130,14 @@ read_fields() {
 # park record of its session. Else it sets why and fails. Every read is made here, so a run before a
 # rung sees what is true then.
 park_check() {
-  local t=$1 comm out psout ls line c sess st rec rc_m
+  local t=$1 comm out psout ls line c addr sess st rec rc_m
   local -a w
   why= p_rec=
   read_fields $2 || { why="its state cannot be read"; return 1 }
   local agent=$f_name want=codex
   [[ $agent == claude ]] && want=claude-code
-  if [[ $f_app != $want || $f_state != (idle|done) ]]; then why="it is ${f_state:-unknown}"; return 1; fi
+  if [[ $f_app != $want ]]; then why="it is unknown"; return 1; fi
+  if [[ $f_state != (idle|done) ]]; then why="it is ${f_state:-unknown}"; return 1; fi
   comm=$(ps -o comm= -p $f_pid 2>/dev/null) || comm=
   comm=${${comm//[[:space:]]/}:t}
   is_shell $comm || { why="no shell under it"; return 1 }
@@ -152,9 +154,13 @@ park_check() {
       if is_shell $c || [[ $c == sandbox-exec ]]; then why="a command is running in it"; return 1; fi
     done
     ls=$(hcall ls --json 2>/dev/null) && jq -e '.terminals | arrays' <<<$ls >/dev/null 2>&1 || { why="its processes cannot be read"; return 1 }
-    if jq -e --arg t $t '[.terminals[] | select(.parent == $t and .state == "live")] | length > 0' <<<$ls >/dev/null 2>&1; then
-      why="a sub-agent terminal is open"; return 1
-    fi
+    for addr in ${(f)"$(jq -r '.terminals[].address' <<<$ls)"}; do
+      line=$(hcall get $addr --json 2>&1) || {
+        [[ $(jq -r '.error.kind // empty' <<<$line 2>/dev/null) == not_found ]] && continue
+        why="its processes cannot be read"; return 1 }
+      c=$(jq -r '.parent | strings' <<<$line 2>/dev/null) || { why="its processes cannot be read"; return 1 }
+      [[ $c == $t ]] && { why="a sub-agent terminal is open"; return 1 }
+    done
     sess=$(jq -r '.sessionId // empty' $HOME/.claude/sessions/$f_fpid.json 2>/dev/null) || sess=
   else
     [[ $f_title =~ '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' ]] || { why="its session cannot be read"; return 1 }
