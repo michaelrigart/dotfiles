@@ -1042,6 +1042,12 @@ check "folder-gone: an unreadable parent is unknown, not gone" test $rc_unknown 
 # The edits, against copies of the shipped mods' main.js (Herdr's own, read-only here). They need
 # the installed app's mods; on a machine without them the 37 checks are skipped, not failed.
 have_shipped() { [[ -f $shipped/menu/main.js && -f $shipped/spaces/main.js ]] }
+# The patched menu's import from worktree-actions.js binds worktree, checkoutPlan, agentItems and agents, in any order.
+imports_actions() {
+  local line n
+  line=$(grep -F 'from "./worktree-actions.js";' $1) || return 1
+  for n in worktree checkoutPlan agentItems agents; do print -r -- $line | grep -qE "[{ ,]${n}[ ,}]" || return 1; done
+}
 if have_shipped; then
 for mod in menu spaces new-menu tabs; do
   newworld patch-$mod; d=$world/$mod; mkdir -p $d; cp $shipped/$mod/main.js $d/main.js
@@ -1160,7 +1166,7 @@ if [[ -x $jsc ]]; then
     mkdir -p $d/m; cp $shipped/menu/main.js $d/m/main.js; $bin/patch-mod menu $d/m >/dev/null 2>&1
     { stubbed $d/m/main.js menu-stubs.js; print 'export { items };' } > $d/menu.js
     check "the patched menu imports only what menu-stubs.js stands in for, and the actions" \
-      test -z "$(grep -h '^import .* from "[^.]' $d/menu.js)" -a -n "$(grep -F 'import { worktree, checkoutPlan } from "./worktree-actions.js";' $d/menu.js)"
+      test -z "$(grep -h '^import .* from "[^.]' $d/menu.js)" -a "$(imports_actions $d/menu.js; print $?)" = 0
     jstest menu
   else
     skipped+=4; print -u2 -- "SKIP: no installed Herdr app mods in $shipped; the 4 patched menu and new-menu checks did not run"
@@ -1289,7 +1295,7 @@ if have_shipped; then
   check "respaces from two old clones exits 0" test $rc -eq 0
   built=(${${=$(clones)}#*>})
   check "respaces seeds michael-tabs, then clones menu, spaces, new-menu and tabs" test "$(clones)" = "tabs>michael-tabs menu>michael-menu spaces>michael-spaces new-menu>michael-new-menu tabs>michael-tabs "
-  check "respaces patches michael-menu" clone_has michael-menu 'import { worktree, checkoutPlan }'
+  check "respaces patches michael-menu" imports_actions $HERDR_APP_HOME/mods/michael-menu/main.js
   check "respaces patches michael-spaces" clone_has michael-spaces 'import { Rows } from "./rows.js";'
   check "respaces patches michael-new-menu" clone_has michael-new-menu 'plusRow("open", space)'
   check "respaces gives michael-new-menu the worktree actions" test -f $HERDR_APP_HOME/mods/michael-new-menu/worktree-actions.js
