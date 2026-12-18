@@ -47,6 +47,7 @@ TIMER_ARGV = [sys.executable, "-I", os.path.realpath(__file__), "_timer"]
 LIMIT = 20971520
 EXPORT_LIMIT = 268435456
 READY_SECONDS = 10
+STATE_TRIES = 60
 IGNORED_KEYS = ("lastUsed", "useCount", "creationDate", "modificationDate")
 REFUSED_BY_HELPER = (64, 65, 66, 67, 71)
 USAGE = "usage: little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>"
@@ -271,13 +272,8 @@ def parse_json(raw, what):
         raise Die("%s is not valid JSON" % what)
 
 
-def read_state(root, n, missing_ok=False):
-    try:
-        raw = read_file(os.path.join(restore_dir(root, n), "state.json"), 4096)
-    except Missing:
-        if missing_ok:
-            return None
-        raise
+def read_state(root, n):
+    raw = read_file(os.path.join(restore_dir(root, n), "state.json"), 4096)
     value = parse_json(raw, "restore %d's state" % n)
     deadline = value.get("deadline") if isinstance(value, dict) else None
     if (not isinstance(value, dict) or value.get("state") not in STATES
@@ -430,9 +426,10 @@ def cmd_export(root):
 
 
 def blocking_restore(root):
+    """A restore whose state cannot be read blocks too (read_state raises): it may be open."""
     for n in list_restores(root):
-        state = read_state(root, n, missing_ok=True)
-        if state is not None and state["state"] in ("open", "stuck"):
+        state = read_state(root, n)
+        if state["state"] in ("open", "stuck"):
             return n, state["state"]
     return None
 
@@ -506,32 +503,35 @@ def cmd_restore(root, rules_path, export_path):
                       "%d added rule(s) that are not allow rules; nothing was changed" % (missing, not_allow))
     existing = list_restores(root)
     n = (existing[-1] if existing else 0) + 1
+    # a numbered folder appears whole, with its state, so one without a state is never a fresh one
+    making = os.path.join(root, "restores", "new-%d-%d" % (n, os.getpid()))
+    deadline = time.time() + UNDO_SECONDS
     try:
-        os.mkdir(os.path.join(root, "restores", str(n)), 0o700)
+        os.mkdir(making, 0o700)
+        write_new(os.path.join(making, "old-rules.json"), live_raw)
+        write_new(os.path.join(making, "state.json"), json.dumps({"state": "open", "deadline": deadline}).encode())
+        os.rename(making, os.path.join(root, "restores", str(n)))
     except OSError:
         raise Die("restores/%d cannot be created" % n)
-    folder = restore_dir(root, n)
-    deadline = time.time() + UNDO_SECONDS
-    write_new(os.path.join(folder, "old-rules.json"), live_raw)
-    write_new(os.path.join(folder, "state.json"), json.dumps({"state": "open", "deadline": deadline}).encode())
+    restore_dir(root, n)
     if not start_timer(root, n):
         set_state(root, n, "refused")
         raise Die("restore %d: the undo timer did not start; nothing was restored" % n)
     rc, _, stuck = run_helper("restore", raw)
     if stuck:
-        set_state(root, n, "stuck")
+        record(root, n, "stuck")
         raise Die(rollback_message(n, "stuck"))
     if rc in REFUSED_BY_HELPER:
         set_state(root, n, "refused")
         raise Die("restore %d: the helper refused it (exit %d); nothing was restored" % (n, rc))
     if rc != 0:
         outcome = run_rollback(root, n)
-        set_state(root, n, outcome)
+        record(root, n, outcome)
         raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc))
     after, _, why = fetch_live()
     if after is None or not same_rules(after["rules"], new):
         outcome = run_rollback(root, n)
-        set_state(root, n, outcome)
+        record(root, n, outcome)
         raise Die(rollback_message(n, outcome, "the rules that came back differ from %s" % rules_path))
     print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
           % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
@@ -559,11 +559,24 @@ def cmd_rollback(root, n):
     if state["state"] not in ("open", "stuck"):
         raise Die("restore %d is %s, nothing to roll back" % (n, state["state"]))
     outcome = run_rollback(root, n)
-    set_state(root, n, outcome)
+    record(root, n, outcome)
     if outcome != "rolled-back":
         raise Die(rollback_message(n, outcome))
     print(rollback_message(n, outcome))
     return 0
+
+
+def record(root, n, outcome):
+    """Write what a helper call did. The outcome is known, so a state file that cannot be written
+    yet is tried again and never becomes another outcome; while it fails the restore stays as it
+    was, open or stuck, and blocks the next one."""
+    for left in range(STATE_TRIES, 0, -1):
+        try:
+            return set_state(root, n, outcome)
+        except Die:
+            if left == 1:
+                raise
+            time.sleep(1.0)
 
 
 def quiet_state(root, n):
@@ -615,13 +628,12 @@ def cmd_timer(n, fd):
                 continue
             try:
                 outcome = run_rollback(root, n)
-                set_state(root, n, outcome)
             except Die:
                 outcome = "rollback-failed"
-                try:
-                    set_state(root, n, outcome)
-                except Die:
-                    pass
+            try:
+                record(root, n, outcome)
+            except Die:
+                pass
             note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck"}.get(outcome, "rollback failed"))
             return 0
         finally:

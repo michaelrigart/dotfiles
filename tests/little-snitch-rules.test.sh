@@ -392,6 +392,32 @@ check "unreadable state: the timer still rolls back at the deadline" until_true 
 check "unreadable state: the timer writes 'rolled back'" until_true 5 timer_is 1 "rolled back"
 check "unreadable state: the old rules are live" live_is_old
 
+# ---- a state file that is missing for a moment ----
+newcase
+restore_with long "$DROP"
+check "missing state: restore 1 exits 0" rc_is 0
+mv "$CST/restores/1/state.json" "$C/state.aside"
+doexport
+lsr long restore "$C/files/new.json" "$EXP"
+check "missing state: a second restore is refused" rc_is 1
+check "missing state: no second helper restore" eq "$(inputs_n)" 1
+check "missing state: no second restore folder" test ! -e "$CST/restores/2"
+mv "$C/state.aside" "$CST/restores/1/state.json"
+lsr long rollback 1
+check "missing state: restore 1 still rolls back once its state is back" rc_is 0
+
+# ---- a state file the timer cannot update while its rollback is stuck ----
+newcase
+restore_with nosig "$DROP"
+check "stuck and unwritable: restore exits 0" rc_is 0
+touch "$C/knob/hang"
+sleep 6; chmod 000 "$CST/restores/1/state.json"; sleep 10; chmod 600 "$CST/restores/1/state.json"
+check "stuck and unwritable: the timer writes 'rollback stuck'" until_true 40 timer_is 1 "rollback stuck"
+check "stuck and unwritable: state stuck, not rollback-failed" state_is 1 stuck
+doexport
+lsr nosig restore "$C/files/new.json" "$EXP"
+check "stuck and unwritable: a new restore is refused" rc_is 1
+
 # ---- a stuck export ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/export-hang-ignore-first"
