@@ -385,4 +385,6 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      output names those two files and nothing about what sudo grants. macOS includes the folder
      as shipped, and the proof on each Mac is done-when 1: the first export and the rehearsal
      restore of the review run, through increment 2's command, each with no password.
-   - To reverse: add the check to the rule process and a status for "installed but not read".
+   - To reverse: take up the rejected check of what sudo grants again (a `sudo -l` or a real
+     `sudo -n` call as the user), and with it the rule that the installer starts no sudo call
+     after the rule process.
