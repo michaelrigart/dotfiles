@@ -357,20 +357,31 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      that check or after it passed.
    - To reverse: map that status back to exit 1 in the installer.
 
-6. **An existing rule file that someone else could change is refused** (2026-12-18, from the
-   pre-merge review). The link to the previous rule is the same file as the rule it backs up. If
-   that file is writable by anyone but its owner, or is not the installing root's, another process
-   can change it after the form check, and a put-back would then restore bytes nobody checked.
-   - Options: copy the previous rule instead of linking it; refuse such a file.
-   - Taken: refuse it before the sudo rule is touched, like a rule file that is not of the form
-     and at the same point: after the first check of the whole configuration, which keeps its
-     precedence (when that check fails, the outcome is decision 5's exit 3). The rule process
-     replaces an existing rule file only when it is owned by the user it runs as, is not
-     writable by group or others and carries no ACL. Otherwise the installer exits 1, says so
-     and leaves the sudo configuration as it was; the helper may already be installed or
-     replaced by then. The way on is to repair the file where it is, not to remove it (an
-     explicit include may name it): `sudo chown root:wheel`, `sudo chmod 440` and `sudo chmod
-     -N` on it, then `sudo visudo -c`, then the installer again. A file root made in a
-     root-owned folder is never in that state unless someone put it there, so this costs
-     nothing on a normal run, and the link stays the one mechanism of decision 2.
-   - To reverse: drop the check from the rule process.
+6. **The previous rule is kept as a fresh copy, not a link** (2026-12-18, from the pre-merge
+   review). Decision 2's hard link is the same file as the rule it backs up. Whoever can write
+   that file (through its mode, an ACL, another owner, or a descriptor opened earlier) can change
+   it after the form check, and a put-back would then restore bytes nobody checked.
+   - Options: refuse an existing rule file that is not protected; copy the previous rule.
+   - Taken: copy. The rule process reads the existing rule once, checks those bytes (decision 2's
+     form check), and writes exactly them to a new file under the dot name, created by the
+     process itself, mode 440. No other process ever had that file open. A put-back renames this
+     copy into place, so "the rule file as it was" now means the bytes that were checked, in a
+     file of the process's own. Refusing was tried first in review and fails on a descriptor
+     that outlives any repair of owner, mode and ACL.
+   - Everything else in decisions 2 to 5 stands, with "the link" read as "the copy".
+   - To reverse: link instead of copying in the rule process.
+
+7. **Success needs the whole check to list the rule file** (2026-12-18, from the pre-merge
+   review, raised twice). A sudo configuration that passes but includes neither
+   `/private/etc/sudoers.d` nor the rule file never reads the rule: the installer said "in place"
+   while the helper still asked for a password.
+   - Options: leave it to the first real export; ask sudo itself (`sudo -l`) from the rule
+     process; read what the whole check printed.
+   - Taken: `visudo -c` names each file it parsed. The rule process reports success, or
+     "unchanged", only when the passing whole check listed the rule file by its path. When it
+     did not, the rule stays where it is (the configuration passes with or without it), and the
+     installer exits 1 and says that the rule is installed, that the check did not list it, and
+     that sudo may not read the folder. A configuration that includes the folder under another
+     spelling of its path gets the same line: it claims no more than was seen. Asking sudo
+     would be a second privileged command that no test can run.
+   - To reverse: drop the listing test from the rule process.
