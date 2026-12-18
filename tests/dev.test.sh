@@ -521,6 +521,13 @@ OUT="$(cd "$LR1" && HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"ma
 rc_is 1 "L18 dev . with a hostile git and env first on PATH, the home not listed: refused"
 has "does not list otherbox" "L18 ... by the hand-over, so the checkout and its home were found"
 [[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and neither hostile tool ran" || _pass "L18 ... and neither hostile tool ran"
+# The same, with the remote space already listed and a terminal to read: the preflight's label read
+# runs before the hand-over is refused, and it too never reaches the hostile env.
+OUT="$(cd "$LR1" && HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' \
+  MOCK_APP_LS="{\"spaces\":[{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/Org/repo\",\"active\":false,\"tabs\":[{\"id\":\"otherbox/tb1\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"otherbox/t1\"}]}]}]}" \
+  zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
+rc_is 1 "L18 the same with the remote space listed and a terminal to read: refused"
+[[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and the label read ran no hostile env" || _pass "L18 ... and the label read ran no hostile env"
 
 # --bare, in both orders, here and on the home machine
 run_l --bare Org/repo
