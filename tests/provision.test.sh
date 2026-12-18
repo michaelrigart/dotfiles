@@ -26,6 +26,8 @@ T=$(cd "$T" && pwd -P)                       # /tmp is a symlink to /private/tmp
 case "$T" in "$HOME"|"$HOME"/*) echo "REFUSING: temp root is inside the real HOME"; exit 2;; esac
 mkdir -p "$T"/{bin,home,src/.chezmoidata,src/.scripts,brew/bin}
 mkdir -m 755 "$T/managed"                    # not umask-dependent: the installer's walk refuses a 775 root
+mkdir -m 755 "$T/lsaccess" "$T/lsaccess/PrivilegedHelperTools" "$T/lsaccess/sudoers.d"   # likewise, for the Little Snitch installer
+printf 'root ALL=(ALL) ALL\n#includedir %s/sudoers.d\n' "$T/lsaccess" > "$T/lsaccess/sudoers"; chmod 440 "$T/lsaccess/sudoers"
 CALLS="$T/calls"; IDDB="$T/identity"; MUTLOG="$T/refused"; SBX_ROOT="$T"
 LAUNCHCTL_LOADED="$T/launchctl-loaded"; : > "$LAUNCHCTL_LOADED"
 lc_reset(){ : > "$LAUNCHCTL_LOADED"; rm -rf "$T/home/.local/state/launchagents"; }
@@ -721,9 +723,10 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # The harness stubs configure.sh for provision.sh's benefit, so its own validation was
 # never exercised: deleting the HostName check left every assertion green. These call
 # the real script. Mismatches exit before configure.sh touches anything.
-# The only thing keeping this real configure.sh run away from /Library and the REAL sudo is
-# CLAUDE_MANAGED_SETTINGS_TEST_ROOT in the env -i list below. The sudo stub never sees the
-# installer, which calls /usr/bin/sudo by absolute path; section K asserts the redirect.
+# The only things keeping this real configure.sh run away from /Library, /private/etc and the REAL
+# sudo are CLAUDE_MANAGED_SETTINGS_TEST_ROOT and LITTLE_SNITCH_ACCESS_TEST_ROOT in the env -i list
+# below. The sudo stub never sees the installers, which call /usr/bin/sudo by absolute path;
+# sections K and K2 assert the redirects.
 # cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_DATA, when set, is
 # XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds). $CFG_ENV,
 # when set, is extra NAME=value words for the run's environment.
@@ -731,7 +734,7 @@ cfg_run(){ local ans=$1; shift
   OUT=$(cd "$T" && printf '%b' "$ans" | env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T/home" USER=tester \
         FV="${FV:-Off}" FV_MODE="${FV_MODE:-}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
         LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" ${CFG_ENV:-} \
-        CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" \
+        CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" LITTLE_SNITCH_ACCESS_TEST_ROOT="$T/lsaccess" \
         zsh "$SRC/.scripts/configure.sh" "$@" 2>&1); RC=$?; }
 cfg(){ printf 'ComputerName=%s\nHostName=%s\nLocalHostName=%s\n' "$1" "$2" "$3" > "$IDDB"
   cfg_run '' --hostname "$4"; }
@@ -816,6 +819,28 @@ has "Claude Code managed policy NOT installed" "a different existing policy is r
   && _pass "the refused policy file is untouched" || _fail "the refused policy file is untouched"
 has "Configuring keyboard settings" "a refusal does not stop configure.sh"
 hasnt "/Library/Application Support/ClaudeCode" "the refused run stays out of /Library"
+
+echo "K2. configure.sh installs the Little Snitch helper for agents"
+LSA="$T/lsaccess"; rm -f "$LSA/PrivilegedHelperTools/be.netronix.little-snitch" "$LSA/sudoers.d/little-snitch"
+cfg fenrir fenrir fenrir fenrir
+has "✓ Little Snitch helper for agents in place" "the Little Snitch helper is installed"
+has "installed: $LSA/PrivilegedHelperTools/be.netronix.little-snitch" "the helper went to the scratch root"
+has "installed: $LSA/sudoers.d/little-snitch" "the rule went to the scratch root"
+hasnt "/Library/PrivilegedHelperTools" "the run stays out of /Library"
+hasnt "/private/etc/sudoers.d" "the run stays out of /private/etc"
+cmp -s "$LSA/PrivilegedHelperTools/be.netronix.little-snitch" "$SRC/.scripts/little-snitch-root.sh" \
+  && _pass "the installed helper is the repo's helper" || _fail "the installed helper is the repo's helper"
+cfg fenrir fenrir fenrir fenrir
+has "unchanged: $LSA/PrivilegedHelperTools/be.netronix.little-snitch" "a second run leaves the helper alone"
+chmod 777 "$LSA/sudoers.d"; rm -f "$LSA/PrivilegedHelperTools/be.netronix.little-snitch"; cfg fenrir fenrir fenrir fenrir
+has "Little Snitch helper for agents NOT installed" "an unsafe directory is refused, not fixed"
+has "unsafe directory: $LSA/sudoers.d" "and the output names it"
+has "dotfiles-run install-little-snitch-access" "and the remedy is named"
+has "macOS configuration complete" "a refusal does not stop configure.sh"
+[ ! -e "$LSA/PrivilegedHelperTools/be.netronix.little-snitch" ] \
+  && _pass "the refused run installed no helper" || _fail "the refused run installed no helper"
+hasnt "/private/etc/sudoers.d" "the refused run stays out of /private/etc"
+chmod 755 "$LSA/sudoers.d"
 
 echo "L. configure.sh with and without LaunchAgents plists"
 # zsh's nomatch turns an empty be.netronix.*.plist glob into a fatal error under set -e.

@@ -1,1 +1,2 @@
 .scripts/little-snitch-root.sh	bash	own,guard
+.scripts/install-little-snitch-access.sh	bash	own,guard
