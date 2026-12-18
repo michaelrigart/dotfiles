@@ -45,7 +45,9 @@
 # check holds, in this order: its status is idle or done; its root process is a shell; its checkout
 # has no active mandate (`mandate status`, run in the agent's folder); Claude has no shell or
 # sandbox-exec child and no live terminal whose parent it is (every terminal of this machine that
-# `hc ls` lists is read with `hc get`: the listing carries no parent); Codex's thread is idle or not loaded; and the
+# `hc ls` lists is read with `hc get`: the listing carries no parent); Codex's session is named by the id prefix at
+# the start of its title (29 to 36 characters: the title cuts the id once the thread has a name), which the
+# resume mod's record of the terminal must extend to a full id, and that thread is idle or not loaded; and the
 # resume mod holds a valid park record of exactly the session now running (shared.json,
 # `resume.sessions`, cut down to app, id, cwd, cmd and fresh). The label michael.agent={"park":<that
 # record>} is written before any key is sent, so a quit agent is never left unlabeled; then up to three
@@ -140,7 +142,7 @@ read_fields() {
 # park record of its session. Else it sets why and fails. Every read is made here, so a run before a
 # rung sees what is true then.
 park_check() {
-  local t=$1 comm out psout ls line c addr sess st rec rc_m
+  local t=$1 comm out psout ls line c addr sess st rec rc_m pre
   local -a w
   why= p_rec=
   read_fields $2 || { why="its state cannot be read"; return 1 }
@@ -159,6 +161,7 @@ park_check() {
   if [[ $rc_m == 0 && ( $out == none || $out == ended\ * ) ]]; then :
   elif [[ $rc_m == 0 && $out == active\ * ]]; then why="its checkout's mandate is active"; return 1
   else why="its checkout's mandate cannot be read"; return 1; fi
+  rec=$(jq -c --arg t $t '.["resume.sessions"][$t] | objects | {app, id, cwd, cmd, fresh}' ${HERDR_APP_HOME:-$HOME/.config/herdr-app}/shared.json 2>/dev/null) || rec=
   if [[ $agent == claude ]]; then
     psout=$(ps -axo pid=,ppid=,comm= 2>/dev/null) || { why="its processes cannot be read"; return 1 }
     for line in ${(f)psout}; do
@@ -177,12 +180,15 @@ park_check() {
     done
     sess=$(jq -r '.sessionId // empty' $HOME/.claude/sessions/$f_fpid.json 2>/dev/null) || sess=
   else
-    [[ $f_title =~ '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' ]] || { why="its session cannot be read"; return 1 }
-    sess=$MATCH
+    [[ $f_title =~ '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{5,12})([^0-9a-f]|$)' ]] || { why="its session cannot be read"; return 1 }
+    pre=$match[1]
+    if [[ -n $rec ]] && park_record_ok "$rec" && [[ $(jq -r '.app' <<<$rec) == codex ]]; then
+      sess=$(jq -r '.id' <<<$rec)
+    fi
+    [[ -n $sess && $sess == "$pre"* ]] || { why="no resume record for its session"; return 1 }
     st=$(xreview-rpc thread-status --thread $sess 2>/dev/null | jq -r '.status | strings' 2>/dev/null) || st=
     [[ $st == (idle|notLoaded) ]] || { why="its thread is ${st:-unknown}"; return 1 }
   fi
-  rec=$(jq -c --arg t $t '.["resume.sessions"][$t] | objects | {app, id, cwd, cmd, fresh}' ${HERDR_APP_HOME:-$HOME/.config/herdr-app}/shared.json 2>/dev/null) || rec=
   if [[ -n $sess && -n $rec ]] && park_record_ok $rec && [[ $(jq -r '[.app, .id] | join(" ")' <<<$rec) == "$agent $sess" ]]; then
     p_rec=$rec
     return 0

@@ -478,7 +478,7 @@ parkworld() {
   mkdir -p $HERDR_APP_HOME $world/r1 $world/r2 $HOME/.claude/sessions
   print -r -- "{\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/101.json
   agent t1 claude 100 101 $world/r1 ""
-  agent t2 codex 200 201 $world/r2 "task $cid2"
+  agent t2 codex 200 201 $world/r2 "${cid2[1,29]}... | task | $world/r2"
   record t1 claude $cid1
   record t2 codex $cid2
 }
@@ -519,7 +519,7 @@ check "both idle: two Ctrl+C for each terminal" test "$(keys_of t1)$(keys_of t2)
 check "both idle: the labels stay" test "$(label_is_park t1 && label_is_park t2 && print yes)" = yes
 check "both idle: mandate asked in the agent's own folder" did "mandate status cwd=$world/r1"
 check "both idle: mandate asked in the Codex agent's folder" did "mandate status cwd=$world/r2"
-check "both idle: the Codex thread asked by its title's id" did "xreview-rpc thread-status --thread $cid2"
+check "both idle: the Codex thread asked by the record's full id, its title holding a prefix" did "xreview-rpc thread-status --thread $cid2"
 check "both idle: every hc call drops the caller's identity" test "$(grep '^hc ' $STUB_LOG | grep -vc 'id=unset scope=unset')" = 0
 check "both idle: the lock file is created" test -f $lockfile
 
@@ -597,6 +597,35 @@ parkcase "ps fails"; : > $STUB_DIR/ps-fail; run_park
 kept t1 "t1: kept, its processes cannot be read"
 parkcase "no id in the title"; edit get-t2.json '.title = "no id here"'; run_park
 kept t2 "t2: kept, its session cannot be read"
+parkcase "a full id title"; edit get-t2.json ".title = \"$cid2\""; run_park
+parked_both
+check "full id title: the thread asked by that id" did "xreview-rpc thread-status --thread $cid2"
+parkcase "a full id then a name"; edit get-t2.json ".title = \"$cid2 | task | /r\""; run_park
+parked_both
+parkcase "a prefix of a record's id"; edit get-t2.json ".title = \"${cid2[1,29]}... | task | /r\""; run_park
+parked_both
+check "prefix title: thread-status never got the prefix" counts "xreview-rpc thread-status --thread ${cid2[1,29]}\$" 0
+parkcase "a 35 character prefix"; edit get-t2.json ".title = \"${cid2[1,35]}...\""; run_park
+parked_both
+parkcase "a title prefix of another id"; edit get-t2.json ".title = \"${cid3[1,29]}... | task | /r\""; run_park
+kept t2 "t2: kept, no resume record for its session"
+check "another id: the thread is never asked" counts '^xreview-rpc ' 0
+parkcase "a title prefix whose record is another app"; record t2 claude $cid2; run_park
+kept t2 "t2: kept, no resume record for its session"
+parkcase "a title prefix with no record"; jq 'del(.["resume.sessions"].t2)' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t2 "t2: kept, no resume record for its session"
+parkcase "a record that is not valid"; jq '.["resume.sessions"].t2.cmd = "'"'"'codex'"'"'; x"' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
+kept t2 "t2: kept, no resume record for its session"
+parkcase "a title whose id is not at its start"; edit get-t2.json ".title = \"task ${cid2[1,29]}...\""; run_park
+kept t2 "t2: kept, its session cannot be read"
+parkcase "a title with a 28 character prefix"; edit get-t2.json ".title = \"${cid2[1,28]}... | task\""; run_park
+kept t2 "t2: kept, its session cannot be read"
+parkcase "a title with a 37 character id"; edit get-t2.json ".title = \"${cid2}2 | task\""; run_park
+kept t2 "t2: kept, its session cannot be read"
+parkcase "a title in upper case"; edit get-t2.json ".title = \"AAAAAAAA${cid2[9,29]}... | task\""; run_park
+kept t2 "t2: kept, its session cannot be read"
+parkcase "a prefix title and a busy thread"; print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid2; run_park
+kept t2 "t2: kept, its thread is active"
 parkcase "thread fails"; : > $STUB_DIR/thread-fail; run_park
 kept t2 "t2: kept, its thread is unknown"
 parkcase "thread active"; print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid2; run_park
@@ -663,7 +692,7 @@ check "Claude session replaced: no key for t1, the label removed" test "$(count 
 parkcase "a Codex session replaced after the label"
 cp $HERDR_APP_HOME/shared.json $world/shared-old; record t2 codex $cid3; mv $HERDR_APP_HOME/shared.json $world/shared-new; cp $world/shared-old $HERDR_APP_HOME/shared.json
 print -r -- "cp $world/shared-new $HERDR_APP_HOME/shared.json" > $STUB_DIR/labeled-t2.sh
-print "{\"title\":\"task $cid3\"}" > $STUB_DIR/labeled-t2.json
+print "{\"title\":\"${cid3[1,29]}... | task | $world/r2\"}" > $STUB_DIR/labeled-t2.json
 run_park
 check "Codex session replaced: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
 check "Codex session replaced: no key for t2, the label removed" test "$(count '^hc-args \[keys\] \[t2\]')$(label_gone t2 && print gone)" = 0gone
