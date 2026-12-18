@@ -356,3 +356,17 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      passes, or knows that it does not. Exit 1 keeps its meaning for every refusal made before
      that check or after it passed.
    - To reverse: map that status back to exit 1 in the installer.
+
+6. **An existing rule file that someone else could change is refused** (2026-12-18, from the
+   pre-merge review). The link to the previous rule is the same file as the rule it backs up. If
+   that file is writable by anyone but its owner, or is not the installing root's, another process
+   can change it after the form check, and a put-back would then restore bytes nobody checked.
+   - Options: copy the previous rule instead of linking it; refuse such a file.
+   - Taken: refuse it, before anything changes, like a rule file that is not of the form. The
+     rule process replaces an existing rule file only when it is owned by the user it runs as,
+     is not writable by group or others and carries no ACL. Otherwise the installer exits 1,
+     says so and leaves the file as it was; removing it by hand (`sudo rm`) and running the
+     installer again is the way on. A file root made in a root-owned folder is never in that
+     state unless someone put it there, so this costs nothing on a normal run, and the link
+     stays the one mechanism of decision 2.
+   - To reverse: drop the check from the rule process.
