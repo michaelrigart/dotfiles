@@ -214,12 +214,15 @@ against a double resume.
 
 ## Decisions made without you
 
-1. **`alt-a` selects the agents tab first, and starts the agents in the background.** Came up in
-   Task 4's review: run as the Keys paragraph says (`space-agents up`, then select the tab) inside
-   nav's one command loop, every `ctrl-h/j/k/l`, `alt-r` and `alt-e` pressed during the run (seconds,
-   up to 120 s on a far machine) waited, then ran against the focus the run left. Options: keep the
-   order and block the loop; keep the order in a task of its own, which takes someone who moved on
-   back to the agents tab when the run ends; select the tab at once and run in a task of its own.
-   Taken: the last, with one start per space at a time (an `alt-a` on a space whose start runs only
-   jumps; another bare space still starts). The menu's Start agents uses the same order. To
-   reverse: select the tab after `exec` in `mods/nav/agents.js` and await the start in nav's loop.
+1. **`alt-a` starts the agents in the background, then selects the agents tab unless you moved.**
+   Came up in Task 4's review: run as the Keys paragraph says (`space-agents up`, then select the
+   tab) inside nav's one command loop, every `ctrl-h/j/k/l`, `alt-r` and `alt-e` pressed during the
+   run (seconds, up to 120 s on a far machine) waited, then ran against the focus the run left.
+   Options: block the loop; select the tab at once and run in a task of its own (rejected in the
+   spec review: someone typing at once types into the plain shell, and the start command is
+   appended to their input); run in a task of its own and select the tab when it ends. Taken: the
+   last, and the tab is selected only when the focused pane is still the one of the key press, so
+   nobody who moved on is taken back. One start per space at a time: an `alt-a` on a space whose
+   start runs does nothing; another bare space still starts. The menu's Start agents follows the
+   same rule. To reverse: await the start in nav's loop in `mods/nav/main.js`, and select the tab
+   after `exec` in `mods/nav/agents.js` whatever the focus.
