@@ -92,8 +92,8 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
    `feat/little-snitch-agent-access`, Decisions made without you, 3): the helper, its installer,
    `configure.sh`,
    the `little-snitch-access` row and the `AGENTS.md` sentence, with this spec and the plan. About
-   360 lines. `main` works with it alone: provisioning installs a helper that nothing calls yet, and
-   the README keeps the review by hand.
+   360 lines estimated, 548 built (Decisions made without you, 4). `main` works with it alone:
+   provisioning installs a helper that nothing calls yet, and the README keeps the review by hand.
 2. **The command**, `feat/little-snitch-rules`, stacked on 1: `little-snitch-rules`, the Claude Code
    settings and `claude-code.md`, the README section and the `little-snitch-rules` row, with a plan
    of its own. About 690 lines. It calls the helper, so it merges after 1.
@@ -318,3 +318,24 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      line never runs it. If this restart does not converge either, the run ends without a PR.
    - To reverse: merge `feat/little-snitch-agent-access` instead of this branch, and move
      increment 2 back onto it.
+
+4. **Increment 1 is not split at 548 lines; a rename that reports a failure is unsure**
+   (2026-12-18, from the plan review and the build). Two things came up in the restart.
+   - The plan review of the rebuilt installer ran four rounds without converging, on one step: the
+     rename that publishes the rule. The run ended without a PR, as decision 3 says. Michael then
+     chose, in this line's pane, one more round with the simplest rule: a rename that reports a
+     failure is never classified. The rule process ends as unsure, the installer exits 3 and names
+     `sudo visudo -c`, nothing is touched after it, and the link to the previous rule stays in the
+     folder under a dot name, which sudo ignores. A put-back that reports a failure ends the same
+     way. This stays inside decision 2 (an unsure outcome stops provisioning). The plan review
+     approved it two rounds later.
+   - The increment came out at 548 lines of non-test code against 360 estimated, 8 over the limit
+     of 540 (360 and half again): the helper 140, the installer 204, the rule process 178,
+     `configure.sh` 25, the checklist row 1.
+     - Options: split it again; keep it whole.
+     - Taken: keep it whole. The helper does nothing until it is installed, and the installer and
+       the rule process are one safety boundary that is reviewed and tested together: its suite
+       runs the installer through the real rule process. A split would give one PR nothing to
+       check by itself. The total with increment 2 stays far under the ceiling of 2,000.
+     - To reverse: move `.scripts/little-snitch-root.sh` and section A of its suite into a PR of
+       their own, under this one.
