@@ -83,7 +83,7 @@ two shells, which works the same on both machines. The cost is two idle shells, 
      recorded.
   4. A reviewer asks for the old shape (no agents tab in a bare space): I keep the shells, for the
      reason in the Summary, and record it.
-  5. Toast and menu wording: I decide. `xreview-rpc` cannot be asked: that Codex is kept, named.
+  5. Toast and menu wording: I decide.
   6. An increment passes its estimate by half: I split it and record the split.
   7. B is stacked on A: it polls A's PR state for 24 hours, then rebases, reviews and retargets.
 
@@ -166,8 +166,7 @@ sits in `decide.js`, where the suite runs it.
 pane root, which does nothing when no terminal there is labeled and waits for what it starts. A
 partly parked space is woken whole, even when its Codex runs. `dispatch` takes its checkout lock
 and checks its round cap before it runs `up`, and holds the lock through the round, so an over-cap
-dispatch still touches no terminal. No space, or no Codex pane after that,
-dies as today.
+dispatch still touches no terminal. No space, or no Codex pane after that, dies as today.
 
 **Remote.** Everything acts where the space lives: the nav mod through `exec … {on}`, `dev` through
 its hand-over, `xreview` locally (it runs on the checkout's machine). The home's own window owns its
