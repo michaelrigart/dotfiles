@@ -610,10 +610,14 @@ post_keep(){ ok "$1: stdout is empty" stdout_empty; }
 EARLIER_LINE='exampleuser ALL=(root) NOPASSWD: /opt/example/prev export, /opt/example/prev restore'
 earlier(){ printf '%s\n' "$EARLIER_LINE" > "$RT"; chmod 440 "$RT"; cp -f "$RT" "$T/earlier.copy"; EI=$(inode "$RT"); }
 earlier_back(){ /usr/bin/cmp -s "$RT" "$T/earlier.copy" && [ "$(inode "$RT")" = "$EI" ]; }
+# After a put-back: the bytes that were checked, in a file the rule process made itself.
+earlier_restored(){ /usr/bin/cmp -s "$RT" "$T/earlier.copy" && [ "$(inode "$RT")" != "$EI" ] \
+  && [ "$(/usr/bin/stat -f %Lp "$RT")" = 440 ] && acl_free "$RT"; }
 prev_name(){ dot_names | /usr/bin/grep '\.previous$'; }
 staged_name(){ dot_names | /usr/bin/grep -v '\.previous$'; }
 prev_holds_earlier(){ local p; p=$(prev_name); [ -n "$p" ] && /usr/bin/cmp -s "$R/sudoers.d/$p" "$T/earlier.copy"; }
-prev_is_rule_inode(){ local p; p=$(prev_name); [ -n "$p" ] && [ "$(inode "$R/sudoers.d/$p")" = "$(inode "$RT")" ]; }
+prev_is_own_file(){ local p; p=$(prev_name); [ -n "$p" ] && [ "$(inode "$R/sudoers.d/$p")" != "$(inode "$RT")" ] \
+  && [ "$(/usr/bin/stat -f %Lp "$R/sudoers.d/$p")" = 440 ]; }
 rc_has(){ /usr/bin/grep -qx "$1" "$VR"; }
 only_first_whole(){ [ "$(ncalls)" = 1 ] && ! /usr/bin/grep -q '\.little-snitch\.' "$VC"; }
 
@@ -779,16 +783,27 @@ post "check fails once"
 mkroot; vreset; earlier; knob fail-whole-2
 rs "$VS/visudo"
 rc_is 27 "a failing check after the rename (earlier rule) is status 27"
-ok "check fails once: the earlier rule is back, byte for byte, same inode" earlier_back
+ok "check fails once: the earlier rule is back, byte for byte, in a new file" earlier_restored
 ok "check fails once: the whole configuration passes" whole_passes
 post "check fails once (earlier rule)"
+
+echo "B9b. the earlier rule's file is written to after it was checked"
+# A descriptor opened before the run outlives every check of owner, mode and ACL.
+mkroot; vreset; printf '%s\n' "$EARLIER_LINE" > "$RT"; exec 7>>"$RT"; chmod 440 "$RT"
+cp -f "$RT" "$T/earlier.copy"; EI=$(inode "$RT"); knob fail-whole-2
+before 2 "echo 'not a sudoers line !!!' >&7"
+rs "$VS/visudo"; exec 7>&-
+rc_is 27 "a write to the old file after its check: status 27"
+ok "late write: the rule that was checked is back, in a new file" earlier_restored
+ok "late write: the whole configuration passes" whole_passes
+post "late write"
 
 echo "B10. it still fails after the put-back"
 mkroot; vreset; earlier
 before 2 "printf 'not a sudoers line !!!\\n' > \"$R/sudoers.d/other\"; chmod 440 \"$R/sudoers.d/other\""
 rs "$VS/visudo"
 rc_is 32 "a configuration that still fails after the put-back is status 32"
-ok "still fails: the earlier rule is back, same inode" earlier_back
+ok "still fails: the earlier rule is back, in a new file" earlier_restored
 post "still fails"
 
 echo "B11. the put-back fails"
@@ -825,7 +840,7 @@ REUSE='sd="'"$R"'/sudoers.d"; pn=$(/bin/ls -A "$sd" | /usr/bin/grep "[.]previous
 before 2 "$REUSE"
 rs "$VS/visudo"
 rc_is 27 "a put-back that works is status 27"
-ok "status 27: the earlier rule is back, same inode" earlier_back
+ok "status 27: the earlier rule is back, in a new file" earlier_restored
 ok "status 27: the file under the old staged name is still there" test "$(/bin/cat "$R/sudoers.d/$(dot_names | /usr/bin/head -n 1)" 2>/dev/null)" = keep
 ok "status 27: nothing else was removed" test "$(dot_names | wc -l | tr -d ' ')" = 1
 post_keep "status 27 (reused name)"
@@ -848,7 +863,7 @@ for mode in fail lose then-fail; do
       fail:earlier)
         ok "mv-fail (earlier): the rule file is as it was" earlier_back
         ok "mv-fail (earlier): the staged name is still there" test -n "$(staged_name)"
-        ok "mv-fail (earlier): the previous name is the rule file's inode" prev_is_rule_inode
+        ok "mv-fail (earlier): the previous name is a file of its own, mode 440" prev_is_own_file
         ok "mv-fail (earlier): the previous name holds the earlier rule" prev_holds_earlier ;;
       lose:earlier)
         ok "mv-lose (earlier): the earlier rule is untouched, same inode" earlier_back
@@ -878,7 +893,7 @@ RSBIN="$T/rs-mv-other"; rs "$VS/visudo"; RSBIN="$RS"
 rc_is 27 "mv-other (earlier): status 27"
 ok "mv-other (earlier): three whole checks" test "$(nwhole)" = 3
 ok "mv-other (earlier): the second whole check passed" rc_has 'whole 2 0'
-ok "mv-other (earlier): the earlier rule is back, byte for byte, same inode" earlier_back
+ok "mv-other (earlier): the earlier rule is back, byte for byte, in a new file" earlier_restored
 post "mv-other (earlier)"
 
 echo "B14. the rule path cannot be examined"
@@ -973,7 +988,7 @@ else _fail "the stub visudo never started"; fi
 : > "$T/sigrelease"
 wait "$BG_PID" 2>/dev/null; RC=$?; BG_PID=""
 rc_is 27 "signals during the check: status 27"
-ok "signals: the earlier rule is back, same inode" earlier_back
+ok "signals: the earlier rule is back, in a new file" earlier_restored
 post "signals"
 
 echo "B20. a closed stderr"
@@ -981,11 +996,11 @@ mkroot; vreset; earlier; knob fail-whole-2
 /usr/bin/perl -e 'pipe(my $r, my $w); close $r; open(STDERR, ">&", $w) or exit 2; exec @ARGV' \
   /bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >"$T/o" 2>/dev/null; RC=$?
 rc_is 27 "a stderr whose reader has exited: status 27"
-ok "broken stderr: the earlier rule is back, same inode" earlier_back
+ok "broken stderr: the earlier rule is back, in a new file" earlier_restored
 mkroot; vreset; earlier; knob fail-whole-2
 /bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >&- 2>&-; RC=$?
 rc_is 27 "stdout and stderr closed: status 27"
-ok "closed streams: the earlier rule is back, same inode" earlier_back
+ok "closed streams: the earlier rule is back, in a new file" earlier_restored
 ok "closed streams: no dot name is left" no_dots
 
 echo "B21. no temp file"

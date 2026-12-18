@@ -224,6 +224,13 @@ d385025). Read it before your task.
 > holding a NUL byte is refused with 65 before it is parsed, and section A has the case (jq's
 > `-s` stops reading at a NUL, where `--slurpfile` refuses it).
 
+> **From pre-merge round 2.** The previous rule is kept as a fresh copy, not a link (decision 6).
+> The installer proves nothing about what sudo grants and claims nothing about it (decision 7).
+> The helper refuses NaN and infinite numbers (65) and reads stdin in the background, so a signal
+> stops it while it waits for input. `tests/provision.test.sh` runs `configure.sh` from a scratch
+> copy of `.scripts` whose installer has its four fixed lines pointed at traps, as a second
+> barrier beside the test root.
+
 **Depends on:** Task 1 (installs its file; appends to its suite). **Who:** dispatched,
 `sp-standard`. **Review:** task review (sudo boundary).
 
@@ -337,7 +344,7 @@ an ACL. No here-string and no here-document anywhere in either script.
 
   Cases and their assertions (after every case: stdout empty, and unless the case says otherwise no
   `.little-snitch.*` name in `sudoers.d`; the staged name is `.little-snitch.XXXXXX`, made by
-  `mktemp`, and the link to the previous rule is that name plus `.previous`):
+  `mktemp`, and the copy of the previous rule is that name plus `.previous`):
   - **The file.** Not executable (`test ! -x`, as section A checks the helper), `bash -n` passes,
     no `<<` in it.
   - **Fresh.** Status 0. The rule file is the expected line and a newline, mode 440. `visudo -c -f
@@ -367,10 +374,15 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **The staged rule fails alone** (`fail-alone`): status 25, the rule file as it was (none, and
     an earlier rule of the form: same inode).
   - **The check after the rename fails once** (`fail-whole-2`): status 27. With no earlier rule: no
-    rule file. With an earlier rule of the form: that rule back, byte for byte and the same inode.
+    rule file. With an earlier rule of the form: that rule back, byte for byte, in a new file
+    (another inode, mode 440, no ACL).
     The real `visudo -c -f $R/sudoers` passes.
+  - **The earlier rule's file is written to after it was checked.** The suite keeps a descriptor
+    open for appending on the earlier rule's file (opened before its mode becomes 440), and
+    `before-whole-2` writes a garbage line through it; `fail-whole-2` is set. Status 27, and the
+    rule that was checked is back, byte for byte, in a new file; the real visudo passes.
   - **It still fails after the put-back** (`before-whole-2` plants garbage in `sudoers.d/other`, and
-    the real visudo then fails calls 2 and 3): status 32, the earlier rule back, same inode.
+    the real visudo then fails calls 2 and 3): status 32, the earlier rule back, in a new file.
   - **The put-back fails** (`fail-whole-2`, and `before-whole-2` makes `sudoers.d` mode 555):
     status 31. Restore the mode afterwards; the dot names may remain in this case.
   - **The rename reports a failure.** In each case below the status is 30, the stub `visudo`
@@ -379,13 +391,13 @@ an ACL. No here-string and no here-document anywhere in either script.
     `.previous` name is there and holds that rule byte for byte.
     - `mv-fail`, with no earlier rule and with one of the form: the rule file as it was (none; the
       same inode), the staged name still there, and with an earlier rule the `.previous` name is
-      the rule file's inode.
+      a file of its own (another inode than the rule file's), mode 440.
     - `mv-lose`, an earlier rule of the form: the earlier rule untouched, same inode.
     - `mv-then-fail`, an earlier rule of the form: the expected rule is in place and the real
       visudo passes. A plain run after it gives status 20 and leaves the `.previous` name.
   - **The rename succeeded but the rule file is not the rule** (`mv-other`): status 27, with three
     whole checks recorded, the second of which passed (so only the content check sent it back). With no earlier rule: no rule file. With an earlier rule of the form:
-    that rule back, byte for byte and the same inode.
+    that rule back, byte for byte, in a new file.
   - **The rule path cannot be examined.** On a copy whose probe line is rewritten so the probe is
     killed: status 24, nothing created, the stub `visudo` never called. A lookup that fails is never read as "no rule file".
   - **Dot names that are not this run's.** A `.little-snitch.old1` and a `.little-snitch.x.previous`
@@ -408,7 +420,7 @@ an ACL. No here-string and no here-document anywhere in either script.
     that. `fail-whole-2` is set, and `before-whole-2` writes the stub's pid and waits (bound 20 s) for
     a release file. Once the pid file exists the suite sends HUP, INT, QUIT and TERM to the rule
     script's pid and to the stub's pid, checks both are still alive, and releases. Status 27, the
-    earlier rule back with the same inode, no dot name left.
+    earlier rule back in a new file, no dot name left.
   - **A closed stderr.** With stderr a pipe whose reader has exited, and again with stdout and
     stderr closed (`>&- 2>&-`), `fail-whole-2` still ends in status 27 with the earlier rule back.
   - **No temp file.** Started through `/usr/bin/perl -e '$SIG{XFSZ}="IGNORE"; exec @ARGV'
@@ -484,8 +496,9 @@ an ACL. No here-string and no here-document anywhere in either script.
     `-c` it would open an editor).
   - **Ending:** one function ends every path. For statuses 30 and 31 it removes nothing. For
     every other status it removes the staged file while that name is still this run's (a variable
-    set at its creation and cleared once the rename succeeded), and it removes the link to the
-    previous rule only for status 0. Every other path that made the link either renamed it back
+    set at its creation and cleared once the rename succeeded), and it removes the copy of the
+    previous rule only for status 0 and for 25 (nothing was renamed yet). Every other path that
+    made the copy either renamed it back
     (27, 32) or keeps it (30, 31). It never removes another dot name, stale or not. It prints the
     kept `visudo` output to stderr, ignoring a failed write, and exits with the status. Nothing
     is printed before it.
@@ -514,12 +527,15 @@ an ACL. No here-string and no here-document anywhere in either script.
     4. Stage: `NEW=$(/usr/bin/mktemp "$DIR/.little-snitch.XXXXXX")`, then `printf '%s\n' "$RULE" >
        "$NEW"`, `/bin/chmod 0440`, and `cmp` it against the line. Then `"$VISUDO" -c -f "$NEW"`,
        output kept. Any failure: status 25.
-    5. An existing rule file: `PREV=$NEW.previous`, `/bin/ln "$TARGET" "$PREV"` (a failure: status
-       25). sudo ignores a name with a dot in an included folder, so the live path holds the
-       previous rule until the rename.
+    5. An existing rule file: `PREV=$NEW.previous` is created by this process (with `set -C`, so
+       an existing name fails), holds exactly the bytes read and checked in step 3, and gets mode
+       440 (a failure: status 25). It is a copy, not a link (the spec's decision 6): whoever can
+       still write the old file, through a descriptor opened earlier too, cannot reach it. sudo
+       ignores a name with a dot in an included folder, so the live path holds the previous rule
+       until the rename.
     6. `"$MV" -f "$NEW" "$TARGET"`. It reports a failure: status 30, at once. The script does
        not try to tell whether the rename happened, runs no check and removes nothing: the staged
-       file, if it is still there, and the link to the previous rule both stay.
+       file, if it is still there, and the copy of the previous rule both stay.
     7. The whole check again, output kept. It passes and the rule file `cmp`s equal to the line:
        status 0. Otherwise (the check fails, or the file is not the rule) go on to the put-back.
     8. Put back: `/bin/mv -f "$PREV" "$TARGET"` when there was a previous rule, `/bin/rm -f
@@ -541,7 +557,7 @@ an ACL. No here-string and no here-document anywhere in either script.
     from a test that also fails on an error. Whether a previous rule exists is asked once, with
     the errno (step 3). Every other negative answer leads to a status that claims less: a refusal
     with nothing changed, or an unsure status. A rename that reports a failure is never classified:
-    it is status 30, and the previous rule's link is kept for Michael.
+    it is status 30, and the copy of the previous rule is kept for Michael.
 
 - [ ] **Step 5: Implement the installer.**
   - **Real paths:** `HELPER_DIR=/Library/PrivilegedHelperTools`, created `0755` when missing;

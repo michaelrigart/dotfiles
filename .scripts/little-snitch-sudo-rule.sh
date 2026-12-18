@@ -50,16 +50,16 @@ KEPT=""
 NEW=""
 STAGED=0
 PREV=""
-LINKED=0
+COPIED=0
 
 # The one end of every path. Statuses 30 and 31 remove nothing. Every other status removes the
-# staged file while that name is still this run's (STAGED, cleared once the rename succeeded),
-# and status 0 removes the link to the previous rule; every other path that made the link
-# renamed it back (27, 32) or keeps it (30, 31).
+# staged file while that name is still this run's (STAGED, cleared once the rename succeeded).
+# The copy of the previous rule is removed for status 0, and for 25 (nothing was renamed yet);
+# every other path that made it renamed it back (27, 32) or keeps it (30, 31).
 finish() {
   local st=$1
   if [ "$st" != 30 ] && [ "$st" != 31 ] && [ "$STAGED" = 1 ]; then /bin/rm -f "$NEW" 2>/dev/null; fi
-  if [ "$st" = 0 ] && [ "$LINKED" = 1 ]; then /bin/rm -f "$PREV" 2>/dev/null; fi
+  if { [ "$st" = 0 ] || [ "$st" = 25 ]; } && [ "$COPIED" = 1 ]; then /bin/rm -f "$PREV" 2>/dev/null; fi
   if [ -n "$KEPT" ]; then printf '%s\n' "$KEPT" >&2 || :; fi
   exit "$st"
 }
@@ -157,11 +157,14 @@ printf '%s\n' "$RULE" >"$NEW" 2>/dev/null || finish 25
 line_matches "$NEW" || finish 25
 run_visudo -c -f "$NEW" || finish 25
 
-# 5. Keep the previous rule under a dot name, which sudo ignores.
+# 5. Keep the previous rule under a dot name, which sudo ignores: the bytes checked in step 3,
+# in a file this process creates, so nothing that can still write the old file reaches it.
 if [ "$HAVE" = 1 ]; then
   PREV=$NEW.previous
-  /bin/ln "$TARGET" "$PREV" 2>/dev/null || finish 25
-  LINKED=1
+  ( set -C; : >"$PREV" ) 2>/dev/null || finish 25
+  COPIED=1
+  printf '%s' "$content" >"$PREV" 2>/dev/null || finish 25
+  /bin/chmod 0440 "$PREV" 2>/dev/null || finish 25
 fi
 
 # 6. The one rename. A reported failure is not classified: nothing more is touched.
@@ -174,7 +177,7 @@ if run_visudo "${CHECK[@]}" && line_matches "$TARGET"; then finish 0; fi
 # 8. Put back.
 if [ "$HAVE" = 1 ]; then
   /bin/mv -f "$PREV" "$TARGET" 2>/dev/null || finish 31
-  LINKED=0
+  COPIED=0
 else
   /bin/rm -f "$TARGET" 2>/dev/null || finish 31
 fi
