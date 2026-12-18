@@ -43,11 +43,11 @@ export function slots(space, all = terminals()) {
 }
 
 // The terminals of the space where an agent runs or may run: it reported claude-code or codex, or,
-// never having reported, its program's key (Program.key, the program table's own name for it) is
-// claude or codex. It errs towards offering Park; space-agents park judges and names what it keeps.
+// never having reported, the app's own flag says its program is an agent (Program.agent). It errs
+// towards offering Park; space-agents park judges and names what it keeps. The twin of `isRunning`
+// in patches/worktree-actions.js.
 export function running(space, all = terminals()) {
-  return inSpace(space, all).filter((t) =>
-    ["claude-code", "codex"].includes(t.report?.app) || ["claude", "codex"].includes(t.program?.key));
+  return inSpace(space, all).filter((t) => ["claude-code", "codex"].includes(t.report?.app) || t.program?.agent === true);
 }
 
 const toastOf = (space, body, level) => notify({ title: `Agents in ${space.name}`, body, level, timeout: 4000 });

@@ -1,5 +1,5 @@
 // What the michael-menu clone does for a space's worktree items: New worktree, Open worktree
-// and Retire worktree, its Start agents item, and the michael-new-menu clone for the "+" menu's New and Open rows
+// and Retire worktree, its agent items, and the michael-new-menu clone for the "+" menu's New and Open rows
 // (plusRow). New worktree opens mods/popup's wt prompt; Open and Retire run one of
 // ~/.config/herdr-app/bin's scripts in a tab, where its prompt and its output stay readable.
 // On another machine Open is a popup too: a tab there could not select a space on this screen.
@@ -53,39 +53,61 @@ export function worktree(args, plan) {
   run("space.select", { id: space.id });
 }
 
-// Whether a space holds a terminal waiting for its agent to be started: the twin of `slots` in
-// mods/nav/agents.js, which decides the same membership. A terminal of the space carries
-// `herdr.space` = the space's bare id and a michael.agent label of {"start":"claude"|"codex",...};
-// on another machine its address starts with `<machine>/`, here it has no `/`.
-function hasSlot(space) {
+// The terminals of a space: the membership rule of `slots` and `running` in mods/nav/agents.js. A
+// terminal of the space carries `herdr.space` = the space's bare id; on another machine its address
+// starts with `<machine>/`, here it has no `/`.
+function inSpace(space) {
   const id = space.machine ? space.id.slice(space.machine.length + 1) : space.id;
   const prefix = space.machine ? `${space.machine}/` : null;
-  return terminals().some((t) => {
-    const labels = t.labels ?? {};
-    if (labels["herdr.space"] !== id) return false;
+  return terminals().filter((t) => {
+    if ((t.labels ?? {})["herdr.space"] !== id) return false;
     const address = String(t.address ?? "");
-    if (prefix ? !address.startsWith(prefix) : address.includes("/")) return false;
-    try {
-      const v = JSON.parse(labels["michael.agent"]);
-      return Boolean(v) && typeof v === "object" && !Array.isArray(v) && (v.start === "claude" || v.start === "codex");
-    } catch {
-      return false;
-    }
+    return prefix ? address.startsWith(prefix) : !address.includes("/");
   });
 }
 
-// The menu's Start agents row for a space, [] when it has nothing to start. The menu works the
-// rows out once, as it opens, so the row chosen is the row shown.
-export function agentItems(spaceId) {
-  const space = spaces().find((s) => s.id === spaceId);
-  return space && hasSlot(space) ? [["Start agents", "agents", { space: spaceId }]] : [];
+// What a terminal's michael.agent label makes it: "start" for {"start":"claude"|"codex",...}, "park"
+// for {"park":{...}}, else null. The twin of `agentOf` in mods/nav/agents.js.
+function slotKind(value) {
+  try {
+    const v = JSON.parse(value);
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (v.park && typeof v.park === "object" && !Array.isArray(v.park)) return "park";
+    return v.start === "claude" || v.start === "codex" ? "start" : null;
+  } catch {
+    return null;
+  }
 }
 
-// Start agents, as alt+a does: the nav mod's invisible copy starts the space's agents and closes
-// itself (the menu's own tasks end with it). Nothing is selected: focus stays where it was, as with
-// alt+a (the slots are plain shells until the start has typed into them).
+// Whether an agent runs or may run in a terminal: the twin of `running` in mods/nav/agents.js. It
+// reported claude-code or codex, or, never having reported, the app's own flag says its program is
+// an agent (Program.agent). It errs towards offering Park: space-agents park names what it keeps.
+function isRunning(t) {
+  return ["claude-code", "codex"].includes(t.report?.app) || t.program?.agent === true;
+}
+
+// The menu's agent rows for a space, in order: Wake agents when a terminal holds a park label, else
+// Start agents when one waits for its agent to start; then Park agents when an agent runs in one.
+// [] when there is none. The menu works the rows out once, as it opens, so the row chosen is the
+// row shown.
+export function agentItems(spaceId) {
+  const space = spaces().find((s) => s.id === spaceId);
+  if (!space) return [];
+  const here = inSpace(space);
+  const kinds = here.map((t) => slotKind((t.labels ?? {})["michael.agent"]));
+  const rows = [];
+  if (kinds.includes("park")) rows.push(["Wake agents", "agents", { space: spaceId }]);
+  else if (kinds.includes("start")) rows.push(["Start agents", "agents", { space: spaceId }]);
+  if (here.some(isRunning)) rows.push(["Park agents", "agents", { space: spaceId, action: "park" }]);
+  return rows;
+}
+
+// Start, Wake or Park agents, as alt+a and alt+shift+a do: the nav mod's invisible copy does it for
+// the space and closes itself (the menu's own tasks end with it). Nothing is selected: focus stays
+// where it was, as with alt+a (the slots are plain shells until the start has typed into them).
 export function agents(args) {
-  openOverlay({ mod: "nav", kind: "window", frame: "none", width: 2, height: 2, props: { agents: args.space } });
+  const props = args.action ? { agents: args.space, action: args.action } : { agents: args.space };
+  openOverlay({ mod: "nav", kind: "window", frame: "none", width: 2, height: 2, props });
 }
 
 // A "+" menu row: [action, hint, enabled] for row(). The space is the active one, so its own
