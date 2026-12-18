@@ -35,8 +35,8 @@
 # The one fixed line below is the rename that publishes the rule; tests/little-snitch-access.test.sh
 # rewrites it in a copy to reach the rename's failures.
 # Runs under macOS's bash 3.2 with -p (no BASH_ENV, no imported functions).
-set -u
 trap '' HUP INT QUIT TERM PIPE
+set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 LC_ALL=C
 umask 077
