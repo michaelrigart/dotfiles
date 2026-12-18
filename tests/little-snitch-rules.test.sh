@@ -91,13 +91,22 @@ mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
-# through the same harness
+# through the same harness. With LS_FAIL_STATE_WRITE set, the first write of a stuck state fails
+# after its file was created, as a full disk would make it
 cat > "$T/harness.py" <<'EOF'
-import runpy, subprocess, sys
+import errno, os, runpy, subprocess, sys
 def deny(*args, **kwargs):
     raise PermissionError(1, "Operation not permitted")
 subprocess.Popen.send_signal = deny
 subprocess.Popen.kill = deny
+if os.environ.get("LS_FAIL_STATE_WRITE"):
+    real_write, failed = os.write, []
+    def write(fd, data):
+        if not failed and bytes(data).startswith(b'{"state": "stuck"'):
+            failed.append(1)
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(fd, data)
+    os.write = write
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
@@ -417,6 +426,14 @@ check "stuck and unwritable: state stuck, not rollback-failed" state_is 1 stuck
 doexport
 lsr nosig restore "$C/files/new.json" "$EXP"
 check "stuck and unwritable: a new restore is refused" rc_is 1
+
+# ---- a state write that fails once, after its file was created ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/hang"
+LS_FAIL_STATE_WRITE=1 runb 30 nosig restore "$C/files/new.json" "$EXP"
+check "failed state write: restore exits 1 within 30 s" rc_is 1
+check "failed state write: the next try records stuck" state_is 1 stuck
+check "failed state write: no temporary file is left" sh -c "! ls '$CST/restores/1' | grep -q tmp"
 
 # ---- a stuck export ----
 newcase
