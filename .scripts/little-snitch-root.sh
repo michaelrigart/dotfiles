@@ -7,9 +7,10 @@
 #   be.netronix.little-snitch restore   stdin is an array of rules, at most 20 MB; they replace
 #                                       .rules in the live configuration, which is restored with
 #                                       every user mapped to itself and Terminal access preserved
-# It takes no path and reads no variable; it unsets BASH_ENV and ENV for the tool it runs. Both
-# words copy the app's command line tool into a folder only root can open, check the copy's
-# signature and run only the copy.
+# It takes no path and reads no variable; it unsets BASH_ENV and ENV, and works from /. On HUP,
+# INT, TERM, USR1, USR2, ALRM or PIPE it stops its tool and exits 70. Both words copy the app's
+# command line tool into a folder only root can open, check the copy's signature and run only the
+# copy.
 # Exit codes: 0 done; 64 usage; 65 input refused; 66 live configuration refused; 67 tool missing
 # or not the vendor's; 71 internal failure before any change; 70 the tool failed (only this one,
 # during restore, may leave the configuration changed). stderr is one line
@@ -42,15 +43,23 @@ fail() { echo "be.netronix.little-snitch: $2" >&2; exit "$1"; }
 
 cleanup() { [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"; }
 
-# Stopped by a signal: end the tool (TERM, then KILL after 5 s), reap it, exit 70.
+any_alive() {
+  for p in $pids; do kill -0 "$p" 2>/dev/null && return 0; done
+  return 1
+}
+
+# Stopped by a signal: end every background child (the tool; TERM, then KILL after 5 s), reap
+# them, exit 70. Jobs are listed by the shell, so a signal between `&` and `TOOLPID=$!` still
+# stops the tool.
 on_signal() {
-  trap '' HUP INT TERM
-  if [ -n "$TOOLPID" ]; then
-    kill -TERM "$TOOLPID" 2>/dev/null
+  trap '' HUP INT TERM USR1 USR2 ALRM PIPE
+  pids="$TOOLPID $(jobs -p)"
+  if [ -n "${pids// /}" ]; then
+    kill -TERM $pids 2>/dev/null
     i=0
-    while kill -0 "$TOOLPID" 2>/dev/null && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
-    if kill -0 "$TOOLPID" 2>/dev/null; then kill -KILL "$TOOLPID" 2>/dev/null; fi
-    wait "$TOOLPID" 2>/dev/null
+    while [ "$i" -lt 50 ] && any_alive; do /bin/sleep 0.1; i=$((i + 1)); done
+    for p in $pids; do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
+    wait 2>/dev/null
     TOOLPID=""
   fi
   fail 70 "stopped by a signal"
@@ -83,7 +92,9 @@ case $1 in
 esac
 
 trap cleanup EXIT
-trap on_signal HUP INT TERM
+trap on_signal HUP INT TERM USR1 USR2 ALRM PIPE
+
+cd / 2>/dev/null || fail 71 "cannot enter /"
 
 WORK=$(/usr/bin/mktemp -d "$WORK_PARENT/.be.netronix.little-snitch.XXXXXX" 2>/dev/null) \
   && [ -d "$WORK" ] || { WORK=""; fail 71 "cannot create the work folder"; }

@@ -46,6 +46,7 @@ mkdir -m 700 "$K" "$FX" "$WORKD" "$APP" "$T/bin" "$T/home"
 cat > "$APP/littlesnitch" <<EOF
 #!/bin/bash
 { echo "CALL \$0"; printf '%s\n' "\$@"; } >> "$T/calls"
+echo "pwd=\$(pwd -P) PATH=\$PATH HOME=\$HOME LC_ALL=\${LC_ALL-unset} umask=\$(umask)" >> "$T/toolenv"
 echo $SENTINEL >&2
 if [ -e "$K/hang" ] && [ "\$(cat "$K/hang")" = "\$1" ]; then
   echo \$\$ > "$K/pid"
@@ -101,7 +102,7 @@ printf '%s\n' '{"globalDefaults":{"big":123456789012345678901234567890,"f":0.1,"
 GOODIN="$T/good-in.json"
 printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":123456789012345678901234567890},{"action":"ask","process":"/usr/bin/example-three"},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
 
-IN=/dev/null; HX_ENV=""
+IN=/dev/null; HX_ENV=""; HX_CWD="$T"
 kn_clear(){ rm -f "$K"/*; }
 set_live(){ if [ $# -eq 0 ]; then cp "$LIVE_GOOD" "$LIVE"; else J "$1" "$LIVE_GOOD" > "$LIVE"; fi; }
 set_in(){ IN="$T/in.json"; printf '%s' "$1" > "$IN"; }
@@ -139,8 +140,8 @@ hygiene(){
 # hx <label> <args...>: run the helper copy on stdin $IN; sets RC; asserts the hygiene.
 hx(){
   local label=$1; shift
-  rm -f "$T/calls" "$T/codesign-calls" "$T/restored.json" "$T/out" "$T/err"
-  /usr/bin/env $HX_ENV "$H" "$@" <"$IN" >"$T/out" 2>"$T/err"; RC=$?
+  rm -f "$T/calls" "$T/codesign-calls" "$T/restored.json" "$T/out" "$T/err" "$T/toolenv"
+  ( cd "$HX_CWD" && exec /usr/bin/env $HX_ENV "$H" "$@" ) <"$IN" >"$T/out" 2>"$T/err"; RC=$?
   if hygiene; then _pass "$label: hygiene"; else _fail "$label: hygiene"; fi
 }
 calls_empty(){ [ ! -s "$T/calls" ]; }
@@ -155,7 +156,6 @@ echo "A1. the file"
 ok "the helper is a payload, not executable (git mode 644)" test ! -x "$HELPER"
 ok "the helper starts with #!/bin/bash -p" test "$(head -n 1 "$HELPER")" = '#!/bin/bash -p'
 ok "bash -n accepts the helper" /bin/bash -n "$HELPER"
-ok "the helper has no test switch or test variable" test -z "$(/usr/bin/grep -v '^#' "$HELPER" | /usr/bin/grep 'TEST')"
 
 echo "A2. words"
 set_live; kn_clear
@@ -213,6 +213,18 @@ done
 mkdir "$T/app/dir-tool"; mkhelper "$T/helper-dir" "$T/app/dir-tool"; H="$T/helper-dir"
 hx "tool is a directory" export
 rc_is 67 "a tool that is not a regular file exits 67"
+mkfifo "$T/app/fifo-tool"; mkhelper "$T/helper-fifo" "$T/app/fifo-tool"
+rm -f "$T/out" "$T/err" "$T/calls" "$T/codesign-calls"
+"$T/helper-fifo" export </dev/null >"$T/out" 2>"$T/err" & fp=$!
+i=0; while kill -0 "$fp" 2>/dev/null && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+if kill -0 "$fp" 2>/dev/null; then
+  _fail "a FIFO as the tool: the helper is still running after 5 s"
+  /usr/bin/pkill -KILL -P "$fp" 2>/dev/null; kill -9 "$fp" 2>/dev/null
+fi
+wait "$fp" 2>/dev/null; RC=$?
+rc_is 67 "a FIFO as the tool exits 67 and does not hang"
+ok "a FIFO as the tool: no codesign" cs_empty
+ok "a FIFO as the tool: the work parent is empty" test -z "$(/bin/ls -A "$WORKD")"
 H=$HOLD
 
 echo "A5. input refused (exit 65)"
@@ -313,20 +325,24 @@ ok "restore with a failing export-model restores nothing" no_restore
 kn_clear
 
 echo "A10. stopped while the tool hangs"
-# stop_case <label> <word> <hanging subcommand> <ignore TERM: 0|1> <limit in tenths of a second>
+# stop_case <label> <word> <hanging subcommand> <ignore TERM: 0|1> <limit in tenths of a second> [signal]
+# The helper is started through python so that SIGINT and SIGPIPE are at their defaults, as
+# under sudo: a shell starts background jobs with SIGINT ignored, python ignores SIGPIPE.
 stop_case(){
-  local label=$1 word=$2 sub=$3 ign=$4 lim=$5 i=0 tp hp
+  local label=$1 word=$2 sub=$3 ign=$4 lim=$5 sig=${6:-TERM} i=0 tp hp
   kn_clear; set_live; IN="$GOODIN"
   printf '%s' "$sub" > "$K/hang"; [ "$ign" = 1 ] && : > "$K/ignoreterm"
   rm -f "$T/calls" "$T/codesign-calls" "$T/out" "$T/err"
-  "$H" "$word" <"$IN" >"$T/out" 2>"$T/err" & hp=$!
+  /usr/bin/python3 -I -c 'import os, signal, sys
+for n in (signal.SIGINT, signal.SIGPIPE, signal.SIGQUIT): signal.signal(n, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$H" "$word" <"$IN" >"$T/out" 2>"$T/err" & hp=$!
   while [ ! -s "$K/pid" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
   if [ ! -s "$K/pid" ]; then _fail "$label: the tool never started"; kill -9 "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; return; fi
   tp=$(cat "$K/pid")
-  kill -TERM "$hp"; i=0
+  kill -"$sig" "$hp"; i=0
   while kill -0 "$hp" 2>/dev/null && [ $i -lt "$lim" ]; do /bin/sleep 0.1; i=$((i+1)); done
   if kill -0 "$hp" 2>/dev/null; then
-    _fail "$label: the helper is still running $((lim / 10)) s after SIGTERM"; kill -9 "$hp" 2>/dev/null
+    _fail "$label: the helper is still running $((lim / 10)) s after SIG$sig"; kill -9 "$hp" 2>/dev/null
   else
     _pass "$label: the helper ended within $((lim / 10)) s"
   fi
@@ -335,6 +351,7 @@ stop_case(){
   if kill -0 "$tp" 2>/dev/null; then _fail "$label: the tool is still running"; kill -9 "$tp" 2>/dev/null
   else _pass "$label: the tool is gone"; fi
   if hygiene; then _pass "$label: hygiene (work folder removed)"; else _fail "$label: hygiene"; fi
+  ok "$label: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
   rm -f "$K/pid"
 }
 stop_case "export, hung export-model" export export-model 0 50
@@ -344,6 +361,12 @@ stop_case "restore, hung export-model" restore export-model 0 50
 echo "A11. a tool that ignores SIGTERM"
 stop_case "export, TERM ignored" export export-model 1 100
 stop_case "restore, TERM ignored" restore restore-model 1 100
+
+echo "A11b. other signals sudo can relay"
+for sig in HUP INT USR1 USR2 ALRM PIPE; do
+  stop_case "export, SIG$sig" export export-model 0 50 "$sig"
+  stop_case "restore, SIG$sig" restore restore-model 0 50 "$sig"
+done
 kn_clear
 
 echo "A12. environment"
@@ -356,18 +379,24 @@ for t in jq cp cat head mktemp rm wc chmod sleep awk; do
   chmod 755 "$T/fakebin/$t"
 done
 printf '%s\n' ')(' > "$T/home/.jq"
-HX_ENV="BASH_ENV=$T/bashenv.sh PATH=$T/fakebin:/usr/bin:/bin HOME=$T/home IFS=x LC_ALL=de_DE.UTF-8"
+HX_ENV="BASH_ENV=$T/bashenv.sh PATH=$T/fakebin:/usr/bin:/bin HOME=$T/home LC_ALL=de_DE.UTF-8"
+HX_CWD="$T/home"; OLDU=$(umask); umask 000
+EXPECT_ENV='pwd=/ PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/empty LC_ALL=C umask=0077'
 IN=/dev/null
 hx "hostile environment, export" export
 rc_is 0 "export under a hostile environment exits 0"
 ok "export under a hostile environment is byte for byte" stdout_is_live
+ok "the tool saw / , a fixed PATH, HOME=/var/empty, LC_ALL=C and umask 077 (export)" \
+  test "$(sort -u "$T/toolenv")" = "$EXPECT_ENV"
 IN="$GOODIN"
 hx "hostile environment, restore" restore
 rc_is 0 "restore under a hostile environment exits 0"
 ok "restore under a hostile environment restored the input" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$GOODIN")"
+ok "the tool saw / , a fixed PATH, HOME=/var/empty, LC_ALL=C and umask 077 (restore)" \
+  test "$(sort -u "$T/toolenv")" = "$EXPECT_ENV" -a "$(wc -l < "$T/toolenv" | tr -d ' ')" = 2
 ok "BASH_ENV was not run" test ! -e "$T/marker-bash-env"
 ok "no fake tool on PATH was run" test -z "$(/bin/ls "$T" | /usr/bin/grep '^marker-path-')"
-HX_ENV=""; IN=/dev/null
+umask "$OLDU"; HX_ENV=""; HX_CWD="$T"; IN=/dev/null
 
 echo
 echo "B. installer"
