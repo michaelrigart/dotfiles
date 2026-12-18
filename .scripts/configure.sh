@@ -38,6 +38,7 @@ sudo -v
 # stdout closed as well as stderr: a background loop holding stdout hangs any caller
 # capturing this script's output with $( ).
 while true; do sudo -n true; sleep 60; kill -0 "$$" 2>/dev/null || exit; done >/dev/null 2>&1 &
+KEEPALIVE_PID=$!
 
 # ============================================================================
 # Set Hostname
@@ -111,6 +112,30 @@ if "${0:A:h}/install-claude-managed-settings.sh"; then
 else
   log_warn "Claude Code managed policy NOT installed — fix what the output above names, then re-run .scripts/install-claude-managed-settings.sh (--replace only overwrites a different policy file)"
 fi
+
+# ============================================================================
+# Little Snitch access for agents
+# ============================================================================
+# A root helper and a sudo rule, so agents can review the rules (spec 2026-12-18-little-snitch-agent-access).
+log_info "Installing the Little Snitch helper for agents..."
+if "${0:A:h}/install-little-snitch-access.sh"; then
+  LS_STATUS=0
+else
+  LS_STATUS=$?
+fi
+case "$LS_STATUS" in
+  0)
+    log_info "✓ Little Snitch helper for agents in place"
+    ;;
+  1|2)
+    log_warn "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
+    ;;
+  *)
+    log_error "The installer ended with status ${LS_STATUS}. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."
+    kill "$KEEPALIVE_PID" 2>/dev/null || true
+    exit 1
+    ;;
+esac
 
 # ============================================================================
 # LaunchAgents

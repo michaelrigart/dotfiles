@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Tests for the Little Snitch agent access: the root helper (.scripts/little-snitch-root.sh) and
-# its installer (.scripts/install-little-snitch-access.sh).
+# Tests for the Little Snitch agent access: the root helper (.scripts/little-snitch-root.sh), the
+# sudo rule script (.scripts/little-snitch-sudo-rule.sh) and the installer
+# (.scripts/install-little-snitch-access.sh).
 # The helper has no test switch. Each run uses a copy whose four fixed-path lines (TOOL,
 # WORK_PARENT, CODESIGN, JQ) are rewritten to a scratch root with stub tools: no sudo, no real
 # Little Snitch tool, nothing under /Library, /private/etc or the real state folder. The installer
 # runs in a scratch root (its test mode, no sudo), and outside test mode only as a copy whose four
-# fixed lines (SUDO, HELPER_DIR, SUDOERS_DIR, VISUDO) point at traps.
+# fixed lines (SUDO, HELPER_DIR, SUDOERS_DIR, VISUDO) point at traps. The rule script runs in a
+# scratch root too, with a stub visudo and, in copies, a stub mv.
 # Fixtures hold invented rules only. Run: ./tests/little-snitch-access.test.sh
-# Sections: A helper, B installer. Further sections go above the "end of sections" marker.
+# Sections: A helper, B rule script, C installer. Further sections go above the "end of sections"
+# marker.
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 HELPER="$SRC/.scripts/little-snitch-root.sh"
@@ -18,7 +21,8 @@ ok(){ if "${@:2}"; then _pass "$1"; else _fail "$1"; fi; }
 rc_is(){ [ "$RC" -eq "$1" ] && _pass "$2" || _fail "$2 (rc=$RC)"; }
 
 INSTALLER="$SRC/.scripts/install-little-snitch-access.sh"
-for f in "$HELPER" "$INSTALLER" /usr/sbin/visudo; do
+RS="$SRC/.scripts/little-snitch-sudo-rule.sh"
+for f in "$HELPER" "$INSTALLER" "$RS" /usr/sbin/visudo; do
   [ -f "$f" ] || { echo "missing script under test: $f"; exit 2; }
 done
 
@@ -29,6 +33,8 @@ case "$T" in "$HOME"|"$HOME"/*) echo "REFUSING: temp root is inside the real HOM
 cleanup(){
   [ -f "$T/k/pid" ] && kill -9 "$(cat "$T/k/pid")" 2>/dev/null
   [ -n "${HOLDER_PID:-}" ] && kill "$HOLDER_PID" 2>/dev/null
+  [ -n "${BG_PID:-}" ] && kill -9 "$BG_PID" 2>/dev/null
+  /bin/chmod -R u+rwx "$T" 2>/dev/null
   rm -rf "$T"
 }
 trap cleanup EXIT
@@ -450,6 +456,721 @@ ok "the tool saw / , a fixed PATH, HOME=/var/empty, LC_ALL=C and umask 077 (rest
 ok "BASH_ENV was not run" test ! -e "$T/marker-bash-env"
 ok "no fake tool on PATH was run" test -z "$(/bin/ls "$T" | /usr/bin/grep '^marker-path-')"
 umask "$OLDU"; HX_ENV=""; HX_CWD="$T"; IN=/dev/null
+
+echo
+echo "B. rule script"
+ME=$(id -un)
+NR=0
+inode(){ /usr/bin/stat -f %i "$1"; }
+fmode(){ /usr/bin/stat -f %Lp "$1"; }
+isig(){ /usr/bin/stat -f '%i %m' "$1"; }
+# subst <src> <dest> <literal> <replacement>: copy a script, replacing every occurrence of the
+# literal; exit 2 unless it occurred at least once.
+subst(){
+  local n
+  n=$(PAT="$3" REP="$4" /usr/bin/awk 'BEGIN { pat = ENVIRON["PAT"]; rep = ENVIRON["REP"] }
+    { line = $0; out = ""
+      while ((i = index(line, pat)) > 0) { out = out substr(line, 1, i - 1) rep; line = substr(line, i + length(pat)); c++ }
+      print out line } END { print c + 0 > "/dev/stderr" }' "$1" 2>&1 >"$2")
+  [ "${n:-0}" -ge 1 ] || { echo "subst: no match for: $3"; exit 2; }
+  chmod 755 "$2"
+}
+# mkroot: a fresh root R (mode 755) holding PrivilegedHelperTools/, sudoers.d/ and sudoers.
+mkroot(){
+  NR=$((NR+1)); R="$T/r$NR"
+  mkdir "$R" && chmod 755 "$R" && mkdir -m 755 "$R/PrivilegedHelperTools" "$R/sudoers.d" \
+    || { echo "mkroot failed"; exit 2; }
+  printf 'root ALL=(ALL) ALL\n#includedir %s/sudoers.d\n' "$R" > "$R/sudoers"; chmod 440 "$R/sudoers"
+  HT="$R/PrivilegedHelperTools/be.netronix.little-snitch"; RT="$R/sudoers.d/little-snitch"
+  LINE="$ME ALL=(root) NOPASSWD: $HT export, $HT restore"
+}
+
+# The stub visudo: records its arguments, counts its whole-configuration calls (those without a
+# .little-snitch. name), and runs the real visudo unless a knob in $KD says otherwise.
+VS="$T/vs"; KD="$T/kd"; mkdir "$VS" "$KD"
+VC="$VS/calls"; VN="$VS/n"; VR="$VS/rc"
+cat > "$VS/visudo" <<EOF
+#!/bin/bash
+echo "\$*" >> "$VC"
+whole=1; for a in "\$@"; do case \$a in *.little-snitch.*) whole=0 ;; esac; done
+n=0
+if [ \$whole = 1 ]; then n=\$(( \$(/bin/cat "$VN" 2>/dev/null || echo 0) + 1 )); echo \$n > "$VN"; fi
+if [ \$whole = 1 ] && [ -e "$KD/before-whole-\$n" ]; then eval "\$(/bin/cat "$KD/before-whole-\$n")"; fi
+if [ \$whole = 0 ] && [ -e "$KD/fail-alone" ]; then echo "stub: refused alone"; rc=1
+elif [ \$whole = 1 ] && [ -e "$KD/fail-whole-\$n" ]; then echo "stub: refused whole \$n"; rc=1
+else /usr/sbin/visudo "\$@"; rc=\$?; fi
+if [ \$whole = 1 ]; then echo "whole \$n \$rc" >> "$VR"; else echo "alone \$rc" >> "$VR"; fi
+exit \$rc
+EOF
+chmod 755 "$VS/visudo"
+vreset(){ rm -f "$VC" "$VN" "$VR" "$KD"/*; : > "$VC"; : > "$VR"; }
+knob(){ : > "$KD/$1"; }
+before(){ printf '%s\n' "$2" > "$KD/before-whole-$1"; }   # before <N> <shell snippet>
+ncalls(){ wc -l < "$VC" | tr -d ' '; }
+nwhole(){ /bin/cat "$VN" 2>/dev/null || echo 0; }
+
+# Stub mv, for copies of the rule script whose MV= line is rewritten.
+mkmvstub(){ printf '#!/bin/bash\n%s\n' "$2" > "$T/mv-$1"; chmod 755 "$T/mv-$1"
+  cp "$RS" "$T/rs-mv-$1"; inject "$T/rs-mv-$1" 'MV=/bin/mv' "MV=$T/mv-$1"; }
+mkmvstub fail 'exit 1'
+mkmvstub lose '/bin/rm -f "$2"; exit 1'
+mkmvstub then-fail '/bin/mv "$@"; exit 1'
+mkmvstub other '/bin/mv "$@"; d=${3%/*}/.other.$$
+printf "%s\n" "other ALL=(root) NOPASSWD: /opt/example/other export, /opt/example/other restore" > "$d"
+/bin/chmod 440 "$d"; /bin/mv -f "$d" "$3"; exit 0'
+
+RSBIN="$RS"
+# rsx <args...>: run the rule script; keeps RC, $T/o (stdout) and $T/e (stderr).
+rsx(){ /bin/bash -p "$RSBIN" "$@" >"$T/o" 2>"$T/e"; RC=$?; }
+# rs [visudo]: the normal call.
+rs(){ rsx "$R/sudoers.d" "$LINE" "${1:-/usr/sbin/visudo}" -c -f "$R/sudoers"; }
+stdout_empty(){ [ ! -s "$T/o" ]; }
+dot_names(){ /bin/ls -A "$R/sudoers.d" | /usr/bin/grep '^\.little-snitch\.'; }
+no_dots(){ [ -z "$(dot_names)" ]; }
+rule_is_line(){ printf '%s\n' "$LINE" | /usr/bin/cmp -s - "$RT"; }
+no_rule(){ [ ! -e "$RT" ] && [ ! -L "$RT" ]; }
+acl_free(){ [ "$(/bin/ls -lde "$1" | wc -l | tr -d ' ')" = 1 ]; }
+no_acl(){ acl_free "$RT"; }
+lacks(){ ! /usr/bin/grep -q "$1" "$2"; }
+whole_passes(){ /usr/sbin/visudo -c -f "$R/sudoers" >/dev/null 2>&1; }
+post(){ ok "$1: stdout is empty" stdout_empty; ok "$1: no staged or previous name is left" no_dots; }
+post_keep(){ ok "$1: stdout is empty" stdout_empty; }
+EARLIER_LINE='exampleuser ALL=(root) NOPASSWD: /opt/example/prev export, /opt/example/prev restore'
+earlier(){ printf '%s\n' "$EARLIER_LINE" > "$RT"; chmod 440 "$RT"; cp -f "$RT" "$T/earlier.copy"; EI=$(inode "$RT"); }
+earlier_back(){ /usr/bin/cmp -s "$RT" "$T/earlier.copy" && [ "$(inode "$RT")" = "$EI" ]; }
+prev_name(){ dot_names | /usr/bin/grep '\.previous$'; }
+staged_name(){ dot_names | /usr/bin/grep -v '\.previous$'; }
+prev_holds_earlier(){ local p; p=$(prev_name); [ -n "$p" ] && /usr/bin/cmp -s "$R/sudoers.d/$p" "$T/earlier.copy"; }
+prev_is_rule_inode(){ local p; p=$(prev_name); [ -n "$p" ] && [ "$(inode "$R/sudoers.d/$p")" = "$(inode "$RT")" ]; }
+rc_has(){ /usr/bin/grep -qx "$1" "$VR"; }
+only_first_whole(){ [ "$(ncalls)" = 1 ] && ! /usr/bin/grep -q '\.little-snitch\.' "$VC"; }
+
+echo "B1. the file"
+ok "the rule script is a payload, not executable (git mode 644)" test ! -x "$RS"
+ok "the rule script starts with #!/bin/bash -p" test "$(head -n 1 "$RS")" = '#!/bin/bash -p'
+ok "bash -n accepts the rule script" /bin/bash -n "$RS"
+ok "the rule script holds no here-document or here-string" lacks '<<' "$RS"
+ok "the rule script has the MV= line, alone on its line" test "$(/usr/bin/grep -c -x 'MV=/bin/mv' "$RS")" = 1
+
+echo "B2. fresh"
+mkroot; vreset
+rs "$VS/visudo"
+rc_is 0 "a fresh run publishes the rule (status 0)"
+ok "fresh: the rule file is the expected line" rule_is_line
+ok "fresh: the rule file is mode 440" test "$(fmode "$RT")" = 440
+ok "fresh: the whole configuration passes" whole_passes
+ok "fresh: the stub saw the whole check, the staged name alone, the whole check" \
+  test "$(awk '{ print ($0 ~ /\.little-snitch\./) ? "alone" : "whole" }' "$VC" | tr '\n' ' ')" = "whole alone whole "
+post "fresh"
+
+echo "B3. again"
+vreset; sg=$(isig "$RT")
+rs "$VS/visudo"
+rc_is 20 "the same rule again is status 20"
+ok "again: inode and mtime are the same" test "$(isig "$RT")" = "$sg"
+ok "again: one whole check and nothing else" test "$(ncalls)" = 1 -a "$(nwhole)" = 1
+post "again"
+
+echo "B4. same content, wrong mode or an ACL; another rule of the form"
+mkroot; vreset
+printf '%s\n' "$LINE" > "$RT"; chmod 644 "$RT"
+rs
+rc_is 0 "the rule at mode 644 is replaced (status 0)"
+ok "wrong mode: mode 440 afterwards" test "$(fmode "$RT")" = 440
+ok "wrong mode: the rule is the line" rule_is_line
+post "wrong mode"
+mkroot; vreset
+printf '%s\n' "$LINE" > "$RT"; chmod 440 "$RT"; chmod +a "everyone allow write" "$RT"; ai=$(inode "$RT")
+ok "the ACL entry is in place before the run" test "$(/bin/ls -lde "$RT" | wc -l | tr -d ' ')" = 2
+rs
+rc_is 0 "the rule with an allow ACL entry is replaced (status 0)"
+ok "ACL: a new inode" test "$(inode "$RT")" != "$ai"
+ok "ACL: no ACL entry afterwards" no_acl
+ok "ACL: the rule is the line" rule_is_line
+post "ACL"
+mkroot; vreset; earlier
+rs
+rc_is 0 "another rule of the form is replaced (status 0)"
+ok "another rule: the expected rule is in place" rule_is_line
+post "another rule"
+
+echo "B5. not of the form"
+NFPASS=""
+# nf <label> <printf %b content>: a rule file that is not one rule of this form stays as it is.
+nf(){
+  local label=$1 pre want
+  mkroot; vreset
+  printf '%b' "$2" > "$RT"; chmod 440 "$RT"; cp -f "$RT" "$T/nf.copy"; ni=$(inode "$RT")
+  pre=0; whole_passes || pre=1
+  [ $pre = 0 ] && NFPASS="$NFPASS|$label|"
+  want=24; [ $pre = 1 ] && want=23
+  rs "$VS/visudo"
+  rc_is $want "not of the form ($label): status $want"
+  ok "not of the form ($label): byte for byte" /usr/bin/cmp -s "$RT" "$T/nf.copy"
+  ok "not of the form ($label): the same inode" test "$(inode "$RT")" = "$ni"
+  ok "not of the form ($label): the stub's only call is the first whole check" only_first_whole
+  post "not of the form ($label)"
+}
+nf defaults 'Defaults !lecture\n'
+nf two-lines 'u1 ALL=(root) NOPASSWD: /opt/x/h export, /opt/x/h restore\nu2 ALL=(root) NOPASSWD: /opt/y/h export, /opt/y/h restore\n'
+nf two-paths 'u1 ALL=(root) NOPASSWD: /opt/x/h export, /opt/y/h restore\n'
+nf comma 'u1 ALL=(root) NOPASSWD: /opt/x,h export, /opt/x,h restore\n'
+nf space 'u1 ALL=(root) NOPASSWD: /opt/x h export, /opt/x h restore\n'
+nf star 'u1 ALL=(root) NOPASSWD: /opt/x* export, /opt/x* restore\n'
+nf no-newline 'u1 ALL=(root) NOPASSWD: /opt/x/h export, /opt/x/h restore'
+nf nul 'u1 ALL=(root) NOPASSWD: /opt/x/h\0 export, /opt/x/h restore\n'
+nf empty ''
+# a rule path that is a symlink to a rule of the form
+mkroot; vreset
+printf '%s\n' "$EARLIER_LINE" > "$R/real-rule"; chmod 440 "$R/real-rule"; cp -f "$R/real-rule" "$T/nf.copy"
+ln -s "$R/real-rule" "$RT"
+pre=0; whole_passes || pre=1; [ $pre = 0 ] && NFPASS="$NFPASS|symlink|"
+want=24; [ $pre = 1 ] && want=23
+rs "$VS/visudo"
+rc_is $want "not of the form (symlink): status $want"
+ok "not of the form (symlink): the link is untouched" test "$(readlink "$RT")" = "$R/real-rule"
+ok "not of the form (symlink): its target is untouched" /usr/bin/cmp -s "$R/real-rule" "$T/nf.copy"
+ok "not of the form (symlink): the stub's only call is the first whole check" only_first_whole
+post "not of the form (symlink)"
+# a rule path that is a directory
+mkroot; vreset
+mkdir "$RT"
+rs "$VS/visudo"
+want=24; whole_passes || want=23
+rc_is $want "not of the form (directory): status $want"
+ok "not of the form (directory): still a directory" test -d "$RT" -a ! -L "$RT"
+ok "not of the form (directory): the stub's only call is the first whole check" only_first_whole
+post "not of the form (directory)"
+for must in defaults two-lines two-paths empty symlink; do
+  case "$NFPASS" in *"|$must|"*) _pass "the whole configuration passes with the '$must' file, so it is refused by the form check" ;;
+    *) _fail "the whole configuration did not pass with the '$must' file" ;; esac
+done
+
+echo "B6. a new rule that is not of the form"
+for badrule in "$LINE"$'\n'"second line" 'Defaults !lecture' "$LINE"$'\n'"Defaults !lecture"; do
+  mkroot; vreset
+  rsx "$R/sudoers.d" "$badrule" "$VS/visudo" -c -f "$R/sudoers"
+  rc_is 25 "a new rule that is not of the form is status 25"
+  ok "new rule not of the form: no rule file" no_rule
+  ok "new rule not of the form: the stub's only call is the first whole check" only_first_whole
+  post "new rule not of the form"
+done
+
+echo "B7. the whole configuration fails first"
+mkroot; vreset
+printf 'not a sudoers line !!!\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+rs "$VS/visudo"
+rc_is 23 "a failing configuration is status 23"
+ok "whole fails first: no rule file" no_rule
+ok "whole fails first: stderr holds visudo's own message" /usr/bin/grep -q 'syntax error' "$T/e"
+ok "whole fails first: the stub's only call is the first whole check" only_first_whole
+post "whole fails first"
+mkroot; vreset; earlier
+printf 'not a sudoers line !!!\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+rs "$VS/visudo"
+rc_is 23 "a failing configuration with the rule in place is status 23"
+ok "whole fails first: the earlier rule is untouched" earlier_back
+ok "whole fails first (earlier rule): the stub's only call is the first whole check" only_first_whole
+post "whole fails first (earlier rule)"
+
+echo "B8. the staged rule fails alone"
+mkroot; vreset; knob fail-alone
+rs "$VS/visudo"
+rc_is 25 "a staged rule that fails alone is status 25"
+ok "fails alone: no rule file" no_rule
+post "fails alone"
+mkroot; vreset; earlier; knob fail-alone
+rs "$VS/visudo"
+rc_is 25 "a staged rule that fails alone, with an earlier rule, is status 25"
+ok "fails alone: the earlier rule is untouched, same inode" earlier_back
+post "fails alone (earlier rule)"
+
+echo "B9. the check after the rename fails"
+mkroot; vreset; knob fail-whole-2
+rs "$VS/visudo"
+rc_is 27 "a failing check after the rename (no earlier rule) is status 27"
+ok "check fails once: no rule file" no_rule
+ok "check fails once: the whole configuration passes" whole_passes
+ok "check fails once: stderr holds the stub's message" /usr/bin/grep -q 'stub: refused whole' "$T/e"
+post "check fails once"
+mkroot; vreset; earlier; knob fail-whole-2
+rs "$VS/visudo"
+rc_is 27 "a failing check after the rename (earlier rule) is status 27"
+ok "check fails once: the earlier rule is back, byte for byte, same inode" earlier_back
+ok "check fails once: the whole configuration passes" whole_passes
+post "check fails once (earlier rule)"
+
+echo "B10. it still fails after the put-back"
+mkroot; vreset; earlier
+before 2 "printf 'not a sudoers line !!!\\n' > \"$R/sudoers.d/other\"; chmod 440 \"$R/sudoers.d/other\""
+rs "$VS/visudo"
+rc_is 32 "a configuration that still fails after the put-back is status 32"
+ok "still fails: the earlier rule is back, same inode" earlier_back
+post "still fails"
+
+echo "B11. the put-back fails"
+mkroot; vreset; earlier; knob fail-whole-2
+before 2 "chmod 555 \"$R/sudoers.d\""
+rs "$VS/visudo"
+chmod 755 "$R/sudoers.d"
+rc_is 31 "a put-back that fails is status 31 (earlier rule)"
+ok "put-back fails: the rule file holds the new rule" rule_is_line
+ok "put-back fails: the previous name holds the earlier rule" prev_holds_earlier
+post_keep "put-back fails"
+mkroot; vreset; knob fail-whole-2
+before 2 "chmod 555 \"$R/sudoers.d\""
+rs "$VS/visudo"
+chmod 755 "$R/sudoers.d"
+rc_is 31 "a put-back that fails is status 31 (no earlier rule)"
+ok "put-back fails: the rule file holds the new rule" rule_is_line
+post_keep "put-back fails (no earlier rule)"
+
+echo "B12. the rename reports a failure"
+for mode in fail lose then-fail; do
+  for have in none earlier; do
+    case "$mode:$have" in lose:none|then-fail:none) continue ;; esac
+    mkroot; vreset; [ $have = earlier ] && earlier
+    knob fail-whole-2
+    RSBIN="$T/rs-mv-$mode"; rs "$VS/visudo"; RSBIN="$RS"
+    rc_is 30 "mv-$mode ($have): status 30"
+    ok "mv-$mode ($have): the stub saw the first whole check and the staged name, nothing after" \
+      test "$(ncalls)" = 2 -a "$(nwhole)" = 1
+    ok "mv-$mode ($have): the check after them was never made" test "$(/usr/bin/grep -c . "$VR")" = 2
+    case "$mode:$have" in
+      fail:none)
+        ok "mv-fail (none): no rule file" no_rule
+        ok "mv-fail (none): the staged name is still there" test -n "$(staged_name)" ;;
+      fail:earlier)
+        ok "mv-fail (earlier): the rule file is as it was" earlier_back
+        ok "mv-fail (earlier): the staged name is still there" test -n "$(staged_name)"
+        ok "mv-fail (earlier): the previous name is the rule file's inode" prev_is_rule_inode
+        ok "mv-fail (earlier): the previous name holds the earlier rule" prev_holds_earlier ;;
+      lose:earlier)
+        ok "mv-lose (earlier): the earlier rule is untouched, same inode" earlier_back
+        ok "mv-lose (earlier): the previous name holds the earlier rule" prev_holds_earlier ;;
+      then-fail:earlier)
+        ok "mv-then-fail (earlier): the expected rule is in place" rule_is_line
+        ok "mv-then-fail (earlier): the whole configuration passes" whole_passes
+        ok "mv-then-fail (earlier): the previous name holds the earlier rule" prev_holds_earlier
+        vreset; rs "$VS/visudo"
+        rc_is 20 "a plain run after mv-then-fail is status 20"
+        ok "a plain run after mv-then-fail leaves the previous name" test -n "$(prev_name)" ;;
+    esac
+    post_keep "mv-$mode ($have)"
+  done
+done
+
+echo "B13. the rename succeeded but the rule file is not the rule"
+mkroot; vreset
+RSBIN="$T/rs-mv-other"; rs "$VS/visudo"; RSBIN="$RS"
+rc_is 27 "mv-other (none): status 27"
+ok "mv-other (none): three whole checks" test "$(nwhole)" = 3
+ok "mv-other (none): the second whole check passed" rc_has 'whole 2 0'
+ok "mv-other (none): no rule file" no_rule
+post "mv-other (none)"
+mkroot; vreset; earlier
+RSBIN="$T/rs-mv-other"; rs "$VS/visudo"; RSBIN="$RS"
+rc_is 27 "mv-other (earlier): status 27"
+ok "mv-other (earlier): three whole checks" test "$(nwhole)" = 3
+ok "mv-other (earlier): the second whole check passed" rc_has 'whole 2 0'
+ok "mv-other (earlier): the earlier rule is back, byte for byte, same inode" earlier_back
+post "mv-other (earlier)"
+
+echo "B14. the rule path cannot be examined"
+mkroot; vreset
+before 1 "chmod 000 \"$R/sudoers.d\""
+rs "$VS/visudo"
+chmod 755 "$R/sudoers.d"
+rc_is 24 "a rule path that cannot be examined is status 24"
+ok "cannot be examined: nothing was created" test -z "$(/bin/ls -A "$R/sudoers.d")"
+ok "cannot be examined: the stub's only call is the first whole check" only_first_whole
+
+echo "B15. dot names that are not this run's"
+plant(){ printf 'one\n' > "$R/sudoers.d/.little-snitch.old1"; printf 'two\n' > "$R/sudoers.d/.little-snitch.x.previous"; }
+planted(){ [ "$(/bin/cat "$R/sudoers.d/.little-snitch.old1" 2>/dev/null)" = one ] \
+  && [ "$(/bin/cat "$R/sudoers.d/.little-snitch.x.previous" 2>/dev/null)" = two ] \
+  && [ "$(dot_names | wc -l | tr -d ' ')" = 2 ]; }
+mkroot; vreset; plant
+rs "$VS/visudo"; rc_is 0 "planted names: a fresh run is status 0"; ok "planted names survive status 0" planted
+vreset; rs "$VS/visudo"; rc_is 20 "planted names: a repeated run is status 20"; ok "planted names survive status 20" planted
+mkroot; vreset; earlier; plant; knob fail-whole-2
+rs "$VS/visudo"; rc_is 27 "planted names: a put-back run is status 27"; ok "planted names survive status 27" planted
+
+echo "B16. arguments"
+mkroot; vreset
+argcase(){ local label=$1; shift
+  vreset; ( cd "$R" && /bin/bash -p "$RS" "$@" >"$T/o" 2>"$T/e" ); RC=$?
+  rc_is 22 "arguments ($label): status 22"
+  ok "arguments ($label): the stub visudo was never called" test ! -s "$VC"
+  ok "arguments ($label): nothing was created" test -z "$(/bin/ls -A "$R/sudoers.d")"
+  ok "arguments ($label): stdout is empty" stdout_empty; }
+argcase "none"
+argcase "relative folder" sudoers.d "$LINE" "$VS/visudo" -c -f "$R/sudoers"
+argcase "missing folder" "$R/nowhere" "$LINE" "$VS/visudo" -c -f "$R/sudoers"
+argcase "a file as the folder" "$R/sudoers" "$LINE" "$VS/visudo" -c -f "$R/sudoers"
+ln -s "$R/sudoers.d" "$R/linkdir"
+argcase "a link as the folder" "$R/linkdir" "$LINE" "$VS/visudo" -c -f "$R/sudoers"
+argcase "no check argument" "$R/sudoers.d" "$LINE" "$VS/visudo"
+argcase "-f alone" "$R/sudoers.d" "$LINE" "$VS/visudo" -f x
+argcase "-c -f relative" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f relative
+argcase "-c -x" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -x
+argcase "-c -f without a path" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f
+argcase "a fourth check argument" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" extra
+argcase "a visudo that is not a file" "$R/sudoers.d" "$LINE" "$R/nowhere" -c -f "$R/sudoers"
+
+echo "B17. two runs at once"
+mkroot; vreset
+rm -f "$T/held" "$T/release"
+/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<", $ARGV[0]) or exit 2; flock($f, LOCK_EX) or exit 3;
+  open(my $g, ">", $ARGV[1]); close $g;
+  for (1 .. 300) { last if -e $ARGV[2]; select(undef, undef, undef, 0.1) }' "$R/sudoers.d" "$T/held" "$T/release" &
+HOLDER_PID=$!
+i=0; while [ ! -e "$T/held" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+ok "the suite holds the lock" test -e "$T/held"
+rs "$VS/visudo"
+rc_is 75 "a lock held by another run is status 75"
+ok "lock held: no rule file" no_rule
+ok "lock held: the stub was never called" test ! -s "$VC"
+ok "lock held: no dot name was made" no_dots
+: > "$T/release"; wait "$HOLDER_PID" 2>/dev/null; HOLDER_PID=""
+rs "$VS/visudo"
+rc_is 0 "after the release the run is status 0"
+post "after the release"
+mkroot; vreset
+subst "$RS" "$T/rs-noperl" '/usr/bin/perl' '/usr/bin/false'
+RSBIN="$T/rs-noperl"; rs "$VS/visudo"; RSBIN="$RS"
+rc_is 22 "a lock that cannot be taken (no perl) is status 22"
+ok "no perl: no rule file and the stub was never called" test ! -s "$VC" -a ! -e "$RT"
+
+echo "B18. the process holds the lock itself"
+mkroot; vreset
+before 2 "/usr/bin/perl -MFcntl=:flock -e 'open(my \$f, \"<\", \$ARGV[0]) or exit 2; if (flock(\$f, LOCK_EX|LOCK_NB)) { print \"free\\n\" } else { print((\$!{EWOULDBLOCK} || \$!{EAGAIN}) ? \"held\\n\" : \"error\\n\") }' \"$R/sudoers.d\" > \"$T/lockprobe\""
+rs "$VS/visudo"
+rc_is 0 "the lock probe run is status 0"
+ok "while visudo runs, the lock on the folder is held" test "$(/bin/cat "$T/lockprobe" 2>/dev/null)" = held
+
+echo "B19. signals"
+mkroot; vreset; earlier; knob fail-whole-2
+before 2 "echo \$\$ > \"$T/stubpid\"; i=0; while [ ! -e \"$T/sigrelease\" ] && [ \$i -lt 200 ]; do /bin/sleep 0.1; i=\$((i+1)); done"
+rm -f "$T/stubpid" "$T/sigrelease"
+/usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM PIPE); exec @ARGV' \
+  /bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >"$T/o" 2>"$T/e" &
+BG_PID=$!
+i=0; while [ ! -s "$T/stubpid" ] && [ $i -lt 100 ]; do /bin/sleep 0.1; i=$((i+1)); done
+if [ -s "$T/stubpid" ]; then
+  SP=$(cat "$T/stubpid")
+  for s in HUP INT QUIT TERM; do kill -"$s" "$BG_PID" "$SP" 2>/dev/null; done
+  /bin/sleep 0.3
+  ok "after HUP, INT, QUIT and TERM the rule script is still alive" kill -0 "$BG_PID"
+  ok "after HUP, INT, QUIT and TERM the stub visudo is still alive" kill -0 "$SP"
+else _fail "the stub visudo never started"; fi
+: > "$T/sigrelease"
+wait "$BG_PID" 2>/dev/null; RC=$?; BG_PID=""
+rc_is 27 "signals during the check: status 27"
+ok "signals: the earlier rule is back, same inode" earlier_back
+post "signals"
+
+echo "B20. a closed stderr"
+mkroot; vreset; earlier; knob fail-whole-2
+/usr/bin/perl -e 'pipe(my $r, my $w); close $r; open(STDERR, ">&", $w) or exit 2; exec @ARGV' \
+  /bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >"$T/o" 2>/dev/null; RC=$?
+rc_is 27 "a stderr whose reader has exited: status 27"
+ok "broken stderr: the earlier rule is back, same inode" earlier_back
+mkroot; vreset; earlier; knob fail-whole-2
+/bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >&- 2>&-; RC=$?
+rc_is 27 "stdout and stderr closed: status 27"
+ok "closed streams: the earlier rule is back, same inode" earlier_back
+ok "closed streams: no dot name is left" no_dots
+
+echo "B21. no temp file"
+mkroot; vreset
+printf 'Defaults !lecture\n' > "$RT"; chmod 440 "$RT"
+/usr/bin/perl -e '$SIG{XFSZ} = "IGNORE"; exec @ARGV' /bin/bash -c 'ulimit -f 0; exec "$@"' x \
+  /bin/bash -p "$RS" "$R/sudoers.d" "$LINE" "$VS/visudo" -c -f "$R/sudoers" >"$T/o" 2>/dev/null; RC=$?
+rc_is 24 "with no room for a temp file a Defaults rule file is still refused (status 24)"
+ok "no temp file: the rule file is as it was" test "$(/bin/cat "$RT")" = 'Defaults !lecture'
+
+echo
+echo "C. installer"
+CLOSING='Little Snitch access in place: the helper and its sudo rule.'
+CI=""
+# inst: run the installer (or the copy named by CI) in the scratch root R; keeps RC and OUT.
+inst(){ OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "${CI:-$INSTALLER}" 2>&1); RC=$?; }
+out_has(){ case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+last_line(){ printf '%s\n' "$OUT" | tail -n 1; }
+last_ends(){ case "$(last_line)" in *"$1") return 0 ;; *) return 1 ;; esac; }
+last_starts(){ case "$(last_line)" in "$1"*) return 0 ;; *) return 1 ;; esac; }
+ins_clean(){ [ -z "$(/bin/ls -A "$R/PrivilegedHelperTools" | /usr/bin/grep '^\.be\.netronix\.little-snitch\.')" ] && no_dots; }
+NC=0
+# mkcopy <rule script>: CI is a copy of the installer with the helper source and that rule script
+# beside it.
+mkcopy(){
+  NC=$((NC+1)); CD="$T/c$NC"; mkdir "$CD" || exit 2
+  cp "$INSTALLER" "$CD/install-little-snitch-access.sh"; cp "$HELPER" "$CD/little-snitch-root.sh"
+  cp "$1" "$CD/little-snitch-sudo-rule.sh"
+  chmod 755 "$CD/install-little-snitch-access.sh"; CI="$CD/install-little-snitch-access.sh"
+}
+# mkstubrule <shell body>: a stub rule script.
+mkstubrule(){ printf '#!/bin/bash -p\n%s\n' "$1" > "$T/stubrule"; }
+PRIV_LINE='priv() { if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }'
+# bounded <seconds*10>: run the installer in the background, at most that long; keeps RC, OUT.
+bounded(){
+  local lim=$1 i=0
+  ( LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" exec "${CI:-$INSTALLER}" ) >"$T/bo" 2>&1 </dev/null & BG_PID=$!
+  while kill -0 "$BG_PID" 2>/dev/null && [ $i -lt "$lim" ]; do /bin/sleep 0.1; i=$((i+1)); done
+  if kill -0 "$BG_PID" 2>/dev/null; then kill -9 "$BG_PID" 2>/dev/null; wait "$BG_PID" 2>/dev/null; RC=999
+  else wait "$BG_PID" 2>/dev/null; RC=$?; fi
+  BG_PID=""; OUT=$(/bin/cat "$T/bo")
+}
+# sigrun <release file> <args...>: start a command through the perl wrapper that restores the
+# default HUP, INT, QUIT, TERM and PIPE (a background job of a non-interactive bash starts with
+# INT and QUIT ignored); sets BG_PID.
+sigstart(){
+  /usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM PIPE); exec @ARGV' "$@" >"$T/bo" 2>&1 </dev/null &
+  BG_PID=$!
+}
+waitfile(){ local i=0; while [ ! -s "$1" ] && [ $i -lt 100 ]; do /bin/sleep 0.1; i=$((i+1)); done; [ -s "$1" ]; }
+
+echo "C1. the file"
+ok "the installer is executable (mode 755)" test "$(fmode "$INSTALLER")" = 755
+ok "bash -n accepts the installer" /bin/bash -n "$INSTALLER"
+ok "the installer holds no here-document or here-string" lacks '<<' "$INSTALLER"
+ok "the installer has its four fixed lines, each alone" \
+  test "$(/usr/bin/grep -c -x -e 'SUDO=/usr/bin/sudo' -e 'HELPER_DIR=/Library/PrivilegedHelperTools' -e 'SUDOERS_DIR=/private/etc/sudoers.d' -e 'VISUDO=/usr/sbin/visudo' "$INSTALLER")" = 4
+ok "the installer has its priv line, alone" test "$(/usr/bin/grep -c -x -F "$PRIV_LINE" "$INSTALLER")" = 1
+
+echo "C2. fresh"
+mkroot; CI=""; inst
+rc_is 0 "a fresh run exits 0"
+ok "fresh: installed: the helper" out_has "installed: $HT"
+ok "fresh: installed: the rule" out_has "installed: $RT"
+ok "fresh: the closing line" test "$(last_line)" = "$CLOSING"
+ok "fresh: the helper is the repository's" /usr/bin/cmp -s "$HT" "$HELPER"
+ok "fresh: the helper is mode 755" test "$(fmode "$HT")" = 755
+ok "fresh: the rule file is the expected line" rule_is_line
+ok "fresh: the rule file is mode 440" test "$(fmode "$RT")" = 440
+ok "fresh: the whole configuration passes" whole_passes
+ok "fresh: no staged name is left" ins_clean
+
+echo "C3. again"
+hs=$(isig "$HT"); rsg=$(isig "$RT")
+inst
+rc_is 0 "a second run exits 0"
+ok "again: unchanged: the helper" out_has "unchanged: $HT"
+ok "again: unchanged: the rule" out_has "unchanged: $RT"
+ok "again: the closing line" test "$(last_line)" = "$CLOSING"
+ok "again: the helper's inode and mtime are the same" test "$(isig "$HT")" = "$hs"
+ok "again: the rule's inode and mtime are the same" test "$(isig "$RT")" = "$rsg"
+ok "again: no staged name is left" ins_clean
+
+echo "C4. an older copy"
+printf 'old helper\n' > "$HT"; chmod 755 "$HT"
+inst
+rc_is 0 "an older helper is replaced (exit 0)"
+ok "older helper: installed: the helper" out_has "installed: $HT"
+ok "older helper: unchanged: the rule" out_has "unchanged: $RT"
+ok "older helper: the helper is the repository's" /usr/bin/cmp -s "$HT" "$HELPER"
+chmod +a "everyone allow write" "$HT"; hi=$(inode "$HT")
+ok "the ACL entry is in place before the run" test ! "$(/bin/ls -lde "$HT" | wc -l | tr -d ' ')" = 1
+inst
+rc_is 0 "a helper with an allow ACL entry is replaced (exit 0)"
+ok "ACL helper: installed: the helper" out_has "installed: $HT"
+ok "ACL helper: no ACL entry afterwards" acl_free "$HT"
+ok "ACL helper: a new inode" test "$(inode "$HT")" != "$hi"
+chmod 775 "$HT"; inst
+ok "a helper at mode 775 is replaced" out_has "installed: $HT"
+ok "mode 775: mode 755 afterwards" test "$(fmode "$HT")" = 755
+
+echo "C5. a missing helper folder"
+mkroot; rmdir "$R/PrivilegedHelperTools"
+inst
+rc_is 0 "a missing helper folder is created (exit 0)"
+ok "missing folder: it is mode 755" test "$(fmode "$R/PrivilegedHelperTools")" = 755
+ok "missing folder: the helper is installed" out_has "installed: $HT"
+
+echo "C6. a link, a FIFO"
+mkroot; printf 'elsewhere\n' > "$R/elsewhere"; ln -s "$R/elsewhere" "$HT"
+inst
+rc_is 1 "a helper target that is a link exits 1"
+ok "link helper: refused:" out_has "refused: "
+ok "link helper: the link is untouched" test "$(readlink "$HT")" = "$R/elsewhere"
+ok "link helper: its target is untouched" test "$(/bin/cat "$R/elsewhere")" = elsewhere
+ok "link helper: no rule file" no_rule
+ok "link helper: no closing line" test "$(last_line)" != "$CLOSING"
+mkroot; printf 'elsewhere\n' > "$R/elsewhere"; ln -s "$R/elsewhere" "$RT"
+inst
+rc_is 1 "a rule target that is a link exits 1"
+ok "link rule: refused:" out_has "refused: "
+ok "link rule: the link is untouched" test "$(readlink "$RT")" = "$R/elsewhere"
+ok "link rule: its target is untouched" test "$(/bin/cat "$R/elsewhere")" = elsewhere
+ok "link rule: no helper is installed" test ! -e "$HT"
+mkroot; mkfifo "$RT"
+bounded 50
+rc_is 1 "a rule target that is a FIFO exits 1 and does not hang"
+ok "FIFO rule: refused:" out_has "refused: "
+ok "FIFO rule: no helper is installed" test ! -e "$HT"
+mkroot; mkdir "$R/realtools"; rmdir "$R/PrivilegedHelperTools"; ln -s "$R/realtools" "$R/PrivilegedHelperTools"
+inst
+rc_is 1 "a helper folder that is a link exits 1"
+ok "link folder: unsafe directory:" out_has "unsafe directory: "
+ok "link folder: nothing was installed in the target" test -z "$(/bin/ls -A "$R/realtools")"
+
+echo "C7. a writable folder"
+for m in 777 775; do
+  mkroot; chmod $m "$R/sudoers.d"
+  inst
+  rc_is 1 "a sudoers.d at $m exits 1"
+  ok "sudoers.d $m: unsafe directory:" out_has "unsafe directory: $R/sudoers.d"
+  ok "sudoers.d $m: the helper is not installed" test ! -e "$HT"
+  chmod 755 "$R/sudoers.d"
+done
+mkroot; chmod +a "everyone allow write" "$R/sudoers.d"
+inst
+rc_is 1 "a sudoers.d with an allow ACL entry exits 1"
+ok "sudoers.d ACL: unsafe directory:" out_has "unsafe directory: $R/sudoers.d"
+ok "sudoers.d ACL: the helper is not installed" test ! -e "$HT"
+OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e '$SIG{XFSZ} = "IGNORE"; exec @ARGV' \
+  /bin/bash -c 'ulimit -f 0; exec "$@"' x "$INSTALLER" 2>&1); RC=$?
+rc_is 1 "with no room for a temp file the ACL on sudoers.d is still found (exit 1)"
+ok "no temp file: unsafe directory:" out_has "unsafe directory: $R/sudoers.d"
+ok "no temp file: the helper is not installed" test ! -e "$HT"
+
+echo "C8. through the real rule script"
+mkroot; printf 'not a sudoers line !!!\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+inst
+rc_is 1 "a failing configuration exits 1"
+ok "garbage: refused:" out_has "refused: "
+ok "garbage: it names sudo visudo -c" out_has "sudo visudo -c"
+ok "garbage: no rule file" no_rule
+ok "garbage: no closing line" test "$(last_line)" != "$CLOSING"
+mkroot; printf 'Defaults !lecture\n' > "$RT"; chmod 440 "$RT"; cp -f "$RT" "$T/rulefile.copy"; ri=$(inode "$RT")
+inst
+rc_is 1 "a rule file with a Defaults line exits 1"
+ok "Defaults: refused:" out_has "refused: "
+ok "Defaults: the rule file is as it was" /usr/bin/cmp -s "$RT" "$T/rulefile.copy"
+ok "Defaults: the same inode" test "$(inode "$RT")" = "$ri"
+mkroot; rm -f "$T/held" "$T/release"
+/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<", $ARGV[0]) or exit 2; flock($f, LOCK_EX) or exit 3;
+  open(my $g, ">", $ARGV[1]); close $g;
+  for (1 .. 300) { last if -e $ARGV[2]; select(undef, undef, undef, 0.1) }' "$R/sudoers.d" "$T/held" "$T/release" &
+HOLDER_PID=$!
+i=0; while [ ! -e "$T/held" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+inst
+rc_is 1 "a lock held by another run exits 1"
+ok "lock: refused:" out_has "refused: "
+ok "lock: it names the lock" out_has "lock"
+ok "lock: no rule file" no_rule
+: > "$T/release"; wait "$HOLDER_PID" 2>/dev/null; HOLDER_PID=""
+
+echo "C9. the status map"
+for st in 0 20 75 22 23 24 25 27 30 31 32 1 2 99 kill; do
+  mkroot
+  if [ "$st" = kill ]; then mkstubrule 'kill -KILL $$'; else mkstubrule "exit $st"; fi
+  mkcopy "$T/stubrule"; inst; CI=""
+  case "$st" in
+    0) wrc=0; pfx='Little Snitch access in place'; ok "status $st: installed: the rule" out_has "installed: $RT" ;;
+    20) wrc=0; pfx='Little Snitch access in place'; ok "status $st: unchanged: the rule" out_has "unchanged: $RT" ;;
+    75|22|23|24) wrc=1; pfx='refused: ' ;;
+    25) wrc=1; pfx='staged copy failed: ' ;;
+    27) wrc=1; pfx='rule left as it was: ' ;;
+    *) wrc=3; pfx='unsure: ' ;;
+  esac
+  rc_is $wrc "rule script status $st: the installer exits $wrc"
+  ok "rule script status $st: the last line starts with '$pfx'" last_starts "$pfx"
+  case "$st" in
+    0|20) ok "rule script status $st: the closing line" test "$(last_line)" = "$CLOSING" ;;
+    *) case "$OUT" in *'Little Snitch access in place'*) _fail "rule script status $st: no closing line" ;; *) _pass "rule script status $st: no closing line" ;; esac ;;
+  esac
+  case "$pfx" in
+    'unsure: ')
+      want=$st; [ "$st" = kill ] && want=137
+      ok "rule script status $st: the unsure line names the status" out_has "status $want"
+      ok "rule script status $st: the unsure line ends with run: sudo visudo -c" last_ends 'run: sudo visudo -c' ;;
+  esac
+  [ "$st" = 1 ] && ok "rule script status 1: the line says sudo may not have run it" out_has 'sudo did not run it'
+  [ "$st" = 23 ] && ok "rule script status 23: it names sudo visudo -c" out_has 'sudo visudo -c'
+done
+
+echo "C10. one privileged call, and none after it"
+privcheck(){ # <label> <rule script> <expected last-line check>
+  mkroot; rm -f "$T/privcalls"
+  mkcopy "$2"
+  inject "$CI" "$PRIV_LINE" 'priv() { printf "%s\n" "$*" >> '"$T/privcalls"'; if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }'
+  inst; CI=""
+  ok "$1: exactly one call names the rule script" test "$(/usr/bin/grep -c 'little-snitch-sudo-rule.sh' "$T/privcalls")" = 1
+  ok "$1: it is the last record" test "$(tail -n 1 "$T/privcalls")" = "/bin/bash -p $CD/little-snitch-sudo-rule.sh $R/sudoers.d $LINE /usr/sbin/visudo -c -f $R/sudoers"
+}
+privcheck "real rule script" "$RS"
+rc_is 0 "real rule script: exit 0"
+mkstubrule 'exit 27'; privcheck "stub 27" "$T/stubrule"
+rc_is 1 "stub 27: exit 1"
+mkstubrule 'exit 32'; privcheck "stub 32" "$T/stubrule"
+rc_is 3 "stub 32: exit 3"
+
+echo "C11. signals during the call"
+sigcall(){ # <label> <status> <expected rc> <expected prefix>
+  mkroot; rm -f "$T/rulepid" "$T/rrelease"
+  mkstubrule "echo \$\$ > \"$T/rulepid\"; i=0; while [ ! -e \"$T/rrelease\" ] && [ \$i -lt 200 ]; do /bin/sleep 0.1; i=\$((i+1)); done; exit $2"
+  mkcopy "$T/stubrule"
+  sigstart env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CI"
+  if waitfile "$T/rulepid"; then
+    for s in HUP INT QUIT TERM; do kill -"$s" "$BG_PID" 2>/dev/null; done
+    /bin/sleep 0.3
+    ok "$1: the installer is still alive after HUP, INT, QUIT and TERM" kill -0 "$BG_PID"
+  else _fail "$1: the rule script never started"; fi
+  : > "$T/rrelease"
+  wait "$BG_PID" 2>/dev/null; RC=$?; BG_PID=""; OUT=$(/bin/cat "$T/bo"); CI=""
+  rc_is "$3" "$1: the installer exits $3"
+  ok "$1: the last line starts with '$4'" last_starts "$4"
+}
+sigcall "signals, status 32" 32 3 'unsure: '
+sigcall "signals, status 27" 27 1 'rule left as it was: '
+
+echo "C12. a signal before the call"
+mkroot; rm -f "$T/first" "$T/prelease" "$T/stub-ran"
+mkstubrule ": > \"$T/stub-ran\"; exit 0"
+mkcopy "$T/stubrule"
+inject "$CI" "$PRIV_LINE" 'priv() { if [ ! -e "'"$T/first"'" ]; then echo x > "'"$T/first"'"; i=0; while [ ! -e "'"$T/prelease"'" ] && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; fi; if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }'
+sigstart env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CI"
+if waitfile "$T/first"; then
+  kill -QUIT "$BG_PID" 2>/dev/null
+  : > "$T/prelease"
+else _fail "the first privileged call never started"; fi
+wait "$BG_PID" 2>/dev/null; RC=$?; BG_PID=""; CI=""
+rc_is 1 "QUIT before the call: the installer exits 1"
+ok "QUIT before the call: the rule script never started" test ! -e "$T/stub-ran"
+ok "QUIT before the call: no staged helper is left" ins_clean
+
+echo "C13. a closed stdout"
+for have in fresh installed; do
+  mkroot; mkstubrule 'exit 32'; mkcopy "$T/stubrule"
+  if [ $have = installed ]; then cp "$HELPER" "$HT"; chmod 755 "$HT"; fi
+  LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" /usr/bin/perl -e 'pipe(my $r, my $w); close $r; open(STDOUT, ">&", $w) or exit 2; open(STDERR, ">&", $w) or exit 2; exec @ARGV' "$CI"; RC=$?
+  CI=""
+  rc_is 3 "stdout and stderr with no reader ($have helper): exit 3, never 141"
+done
+
+echo "C14. outside test mode"
+TR="$T/trap"; mkdir "$TR" "$TR/h" "$TR/s"; chmod 755 "$TR" "$TR/h" "$TR/s"
+printf '#!/bin/bash\necho called >> "%s/sudo-calls"\nexit 1\n' "$TR" > "$TR/sudo"; chmod 755 "$TR/sudo"
+printf '#!/bin/bash\necho called >> "%s/visudo-calls"\nexit 1\n' "$TR" > "$TR/visudo"; chmod 755 "$TR/visudo"
+mkstubrule 'exit 0'; mkcopy "$T/stubrule"
+inject "$CI" 'SUDO=/usr/bin/sudo' "SUDO=$TR/sudo"
+inject "$CI" 'HELPER_DIR=/Library/PrivilegedHelperTools' "HELPER_DIR=$TR/h"
+inject "$CI" 'SUDOERS_DIR=/private/etc/sudoers.d' "SUDOERS_DIR=$TR/s"
+inject "$CI" 'VISUDO=/usr/sbin/visudo' "VISUDO=$TR/visudo"
+untouched(){ [ ! -e "$TR/sudo-calls" ] && [ ! -e "$TR/visudo-calls" ] && [ -z "$(/bin/ls -A "$TR/h")" ] && [ -z "$(/bin/ls -A "$TR/s")" ]; }
+OUT=$(env -u LITTLE_SNITCH_ACCESS_TEST_ROOT "$CI" x 2>&1); RC=$?
+rc_is 2 "an argument exits 2"
+ok "an argument: the trap sudo and the trap folders are untouched" untouched
+OUT=$(LITTLE_SNITCH_ACCESS_TEST_ROOT=relative/root "$CI" 2>&1); RC=$?
+rc_is 2 "a relative test root exits 2"
+ok "a relative test root: the trap sudo and the trap folders are untouched" untouched
+OUT=$(env -u LITTLE_SNITCH_ACCESS_TEST_ROOT "$CI" 2>&1); RC=$?
+rc_is 1 "a plain run with folders that are not root's exits 1"
+ok "a plain run: unsafe directory:" out_has "unsafe directory: "
+ok "a plain run: the trap sudo and the trap folders are untouched" untouched
+CI=""
 
 echo
 # --- end of sections ---------------------------------------------------------------------------

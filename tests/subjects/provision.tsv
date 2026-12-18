@@ -4,6 +4,7 @@
 .scripts/install-claude-managed-settings.sh	bash	-
 .scripts/install-little-snitch-access.sh	bash	-
 .scripts/little-snitch-root.sh	bash	-
+.scripts/little-snitch-sudo-rule.sh	bash	-
 .scripts/load-launchagents.sh	bash	-
 .scripts/provision.sh	zsh	own
 dot_config/homebrew/Brewfile.tmpl	data	own
