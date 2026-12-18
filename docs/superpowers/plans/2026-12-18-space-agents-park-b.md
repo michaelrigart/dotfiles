@@ -408,3 +408,4 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
 - **Split:** the size check read 610 lines, so tasks 4 and 5 moved to increment B2 (the spec's
   decision 4). They were built and reviewed in this run; B2's line takes their commits
   (`a1ce60e`, `9bfcf44`, and the nav and `patch-mod` parts of `8e18868`) onto its branch.
+- **Pre-merge review:** a park record's `cmd` must resume its id the way the resume mod writes it (`'claude' … '--resume' '<id>'` last, `'codex' 'resume' … '<id>'` last), not merely contain it; and `up` asks `session-running` after `session-written`, right before the last read.

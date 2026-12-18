@@ -645,7 +645,8 @@ kept t1 "t1: kept, no resume record for its session"
 typeset -i nbad=0
 for bad in "'claude'; rm -rf x" "'claude' '--resume' '$cid1'; rm -rf x" "'claude' \$(x) '$cid1'" $'\'claude\' \'--resume\' \'11111111-1111-4111-8111-111111111111\'\nrm' \
            "'claude' --resume '$cid1'" "'codex' 'resume' '$cid1'" "'claude' '--resume'" "'claude' '--resume' '$cid1' extra" \
-           "'claude' 'a"$'\x03'"b' '--resume' '$cid1'" "'claude' 'a"$'\n'"b' '--resume' '$cid1'"; do
+           "'claude' 'a"$'\x03'"b' '--resume' '$cid1'" "'claude' 'a"$'\n'"b' '--resume' '$cid1'" \
+           "'claude' '$cid1'" "'claude' '--resume' '$cid1' 'x'" "'claude' '--session-id' '$cid1'"; do
   parkcase "a record whose cmd is shell syntax, $((++nbad))"
   jq --arg c "$bad" '.["resume.sessions"].t1.cmd = $c' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json
   run_park
@@ -997,6 +998,10 @@ bads=( "cmd is shell syntax after a quote|$(jq -c '.cmd = "'"'"'claude'"'"'; rm 
        "cmd has an unquoted word|$(jq -c '.cmd = "'"'"'claude'"'"' --resume '"'$cid1'"'"' <<<$good)"
        "cmd is the other app's|$(jq -c '.cmd = "'"'"'codex'"'"' '"'$cid1'"'"' <<<$good)"
        "cmd lacks the id|$(jq -c '.cmd = "'"'"'claude'"'"' '"'--resume'"'"' <<<$good)"
+       "cmd passes the id as a prompt|$(jq -c --arg c "'claude' '$cid1'" '.cmd = $c' <<<$good)"
+       "cmd has a word after the id|$(jq -c --arg c "'claude' '--resume' '$cid1' 'x'" '.cmd = $c' <<<$good)"
+       "a Codex cmd without resume|$(jq -c --arg f "'codex'" --arg c "'codex' '$cid1'" '.app = "codex" | .fresh = $f | .cmd = $c' <<<$good)"
+       "a Codex cmd whose id is not last|$(jq -c --arg f "'codex'" --arg c "'codex' 'resume' '$cid1' 'x'" '.app = "codex" | .fresh = $f | .cmd = $c' <<<$good)"
        "fresh is shell syntax|$(jq -c '.fresh = "'"'"'claude'"'"' && x"' <<<$good)"
        "the id is in upper case|$(jq -c '.id = "AAAAAAAA-1111-4111-8111-111111111111"' <<<$good)"
        "the cwd is relative|$(jq -c '.cwd = "r"' <<<$good)"
@@ -1058,6 +1063,18 @@ wakeworld recheck-park-agent; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}
 slowhelper '.foreground = {argv: ["claude"], cwd: "/", name: "claude", pid: 300} | .status = {app: "claude-code", state: "idle"}'
 run_up up sp1
 check "park slot, an agent started while its session was looked up: label removed, nothing typed" test "$(<$world/out)$rc$(sends)$(count '^hc-args \[keys\]')$(labelings)" = "t1: label removed, claude already runs0001"
+
+# whether the session runs elsewhere is asked last, after the slower look for its transcript
+wakeworld wake-helper-order; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
+for h in session-written session-running; do
+  mv $HOME/.config/herdr-app/bin/$h $HOME/.config/herdr-app/bin/$h.real
+  print -r -- "#!/bin/sh
+echo $h >> $world/helper-order
+exec $HOME/.config/herdr-app/bin/$h.real \"\$@\"" > $HOME/.config/herdr-app/bin/$h
+  chmod 755 $HOME/.config/herdr-app/bin/$h
+done
+run_up up sp1
+check "wake: session-running is asked after session-written" test "$(<$world/out)$(<$world/helper-order)" = $'t1: resumed claudesession-written\nsession-running'
 
 wakeworld wake-written-missing; pslot t1 "$(jq -nc --argjson r "$good" '{park: $r}')" claude; transcript $cid1
 rm $HOME/.config/herdr-app/bin/session-written

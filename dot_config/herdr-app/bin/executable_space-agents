@@ -127,7 +127,8 @@ terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 
 # park_record_ok <text> — succeeds when it is one JSON document, exactly a park record: the resume
 # mod's own record of a session, whose cmd and fresh hold single-quoted words and nothing else (its
-# `quote`), so no text in them is shell syntax once typed.
+# `quote`), so no text in them is shell syntax once typed, and whose cmd resumes that id the way
+# the mod writes it (claude … --resume <id>, codex resume … <id>), so the id is never a prompt.
 park_record_ok() {
   jq -es '
     def clean: type == "string" and (explode | any(. < 32 or . == 127) | not);
@@ -136,7 +137,8 @@ park_record_ok() {
     and (.id | type == "string" and test("\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"))
     and (.cwd | clean and startswith("/"))
     and ([.cmd, .fresh] | all(clean and test("\\A\u0027" + $r.app + "\u0027( \u0027([^\u0027]|\u0027\\\\\u0027\u0027)*\u0027)*\\z")))
-    and (.cmd | test("(\\A| )\u0027" + $r.id + "\u0027(\\z| )")))' <<<$1 >/dev/null 2>&1
+    and (.cmd | if $r.app == "claude" then test(" \u0027--resume\u0027 \u0027" + $r.id + "\u0027\\z")
+      else test("\\A\u0027codex\u0027 \u0027resume\u0027 (.* )?\u0027" + $r.id + "\u0027\\z") end))' <<<$1 >/dev/null 2>&1
 }
 
 is_shell() { [[ ${1#-} == (zsh|bash|sh|dash|ksh) ]] }
@@ -350,14 +352,16 @@ for t in $terminals; do
   said="started $start"
   if [[ $kind == park ]]; then
     abs=$(whence -p -- $start) || { fail $t "cannot read it (no $start on the trusted PATH)"; continue }
-    "$here/session-running" $start $sid >/dev/null 2>&1 && rc_r=0 || rc_r=$?
-    [[ $rc_r == 1 ]] || { fail $t "kept, its session runs elsewhere or cannot be told"; continue }
     "$here/session-written" $start $sid >/dev/null 2>&1 && rc_w=0 || rc_w=$?
     case $rc_w in
       0) words=$(jq -r .cmd <<<$rec); said="resumed $start" ;;
       1) words=$(jq -r .fresh <<<$rec); said="started $start fresh (its session was never written)" ;;
       *) fail $t "kept, whether its session was written cannot be told"; continue ;;
     esac
+    # Asked last, after the slower look for the transcript: a session resumed elsewhere meanwhile
+    # is seen here.
+    "$here/session-running" $start $sid >/dev/null 2>&1 && rc_r=0 || rc_r=$?
+    [[ $rc_r == 1 ]] || { fail $t "kept, its session runs elsewhere or cannot be told"; continue }
     cmd="${(qq)abs}${words#\'$start\'}"
   elif [[ $start == codex ]]; then
     codex_command || { fail $t "cannot read it (no Codex pane command)"; continue }
