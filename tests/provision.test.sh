@@ -850,7 +850,7 @@ for st in 1 2; do
   ls_stub $st; CFG_SCRIPTS="$LSC" cfg fenrir fenrir fenrir fenrir
   has "Little Snitch access for agents not confirmed" "an installer exiting $st is a warning"
   has "macOS configuration complete" "an installer exiting $st does not stop configure.sh"
-  hasnt "Provisioning stops here" "an installer exiting $st is no hard stop"
+  hasnt "configure.sh stops here" "an installer exiting $st is no hard stop"
 done
 for st in 3 137 75; do
   ls_stub $st; CFG_SCRIPTS="$LSC" cfg fenrir fenrir fenrir fenrir

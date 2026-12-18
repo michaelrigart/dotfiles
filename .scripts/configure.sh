@@ -131,7 +131,7 @@ case "$LS_STATUS" in
     log_warn "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
     ;;
   *)
-    log_error "The installer ended with status ${LS_STATUS}. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."
+    log_error "The installer ended with status ${LS_STATUS}. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. configure.sh stops here."
     kill "$KEEPALIVE_PID" 2>/dev/null || true
     exit 1
     ;;

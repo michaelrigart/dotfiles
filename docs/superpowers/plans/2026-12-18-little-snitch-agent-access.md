@@ -578,7 +578,7 @@ an ACL. No here-string and no here-document anywhere in either script.
   - the installer's status is read without tripping `set -e`;
   - status 0: `log_info "✓ Little Snitch helper for agents in place"`;
   - status 1 or 2: `log_warn "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"`, and go on;
-  - any other status (3, or an unknown one such as a kill's 137): `log_error "The installer ended with status N. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."`, kill the keep-alive, `exit 1`.
+  - any other status (3, or an unknown one such as a kill's 137): `log_error "The installer ended with status N. The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. configure.sh stops here."`, kill the keep-alive, `exit 1`.
 
 - [ ] **Step 8: tests/provision.test.sh.**
   - Create `$T/lsaccess` (mode 755) with `PrivilegedHelperTools/`, `sudoers.d/` and the `sudoers`

@@ -9,7 +9,8 @@
 # sudo configuration, publishes the rule and puts the previous one back when it cannot confirm
 # it. Nothing privileged runs after that call; its status is mapped here.
 # Exit 0: both pieces are in place. 1: it refused or failed and the whole sudo configuration is
-# known to pass, or was never touched. 3: it cannot say that the whole configuration passes.
+# known to pass, or was never touched. 2: an argument or an unusable test root. 3: it cannot say
+# that the whole configuration passes.
 # Lines start with installed: unchanged: refused: unsafe directory: rule left as it was:
 # staged copy failed: or unsure:. Running it twice changes nothing.
 # Tests: LITTLE_SNITCH_ACCESS_TEST_ROOT=<absolute directory> redirects the helper to
@@ -197,7 +198,7 @@ case $ST in
   24) echo "refused: $RULE_FILE: it could not be examined, or holds something other than one rule of this form; the rule is as it was"; exit 1 ;;
   25) echo "staged copy failed: the new rule could not be staged or did not pass alone; the rule is as it was"; exit 1 ;;
   27) echo "rule left as it was: the new rule was not confirmed after the move; the previous rule is back and the configuration passes"; exit 1 ;;
-  30) echo "unsure: status 30: the rename of the new rule reported a failure and nothing was touched after it; $RULE_FILE holds the earlier rule or the new one, and a .little-snitch.*.previous name in $SUDOERS_DIR holds the earlier rule when there was one; run: sudo visudo -c"; exit 3 ;;
+  30) echo "unsure: status 30: the rename of the new rule reported a failure and nothing was touched after it; $RULE_FILE is as it was or holds the new rule, and a .little-snitch.*.previous name in $SUDOERS_DIR holds the earlier rule when there was one; run: sudo visudo -c"; exit 3 ;;
   31) echo "unsure: status 31: putting the previous rule back reported a failure; $RULE_FILE holds the new rule or the previous one, and a .little-snitch.*.previous name may still be in $SUDOERS_DIR; run: sudo visudo -c"; exit 3 ;;
   32) echo "unsure: status 32: the previous rule is back, but the whole sudo configuration still does not pass; run: sudo visudo -c"; exit 3 ;;
   *) echo "unsure: status $ST: the rule step ended with it: it did not finish, or sudo did not run it; run: sudo visudo -c"; exit 3 ;;
