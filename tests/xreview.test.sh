@@ -1412,7 +1412,7 @@ out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>"$ROOT/sa-err")"; rc=$?
 is "SA1 no Codex pane and a space: space-agents up runs for it, and the review goes on" \
    "$rc/$(printf '%s' "$out" | grep -c '^xr-')/$(grep -cx 'space-agents up sp1' "$CALLS")" "0/1/1"
 is "SA1 the space is asked for by the pane root" "$(grep -c "^app-pane space ids $CWD\$" "$CALLS")" 1
-is "SA1 it runs inside the lock, before the pane is looked for" \
+is "SA1 it runs before the pane is looked for" \
    "$([ "$(first 'space-agents up')" -lt "$(first 'app-pane pane list')" ] && echo yes || echo no)" yes
 is "SA1 a review thread was started on the started pane" "$(called 'xreview-rpc turn-start')" 1
 fresh; printf 'sp1\n' > "$P/space_ids"
@@ -1426,14 +1426,18 @@ fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; printf 'a line\nanother\
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>"$ROOT/sa-err"
 is "SA4 what space-agents prints goes to stderr" "$(grep -c '^a line$' "$ROOT/sa-err")/$(grep -c '^another$' "$ROOT/sa-err")" "1/1"
 fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"; : > "$P/agents_fail"; printf 'sp1 is stuck\n' > "$P/agents_out"
-out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
-is "SA5 a space-agents that fails refuses, naming the root, what it said and that no review started" \
-   "$rc/$(printf '%s' "$out" | grep -cxF "xreview: could not start the agents of $CWD's space: sp1 is stuck; no review was started")" "1/1"
+out="$(XREVIEW_AGENTS_WAIT=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA5 a space-agents that fails is a warning with its status and output, then the no-pane refusal" \
+   "$rc/$(printf '%s' "$out" | grep -cxF 'xreview: space-agents up sp1 exited 1: sp1 is stuck')/$(printf '%s' "$out" | grep -c "no Codex pane for $CWD")" "1/1/1"
 is "SA5 no turn, no pane keystroke" "$(untouched)" yes
 is "SA5 its cleanup trap ran: no packets are left" "$(ls "$STATE/turns" 2>/dev/null | wc -l | tr -d ' ')" 0
-fresh; : > "$P/agent"; printf 'sp1\nsp2\n' > "$P/space_ids"; : > "$P/agents_fail"
+fresh; printf 'sp1\n' > "$P/space_ids"; : > "$P/agents_fail"; printf 'sp1 is stuck\n' > "$P/agents_out"
+out="$(bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+is "SA5 the same with a Codex pane up (a busy Claude slot, say): the review goes on" \
+   "$rc/$(printf '%s' "$out" | grep -cxF 'xreview: space-agents up sp1 exited 1: sp1 is stuck')/$(printf '%s' "$out" | grep -c '^xr-')" "0/1/1"
+fresh; printf 'sp1\nsp2\n' > "$P/space_ids"; : > "$P/agents_fail"
 bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1
-is "SA5 a failure stops at the first space" "$(called 'space-agents up')" 1
+is "SA5 a failure does not stop the next space" "$(called 'space-agents up')" 2
 fresh; : > "$P/agent"; printf 'sp1\n' > "$P/space_ids"
 out="$(XREVIEW_MAX_ROUNDS=0 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "SA6 the round cap refuses before any space is started" \
@@ -1479,8 +1483,11 @@ f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w"
   "$LOCKF" "$ROOT/held" &
 holder=$!
 for _ in $(seq 50); do [ -e "$ROOT/held" ] && break; sleep 0.1; done
+printf 'sp1\n' > "$P/space_ids"
 out="$(XREVIEW_LOCK_WAIT=0.5 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
+rm -f "$P/space_ids"
 is "P1 a held pane refuses at the bound" "$rc" 1
+is "P1 and no space is asked for or started: space-agents runs inside the lock" "$(called 'space ids')/$(called 'space-agents')" "0/0"
 is "P1 with the exact message" \
    "$(printf '%s' "$out" | grep -cxF "xreview: another dispatch is using the Codex pane of $CWD; no review was started - wait for it, then dispatch again")" 1
 is "P1 R28 the message ends with its own step, never the marker" \

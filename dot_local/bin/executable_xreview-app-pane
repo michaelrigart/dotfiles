@@ -1,5 +1,5 @@
 #!/bin/zsh
-# xreview-app-pane — the `pane …` calls ~/.local/bin/xreview makes in the Herdr app, answered from it.
+# xreview-app-pane — the `pane …` and `space ids` calls ~/.local/bin/xreview makes in the Herdr app, answered from it.
 # xreview runs it as its only pane driver; it is not a `herdr` on PATH.
 #
 # A pane is "app:<terminal>" (app:t27). (xreview's lock is per checkout and does not depend on

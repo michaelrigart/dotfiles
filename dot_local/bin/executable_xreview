@@ -214,12 +214,14 @@ find_pane() {
 
 # start_agents <root>: start the agents of the local space(s) whose folder is the root, when the
 # space is bare (space-agents up does nothing for a space with no label), and wait for the app to
-# list a Codex pane. Runs inside the checkout's lock. A space-agents that fails dies; no space, or
-# no space-agents script, changes nothing: find_pane then refuses as it always did. The wait runs
-# whether or not this run started anything: another caller may have started Codex a moment before,
-# and the app lists it a moment after the core.
+# list a Codex pane. Runs inside the checkout's lock. A space-agents that fails (it reports a
+# problem in any slot, a busy Claude one included) is a warning on stderr, and the dispatch goes
+# on: find_pane's refusal covers a Codex slot that did not start. No space, or no space-agents
+# script, changes nothing: find_pane then refuses as it always did. The wait runs whether or not
+# this run started anything: another caller may have started Codex a moment before, and the app
+# lists it a moment after the core.
 start_agents() {
-  local root="$1" script ids id out found wait="${XREVIEW_AGENTS_WAIT:-30}" i=0
+  local root="$1" script ids id out rc found wait="${XREVIEW_AGENTS_WAIT:-30}" i=0
   script="${XREVIEW_SPACE_AGENTS:-$HOME/.config/herdr-app/bin/space-agents}"
   [ -x "$script" ] || return 0
   ids="$(xreview-app-pane space ids "$root" 2>/dev/null)" || return 0
@@ -229,9 +231,13 @@ start_agents() {
   esac
   while IFS= read -r id; do
     [ -n "$id" ] || continue
-    out="$("$script" up "$id" 2>&1)" \
-      || die "could not start the agents of $root's space: $out; no review was started"
-    [ -z "$out" ] || printf '%s\n' "$out" >&2
+    rc=0
+    out="$("$script" up "$id" 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      printf 'xreview: space-agents up %s exited %s: %s\n' "$id" "$rc" "$out" >&2
+    elif [ -n "$out" ]; then
+      printf '%s\n' "$out" >&2
+    fi
   done <<<"$ids"
   # A pane list that fails is no reason to wait: find_pane says so.
   while [ "$i" -lt "$wait" ]; do
