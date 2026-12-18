@@ -371,17 +371,19 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    - Everything else in decisions 2 to 5 stands, with "the link" read as "the copy".
    - To reverse: link instead of copying in the rule process.
 
-7. **Success needs the whole check to list the rule file** (2026-12-18, from the pre-merge
-   review, raised twice). A sudo configuration that passes but includes neither
-   `/private/etc/sudoers.d` nor the rule file never reads the rule: the installer said "in place"
-   while the helper still asked for a password.
-   - Options: leave it to the first real export; ask sudo itself (`sudo -l`) from the rule
-     process; read what the whole check printed.
-   - Taken: `visudo -c` names each file it parsed. The rule process reports success, or
-     "unchanged", only when the passing whole check listed the rule file by its path. When it
-     did not, the rule stays where it is (the configuration passes with or without it), and the
-     installer exits 1 and says that the rule is installed, that the check did not list it, and
-     that sudo may not read the folder. A configuration that includes the folder under another
-     spelling of its path gets the same line: it claims no more than was seen. Asking sudo
-     would be a second privileged command that no test can run.
-   - To reverse: drop the listing test from the rule process.
+7. **The installer claims the two files and a configuration that passes, not that sudo grants
+   the commands** (2026-12-18, from the pre-merge review, raised three times). A sudo
+   configuration that passes can still not grant the helper without a password: it may include
+   neither `/private/etc/sudoers.d` nor the rule file, or a later rule may override this one.
+   - Options: read what `visudo -c` lists; ask sudo itself from the rule process or after it;
+     claim less.
+   - Taken: claim less. What sudo grants depends on the whole policy, and only sudo can answer
+     it. The listing shows inclusion but not a later override, so it would be a partial proof
+     presented as a whole one. Asking sudo is one more sudo call around a process whose rule is
+     to start nothing after it, and no test can run it. So the installer's success means: the
+     helper is installed, the rule file holds the rule, and the whole configuration passes. Its
+     output says exactly that and prints the one command that shows the rest, `sudo -n -l
+     <helper> export`, which lists the command when sudo grants it without a password and runs
+     nothing. macOS includes the folder as shipped, and the first export of increment 2's
+     command is the proof on each Mac.
+   - To reverse: add the check to the rule process and a status for "installed but not read".
