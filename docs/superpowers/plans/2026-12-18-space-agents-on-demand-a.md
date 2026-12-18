@@ -99,7 +99,9 @@ sees what the first left. Update the stub's header.
   `dot_config/herdr-app/bin/executable_space-agents` is missing.
   Fixtures: `hc-ls.json` lists the space's terminals; `get-<t>.json` holds `pid`, `foreground`,
   `status`, `labels`. Cases (each asserts on the stub log and the exit):
-  - `up` with no label anywhere: no output, exit 0, no `send`, no `label`.
+  - `up` with no label anywhere: no output, exit 0, no `send`, no `label`; the log holds exactly
+    `hc ls --json --label herdr.space=sp1` as the listing call (the stub does not filter, so the
+    filter is asserted).
   - a claude slot and a codex slot, shells in front, `sent-*.json` showing each agent: two
     `send`s, `cd /r && claude` and `cd /r && <first codex-pane-command line>` (the test writes
     that file under a scratch `XDG_CONFIG_HOME` with a comment line first), two
@@ -119,11 +121,17 @@ sees what the first left. Update the stub's header.
     exit 1.
   - every `hc` log line ends `id=unset scope=unset` while the test exports `HC_TERMINAL_ID=t9
     HC_SCOPE=space`.
-  - lock: a background `zsh -c 'zmodload zsh/system; zsystem flock -f fd <lock>; touch <ready>;
-    sleep 3'` holds it; the test waits for `<ready>`, then runs with `SPACE_AGENTS_LOCK_WAIT=1`:
-    exit 1, stderr `space-agents: another run holds the lock`, no `send`.
-  - two `up` runs at once on the same two slots (both started in the background, then waited for):
-    exactly one `send` per slot in the log, and both runs exit 0.
+  - lock: the test creates the lock file (`zsystem flock` opens, never creates, one), then a
+    background `zsh -c 'zmodload zsh/system; zsystem flock -f fd <lock> && touch <ready> && sleep 3'`
+    holds it; the test waits for `<ready>`, then runs with `SPACE_AGENTS_LOCK_WAIT=1`: exit 1,
+    stderr `space-agents: another run holds the lock`, no `send`. The script creates its lock file
+    when missing.
+  - two `up` runs that overlap, on the same two slots: the hc stub's `send` writes
+    `$STUB_DIR/sending-<t>` and then waits while `$STUB_DIR/hold-send` exists (add this to the stub).
+    With `hold-send` present, run A in the background, wait for `sending-t1`, start B in the
+    background with `SPACE_AGENTS_LOCK_WAIT=5`, remove `hold-send`, wait for both: exactly one `send`
+    per slot in the log, both exit 0. A script that let go of the lock before its sends would send
+    twice.
   - usage: no argument, `park` (until B), `up hercules/sp1`: exit 2.
 - [ ] **Step 2: Run it; it fails.** `./tests/space-agents.test.sh` → exit 2 (subject missing).
 - [ ] **Step 3: Write the script** to the Interfaces above. Header comment in the style of
@@ -206,18 +214,21 @@ sees what the first left. Update the stub's header.
   passed, empty for a primary checkout.
 - `_code_script dev` refuses a fifth argument other than empty or `--bare` (`dev: unknown option
   <x> from the hand-over`) and ends `dev --no-focus ${5:+--bare} "$p"`.
-- New `_code_space_waiting <space-id>`: the id of that space's first tab named `agents` when one of
-  its terminals (from `herdr-app ls`) has a `michael.agent` label (`hc get <terminal> --json`, with
-  identity dropped); nothing otherwise. `_code_dev_handover`, unless nofocus or bare, calls it
-  before the hand-over on the existing remote space (`_code_space`) and after `_code_focus` runs
-  `herdr-app do tab.select {"id": <tab>}` with what it printed.
+- New `_code_space_waiting <listing> <machine> <folder>`: from one `herdr-app ls` answer already
+  read, the id of the first tab named `agents` of the space on `<machine>` at `<folder>` when one
+  of that tab's terminals has a `michael.agent` label (`hc get <terminal> --json`, identity
+  dropped); nothing otherwise. `_code_dev_handover`, unless nofocus or bare, reads the listing
+  once before the hand-over, passes it, and after `_code_focus` runs `herdr-app do tab.select
+  {"id": <tab>}` with what it printed. So the preflight costs exactly one listing.
 
 - [ ] **Step 1: Write the failing cases** in section L of `tests/dev.test.sh` (`run_l`,
   `l_expect`, `l_app`). The loopback `hc` stub ends each call's record in `$CLOG` with a line `.`
   and `l_expect` adds it, so a trailing empty argument shows (a command substitution drops
-  trailing newlines). L2's expectation gains the empty branch argument. L14's listing counts gain
-  the one listing the preflight reads before the hand-over (none under `--no-focus` or `--bare`,
-  where there is no preflight; keep L14's zero there). In `tests/herdr-app.test.sh` the two
+  trailing newlines). L2's expectation gains the empty branch argument. L14 counts the preflight's
+  one listing: the delayed space sets `MOCK_APP_LS_FROM=4` and expects four listings (one
+  preflight, three in the wait) and the two one-second waits as before; an already listed space,
+  two listings and no wait; a space that never appears, eleven listings. Under `--no-focus` or
+  `--bare` there is no preflight: L14's zero listings there stay. In `tests/herdr-app.test.sh` the two
   `--pick` hand-over patterns (lines ~681, ~694) become `… primary  id=` and `… detached  id=`
   (the empty branch is an empty word in the stub's joined log). New cases:
   `--bare` and `--bare --no-focus` and `--no-focus --bare` hand over with `--bare` last and the
@@ -258,8 +269,9 @@ sees what the first left. Update the stub's header.
     (the script's lock wait, 60 s, plus one agent wait, 20 s, plus the far machine),
     selects the space's first tab named `agents` (`run("tab.select", { id })`), notifies the
     output lines (`title: "Agents in <space.name>"`, `level` `warning` when the code is not 0,
-    `info` otherwise, `timeout: 4000`) and returns `true`. An exec that rejects is a warning toast
-    with its message, and returns `true`.
+    `info` otherwise, `timeout: 4000`) and returns `true`. A space with slots but no tab named
+    `agents` gets today's warning (`No agents tab in <space.name>`) after the run. An exec that
+    rejects is a warning toast with its message, and returns `true`.
 - `main.js`: `nav.agents` runs `if (!(await startAgents(active))) this.tab("agents")`, in the same
   serial loop. `init` first: when `props()?.agents` is set (the menu's overlay copy, Task 5) it runs
   `startAgents(spaces().find((s) => s.id === props().agents))` once, then
@@ -269,6 +281,7 @@ sees what the first left. Update the stub's header.
   are driven through the stubbed `Nav` class itself: `commands: ["agents"]` on an active bare space
   execs `space-agents` and selects its agents tab; on an active space with no slot it selects the
   agents tab as today (`tab.select`, no `exec`), and on one with no agents tab it warns as today;
+  a space with slots whose agents tab was renamed runs `space-agents` and then warns;
   `props: { agents: "sp1", overlay: "o" }` runs it once for `sp1` and records `closeOverlay("o")`,
   and reads no command. Then `startAgents` itself: a local space
   `sp1` with terminals `t1` (start claude) and `t2` (no label): `startAgents` execs
@@ -297,8 +310,13 @@ sees what the first left. Update the stub's header.
   `slots`, restated in a small local function whose comment names `mods/nav/agents.js` as its twin),
   else `[]`; and `agents(args)` → `openOverlay({ mod: "nav", kind: "window", frame: "none", width:
   2, height: 2, props: { agents: args.space } })` then `run("space.select", { id: args.space })`.
-- `patch-mod` menu edits: edit 1's import line also imports `agentItems, agents`; a new edit puts
-  `        ...agentItems(tg.id),\n` after `        ["Rename", "space.rename", { id: tg.id }],\n`;
+- `patch-mod` menu edits: edit 1's import line also imports `agentItems, agents`. The rows are
+  computed once, when the menu opens, so the row chosen is the row shown even if a label goes in
+  between (`choose(i)` recomputes `items`): a new edit after `    this.git = null;\n` in `init` sets
+  `    this.agentRows = props()?.tab === "space" ? agentItems(props().target?.id) : [];\n`; edit 2's
+  signature becomes `function items(p, git, retire, agentRows = []) {` and its two call sites pass
+  `this.agentRows` last; a new edit puts `        ...agentRows,\n` after
+  `        ["Rename", "space.rename", { id: tg.id }],\n`;
   a new edit turns `    else run(it[1], it[2]);\n` into
   `    else if (it[1] === "agents") agents(it[2]);\n    else run(it[1], it[2]);\n`. Each must
   match exactly once in the shipped menu (`~/.config/herdr-app/mods/menu/main.js` is the shipped
@@ -307,7 +325,8 @@ sees what the first left. Update the stub's header.
 - [ ] **Step 1: Write the failing cases** in `menu.test.js`: the patched menu's space items hold
   "Start agents" second when the space's terminal has a start label, and not when none has;
   choosing it records `openOverlay` with `mod: "nav"` and `props: { agents: "s1" }`, then
-  `space.select`. In `tests/herdr-app.test.sh`, the two checks that match the import literally
+  `space.select`; with the label removed between opening the menu and choosing, the same index
+  still chooses Start agents (no `space.close`, no worktree action). In `tests/herdr-app.test.sh`, the two checks that match the import literally
   (line ~1050, the patched menu; line ~1179, respaces' clone) check instead that the import from
   `./worktree-actions.js` binds `worktree`, `checkoutPlan`, `agentItems` and `agents`, in any
   order. A patch-mod case there already checks every edit matches once: confirm it covers the new
@@ -335,8 +354,10 @@ review.
   `start_agents <root>`: the script is `${XREVIEW_SPACE_AGENTS:-$HOME/.config/herdr-app/bin/space-agents}`,
   skipped when not executable; for each id from `xreview-app-pane space ids <root>` (a failed
   listing skips), `out=$(<script> up <id> 2>&1)`; a failure dies `could not start the agents of
-  <root>'s space: <out>; no review was started`; non-empty `out` goes to stderr and then
-  `codex_pane_ids` is polled each second for up to `XREVIEW_AGENTS_WAIT` (default 30) seconds.
+  <root>'s space: <out>; no review was started`; non-empty `out` goes to stderr. Then, whenever a
+  space was found and `codex_pane_ids` is empty, it is polled each second for up to
+  `XREVIEW_AGENTS_WAIT` (default 30) seconds, whether or not this run started anything: another
+  caller may have started Codex a moment before, and the app lists it a moment after the core.
 - `dispatch`, at today's `pane="$(find_pane)"` (line ~1322): `root=$(pane_root)`, `lock_pane "of
   $root" "$root"`, then the round-cap block moved up unchanged, then `start_agents "$root"`, then
   `pane="$(find_pane)"`, then `proc` and `pane_guard` as today. `lock_pane`'s first argument is only
@@ -350,7 +371,10 @@ review.
   sets `$P/agent` to `codex`): with no Codex pane (`: > $P/agent`) and a space id, dispatch runs
   `space-agents up <id>` and the review goes on (a nonce on stdout); the stub failing: exit 1
   with `could not start the agents`; `XREVIEW_MAX_ROUNDS` reached with a space id: the cap
-  refusal and no `space-agents` call; no space id: C3's "no Codex pane" refusal as today. Update
+  refusal and no `space-agents` call; no space id: C3's "no Codex pane" refusal as today; a space
+  id, a silent `space-agents` and a Codex pane that the stub lists only from its third `pane list`
+  on: the review goes on; the same with a pane that never appears and `XREVIEW_AGENTS_WAIT=2`: the
+  "no Codex pane" refusal. Update
   the dispatch lock-message expectations (lines ~1400, ~1496, ~1502, ~1515: contention, the
   helper failing, timing out and the key failing) to `the Codex pane of <root>`; line ~1421's
   prefix match and the `pane_guard` refusals stay as they are.
