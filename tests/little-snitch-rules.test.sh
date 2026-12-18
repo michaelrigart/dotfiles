@@ -60,6 +60,9 @@ restore)
   if knob settings-change; then
     "$JQ" '.globalDefaults.x = "SENTINEL-SETTING-VALUE"' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
   fi
+  if knob settings-type; then
+    "$JQ" '.globalDefaults.x = true | .topflag = true' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+  fi
   if knob hang; then hang; fi
   if knob hang-ignore; then trap '' TERM; hang; fi
   ;;
@@ -84,6 +87,7 @@ mkcopy fen "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"
 mkcopy herc "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=()"
 mkcopy slow "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2"
 mkcopy notimer "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "TIMER_ARGV=[\"/usr/bin/false\"]"
+mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
@@ -102,6 +106,10 @@ printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cm
 for f in HELPER_SECONDS HELPER_GRACE UNDO_SECONDS FULL_REPLACE_HOSTS RULE_ACTIONS TIMER_ARGV; do
   [ "$(grep -c "^$f = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $f does not match once" >&2; exit 2; }
 done
+
+# every copy rewrites these two, so the values a real run uses are pinned here
+if grep -qx 'UNDO_SECONDS = 600' "$CMD"; then _pass "the command's undo timer is ten minutes"; else _fail "the command's undo timer is ten minutes" "$(grep '^UNDO_SECONDS = ' "$CMD")"; fi
+if grep -qx 'FULL_REPLACE_HOSTS = ("fenrir",)' "$CMD"; then _pass "only fenrir may replace rules freely"; else _fail "only fenrir may replace rules freely" "$(grep '^FULL_REPLACE_HOSTS = ' "$CMD")"; fi
 
 # ---- the fixture live configuration ----
 cat > "$T/fx/live.json" <<'EOF'
@@ -366,6 +374,23 @@ check "unsignalled timer rollback: the timer writes 'rollback stuck'" until_true
 check "unsignalled timer rollback: state stuck" state_is 1 stuck
 lsr nosig confirm 1
 check "unsignalled timer rollback: confirm is refused" rc_is 1
+
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/hang"
+PIPED=$SECONDS
+( HOME="$C/home" XDG_STATE_HOME="$C/state" LS_CASE="$C" "$T/cmd-nosig" restore "$C/files/new.json" "$EXP" 2>&1 </dev/null | cat > "$C/piped" )
+PIPED=$((SECONDS - PIPED)); rc=0
+check "unsignalled restore: the caller's pipe closes while the helper still runs (${PIPED}s)" test "$PIPED" -lt 15
+check "unsignalled restore: the piped output says rollback" grep -q 'rollback 1' "$C/piped"
+
+# ---- a state file the timer cannot read for a moment ----
+newcase
+restore_with mid "$DROP"
+check "unreadable state: restore exits 0" rc_is 0
+chmod 000 "$CST/restores/1/state.json"; sleep 2.5; chmod 600 "$CST/restores/1/state.json"
+check "unreadable state: the timer still rolls back at the deadline" until_true 15 state_is 1 rolled-back
+check "unreadable state: the timer writes 'rolled back'" until_true 5 timer_is 1 "rolled back"
+check "unreadable state: the old rules are live" live_is_old
 
 # ---- a stuck export ----
 newcase
@@ -659,6 +684,14 @@ HELPER_ACTIONS=$(sed -n 's/.*def rules_ok:.*IN(\([^)]*\)).*/\1/p' "$ROOT_HELPER"
 rc=0; C="$T"
 check "rule actions: the command names some" test -n "$CMD_ACTIONS"
 check "rule actions: the helper names the same ones (command: $CMD_ACTIONS; helper: $HELPER_ACTIONS)" eq "$CMD_ACTIONS" "$HELPER_ACTIONS"
+
+newcase
+$JQ '.topflag = 1' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+doexport; newrules "$ADD"; touch "$C/knob/settings-type"
+lsr long restore "$C/files/new.json" "$EXP"
+check "settings: a number that became a boolean is named, nested" grep -q 'settings changed: .*globalDefaults\.x' "$C/out"
+check "settings: and at the top level" grep -q 'settings changed: .*topflag' "$C/out"
+lsr long rollback 1
 
 # ---- no rule text in any message ----
 check "no message quoted a rule's text" sh -c "! grep -q 'SENTINEL-RULE-TEXT\|SENTINEL-SETTING-VALUE' '$T/alloutput'"
