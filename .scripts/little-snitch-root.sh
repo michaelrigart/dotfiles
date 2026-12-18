@@ -8,9 +8,9 @@
 #                                       .rules in the live configuration, which is restored with
 #                                       every user mapped to itself and Terminal access preserved
 # It takes no path and reads no variable; it unsets BASH_ENV and ENV, and works from /. On HUP,
-# INT, TERM, USR1, USR2, ALRM or PIPE it stops its tool and exits 70. Both words copy the app's
-# command line tool into a folder only root can open, check the copy's signature and run only the
-# copy.
+# INT, QUIT, TERM, USR1, USR2, ALRM or PIPE it stops its tool and exits 70. Both words copy the
+# app's command line tool into a folder only root can open, check the copy's signature and run
+# only the copy.
 # Exit codes: 0 done; 64 usage; 65 input refused; 66 live configuration refused; 67 tool missing
 # or not the vendor's; 71 internal failure before any change; 70 the tool failed (only this one,
 # during restore, may leave the configuration changed). stderr is one line
@@ -41,7 +41,15 @@ TOOLRC=0
 
 fail() { echo "be.netronix.little-snitch: $2" >&2; exit "$1"; }
 
-cleanup() { [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"; }
+# Every signal a caller can relay. Both handlers ignore them first, so a second signal neither
+# re-enters on_signal nor cuts the cleanup short.
+SIGNALS="HUP INT QUIT TERM USR1 USR2 ALRM PIPE"
+
+# Runs on every exit. No tool is running by now: run_tool and on_signal always reap it.
+cleanup() {
+  trap '' $SIGNALS
+  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"
+}
 
 any_alive() {
   for p in $pids; do kill -0 "$p" 2>/dev/null && return 0; done
@@ -52,7 +60,7 @@ any_alive() {
 # them, exit 70. Jobs are listed by the shell, so a signal between `&` and `TOOLPID=$!` still
 # stops the tool.
 on_signal() {
-  trap '' HUP INT TERM USR1 USR2 ALRM PIPE
+  trap '' $SIGNALS
   pids="$TOOLPID $(jobs -p)"
   if [ -n "${pids// /}" ]; then
     kill -TERM $pids 2>/dev/null
@@ -92,7 +100,7 @@ case $1 in
 esac
 
 trap cleanup EXIT
-trap on_signal HUP INT TERM USR1 USR2 ALRM PIPE
+trap on_signal $SIGNALS
 
 cd / 2>/dev/null || fail 71 "cannot enter /"
 

@@ -95,6 +95,15 @@ mkhelper(){
 }
 H="$T/helper"
 mkhelper "$H" "$APP/littlesnitch"
+# inject <file> <exact line> <replacement text>: rewrite one line of a helper copy (to put a
+# self-signal where a real one cannot be timed); exit 2 unless it matched exactly once.
+inject(){
+  local n
+  n=$(PAT="$2" REP="$3" /usr/bin/awk 'BEGIN { pat = ENVIRON["PAT"]; rep = ENVIRON["REP"] }
+    $0 == pat { c++; print rep; next } { print } END { print c + 0 > "/dev/stderr" }' "$1" 2>&1 >"$1.new")
+  [ "$n" = 1 ] || { echo "inject: the line did not match exactly once ($n): $2"; exit 2; }
+  mv "$1.new" "$1"; chmod 755 "$1"
+}
 
 # --- fixtures ---------------------------------------------------------------------------------
 LIVE="$FX/live.json"; LIVE_GOOD="$FX/live-good.json"
@@ -116,7 +125,10 @@ hygiene(){
   [ ! -s "$T/err" ] || case "$(cat "$T/err")" in "$PREFIX"*) ;; *) why="$why stderr lacks the prefix;" ;; esac
   /usr/bin/grep -q "$SENTINEL" "$T/err" && why="$why stderr holds the sentinel;"
   /usr/bin/grep -q "$SENTINEL" "$T/out" && why="$why stdout holds the sentinel;"
-  [ -z "$(/bin/ls -A "$WORKD")" ] || why="$why work parent not empty;"
+  if [ -n "$(/bin/ls -A "$WORKD")" ]; then
+    why="$why work parent not empty;"
+    /bin/rm -rf "$WORKD"/.be.netronix.little-snitch.*   # a failure stays in its own case
+  fi
   if [ -s "$T/calls" ] && [ ! -s "$T/codesign-calls" ]; then why="$why tool ran without codesign;"; fi
   if [ -s "$T/codesign-calls" ]; then
     [ "$(wc -l < "$T/codesign-calls" | tr -d ' ')" = 5 ] || why="$why codesign not called once with five arguments;"
@@ -220,6 +232,7 @@ i=0; while kill -0 "$fp" 2>/dev/null && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i
 if kill -0 "$fp" 2>/dev/null; then
   _fail "a FIFO as the tool: the helper is still running after 5 s"
   /usr/bin/pkill -KILL -P "$fp" 2>/dev/null; kill -9 "$fp" 2>/dev/null
+  /bin/rm -rf "$WORKD"/.be.netronix.little-snitch.*
 fi
 wait "$fp" 2>/dev/null; RC=$?
 rc_is 67 "a FIFO as the tool exits 67 and does not hang"
@@ -363,11 +376,37 @@ stop_case "export, TERM ignored" export export-model 1 100
 stop_case "restore, TERM ignored" restore restore-model 1 100
 
 echo "A11b. other signals sudo can relay"
-for sig in HUP INT USR1 USR2 ALRM PIPE; do
+for sig in HUP INT QUIT USR1 USR2 ALRM PIPE; do
   stop_case "export, SIG$sig" export export-model 0 50 "$sig"
   stop_case "restore, SIG$sig" restore restore-model 0 50 "$sig"
 done
 kn_clear
+
+echo "A11c. a signal between starting the tool and recording its pid (the tool has started by then)"
+set_live; kn_clear; IN="$GOODIN"
+cp "$H" "$T/helper-gap"; inject "$T/helper-gap" '  "$WORK/littlesnitch" "$@" >"$out" 2>/dev/null &' '  "$WORK/littlesnitch" "$@" >"$out" 2>/dev/null &
+  /bin/sleep 0.5
+  kill -TERM $$'
+HOLD=$H; H="$T/helper-gap"
+printf '%s' export-model > "$K/hang"; rm -f "$K/pid"
+hx "signal in the gap" export
+rc_is 70 "a signal between '&' and TOOLPID=\$! exits 70"
+ok "a signal in the gap: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
+/bin/sleep 1
+if [ -s "$K/pid" ] && kill -0 "$(cat "$K/pid")" 2>/dev/null; then
+  _fail "a signal in the gap: the tool is still running"; kill -9 "$(cat "$K/pid")" 2>/dev/null
+else _pass "a signal in the gap: the tool is gone"; fi
+H=$HOLD; kn_clear; rm -f "$K/pid"
+
+echo "A11d. a signal during the cleanup"
+set_live; kn_clear; set_in '{}'
+cp "$H" "$T/helper-cleanup"; inject "$T/helper-cleanup" '  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"' '  kill -INT $$
+  [ -n "$WORK" ] && /bin/rm -rf -- "$WORK"'
+HOLD=$H; H="$T/helper-cleanup"
+hx "signal in the cleanup" restore
+rc_is 65 "a signal during the cleanup keeps the exit code of a refused input"
+ok "a signal during the cleanup leaves one stderr line, the refusal" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
+H=$HOLD; IN=/dev/null
 
 echo "A12. environment"
 set_live; kn_clear
