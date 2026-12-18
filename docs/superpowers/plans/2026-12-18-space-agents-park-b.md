@@ -371,3 +371,16 @@ The controller does this task itself.
   lines of code, split and record it. On the final commit, `./tests/run.sh --changed`; record
   passed/total and each heavy suite's `needs:` line. The spec's Status becomes `Implemented` with
   the PR in the final pre-merge commit.
+
+## Amendments made in the run
+
+Rulings on task reviews that change this plan's text, inside the spec; each is in the final report.
+
+- **Task 1:** `hc ls --json` carries no `parent` (checked on the live core: `address`, `agent`,
+  `cwd`, `state`, `status`, `turn`, `where`) and lists live terminals only. Check 4's sub-agent
+  rule therefore reads `hc get` of each listed terminal and keeps the Claude when one answers
+  `.parent` equal to its address; one that closed since the listing is skipped, any other failed
+  read is `its processes cannot be read`. Check 1 prints `it is unknown` when `.status.app` is not
+  the agent's own, whatever the state says. The `ps` stub existed already and is extended; the
+  `mandate` and `xreview-rpc` stubs answer per folder and per call where a case needs it. A failed
+  `hc keys` or `hc get` after the label removes the label, names it and exits 1.
