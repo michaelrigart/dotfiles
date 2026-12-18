@@ -1,0 +1,120 @@
+#!/bin/zsh
+# space-agents up <space-id> — start the agents of a bare space. <space-id> is the bare id of a
+# space on this machine (never machine/…).
+#
+# A bare slot is a plain shell carrying the core label michael.agent, whose value is JSON,
+# exactly {"start":"claude"|"codex","cwd":"/abs"}. `up` types `cd <cwd> && <command>` into each
+# such terminal that has a shell in front, `claude` or the Codex pane command
+# (~/.config/herdr-app/codex-pane-command, its first line that is neither a comment nor empty: the
+# rule open-space and xreview use), into every slot first and then waits for all of them together.
+# A label goes once its agent reports in the terminal (SPACE_AGENTS_WAIT seconds, default 20); one
+# that does not report keeps its label, so the next run tries again. A terminal where Claude or
+# Codex already runs (started by hand) loses its label without a word typed; one busy with another
+# program keeps it and is named. A label of any other shape is refused and named, nothing typed.
+#
+# It prints one line per labeled terminal, `<terminal>: <what>`, and exits 0 when every one was
+# started or released, 1 when any was not, the lock could not be taken or the terminals could not
+# be listed, 2 on usage. Callers judge the exit, never the output alone.
+#
+# Every hc call drops the caller's terminal identity: an agent's `hc send` would otherwise be
+# wrapped as a message to the terminal instead of typed into it. One run at a time per machine
+# holds the lock for the whole run, sends included (SPACE_AGENTS_LOCK_WAIT seconds, default 60),
+# so alt-a pressed twice, or xreview with alt-a, types each command once.
+#
+# It runs unsandboxed, after the caller's PATH has served a repository's hooks, so its PATH is
+# pinned before anything runs, as open-space pins it.
+PATH=$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+emulate -L zsh
+setopt no_unset pipe_fail
+zmodload zsh/system 2>/dev/null || { print -ru2 -- "space-agents: zsh/system unavailable"; exit 1 }
+
+usage() { print -ru2 -- "usage: space-agents up <space-id>"; exit 2 }
+[[ $# -eq 2 && $1 == up && $2 =~ '^sp[[:alnum:]-]+$' ]] || usage
+space=$2
+wait_s=${SPACE_AGENTS_WAIT:-20}
+lock_s=${SPACE_AGENTS_LOCK_WAIT:-60}
+[[ $wait_s == <-> && $lock_s == <-> ]] || { print -ru2 -- "space-agents: the wait knobs are whole seconds"; exit 2 }
+
+hcall() { env -u HC_TERMINAL_ID -u HC_SCOPE hc "$@" }
+
+lockfile=${XDG_STATE_HOME:-$HOME/.local/state}/herdr-app/space-agents.lock
+mkdir -p ${lockfile:h} && : >> $lockfile || { print -ru2 -- "space-agents: cannot create $lockfile"; exit 1 }
+zsystem flock -t $lock_s -f lockfd $lockfile 2>/dev/null || { print -ru2 -- "space-agents: another run holds the lock"; exit 1 }
+
+rc=0
+say() { print -r -- "$1: $2" }
+fail() { say "$@"; rc=1 }
+release() { hcall label $1 michael.agent= >/dev/null }
+app_of() { [[ $1 == claude ]] && print -r -- claude-code || print -r -- codex }
+
+codex_cmd=
+codex_command() {
+  [[ -n $codex_cmd ]] && return 0
+  codex_cmd=$(grep -v '^[[:space:]]*#' ${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app/codex-pane-command 2>/dev/null | grep . | head -1) || codex_cmd=
+  [[ -n $codex_cmd ]]
+}
+
+listing=$(hcall ls --json --label herdr.space=$space) && jq -e '.terminals | arrays' <<<$listing >/dev/null 2>&1 ||
+  { print -ru2 -- "space-agents: cannot list the terminals of $space"; exit 1 }
+terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
+
+pend_t=() pend_n=()
+for t in $terminals; do
+  info=$(hcall get $t --json) || { fail $t "cannot read it (hc get failed)"; continue }
+  label=$(jq -r '.labels["michael.agent"] // empty' <<<$info 2>/dev/null) || { fail $t "cannot read it (unreadable answer)"; continue }
+  [[ -n $label ]] || continue
+
+  jq -e . <<<$label >/dev/null 2>&1 || { fail $t "label refused (not JSON)"; continue }
+  jq -e 'type == "object" and (keys == ["cwd", "start"])' <<<$label >/dev/null 2>&1 ||
+    { fail $t "label refused (not exactly start and cwd)"; continue }
+  start=$(jq -r '.start | strings' <<<$label)
+  [[ $start == (claude|codex) ]] || { fail $t "label refused (start is not claude or codex)"; continue }
+  cwd=$(jq -r '.cwd | strings' <<<$label)
+  [[ $cwd == /* ]] || { fail $t "label refused (cwd is not an absolute path)"; continue }
+
+  fields=$(jq -r '[.pid, .foreground.pid, .foreground.name, .status.app] | map(. // "" | tostring) | join("\u001f")' <<<$info 2>/dev/null) ||
+    { fail $t "cannot read it (unreadable answer)"; continue }
+  IFS=$'\x1f' read -r pid fpid fname app <<<$fields
+  [[ -n $pid && -n $fpid && -n $fname ]] || { fail $t "cannot read it (no process)"; continue }
+
+  running=
+  case $app in claude-code) running=claude ;; codex) running=codex ;; esac
+  [[ -n $running || $fname != (claude|codex) ]] || running=$fname
+  if [[ -n $running ]]; then
+    release $t && say $t "label removed, $running already runs" || fail $t "cannot read it (hc label failed)"
+    continue
+  fi
+  if [[ $fpid != $pid || ${fname#-} != (zsh|bash|sh|fish|dash|ksh|tcsh) ]]; then
+    fail $t "kept, $fname is running there"
+    continue
+  fi
+
+  cmd=claude
+  if [[ $start == codex ]]; then
+    codex_command || { fail $t "cannot read it (no Codex pane command)"; continue }
+    cmd=$codex_cmd
+  fi
+  hcall send $t "cd ${(q)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
+  pend_t+=$t pend_n+=$start
+done
+
+typeset -i i=0
+while (( $#pend_t )); do
+  keep_t=() keep_n=()
+  for (( k = 1; k <= $#pend_t; k++ )); do
+    t=$pend_t[k] n=$pend_n[k]
+    a=$(hcall get $t --json 2>/dev/null | jq -r '.status.app // empty' 2>/dev/null) || a=
+    if [[ $a == $(app_of $n) ]]; then
+      release $t && say $t "started $n" || fail $t "cannot read it (hc label failed)"
+    else
+      keep_t+=$t keep_n+=$n
+    fi
+  done
+  pend_t=( $keep_t ) pend_n=( $keep_n )
+  (( $#pend_t && i < wait_s )) || break
+  sleep 1
+  (( ++i ))
+done
+for t in $pend_t; do fail $t "not started in $wait_s s; its label is kept"; done
+
+exit $rc

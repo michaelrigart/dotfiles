@@ -1,0 +1,251 @@
+#!/bin/zsh
+# Tests for bin/space-agents (`up`): the start labels of a space's terminals, answered from the hc
+# stub (tests/fixtures/herdr-app/stubs). Run: ./tests/space-agents.test.sh
+#
+# hc and herdr-app are stubs linked into the scratch HOME's .local/bin, the first folder of the PATH
+# the subject pins; every call lands in one log, so what is asserted is what was typed and labeled.
+# The real hc and herdr-app are never run, and neither is anything under the real HOME or state.
+emulate -L zsh
+setopt no_unset pipe_fail no_bg_nice
+PATH=/usr/bin:$PATH  # the system jq: a mise shim reads the real home's config, which this suite never touches
+
+here=${0:A:h}
+SRC=${0:A:h:h}
+subject=$SRC/dot_config/herdr-app/bin/executable_space-agents
+stubs=$here/fixtures/herdr-app/stubs
+for f in $subject $stubs/hc $stubs/herdr-app; do
+  [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
+done
+root=$(mktemp -d "${TMPDIR:-/tmp}/space-agents-tests.XXXXXX") || exit 1
+root=${root:A}
+trap 'rm -f $root/*/state/hold-send(N); rm -rf "$root"' EXIT
+unset HC_TERMINAL_SOCKET
+
+typeset -i passed=0 total=0
+exec 9>&1  # check reports here, so a check called with its output redirected still counts for run.sh
+check() { # <description> <command...>: passes when the command succeeds
+  local what=$1; shift
+  (( ++total ))
+  if "$@"; then (( ++passed )); print -u9 -- "  PASS: $what"; else print -u9 -- "  FAIL: $what"; fi
+}
+did() { grep -qxF -- "$1" "$STUB_LOG" }
+not_did() { ! did "$1" }
+count() { grep -c -- "$1" "$STUB_LOG" || true }  # lines matching a pattern
+counts() { test "$(count "$1")" = "$2" }
+out_is() { test "$(<$world/out)" = "$1" }
+err_is() { test "$(<$world/err)" = "$1" }
+rc_is() { test "$rc" = "$1" }
+
+# newworld <name> — a scratch HOME, state and config; the space sp1 lists terminals t1 and t2.
+newworld() {
+  world=$root/$1; mkdir -p $world/home/.local/bin $world/state $world/config/herdr-app
+  export HOME=$world/home XDG_STATE_HOME=$world/home/.local/state XDG_CONFIG_HOME=$world/config
+  export STUB_DIR=$world/state STUB_LOG=$world/state/log
+  export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1
+  unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND
+  local s; for s in hc herdr-app; do ln -s $stubs/$s $HOME/.local/bin/$s; done
+  print -r -- $'# the Codex pane command\n\ncodex --test-flag one' > $XDG_CONFIG_HOME/herdr-app/codex-pane-command
+  lockfile=$XDG_STATE_HOME/herdr-app/space-agents.lock
+  : > $STUB_LOG
+  terminals t1 t2
+}
+# terminals <t>… — what `hc ls` answers: the stub does not filter, the subject must ask for the space.
+terminals() {
+  local t; for t; do print -r -- $t; done |
+    jq -Rn '{terminals: [inputs | {address: ., agent: null, cwd: "/r", state: "idle", status: null, turn: null, where: "local"}]}' \
+      > $STUB_DIR/hc-ls.json
+}
+# get_json <t> <label|""> <pid> <fg pid> <fg name> <status app|""> — what `hc get <t> --json` answers.
+get_json() {
+  jq -n --arg l "$2" --argjson pid $3 --argjson fpid $4 --arg fname "$5" --arg app "$6" '{
+    pid: $pid, labels: (if $l == "" then {} else {"michael.agent": $l} end),
+    foreground: {argv: [$fname], cwd: "/", name: $fname, pid: $fpid},
+    status: (if $app == "" then null else {app: $app, state: "idle"} end)}' > $STUB_DIR/$1
+}
+label_of() { jq -nc --arg s "$1" --arg c "$2" '{start: $s, cwd: $c}' }
+app_of() { [[ $1 == claude ]] && print -r -- claude-code || print -r -- codex }
+# slot <t> <claude|codex> <cwd> [shell] — a bare slot with a shell in front; its send brings the agent.
+slot() {
+  local lab; lab=$(label_of $2 $3)
+  get_json get-$1.json "$lab" 100 100 ${4:-zsh} ""
+  get_json sent-$1.json "$lab" 100 200 $2 "$(app_of $2)"
+}
+run_up() { "$subject" "$@" >$world/out 2>$world/err; rc=$? }
+no_send_in() { ! grep -q '^hc-args \[send\]' $1 2>/dev/null }
+sends() { count '^hc-args \[send\]' }
+labelings() { count '^hc-args \[label\]' }
+# waitfor <file> — a marker, for 10 seconds at most.
+waitfor() { local i; for i in {1..100}; do [[ -e $1 ]] && return 0; sleep 0.1; done; return 1 }
+
+# --- no label anywhere --------------------------------------------------------------------------
+newworld nolabel
+get_json get-t1.json "" 100 100 zsh ""
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "no label: no output, exit 0" out_is ""
+check "no label: exit 0" rc_is 0
+check "no label: nothing typed or labeled" test "$(sends)$(labelings)" = 00
+check "no label: the terminals are listed for the space, once" counts '^hc ls ' 1
+check "no label: the listing asks for the space's label" did "hc ls --json --label herdr.space=sp1 id=unset scope=unset"
+check "no label: the lock file is created" test -f $lockfile
+
+# --- a claude and a codex slot ------------------------------------------------------------------
+newworld both
+slot t1 claude /r
+slot t2 codex /r -zsh
+run_up up sp1
+check "both: exit 0" rc_is 0
+check "both: one line per slot" out_is $'t1: started claude\nt2: started codex'
+check "both: claude typed after a cd" did "hc-args [send] [t1] [cd /r && claude]"
+check "both: the Codex pane command typed after a cd" did "hc-args [send] [t2] [cd /r && codex --test-flag one]"
+check "both: exactly two sends" counts '^hc-args \[send\]' 2
+check "both: t1's label removed" did "hc-args [label] [t1] [michael.agent=]"
+check "both: t2's label removed" did "hc-args [label] [t2] [michael.agent=]"
+check "both: every hc call drops the caller's identity" test "$(grep '^hc ' $STUB_LOG | grep -vc 'id=unset scope=unset')" = 0
+check "both: the caller's identity was set" test "$HC_TERMINAL_ID/$HC_SCOPE" = t9/space
+sends_before=$(sends)
+run_up up sp1
+check "both, run again: nothing left to do" out_is ""
+check "both, run again: nothing more typed" test "$(sends)" = $sends_before
+
+# --- a folder with a space and a quote ----------------------------------------------------------
+newworld quoted
+slot t1 claude "/r/a b'c"
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "quoted cwd: typed with zsh quoting" did "hc-args [send] [t1] [cd /r/a\\ b\\'c && claude]"
+check "quoted cwd: started" out_is "t1: started claude"
+
+# --- the agent never reports --------------------------------------------------------------------
+newworld silent
+slot t1 claude /r
+rm $STUB_DIR/sent-t1.json
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "silent: named, label kept" out_is "t1: not started in 1 s; its label is kept"
+check "silent: exit 1" rc_is 1
+check "silent: command typed once" counts '^hc-args \[send\]' 1
+check "silent: no label call" counts '^hc-args \[label\]' 0
+
+# --- an agent started by hand -------------------------------------------------------------------
+newworld byhand
+lab=$(label_of claude /r)
+get_json get-t1.json "$lab" 100 200 claude claude-code
+lab=$(label_of codex /r)
+get_json get-t2.json "$lab" 101 300 node codex
+run_up up sp1
+check "by hand: labels go, apps named" out_is $'t1: label removed, claude already runs\nt2: label removed, codex already runs'
+check "by hand: exit 0" rc_is 0
+check "by hand: nothing typed" counts '^hc-args \[send\]' 0
+check "by hand: both labels removed" test "$(labelings)" = 2
+
+newworld byhand2
+lab=$(label_of codex /r)
+get_json get-t1.json "$lab" 100 200 claude ""
+get_json get-t2.json "" 101 101 zsh ""
+run_up up sp1
+check "by hand, no status yet: the foreground name tells" out_is "t1: label removed, claude already runs"
+check "by hand, no status yet: nothing typed" counts '^hc-args \[send\]' 0
+
+# --- another program in front -------------------------------------------------------------------
+newworld vim
+lab=$(label_of claude /r)
+get_json get-t1.json "$lab" 100 300 vim ""
+get_json get-t2.json "$lab" 101 101 vim ""
+run_up up sp1
+check "vim: named, label kept (a child of the shell; and exec'd over it)" out_is $'t1: kept, vim is running there\nt2: kept, vim is running there'
+check "vim: exit 1" rc_is 1
+check "vim: nothing typed, no label call" test "$(sends)$(labelings)" = 00
+
+# --- no process ---------------------------------------------------------------------------------
+newworld noproc
+lab=$(label_of claude /r)
+jq -n --arg l "$lab" '{pid: 100, labels: {"michael.agent": $l}, status: null}' > $STUB_DIR/get-t1.json
+jq -n --arg l "$lab" '{labels: {"michael.agent": $l}, foreground: {name: "zsh", pid: 100}, status: null}' > $STUB_DIR/get-t2.json
+run_up up sp1
+check "no process: named when the answer has no foreground or no pid" out_is $'t1: cannot read it (no process)\nt2: cannot read it (no process)'
+check "no process: exit 1, nothing typed" test "$rc$(sends)" = 10
+
+# --- the listing fails --------------------------------------------------------------------------
+newworld lsfail
+slot t1 claude /r
+: > $STUB_DIR/hc-ls-fail
+run_up up sp1
+check "ls fails: exit 1" rc_is 1
+check "ls fails: named on stderr" err_is "space-agents: cannot list the terminals of sp1"
+check "ls fails: no stdout, nothing typed" test "$(<$world/out)$(sends)" = 0
+
+# --- labels of the wrong shape ------------------------------------------------------------------
+newworld refused
+get_json get-t1.json "not json" 100 100 zsh ""
+get_json get-t2.json '{"start":"bash","cwd":"/r"}' 101 101 zsh ""
+get_json get-t3.json '{"start":"claude","cwd":"r"}' 102 102 zsh ""
+get_json get-t4.json '{"start":"claude","cwd":"/r","extra":1}' 103 103 zsh ""
+get_json get-t5.json '{"park":{"app":"claude","id":"x","cwd":"/r","cmd":"claude","fresh":false}}' 104 104 zsh ""
+terminals t1 t2 t3 t4 t5
+run_up up sp1
+check "refused: each named with its reason" out_is "t1: label refused (not JSON)
+t2: label refused (start is not claude or codex)
+t3: label refused (cwd is not an absolute path)
+t4: label refused (not exactly start and cwd)
+t5: label refused (not exactly start and cwd)"
+check "refused: exit 1, nothing typed, no label call" test "$rc$(sends)$(labelings)" = 100
+
+# --- hc get fails for one terminal --------------------------------------------------------------
+newworld getfail
+slot t2 codex /r
+: > $STUB_DIR/fail-t1
+run_up up sp1
+check "get fails: the terminal is named, the other started" out_is $'t1: cannot read it (hc get failed)\nt2: started codex'
+check "get fails: exit 1" rc_is 1
+check "get fails: t2 typed and unlabeled" test "$(sends)$(labelings)" = 11
+
+# --- the lock -----------------------------------------------------------------------------------
+newworld locked
+slot t1 claude /r
+slot t2 codex /r
+mkdir -p ${lockfile:h}; : > $lockfile
+zsh -c 'zmodload zsh/system; zsystem flock -f fd "$1" && touch "$2" && sleep 3' _ $lockfile $world/ready &
+holder=$!
+waitfor $world/ready
+export SPACE_AGENTS_LOCK_WAIT=1
+run_up up sp1
+unset SPACE_AGENTS_LOCK_WAIT
+check "lock held: exit 1" rc_is 1
+check "lock held: named on stderr" err_is "space-agents: another run holds the lock"
+check "lock held: nothing typed" counts '^hc-args \[send\]' 0
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+
+# --- two runs that overlap ----------------------------------------------------------------------
+newworld overlap
+slot t1 claude /r
+slot t2 codex /r
+: > $STUB_DIR/hold-send
+( STUB_HOLD_SEND=1 "$subject" up sp1 >$world/outA 2>$world/errA; print -r -- $? > $world/rcA ) &
+runner=$!
+waitfor $STUB_DIR/sending-t1
+export STUB_LOG=$world/log-b SPACE_AGENTS_LOCK_WAIT=1
+run_up up sp1
+export STUB_LOG=$world/state/log; unset SPACE_AGENTS_LOCK_WAIT
+check "overlap, while A sends: B is refused" err_is "space-agents: another run holds the lock"
+check "overlap, while A sends: B exits 1" rc_is 1
+check "overlap, while A sends: B sends nothing" no_send_in $world/log-b
+rm -f $STUB_DIR/hold-send
+wait $runner
+check "overlap: A started both" test "$(<$world/outA)" = $'t1: started claude\nt2: started codex'
+check "overlap: A exits 0" test "$(<$world/rcA)" = 0
+run_up up sp1
+check "overlap, B again: no output, exit 0" test "$(<$world/out)$rc" = 0
+check "overlap: one send per slot in all" counts '^hc-args \[send\]' 2
+
+# --- usage --------------------------------------------------------------------------------------
+newworld usage
+for args in "" "park sp1" "up" "up hercules/sp1" "up sp1 sp2" "up sp1;x"; do
+  run_up ${=args}
+  check "usage ($args): exit 2" rc_is 2
+  check "usage ($args): the usage line on stderr" err_is "usage: space-agents up <space-id>"
+  check "usage ($args): no hc call" test ! -s $STUB_LOG
+done
+
+print -- "$passed/$total passed"
+(( passed == total ))
