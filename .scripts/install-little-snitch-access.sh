@@ -199,7 +199,7 @@ case $ST in
   25) echo "staged copy failed: the new rule could not be staged or did not pass alone; the rule is as it was"; exit 1 ;;
   27) echo "rule left as it was: the new rule was not confirmed after the move; the previous rule is back and the configuration passes"; exit 1 ;;
   30) echo "unsure: status 30: the rename of the new rule reported a failure and nothing was touched after it; $RULE_FILE is as it was or holds the new rule, and a .little-snitch.*.previous name in $SUDOERS_DIR holds the earlier rule when there was one; run: sudo visudo -c"; exit 3 ;;
-  31) echo "unsure: status 31: putting the previous rule back reported a failure; $RULE_FILE holds the new rule or the previous one, and a .little-snitch.*.previous name may still be in $SUDOERS_DIR; run: sudo visudo -c"; exit 3 ;;
+  31) echo "unsure: status 31: undoing the new rule (putting the previous one back, or removing the new one when there was none) reported a failure; the state of $RULE_FILE is not known, and a .little-snitch.*.previous name may still be in $SUDOERS_DIR; run: sudo visudo -c"; exit 3 ;;
   32) echo "unsure: status 32: the previous rule is back, but the whole sudo configuration still does not pass; run: sudo visudo -c"; exit 3 ;;
   *) echo "unsure: status $ST: the rule step ended with it: it did not finish, or sudo did not run it; run: sudo visudo -c"; exit 3 ;;
 esac

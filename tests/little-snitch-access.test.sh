@@ -557,6 +557,19 @@ mkroot(){
   LINE="$ME ALL=(root) NOPASSWD: $HT export, $HT restore"
 }
 
+# The real visudo, only ever with -f and a path under the scratch root: anything else is
+# recorded and refused, so a regression that drops -f never reads the machine's sudo configuration.
+VREAL="$T/visudo-real"; BREACH="$T/visudo-breach"
+cat > "$VREAL" <<EOF
+#!/bin/bash
+prev=""; for a in "\$@"; do
+  if [ "\$prev" = -f ]; then case \$a in "$T"/*) exec /usr/sbin/visudo "\$@" ;; esac; fi
+  prev=\$a
+done
+echo "\$*" >> "$BREACH"; echo "guard: visudo without -f under the scratch root"; exit 97
+EOF
+chmod 755 "$VREAL"
+
 # The stub visudo: records its arguments, counts its whole-configuration calls (those without a
 # .little-snitch. name), and runs the real visudo unless a knob in $KD says otherwise.
 VS="$T/vs"; KD="$T/kd"; mkdir "$VS" "$KD"
@@ -570,7 +583,7 @@ if [ \$whole = 1 ]; then n=\$(( \$(/bin/cat "$VN" 2>/dev/null || echo 0) + 1 ));
 if [ \$whole = 1 ] && [ -e "$KD/before-whole-\$n" ]; then eval "\$(/bin/cat "$KD/before-whole-\$n")"; fi
 if [ \$whole = 0 ] && [ -e "$KD/fail-alone" ]; then echo "stub: refused alone"; rc=1
 elif [ \$whole = 1 ] && [ -e "$KD/fail-whole-\$n" ]; then echo "stub: refused whole \$n"; rc=1
-else /usr/sbin/visudo "\$@"; rc=\$?; fi
+else "$VREAL" "\$@"; rc=\$?; fi
 if [ \$whole = 1 ]; then echo "whole \$n \$rc" >> "$VR"; else echo "alone \$rc" >> "$VR"; fi
 exit \$rc
 EOF
@@ -595,7 +608,7 @@ RSBIN="$RS"
 # rsx <args...>: run the rule script; keeps RC, $T/o (stdout) and $T/e (stderr).
 rsx(){ /bin/bash -p "$RSBIN" "$@" >"$T/o" 2>"$T/e"; RC=$?; }
 # rs [visudo]: the normal call.
-rs(){ rsx "$R/sudoers.d" "$LINE" "${1:-/usr/sbin/visudo}" -c -f "$R/sudoers"; }
+rs(){ rsx "$R/sudoers.d" "$LINE" "${1:-$VREAL}" -c -f "$R/sudoers"; }
 stdout_empty(){ [ ! -s "$T/o" ]; }
 dot_names(){ /bin/ls -A "$R/sudoers.d" | /usr/bin/grep '^\.little-snitch\.'; }
 no_dots(){ [ -z "$(dot_names)" ]; }
@@ -1299,6 +1312,8 @@ ok "a plain run: the trap sudo and the trap folders are untouched" untouched
 CI=""
 
 echo
+ok "the real visudo only ever ran on a scratch configuration" test ! -e "$BREACH"
+
 # --- end of sections ---------------------------------------------------------------------------
 echo
 echo "RESULT: $pass passed, $fail failed ($pass/$((pass+fail)))"
