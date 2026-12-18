@@ -193,6 +193,11 @@ def write_new(path, data):
         while len(view):
             view = view[os.write(fd, view):]
     except OSError:
+        # a file this call made holds part of its data at most: leave none, or a retry meets it
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
         raise Die("%s cannot be written" % path)
     finally:
         os.close(fd)
