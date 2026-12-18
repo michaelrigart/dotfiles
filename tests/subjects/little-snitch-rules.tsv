@@ -1,1 +1,2 @@
 dot_local/bin/executable_little-snitch-rules	py	own,guard
+.scripts/little-snitch-root.sh	bash	guard
