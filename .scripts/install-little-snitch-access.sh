@@ -214,8 +214,13 @@ if ! rule_ok "$RULE_TARGET"; then
   # rule out again when that fails, with no later sudo needed. Exit 3: the move failed. Exit 4:
   # the rule was removed.
   PUBLISH='staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target"; printf "%s\n" "$out" >&2; exit 4'
+  # HUP, INT and TERM are ignored for the call, and sudo passes that on to the command, so the
+  # move, the check and any removal run to the end together instead of the installer leaving
+  # (and running a sudo cleanup) while the configuration may be broken.
+  trap '' HUP INT TERM
   priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$VISUDO" "${CHECK_ARGS[@]}"
   prc=$?
+  trap 'exit 1' HUP INT TERM
   if [ "$prc" = 4 ]; then
     STAGED_RULE=""
     echo "removed: $RULE_TARGET: the whole sudo configuration does not pass with it"

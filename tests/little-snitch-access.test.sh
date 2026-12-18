@@ -744,6 +744,41 @@ ok "an interrupted publication: tells Michael to run sudo visudo -c" iout_has "s
 ok "an interrupted publication: does not say the rule was left as it was" iout_hasnt "left as it was"
 ok "an interrupted publication: no success line" iout_hasnt "Little Snitch access in place"
 
+# The same cut-short call, recorded: nothing follows the publication call, so the staged name is
+# no longer cleaned up through sudo after a possibly broken configuration.
+mkdir -m 755 "$CP/signalrec"; cp "$HELPER" "$CP/signalrec/little-snitch-root.sh"
+SIGREC_PRIV='priv() { { printf CALL; printf " [%s]" "$@"; printf "\n"; } >> '"$REC"'; if [ "$1" = /bin/bash ]; then "$@"; return 130; fi; "$@"; }'
+mkinst "$CP/signalrec/install-little-snitch-access.sh" privrep "$SIGREC_PRIV"
+mkroot; rm -f "$REC"; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/signalrec/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "a recorded interrupted publication: exit 1"
+ok "a recorded interrupted publication: says so" iout_has "publication interrupted"
+PUBN=$(/usr/bin/grep -nF "[$R/sudoers]" "$REC" | /usr/bin/cut -d: -f1)
+ok "a recorded interrupted publication: one publication call" test "$(printf '%s\n' "$PUBN" | /usr/bin/grep -c .)" = 1
+ok "a recorded interrupted publication: no call follows it" test "$(wc -l < "$REC" | tr -d ' ')" = "$PUBN"
+
+echo "B12. a signal that reaches the installer during the publication"
+# The publication child sends INT to the installer, as a Ctrl-C or a kill would. The installer
+# ignores it for the call, so the move, the check and any removal run to the end together.
+read -r -d '' SIGINT_PRIV <<'EOS'
+priv() { if [ "$1" = /bin/bash ]; then /bin/bash -c 'kill -INT $PPID; /bin/sleep 0.2; "$@"' sh "$@"; return $?; fi; "$@"; }
+EOS
+SIGINT_PRIV=${SIGINT_PRIV%$'\n'}
+mkdir -m 755 "$CP/sigint"; cp "$HELPER" "$CP/sigint/little-snitch-root.sh"
+mkinst "$CP/sigint/install-little-snitch-access.sh" privrep "$SIGINT_PRIV"
+mkroot; env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 0 "INT during the publication: exit 0"
+ok "INT during the publication: installed: the rule" iout_has "installed: $RT"
+ok "INT during the publication: the rule is in place" rule_is_expected
+ok "INT during the publication: the whole configuration passes" visudo_passes
+ok "INT during the publication: no staged file is left" leftovers_gone
+ok "INT during the publication: no interrupted message" iout_hasnt "interrupted"
+mkroot; printf 'garbage\n' > "$R/sudoers.d/other"; chmod 440 "$R/sudoers.d/other"
+env LITTLE_SNITCH_ACCESS_TEST_ROOT="$R" "$CP/sigint/install-little-snitch-access.sh" >"$T/iout" 2>&1; RC=$?
+rc_is 1 "INT during a failing publication: exit 1"
+ok "INT during a failing publication: removed: the rule" iout_has "removed: $RT"
+ok "INT during a failing publication: no rule file" test ! -e "$RT"
+ok "INT during a failing publication: no staged file is left" leftovers_gone
+
 # --- end of sections ---------------------------------------------------------------------------
 echo
 echo "RESULT: $pass passed, $fail failed ($pass/$((pass+fail)))"
