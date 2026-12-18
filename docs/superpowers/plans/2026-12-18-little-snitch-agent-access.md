@@ -131,6 +131,9 @@ d385025). Read it before your task.
   - **Large live list, exit 0.** A live list over 20971520 bytes (one `allow` rule with a long
     `notes`) with a small valid input restores.
   - **Tool restore fails.** `restore-model` failing exits 70.
+  - **Stopped while the tool hangs.** On a knob the stub tool writes its pid to a file and sleeps
+    300 s. The test sends SIGTERM to the helper once the pid file exists. Within 5 s the helper
+    exits 70, the stub tool's pid is gone (`kill -0` fails), and `$T/work` is empty.
   - **Nothing left behind.** `$T/work` is empty after every case above (assert after each).
   - **Environment.** A run with `BASH_ENV` naming a script that creates a marker, and with a `PATH`
     whose first entry holds a fake `jq` and `cp` that create markers, still exports correctly, and
@@ -150,6 +153,9 @@ d385025). Read it before your task.
     helper prints only its own fixed reasons.
   - **Work folder:** `WORK=$(/usr/bin/mktemp -d "$WORK_PARENT/.be.netronix.little-snitch.XXXXXX")`,
     exit 71 on failure, and a trap on EXIT removes it.
+  - **Stopping:** the tool runs in the background with `wait` on it, and a trap on HUP, INT and
+    TERM kills it, waits for it and exits 70. sudo relays the caller's signals, so the command can
+    stop a hung restore.
   - **Tool check:** `TOOL` must be a regular file (exit 67). `/bin/cp` it to `$WORK/littlesnitch`
     and `/bin/chmod 700`. Run `$CODESIGN --verify --strict -R "$REQUIREMENT"` on the copy (exit 67
     on failure). Only the copy is ever run.
@@ -210,6 +216,9 @@ d385025). Read it before your task.
     `HELPER_DIR=/Library/PrivilegedHelperTools`, `SUDOERS_DIR=/private/etc/sudoers.d`,
     `VISUDO=/usr/sbin/visudo`. Every sudo call goes through `$SUDO`, and every production path
     through these variables. The suite's outside-test-mode cases rewrite them in a copy.
+  - `priv` is defined on one line, exactly
+    `priv() { if [ "$TEST_MODE" = 1 ]; then "$@"; else "$SUDO" "$@"; fi; }`, and every privileged
+    command goes through it; the suite rewrites that line in a copy to record calls.
 
 Model it on `.scripts/install-claude-managed-settings.sh`: copy its `check_perms`, `has_allow_acl`,
 `check_dir` and `walk_dirs`, its `priv` and its staged-copy pattern. Do not change that script and
@@ -248,12 +257,12 @@ do not share code with it: each installer stays readable alone before Michael ru
     - `LITTLE_SNITCH_ACCESS_TEST_STAGE=bad-rule` without the root variable exits 2;
     - an argument exits 2;
     - a relative test root exits 2.
-  - **The publication runs as one privileged call.** On the trapped copy, with the four lines
-    pointing at a writable scratch root and `SUDO` at a stub that records and runs its arguments:
-    - a run records exactly one call that holds both the move into place and the
+  - **The publication runs as one privileged call.** In test mode, on a copy whose `priv` line is
+    rewritten to append its arguments (one record per call) to a file and then run them:
+    - a fresh run records exactly one call that holds both the move of the rule into place and the
       whole-configuration check;
-    - with a garbage `sudoers.d/other`, that one call also removes the rule, and no later call
-      does.
+    - with a garbage `sudoers.d/other`, that same call also removes the rule, and no later call
+      names the rule.
 
 - [ ] **Step 2: Run it; expect the installer cases to fail.**
 
@@ -331,6 +340,7 @@ do not share code with it: each installer stays readable alone before Michael ru
 - Consumes: the helper's words and exit codes (Task 1).
 - The fixed lines, each alone on its line, exactly (the suite rewrites them in a copy):
   - `HELPER = ["/usr/bin/sudo", "-n", "/Library/PrivilegedHelperTools/be.netronix.little-snitch"]`
+  - `HELPER_SECONDS = 120`
   - `UNDO_SECONDS = 600`
   - `FULL_REPLACE_HOSTS = ("fenrir",)`
   - `RULE_ACTIONS = ("allow", "deny", "ask", "suggestion")`
@@ -349,8 +359,8 @@ do not share code with it: each installer stays readable alone before Michael ru
   - `lock`;
   - `restores/<n>/old-rules.json`;
   - `restores/<n>/state.json`, holding `{"state": "open|confirmed|rolled-back|refused|rollback-failed", "deadline": <epoch seconds>}`;
-  - `restores/<n>/timer`, the timer's outcome line (`rolled back`, `not open`), written when it
-    exits.
+  - `restores/<n>/timer`, the timer's outcome line (`rolled back`, `rollback failed`,
+    `not open`), written when it exits.
 - The machine: `socket.gethostname().split(".")[0].lower()`.
 
 - [ ] **Step 1: Write the suite.**
@@ -392,14 +402,21 @@ do not share code with it: each installer stays readable alone before Michael ru
       file, or missing: refused, the lock released (a following `export` works).
   - **Restore returns other rules** (`return-other`): rolled back at once, exit 1, state
     `rolled-back`.
+  - **A hanging restore.** On a copy with `HELPER_SECONDS = 2`, the one-shot knob `hang` makes the
+    stub apply the new rules and then sleep 300 s (it exits on SIGTERM). Within 30 s `restore`
+    exits 1, the stub process is gone, the rollback has run (`inputs` ends with the old rules),
+    the state is `rolled-back` and the lock is free.
   - **Second restore.** Refused while one is open, naming the open number.
   - **Old timer and old confirm.**
-    1. Restore 1.
-    2. Restore 2 is refused (1 is open); `rollback 1`.
-    3. Restore 2; at once set its `deadline` in `state.json` 60 s ahead.
-    4. Wait (bound 10 s) until restore 1's `timer` file exists, and assert it says `not open`.
-    5. `confirm 1` is refused. Restore 2 is still `open` and its rules are live.
-    6. `rollback 2`; its `timer` file appears within 10 s, saying `not open`.
+    1. Restore 1. Restore 2 is refused (1 is open). `rollback 1`.
+    2. Restore 2; at once set its `deadline` in `state.json` 60 s ahead.
+    3. Set restore 1's `deadline` in the past, delete its `timer` file, and run `_timer 1` yourself,
+       synchronously, with `/dev/null` as its descriptor. It writes `not open` and calls no
+       helper `restore` (`inputs` unchanged).
+    4. `confirm 1` is refused. Restore 2 is still `open` and its rules are live.
+    5. `rollback 2`; its `timer` file appears within 10 s, saying `not open`.
+  - **A failing automatic rollback.** Restore, set the one-shot `fail` knob, and let the timer
+    fire: state `rollback-failed`, timer file `rollback failed`.
   - **Timer not ready.** A copy whose `TIMER_ARGV` is `["/usr/bin/false"]`: `restore` exits 1,
     the helper's `restore` is never called (`inputs` empty), and the restore's state is `refused`,
     so a following restore is not blocked.
@@ -425,7 +442,7 @@ do not share code with it: each installer stays readable alone before Michael ru
     - `restores/<next n>` planted as a symlink before a restore;
     - `state.json` or `old-rules.json` of an open restore replaced by a symlink, then `confirm` or
       `rollback`;
-    - `lock` a symlink.
+    - `lock` a symlink, and `lock` a FIFO (refused within 5 s, no hang).
   - **A held lock.** A Python one-liner holds `flock` on `lock`. `confirm` waits, then succeeds
     once it is released (bound 10 s).
   - **Settings.** When the stub changes `globalDefaults.x` during a restore, the output names
@@ -442,7 +459,10 @@ do not share code with it: each installer stays readable alone before Michael ru
     to a new rule with the same `match_key`. An unmatched live `allow` with a `lifetime` may match
     a new rule equal to it without `lifetime`. Every unmatched new rule must be an `allow`.
   - `run_helper(word, stdin_bytes=None) -> (rc, stdout_bytes)`: the helper's stderr passes
-    through; it holds only the helper's fixed reasons.
+    through; it holds only the helper's fixed reasons. Each call is bounded by `HELPER_SECONDS`.
+    Past it, SIGTERM, 10 s, then SIGKILL, and the call counts as a failure that may have changed
+    the configuration (rc 70). A failed restore is then rolled back, itself bounded the same way,
+    so the lock is always released and the timer can run.
   - `read_file(path, limit) -> bytes`: opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, refuses
     unless `fstat` shows a regular file, then reads at most `limit + 1` bytes. Every file the
     command reads goes through it: inputs, `state.json`, `old-rules.json`.
@@ -451,7 +471,8 @@ do not share code with it: each installer stays readable alone before Michael ru
   - Folders (the state folder, `restores/`, `restores/<n>/`): `lstat` shows a directory owned by
     the user and not a symlink, or the command refuses. A new `restores/<n>/` is made with
     `os.mkdir(mode=0o700)`, which fails on a planted name. The lock file is opened with
-    `O_NOFOLLOW`.
+    `O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK`, and `fstat` must show a regular file before
+    `flock`.
   - `restore`, in this order (refusals before step 9 change nothing):
     1. Lock (blocking `fcntl.flock`).
     2. Refuse if any restore is open.
@@ -492,7 +513,8 @@ do not share code with it: each installer stays readable alone before Michael ru
       changed deadline counts. It exits early, writing `not open`, once the restore is no longer
       open.
     - When the wall clock passes the deadline it takes the lock and rolls back if the restore is
-      still open (`rolled back`), otherwise it writes `not open`.
+      still open (`rolled back`, or `rollback failed` when the rollback fails), otherwise it
+      writes `not open`.
   - **The state folder:** create it, and `restores/`, with mode 700. Refuse when either is a
     symlink or not owned by the user.
 
@@ -628,9 +650,11 @@ mandate and the pre-authorised actions).
 - [ ] **Step 5: The review run, fenrir first, then hercules.** Each pre-authorised action, once, in
   the mandate's order, with its `## Actions performed` entry committed on this branch before
   (`started`, the time) and after (the outcome). `<dir>` is `~/Code/.metrics/little-snitch`.
-  1. **Read the first export.** `little-snitch-rules export`. Read it for where the filter mode,
-     DNS and rule group subscriptions sit, and for the rule keys. A setting inside `.rules`:
-     decision 3, so restore nothing on either Mac.
+  1. **Read both first exports, before any restore on either Mac.** `little-snitch-rules export`
+     on fenrir and over `ssh hercules`. Read each for where the filter mode, DNS and rule group
+     subscriptions sit, and for the rule keys. A setting inside `.rules` on either Mac is
+     decision 3: restore nothing on either Mac. Steps 2 to 5 then run for fenrir; step 6 runs
+     hercules.
   2. **Build.** Copy the export's `.rules` to `<dir>/own-rules.json`. Run the builder unattended to
      `<dir>/review-rules.json` and the dated log. Adapt the builder when the format differs
      (decision 1), and check its output against the export before any restore.
