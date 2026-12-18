@@ -3,6 +3,10 @@
 > **For agentic workers:** run with the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Split by the spec's decision 4. Tasks 1 to 3 are completed on branch
+`feat/space-agents-park` (increment B1); do not run them again. Tasks 4 and 5 belong to increment
+B2, branch `feat/space-agents-keys`, stacked on B1; task 6 (the finish) runs once in each line.
+
 **Goal:** `alt-shift-a` and the menu's Park agents quit a space's idle Claude and Codex to their
 shells; `alt-a`, the menu's Wake agents, `dev` and `xreview` bring each back into its exact session.
 The resume mod leaves parked terminals alone.
@@ -392,3 +396,12 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
   is therefore named by the id prefix at the start of its title (29 to 36 characters), its record
   is read before the thread check and must hold an id starting with that prefix, and the thread is
   asked by the record's full id.
+- **Final review:** the last thing before each Ctrl+C pair is one more `hc get` of the terminal
+  (same foreground pid and name, the agent's own status, idle or done, the title's prefix), after
+  the checks; the last thing before `up` types into any slot is a fresh read showing a shell in
+  front. `session-written` answering anything but 0 or 1 keeps the label (`kept, whether its
+  session was written cannot be told`). A `park` that is killed (TERM, INT, HUP) releases the
+  label of the terminal it was quitting, unless a shell is already in front there.
+- **Split:** the size check read 610 lines, so tasks 4 and 5 moved to increment B2 (the spec's
+  decision 4). They were built and reviewed in this run; B2's line takes their commits
+  (`a1ce60e`, `9bfcf44`, and the nav and `patch-mod` parts of `8e18868`) onto its branch.
