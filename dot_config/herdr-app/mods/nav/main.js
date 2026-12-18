@@ -16,7 +16,7 @@
 import { View, div } from "gpui-kit";
 import { spaces, panes, focused, run, exec, hc, notify, props, closeOverlay, nextCommand } from "herdr";
 import { vimIn, serverOf, makeEditor } from "./nvim.js";
-import { startAgents } from "./agents.js";
+import { slots, startAgents } from "./agents.js";
 
 const DIRS = { left: ["h", "ctrl+h"], down: ["j", "ctrl+j"], up: ["k", "ctrl+k"], right: ["l", "ctrl+l"] };
 const TABS = ["agents", "runtime", "editor"];
@@ -24,6 +24,7 @@ const TABS = ["agents", "runtime", "editor"];
 export default class Nav extends View {
   init(_props, cx) {
     this.sockets = {}; // terminal -> its Neovim's server socket
+    this.starting = false; // alt+a's start of a space's agents is running
     if (props()?.agents) {
       // The menu's overlay copy: it draws nothing and has one job.
       cx.spawn(async () => {
@@ -43,7 +44,7 @@ export default class Nav extends View {
         const c = await nextCommand();
         try {
           if (DIRS[c]) await this.move(c, cx);
-          else if (c === "agents") await this.agents();
+          else if (c === "agents") this.agents(cx);
           else if (TABS.includes(c)) this.tab(c);
         } catch {}
       }
@@ -100,11 +101,22 @@ export default class Nav extends View {
     if (!(await this.moved(f.pane, cx)) && terminal) return this.key(terminal, key);
   }
 
-  // A bare space starts its agents first; any other space just jumps to its agents tab.
-  async agents() {
+  // alt+a jumps to the agents tab at once. On a bare space it also starts the agents, in a task of
+  // its own: the run takes seconds (up to minutes behind a lock or a far machine) and must not hold
+  // the keys above. A press while a start runs only jumps.
+  agents(cx) {
     const s = spaces().find((x) => x.active);
     if (!s) return;
-    if (!(await startAgents(s))) this.tab("agents");
+    if (this.starting || slots(s).length === 0) return this.tab("agents");
+    this.starting = true;
+    cx.spawn(async () => {
+      try {
+        await startAgents(s);
+      } catch (e) {
+        notify({ title: `Agents in ${s.name}`, body: String(e?.message ?? e), level: "warning", timeout: 4000 });
+      }
+      this.starting = false;
+    });
   }
 
   tab(name) {

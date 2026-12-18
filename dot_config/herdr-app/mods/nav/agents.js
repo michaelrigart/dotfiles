@@ -35,9 +35,12 @@ export function slots(space, all = terminals()) {
 }
 
 // false: the space has no slot, so nothing was done. true: the agents were asked for and the
-// outcome shown, whatever it was.
+// outcome shown, whatever it was. The space's agents tab is selected first, before the run: a
+// person who has moved elsewhere while it runs is not taken back.
 export async function startAgents(space) {
   if (slots(space).length === 0) return false;
+  const tab = ((spaces().find((s) => s.id === space.id) ?? space).tabs ?? []).find((t) => t.name === "agents");
+  if (tab) run("tab.select", { id: tab.id });
   let r;
   try {
     r = await exec(`${appHome()}/bin/space-agents`, ["up", bareId(space)], { on: space.machine ?? null, timeout: 120000 });
@@ -45,9 +48,6 @@ export async function startAgents(space) {
     notify({ title: `Agents in ${space.name}`, body: String(e?.message ?? e), level: "warning", timeout: 4000 });
     return true;
   }
-  const now = spaces().find((s) => s.id === space.id) ?? space;
-  const tab = (now.tabs ?? []).find((t) => t.name === "agents");
-  if (tab) run("tab.select", { id: tab.id });
   const body = [r.stdout, r.stderr].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n");
   if (body || r.code !== 0) {
     notify({ title: `Agents in ${space.name}`, body: body || `exit ${r.code}`, level: r.code === 0 ? "info" : "warning", timeout: 4000 });
