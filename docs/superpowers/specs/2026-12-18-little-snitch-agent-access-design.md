@@ -8,7 +8,7 @@
 110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
 instruction files 20. The README section gets shorter.
 
-**Provisioning:** `little-snitch-access`, `little-snitch-rules`
+**Provisioning:** `little-snitch-access`
 
 **Amends:**
 [2026-11-25-little-snitch-provisioning-design.md](2026-11-25-little-snitch-provisioning-design.md):
@@ -83,6 +83,18 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
      command is parked for you.
   6. A finding asks for more than this spec (a schedule, a shared rule set, alerts): not built,
      recorded in the PR.
+
+## Increments
+
+Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a PR of its own.
+
+1. **Root access**, `feat/little-snitch-agent-access`: the helper, its installer, `configure.sh`,
+   the `little-snitch-access` row and the `AGENTS.md` sentence, with this spec and the plan. About
+   360 lines. `main` works with it alone: provisioning installs a helper that nothing calls yet, and
+   the README keeps the review by hand.
+2. **The command**, `feat/little-snitch-rules`, stacked on 1: `little-snitch-rules`, the Claude Code
+   settings and `claude-code.md`, the README section and the `little-snitch-rules` row, with a plan
+   of its own. About 690 lines. It calls the helper, so it merges after 1.
 
 ## What was checked (2026-12-18)
 
@@ -234,11 +246,24 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 
 ## After the merge
 
-Michael, on fenrir and then on hercules (a terminal on its desktop):
+Michael merges increment 1's PR, then increment 2's once its line has moved it onto `main`. Then,
+on fenrir and then on hercules (a terminal on its desktop):
 
-1. Merge the PR, then `git -C ~/.local/share/chezmoi pull --ff-only` and `chezmoi apply`.
+1. `git -C ~/.local/share/chezmoi pull --ff-only` and `chezmoi apply`.
 2. `dotfiles-run install-little-snitch-access`, with his password.
 
-Terminal access is already on. For 24 hours after the PR opens the line watches for these steps and
-then runs the review by itself; later than that, the queue item it writes before the PR says how to
-start it. 1Password asks for its Touch IDs on fenrir at the end.
+Terminal access is already on. For 24 hours after increment 2's PR opens, increment 1's line
+watches for these steps and then runs the review by itself; later than that, the queue item it
+writes before its PR says how to start it. 1Password asks for its Touch IDs on fenrir at the end.
+
+## Decisions made without you
+
+1. **Two increments** (2026-12-18). The command came out at 633 lines against 240 estimated: the
+   change measured 784 lines of code before the installer (`change-facts`), and will pass 900,
+   against the plan's limit of 735 (490 and half again).
+   - Options: one PR as signed; two increments, stacked; a shorter command.
+   - Taken: two increments (Increments). The command's length is the lock, the undo timer, the
+     stuck state and the refusals the plan's reviews asked for; shortening it means dropping one.
+     Michael merges two PRs, but his steps after the merge stay one round, after the second. This
+     line keeps the review run, which waits for both.
+   - To reverse: merge increment 2's branch into increment 1's and close its PR; no code changes.

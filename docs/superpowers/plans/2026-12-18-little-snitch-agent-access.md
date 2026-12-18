@@ -3,6 +3,12 @@
 > **For agentic workers:** run it with the `plan-run` skill. Steps use checkbox (`- [ ]`)
 > syntax for tracking.
 
+> **Split, 2026-12-18** (the spec's Increments and Decisions made without you, 1). This plan is
+> increment 1's. Tasks 1 and 2, Task 4's `AGENTS.md` sentence, Task 6 and Task 7 stay on this
+> branch. Tasks 3 and 5 and the rest of Task 4 were built and reviewed here, then moved to
+> increment 2 (`feat/little-snitch-rules`), whose own plan finishes them. Its Task 6 and 7 steps
+> that run or check the command, the settings or the README belong to increment 2's line.
+
 **Goal:** Agents read and replace Little Snitch's rules on fenrir and hercules with no password and
 without root, through a root-owned helper with two fixed words, a sudo rule, and a user command with
 an undo timer.
@@ -674,9 +680,9 @@ mandate and the pre-authorised actions).
     Michael (the `merge-request` skill).
   - `merge-state` with `--boundary`.
   - `queue-merge set` on this line's note.
-- [ ] **Step 4: The watch.** A background poll every 15 minutes, for at most 24 hours from the PR.
-  It waits for all of these:
-  - the PR merged;
+- [ ] **Step 4: The watch.** A background poll every 15 minutes, for at most 24 hours from
+  increment 2's PR. It waits for all of these:
+  - both PRs merged;
   - `~/.local/bin/little-snitch-rules` deployed on both Macs;
   - on each Mac, `cmp` of the installed helper with `.scripts/little-snitch-root.sh` of main, and
     `/private/etc/sudoers.d/little-snitch` present (hercules over `ssh hercules`).
