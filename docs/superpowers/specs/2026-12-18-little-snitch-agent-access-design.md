@@ -362,11 +362,15 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    that file is writable by anyone but its owner, or is not the installing root's, another process
    can change it after the form check, and a put-back would then restore bytes nobody checked.
    - Options: copy the previous rule instead of linking it; refuse such a file.
-   - Taken: refuse it, before anything changes, like a rule file that is not of the form. The
-     rule process replaces an existing rule file only when it is owned by the user it runs as,
-     is not writable by group or others and carries no ACL. Otherwise the installer exits 1,
-     says so and leaves the file as it was; removing it by hand (`sudo rm`) and running the
-     installer again is the way on. A file root made in a root-owned folder is never in that
-     state unless someone put it there, so this costs nothing on a normal run, and the link
-     stays the one mechanism of decision 2.
+   - Taken: refuse it before the sudo rule is touched, like a rule file that is not of the form
+     and at the same point: after the first check of the whole configuration, which keeps its
+     precedence (when that check fails, the outcome is decision 5's exit 3). The rule process
+     replaces an existing rule file only when it is owned by the user it runs as, is not
+     writable by group or others and carries no ACL. Otherwise the installer exits 1, says so
+     and leaves the sudo configuration as it was; the helper may already be installed or
+     replaced by then. The way on is to repair the file where it is, not to remove it (an
+     explicit include may name it): `sudo chown root:wheel`, `sudo chmod 440` and `sudo chmod
+     -N` on it, then `sudo visudo -c`, then the installer again. A file root made in a
+     root-owned folder is never in that state unless someone put it there, so this costs
+     nothing on a normal run, and the link stays the one mechanism of decision 2.
    - To reverse: drop the check from the rule process.
