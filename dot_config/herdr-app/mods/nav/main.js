@@ -2,17 +2,21 @@
 //   nav.left|down|up|right   ctrl+h/j/k/l: Neovim's own splits first, then the app's panes,
 //                            and the key itself when there is nowhere to go (so a shell's
 //                            ctrl+h and ctrl+l still work beside an edge)
-//   nav.agents|runtime       alt+a / alt+r: the space's tab of that name
+//   nav.agents|runtime       alt+a / alt+r: the space's tab of that name; alt+a on a bare space
+//                            (terminals labeled michael.agent) first starts its agents: agents.js
 //   nav.editor               alt+e: the editor tab, made with `nvim .` the first time
 // Cmd-click on path:line opens it in that tab's Neovim, making the tab when there is none: link.js.
+// The space menu's Start agents opens an invisible overlay copy of this mod with props.agents (a
+// space id): it starts that space's agents once and closes itself, as the popup mod's copies do.
 //
 // Neovim needs no plugin or config for this: its server answers whether the cursor is at
 // a split edge, and only then does the key leave it. smart-splits finds no multiplexer in
 // the app's terminals, so inside Neovim it keeps moving between splits as before.
 
 import { View, div } from "gpui-kit";
-import { spaces, panes, focused, run, exec, hc, notify, nextCommand } from "herdr";
+import { spaces, panes, focused, run, exec, hc, notify, props, closeOverlay, nextCommand } from "herdr";
 import { vimIn, serverOf, makeEditor } from "./nvim.js";
+import { startAgents } from "./agents.js";
 
 const DIRS = { left: ["h", "ctrl+h"], down: ["j", "ctrl+j"], up: ["k", "ctrl+k"], right: ["l", "ctrl+l"] };
 const TABS = ["agents", "runtime", "editor"];
@@ -20,12 +24,26 @@ const TABS = ["agents", "runtime", "editor"];
 export default class Nav extends View {
   init(_props, cx) {
     this.sockets = {}; // terminal -> its Neovim's server socket
+    if (props()?.agents) {
+      // The menu's overlay copy: it draws nothing and has one job.
+      cx.spawn(async () => {
+        try {
+          const space = spaces().find((s) => s.id === props().agents);
+          if (space) await startAgents(space);
+        } catch (e) {
+          notify({ title: "Starting agents failed", body: String(e?.message ?? e), level: "warning" });
+        }
+        closeOverlay(props().overlay);
+      });
+      return;
+    }
     // One at a time and in order: two quick presses must move twice, not race.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
         try {
           if (DIRS[c]) await this.move(c, cx);
+          else if (c === "agents") await this.agents();
           else if (TABS.includes(c)) this.tab(c);
         } catch {}
       }
@@ -80,6 +98,13 @@ export default class Nav extends View {
     if (!f?.pane) return terminal ? this.key(terminal, key) : null;
     run("pane.go", { direction: dir });
     if (!(await this.moved(f.pane, cx)) && terminal) return this.key(terminal, key);
+  }
+
+  // A bare space starts its agents first; any other space just jumps to its agents tab.
+  async agents() {
+    const s = spaces().find((x) => x.active);
+    if (!s) return;
+    if (!(await startAgents(s))) this.tab("agents");
   }
 
   tab(name) {
