@@ -20,7 +20,8 @@
 > (Task 7 Steps 1 and 3, without `Implemented`). Task 7 Steps 4 to 6 (the watch, the review run
 > and the close) stay with the original line in `feat/little-snitch-agent-access`'s checkout,
 > which holds the pre-authorised actions: this line never runs or parks them, and its PR says
-> that the review run waits on that line.
+> that the review run waits on that line. Task 7 Step 3's command is `gh pr create --head
+> feat/little-snitch-root-access --base main`.
 
 **Goal:** Agents read and replace Little Snitch's rules on fenrir and hercules with no password and
 without root, through a root-owned helper with two fixed words, a sudo rule, and a user command with
@@ -251,13 +252,15 @@ starts nothing privileged afterwards.
   | 23 | the whole configuration did not pass before anything changed | untouched |
   | 24 | the rule file is not a regular file, or not one rule of this form | untouched |
   | 25 | the new rule could not be staged, or did not pass alone | untouched |
-  | 26 | the rename failed; the whole configuration passes | as it was |
+  | 26 | the rename did not happen; the whole configuration passes | as it was |
   | 27 | the check after the rename failed; the previous rule is back and the configuration passes | as it was |
-  | 30 | the rename failed and the whole configuration does not pass | unknown |
+  | 30 | the rename did not happen, and the whole configuration does not pass | as it was |
   | 31 | putting the previous rule back failed | may be the new rule |
   | 32 | the previous rule is back, but the configuration still does not pass | as it was |
 
-  It never exits 1 or 2 on purpose: those are sudo's and bash's own.
+  It never exits 1 or 2 on purpose: those are sudo's and bash's own. It has one fixed line,
+  alone on its line, exactly `MV=/bin/mv`, used for the one rename that publishes the rule; the
+  suite rewrites it in a copy to reach the rename's failures.
 - `install-little-snitch-access.sh` takes no argument (any argument: exit 2). It exits 0 when both
   pieces are in place; 1 when it refused or failed and the whole sudo configuration is known to
   pass, or was never touched; 3 when it cannot say that the whole configuration passes.
@@ -310,22 +313,29 @@ an ACL. No here-string and no here-document anywhere in either script.
   stderr.
 
   The stub `visudo` is a bash script the suite writes into `T`. It appends its arguments to a
-  calls file, counts its whole-configuration calls (those without `.little-snitch.new`) in a file,
+  calls file, counts its whole-configuration calls (those without a `.little-snitch.` name) in a file,
   and runs the real `/usr/sbin/visudo "$@"` unless a knob file says otherwise. Knobs, each a file
-  in `$T/k`: `fail-alone` (fail the call that names `.little-snitch.new`); `fail-whole-N` (fail the
-  Nth whole-configuration call; several may be set); `at-alone` and `at-whole-N` (a file holding a
-  shell snippet the stub runs with `eval` before it answers that call, for planting garbage,
-  removing the staged file, changing a folder's mode, probing the lock, or writing its pid and
-  waiting for a release file).
+  in `$T/k`: `fail-alone` (fail the call with `-f` and a `.little-snitch.` name); `fail-whole-N`
+  (fail the Nth whole-configuration call; several may be set); `before-whole-N` (a file holding a
+  shell snippet the stub runs with `eval` before it runs the real visudo for that call, for
+  planting garbage, changing a folder's mode, probing the lock, or writing its pid and waiting for
+  a release file). A knob never changes what the real visudo is asked.
+
+  The stub `mv`, for copies of the rule script whose `MV=` line is rewritten (exit 2 unless the
+  pattern matched once): `mv-fail` exits 1 and moves nothing; `mv-lose` removes its source and
+  exits 1; `mv-then-fail` runs the real `/bin/mv "$@"` and then exits 1.
 
   Cases and their assertions (after every case: stdout empty, and unless the case says otherwise no
-  `.little-snitch.*` name in `sudoers.d`):
+  `.little-snitch.*` name in `sudoers.d`; the staged name is `.little-snitch.XXXXXX`, made by
+  `mktemp`, and the link to the previous rule is that name plus `.previous`):
   - **The file.** Mode 644 in git (`git ls-files -s`), `bash -n` passes, no `<<` in it.
   - **Fresh.** Status 0. The rule file is the expected line and a newline, mode 440. `visudo -c -f
     $R/sudoers` passes. The stub recorded, in order: the whole check, the check of
-    `.little-snitch.new` alone, the whole check.
+    the staged name alone, the whole check.
   - **Again.** Status 20; inode and mtime are the same; one whole check and nothing else recorded.
-  - **Same content, wrong mode.** The rule file at 644: status 0, mode 440 afterwards.
+  - **Same content, wrong mode.** The rule file at 644: status 0, mode 440 afterwards. The same
+    for one at 440 with an allow ACL entry (`chmod +a "everyone allow write"`): status 0, a new
+    inode, no ACL entry afterwards.
   - **Another rule of the form.** A rule file naming another user and another path (one line of
     the form): status 0, the expected rule in place.
   - **Not of the form.** The file stays byte for byte and inode as it was, and the stub's only
@@ -347,32 +357,35 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **The check after the rename fails once** (`fail-whole-2`): status 27. With no earlier rule: no
     rule file. With an earlier rule of the form: that rule back, byte for byte and the same inode.
     The real `visudo -c -f $R/sudoers` passes.
-  - **It still fails after the put-back** (`at-whole-2` plants garbage in `sudoers.d/other`, and
+  - **It still fails after the put-back** (`before-whole-2` plants garbage in `sudoers.d/other`, and
     the real visudo then fails calls 2 and 3): status 32, the earlier rule back, same inode.
-  - **The put-back fails** (`fail-whole-2`, and `at-whole-2` makes `sudoers.d` mode 555): status
-    31. Restore the mode afterwards; dot names may remain in this case.
-  - **The rename fails** (`at-alone` makes `sudoers.d` mode 555, no earlier rule): status 26, no
-    rule file; the staged file may remain, since the folder cannot be written. After the mode is
-    restored, a plain run gives status 0 and leaves no dot name: a stale `.little-snitch.new` or
-    `.little-snitch.previous` is removed under the lock. The same with a `.little-snitch.previous`
-    planted by hand.
-  - **The staged file is gone before the rename** (`at-alone` removes it; an earlier rule of the
-    form): status 26, the earlier rule untouched, same inode.
-  - **The rename fails and the configuration does not pass** (`at-alone` removes the staged file,
-    `fail-whole-2`): status 30.
+  - **The put-back fails** (`fail-whole-2`, and `before-whole-2` makes `sudoers.d` mode 555):
+    status 31. Restore the mode afterwards; the dot names may remain in this case.
+  - **The rename fails** (`mv-fail`), with no earlier rule and with one of the form: status 26, the
+    rule file as it was (none; the same inode).
+  - **The staged file is gone and nothing was renamed** (`mv-lose`, an earlier rule of the form):
+    status 26, the earlier rule untouched, same inode.
+  - **The rename happened although `mv` failed** (`mv-then-fail`): status 0 and the expected rule
+    in place. With `fail-whole-2` as well: status 27 and the earlier rule back, same inode. The
+    script tells by the inode, never by `mv`'s status alone.
+  - **The rename fails and the configuration does not pass** (`mv-fail`, `fail-whole-2`): status
+    30, the earlier rule untouched.
+  - **Dot names that are not this run's.** A `.little-snitch.old1` and a `.little-snitch.x.previous`
+    planted before a run are still there after it, byte for byte, after status 0, 20 and 27 alike:
+    a run removes only the two names it made. (A file an explicit `@include` names is then never
+    removed by a run that did not create it.)
   - **Arguments.** No argument, a relative folder, a folder that does not exist: status 22, nothing
     created.
   - **Two runs at once.** A background perl holds `flock` (`LOCK_EX`) on `sudoers.d`, opened
     read-only, until a release file appears: status 75, nothing changed, no call to the stub at
-    all, and a `.little-snitch.new` planted by the suite is still there (a run that does not hold
-    the lock removes nothing). After the release: status 0. A copy of the rule script whose `/usr/bin/perl` is rewritten
+    all, and no dot name was made. After the release: status 0. A copy of the rule script whose `/usr/bin/perl` is rewritten
     to `/usr/bin/false` (exit 2 unless the pattern matched): status 22.
-  - **The process holds the lock itself.** `at-whole-2` runs a perl that opens `sudoers.d` afresh
+  - **The process holds the lock itself.** `before-whole-2` runs a perl that opens `sudoers.d` afresh
     and tries `LOCK_EX|LOCK_NB`; it records `held` for `EWOULDBLOCK`. The record says `held`.
   - **Signals.** The rule script is started in the background through
     `/usr/bin/perl -e '$SIG{$_}="DEFAULT" for qw(HUP INT QUIT TERM PIPE); exec @ARGV'`, since a
     background job of a non-interactive bash starts with INT and QUIT ignored and bash cannot undo
-    that. `fail-whole-2` is set, and `at-whole-2` writes the stub's pid and waits (bound 20 s) for
+    that. `fail-whole-2` is set, and `before-whole-2` writes the stub's pid and waits (bound 20 s) for
     a release file. Once the pid file exists the suite sends HUP, INT, QUIT and TERM to the rule
     script's pid and to the stub's pid, checks both are still alive, and releases. Status 27, the
     earlier rule back with the same inode, no dot name left.
@@ -395,7 +408,8 @@ an ACL. No here-string and no here-document anywhere in either script.
     `.little-snitch.*` name is left.
   - **Again.** Exits 0 with `unchanged:` for both; inode and mtime of both are the same.
   - **An older copy.** A helper with other content is replaced: exit 0, `installed:` for it and
-    `unchanged:` for the rule.
+    `unchanged:` for the rule. So is a helper with the right content and mode that carries an allow
+    ACL entry (`chmod +a "everyone allow write"`): `installed:`, and no ACL entry afterwards.
   - **A missing helper folder** is created, mode 755.
   - **A link.** A helper target that is a symlink: exit 1, `refused:`, the link and its target
     untouched. The same for the rule target, and for a rule target that is a FIFO (no hang, bound
@@ -426,7 +440,8 @@ an ACL. No here-string and no here-document anywhere in either script.
     first call: the suite sends QUIT, releases, and the installer exits 1 without ever starting
     the rule script, leaving no staged helper.
   - **A closed stdout.** With stdout and stderr a pipe whose reader has exited and a stub rule
-    script that exits 32, the installer exits 3 (never 141).
+    script that exits 32, the installer exits 3 (never 141), on a fresh root (where it has an
+    `installed:` line to print for the helper) and on one where the helper is in place.
   - **Outside test mode,** always on a copy whose four fixed lines are rewritten. `SUDO` points at
     a trap stub that records its call and exits 1; `HELPER_DIR`, `SUDOERS_DIR` and `VISUDO` point
     into a trap folder. In each case the trap stub records nothing and the trap folder stays as it
@@ -443,8 +458,10 @@ an ACL. No here-string and no here-document anywhere in either script.
     Children inherit the ignored signals.
   - **Arguments:** at least three; the folder absolute and a directory that is not a link; the
     `visudo` argument an executable file. Otherwise status 22.
-  - **Ending:** one function ends every path. Once the lock is held, and never before, it removes
-    `.little-snitch.new` and, unless the status is 31, `.little-snitch.previous`; it prints the kept `visudo` output to stderr, ignoring a
+  - **Ending:** one function ends every path. It removes the staged file and, unless the status
+    is 31, the link to the previous rule, each only when this run made it (a variable set at its
+    creation); it never removes another dot name, stale or not. It prints the kept `visudo` output
+    to stderr, ignoring a
     failed write; and exits with the status. Nothing is printed before it.
   - **The lock:** `exec 9<"$DIR"` (status 22 when it fails), then
     `/usr/bin/perl -MFcntl=:flock -e 'open(my $f, "<&=9") or exit 2; flock($f, LOCK_EX|LOCK_NB) and exit 0; exit(($!{EWOULDBLOCK} || $!{EAGAIN}) ? 75 : 2)'`.
@@ -457,31 +474,36 @@ an ACL. No here-string and no here-document anywhere in either script.
     2. The form of the new rule (`form_ok` on the argument). Not of the form: status 25.
     3. The rule file. A link, or something that exists and is not a regular file: status 24. A
        regular file that `cmp`s equal to the line plus a newline (`printf | /usr/bin/cmp -s -`),
-       has mode 440 and is owned by the running user (`-O`): status 20. Any other regular file is
+       has mode 440, is owned by the running user (`-O`) and carries no ACL (its `/bin/ls -lde`
+       output is one line; no output counts as an ACL): status 20. Any other regular file is
        read with `content=$(/bin/cat "$TARGET" && echo x)`; unless its byte count (`/usr/bin/wc
        -c`) equals the length read (so it holds no NUL), it ends in exactly one newline, and its
        one line passes `form_ok`: status 24.
-    4. Remove a stale `.little-snitch.new` and `.little-snitch.previous` (a failure: status 25).
-    5. Stage: in a subshell with `umask 0227` and `set -C`, `printf '%s\n' "$RULE" > "$NEW"`; then
-       `/bin/chmod 0440`; then `cmp` it against the line. Then `"$VISUDO" -c -f "$NEW"`, output
-       kept. Any failure: status 25.
-    6. An existing rule file: `/bin/ln "$TARGET" "$PREV"` (a failure: status 25). sudo ignores a
-       name with a dot, so the live path holds the previous rule until the rename.
-    7. `/bin/mv -f "$NEW" "$TARGET"`. It fails: remove both dot names, run the whole check, and end
-       with status 26 when it passes, 30 when it does not.
-    8. The whole check again, output kept. It passes: status 0.
-    9. Put back: `/bin/mv -f "$PREV" "$TARGET"` when there was a previous rule, `/bin/rm -f
+    4. Stage: `NEW=$(/usr/bin/mktemp "$DIR/.little-snitch.XXXXXX")`, then `printf '%s\n' "$RULE" >
+       "$NEW"`, `/bin/chmod 0440`, and `cmp` it against the line. Then `"$VISUDO" -c -f "$NEW"`,
+       output kept. Any failure: status 25. Keep its inode (`/usr/bin/stat -f %i`).
+    5. An existing rule file: `PREV=$NEW.previous`, `/bin/ln "$TARGET" "$PREV"` (a failure: status
+       25). sudo ignores a name with a dot in an included folder, so the live path holds the
+       previous rule until the rename.
+    6. `"$MV" -f "$NEW" "$TARGET"`. Whatever its status, the rule file's inode decides: when it
+       is the staged file's, the rename happened, and step 7 follows. Otherwise nothing was
+       renamed: remove this run's two names, run the whole check, and end with status 26 when it
+       passes, 30 when it does not.
+    7. The whole check again, output kept. It passes: status 0.
+    8. Put back: `/bin/mv -f "$PREV" "$TARGET"` when there was a previous rule, `/bin/rm -f
        "$TARGET"` when there was none. A failure, or a previous rule whose link is gone: status 31.
-    10. The whole check a third time: status 27 when it passes, 32 when it does not.
+    9. The whole check a third time: status 27 when it passes, 32 when it does not.
   - **`form_ok <line>`:** by parameter expansion and `[[ =~ ]]` without backreferences. A user name
     matching `^[a-z_][a-z0-9_-]*$`, one space, `ALL=(root) NOPASSWD: `, a path, ` export, `, the
     same path (compared as strings), ` restore`, and nothing else. The path matches
     `^/[A-Za-z0-9_./+-]+$`. A line that holds a newline fails.
   - **Why every state passes:** the configuration passed (step 1); the new rule passes alone (step
-    5); the new rule and any rule it replaces are one line of the form, which defines no alias and
-    no Defaults (steps 2 and 3); the dot names are ignored by sudo. Swapping one such line for
-    another keeps the configuration passing, wherever the process is cut. Steps 8 to 10 are the
-    proof and the way back, not what the safety rests on.
+    4); the new rule and any rule it replaces are one line of the form, which defines no alias and
+    no Defaults (steps 2 and 3); the two dot names are new in this run, so nothing that passed in
+    step 1 names them, and sudo ignores them in the folder. Swapping one such line for another
+    keeps the configuration passing, wherever the process is cut. Steps 7 to 9 are the proof and
+    the way back, not what the safety rests on. A run cut by SIGKILL can leave its two dot names:
+    they are harmless and no later run removes them.
 
 - [ ] **Step 5: Implement the installer.**
   - **Real paths:** `HELPER_DIR=/Library/PrivilegedHelperTools`, created `0755` when missing;
@@ -489,12 +511,17 @@ an ACL. No here-string and no here-document anywhere in either script.
   - **The user:** refuse uid 0 ("run it as your own user; it uses sudo itself"). `id -un` must
     match `^[a-z_][a-z0-9_-]*$`. In test mode the root must match `^[A-Za-z0-9_./+-]+$`.
   - **Order:**
+    0. `trap '' PIPE` before anything is printed, kept until the installer exits: a closed stdout
+       never ends it with 141.
     1. Both sources exist. Walk both directories. Both targets are regular files or absent
        (`refused:` otherwise). Nothing is written before this.
     2. The helper: unchanged, or staged in `HELPER_DIR` as `.be.netronix.little-snitch.XXXXXX`,
-       mode 755, checked (owner, mode, `cmp` with the source), then moved into place. Until here
+       mode 755, checked, then moved into place. One function, `helper_ok`, decides both
+       "unchanged" and "the staged copy is good": a regular file that is no link, `check_perms`
+       (the expected owner, not writable by group or others, no allow ACL entry), mode 755, and
+       `cmp` equal to the source. An installed helper that fails it is replaced. Until here
        HUP, INT, QUIT and TERM exit 1, and the exit trap removes a staged helper.
-    3. `trap '' HUP INT QUIT TERM PIPE`, kept until the installer exits. Then the one call:
+    3. `trap '' HUP INT QUIT TERM`, kept until the installer exits. Then the one call:
        `priv /bin/bash -p "$RULE_SCRIPT" "$SUDOERS_DIR" "$RULE" "$VISUDO" "${CHECK_ARGS[@]}"`,
        where the check arguments are `-c`, or `-c -f <root>/sudoers` in test mode.
     4. Map the status (Interfaces), print, exit. No command runs through `priv` after the call,
@@ -527,7 +554,8 @@ an ACL. No here-string and no here-document anywhere in either script.
   - Add `LITTLE_SNITCH_ACCESS_TEST_ROOT="$T/lsaccess"` to `cfg_run`'s `env -i` list, and name it in
     the containment comment above it: it is what keeps the real `configure.sh` run away from
     `/Library`, `/private/etc` and the real sudo.
-  - Add a section after K: a run prints `✓ Little Snitch helper for agents in place` and
+  - Add a section after K. It first recreates `$T/lsaccess` empty, as above, since earlier
+    sections' runs have installed into it. A run prints `✓ Little Snitch helper for agents in place` and
     `installed: $T/lsaccess/PrivilegedHelperTools/be.netronix.little-snitch`, the installed helper
     is the repository's, and the output names neither `/Library/PrivilegedHelperTools` nor
     `/private/etc/sudoers.d`. A second run prints `unchanged:` for it.
