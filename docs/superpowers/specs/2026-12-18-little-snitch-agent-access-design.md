@@ -17,13 +17,15 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 ## Summary
 
 - Agents read and replace Little Snitch's rules on fenrir and hercules, with no password and without
-  getting root. They can change the rules, never a setting.
+  getting root. They replace rules only, never a setting on purpose.
 - After the merge, and your installer on each Mac, I run the review on both, without you reading the
   list of changes first. You get the list afterwards.
-- If hercules cannot be reached after its new rules, it puts the old ones back by itself.
+- On hercules a review only adds allow rules and makes temporary ones permanent, so it can never cut
+  hercules off. On fenrir a new rule set that is not confirmed within ten minutes is undone.
 - 1Password asks you for one or two Touch IDs per review, on fenrir.
 - Accepted: any program that runs as you outside a sandbox can change the firewall rules without a
-  prompt, and Terminal access stays on.
+  prompt; Terminal access stays on; and a setting you change by hand in the second a restore takes
+  is put back to its earlier value.
 - Left for you: merge, apply, and one installer with your password on each Mac (After the merge).
 
 ## Mandate
@@ -37,7 +39,8 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
      (`tests/little-snitch-access.test.sh`).
   3. The root helper refuses any other argument, an unsigned or changed Little Snitch tool, and
      input that is not one array of rules; it takes no path from its caller (same suite).
-  4. A restore that is not confirmed within ten minutes is undone
+  4. A restore that is not confirmed within ten minutes is undone while the Mac stays up, and on
+     hercules a rule set that removes, changes or blocks anything is refused
      (`tests/little-snitch-rules.test.sh`).
   5. `configure.sh` installs the helper, the checklist shows when it is missing, and the README
      describes the new procedure.
@@ -73,7 +76,8 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
      and report it.
   3. Version 7 keeps a setting inside its list of rules: I restore nothing on either Mac, and report
      it.
-  4. A review would remove a rule hercules may need: the rule stays.
+  4. The review of hercules would remove, narrow or block something: I leave it out, and its log
+     says so.
   5. Claude Code's check refuses a command despite the new sentence: I do not go around it. The
      command is parked for you.
   6. A finding asks for more than this spec (a schedule, a shared rule set, alerts): not built,
@@ -105,16 +109,16 @@ no path. It sets its own environment, and works in a folder only root can open, 
   **copy's** signature (vendor's Developer ID, team `MLZF7K7B5R`, identifier `littlesnitch`), and
   run only that copy. The copy is made on every run, so an update of the app needs no new install.
 - `export` writes the backup to stdout.
-- `restore` reads an array of rules from stdin: at most 20 MB, exactly one non-empty JSON array,
-  otherwise it stops before anything changes. It then exports the live configuration, replaces
-  `.rules` in it with that array, and at once restores the result, with each user mapped to itself
-  and Terminal access preserved.
-- **Only rules get through.** Every entry must be a rule: an object with one of Little Snitch's rule
-  actions, and no field outside a fixed list of rule fields and those the live rules already use.
-  When an entry of the *live* list is not a rule by that test, the format is not the one this was
-  built for, and the helper refuses to restore at all. So a setting can only change if Michael
-  changes it in the second or two between that export and the restore; Little Snitch has no command
-  that replaces rules alone.
+- `restore` reads an array of rules from stdin, at most 20 MB. It exports the live configuration,
+  replaces `.rules` in it with that array, and at once restores the result, with each user mapped to
+  itself and Terminal access preserved.
+- **Only rules get through.** Each entry of the array must be an object with one of Little Snitch's
+  rule actions. The live list must pass the same test, size included: otherwise the format is not
+  the one this was built for, and the helper restores nothing. So the rules a rollback restores
+  always pass too. Any failed test stops it before anything changes.
+- **A setting changed by hand** in the second or two between that export and the restore is put back
+  to its earlier value. Little Snitch has no command that replaces the rules alone, so this cannot
+  be closed; it is accepted (Summary).
 
 **The sudo rule.** `/etc/sudoers.d/little-snitch` (no dot in the name, or `sudo` ignores it) allows
 Michael's user the two exact commands, `… export` and `… restore`, as root without a password.
@@ -143,9 +147,10 @@ in `~/.local/state/little-snitch/` (700, files 600).
 - **The undo timer** is a process of its own on that Mac, so it needs no connection. After ten
   minutes it rolls back its own restore if that is still open, and does nothing otherwise; a
   `confirm` that comes later is told so.
-- **On hercules** it also refuses a set that lacks an incoming allow rule the live set has, or has
-  an incoming deny the live set has not. So ssh from the home network survives a wrong review even
-  when a restart ends the timer.
+- **On hercules** it refuses a set that is not the live one plus additions: every live rule must be
+  there, unchanged apart from its usage dates, or an allow whose expiry is removed; every other rule
+  must be an allow. An allow can never block a connection, so no review can cut hercules off, a
+  restart included.
 
 **Claude Code.** `little-snitch-rules` joins the commands that run outside the sandbox, since it
 needs `sudo`. It gets no allow rule, so the automatic check judges every call. One sentence is added
@@ -193,15 +198,17 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 - A wrong review is caught by the comparison, the connection check and the undo timer, not by a
   reader. A rule that is missed only later shows as an alert on fenrir and a blocked connection on
   hercules; the old rules stay on that Mac until the next restore.
-- A Mac that restarts within the ten minutes keeps the new rules. hercules then still takes ssh from
-  the home network (above); away from home it may need NetBird's rules put back from there.
+- fenrir keeps a new rule set if it restarts within the ten minutes. Michael is at that Mac.
 - A restore the helper cannot undo (Little Snitch not answering) needs Michael, with File › Restore
   from Backup… on that Mac's screen.
 
 ## Alternatives
 
-- **Undoing after a restart too:** needs a second root service for a restart inside a ten-minute
-  window. The check on hercules' incoming rules covers the case that would lock Michael out.
+- **An undo that also runs after a restart:** a job at boot for hercules, which the additions-only
+  rule already protects, and fenrir, where Michael is.
+- **A check on hercules that keeps only its incoming and NetBird rules:** whether some other rule
+  outranks them depends on Little Snitch's whole order of precedence; additions-only needs none of
+  it.
 - **A copy of the tool made once, by the installer:** it goes stale at each app update and then
   needs Michael again.
 - **The helper restores a whole backup, settings included:** the review never changes a setting, and
@@ -212,13 +219,14 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 - `tests/little-snitch-access.test.sh`: the helper, as a copy with its fixed paths pointed at a
   scratch folder and stub tools, never through a switch in the real one: wrong, missing and extra
   words; a tool that fails the signature check is never run; each bad input, an entry that is no
-  rule, an unknown field and a live list in another format leave the configuration alone; settings
+  rule, a live list in another format or over the size leave the configuration alone; settings
   survive, big numbers digit for digit; nothing is left behind. The installer in a scratch root:
   fresh, again, an older copy, a link, a writable folder, a bad rule.
 - `tests/little-snitch-rules.test.sh`, with a stub helper and a short timer: rules changed since the
   named export, also after a newer export; a file that is no array; a restore that returns other
   rules; confirm, no confirm, rollback; a second restore while one is open; an old timer and an old
-  confirm against a newer restore; a confirm at and after the deadline; hercules' incoming rules.
+  confirm against a newer restore; a confirm at and after the deadline; on hercules a removed,
+  changed or added deny or ask rule, and an allow made permanent.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
