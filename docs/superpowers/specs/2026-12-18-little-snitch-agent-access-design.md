@@ -88,7 +88,9 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 
 Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a PR of its own.
 
-1. **Root access**, `feat/little-snitch-agent-access`: the helper, its installer, `configure.sh`,
+1. **Root access**, `feat/little-snitch-root-access` (the restart of
+   `feat/little-snitch-agent-access`, Decisions made without you, 3): the helper, its installer,
+   `configure.sh`,
    the `little-snitch-access` row and the `AGENTS.md` sentence, with this spec and the plan. About
    360 lines. `main` works with it alone: provisioning installs a helper that nothing calls yet, and
    the README keeps the review by hand.
@@ -291,3 +293,28 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      as before. Refusing every replacement would make each rule change a hand step.
    - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
      `configure.sh`; The installer's "removes it again" then holds as written.
+
+3. **Increment 1 restarts in a fresh line; the rule section runs as one root process**
+   (2026-12-18, from the pre-merge review). Codex's pre-merge review of
+   `feat/little-snitch-agent-access` did not converge: two rounds running mostly found problems in
+   the previous round's fixes, all of them in the installer's publication of the sudo rule
+   (signals, the put-back, the lock, a rename that may or may not have happened).
+   - Options: another fix round on that branch; a restart of increment 1 from this spec; ending
+     the run without a PR.
+   - Taken: the restart the Convergence rule asks for, once. Increment 1 is rebuilt in
+     `feat/little-snitch-root-access`, from `main`. It takes over the parts that converged (the
+     helper and its suite, the checklist row, the `AGENTS.md` sentence, the provisioning suites'
+     rows) and rebuilds the installer, its suite and `configure.sh`'s step. Increment 2 now stacks
+     on that branch. The findings shared one cause: the lock, the checks, the put-back and the
+     signal handling were split between the installer and the process sudo starts, which gets
+     neither the installer's descriptors nor its signal dispositions. So the whole rule section of
+     decision 2 (the lock on the rule's folder, the check of the whole configuration, the form
+     check, staging the rule and checking it alone, the link to the previous rule, the rename, the
+     check after it, the put-back and its recheck, the cleanup) now runs in one root process,
+     started by one `sudo` call, which ignores HUP, INT, QUIT, TERM and PIPE, holds the lock itself
+     and returns one status. The installer maps that status to 0, 1 or 3 and starts no `sudo` after
+     it. Decision 2's outcomes and exit statuses stand as written. The review run (the
+     pre-authorised actions) stays with the original line, which first took up increment 1; this
+     line never runs it. If this restart does not converge either, the run ends without a PR.
+   - To reverse: merge `feat/little-snitch-agent-access` instead of this branch, and move
+     increment 2 back onto it.
