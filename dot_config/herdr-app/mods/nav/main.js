@@ -4,7 +4,8 @@
 //                            ctrl+h and ctrl+l still work beside an edge)
 //   nav.agents|runtime       alt+a / alt+r: the space's tab of that name; alt+a on a bare space
 //                            (terminals labeled michael.agent) starts its agents in the background
-//                            and stays where you are; once they are up, alt+a jumps to them: agents.js
+//                            and stays where you are; once they are up, alt+a jumps to them, and after
+//                            a start that failed the next press does too: agents.js
 //   nav.editor               alt+e: the editor tab, made with `nvim .` the first time
 // Cmd-click on path:line opens it in that tab's Neovim, making the tab when there is none: link.js.
 // The space menu's Start agents opens an invisible overlay copy of this mod with props.agents (a
@@ -26,6 +27,7 @@ export default class Nav extends View {
   init(_props, cx) {
     this.sockets = {}; // terminal -> its Neovim's server socket
     this.starting = new Set(); // the spaces whose agents alt+a is starting
+    this.failed = new Set(); // the spaces whose last start failed: the next alt+a goes to their agents tab
     if (props()?.agents) {
       // The menu's overlay copy: it draws nothing and has one job.
       cx.spawn(async () => {
@@ -105,17 +107,24 @@ export default class Nav extends View {
   // alt+a jumps to the agents tab. On a bare space it starts the agents instead, in a task of its
   // own: the run takes seconds (up to minutes behind a lock or a far machine) and must not hold
   // the keys above. Nothing is selected: the slots are plain shells until then, and the person
-  // stays where they are. A press while that space's start runs does nothing.
+  // stays where they are. A press while that space's start runs does nothing. After a start that
+  // failed the next press jumps to the agents tab instead, where the cause shows, and the one after
+  // starts again: a start that keeps failing must not make alt+a unable to get there.
   agents(cx) {
     const s = spaces().find((x) => x.active);
     if (!s) return;
-    if (slots(s).length === 0) return this.tab("agents");
+    if (slots(s).length === 0) {
+      this.failed.delete(s.id);
+      return this.tab("agents");
+    }
     if (this.starting.has(s.id)) return;
+    if (this.failed.delete(s.id)) return this.tab("agents");
     this.starting.add(s.id);
     cx.spawn(async () => {
       try {
-        await startAgents(s);
+        if (!(await startAgents(s))) this.failed.add(s.id);
       } catch (e) {
+        this.failed.add(s.id);
         notify({ title: `Agents in ${s.name}`, body: String(e?.message ?? e), level: "warning", timeout: 4000 });
       } finally {
         this.starting.delete(s.id);

@@ -82,9 +82,8 @@ export function agentItems(spaceId) {
 }
 
 // Start agents, as alt+a does: the nav mod's invisible copy starts the space's agents and closes
-// itself (the menu's own tasks end with it). No tab is selected: the space is.
-// Start agents selects nothing: focus stays where it was, as with alt+a (the slots are plain shells
-// until the start has typed into them).
+// itself (the menu's own tasks end with it). Nothing is selected: focus stays where it was, as with
+// alt+a (the slots are plain shells until the start has typed into them).
 export function agents(args) {
   openOverlay({ mod: "nav", kind: "window", frame: "none", width: 2, height: 2, props: { agents: args.space } });
 }

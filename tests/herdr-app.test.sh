@@ -1126,7 +1126,7 @@ fi
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
          $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/mods/nav/{main,agents,nvim}.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,menu-stubs}.js; do
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -1135,7 +1135,7 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,menu-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js $d/
   # Each start of the guard the test makes is a fresh copy, so its module state is new and the stubs' shared values are not.
   for n in {1..24}; do stubbed $SRC/dot_config/herdr-app/mods/respaces-guard/main.js > $d/respaces-guard-$n.js; done
   stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
@@ -1154,7 +1154,7 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   }
-  for t in rows hidden usage remote local respaces-guard plus popup nav; do jstest $t; done
+  for t in rows hidden usage remote local respaces-guard plus popup nav twins; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
   if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
@@ -1251,7 +1251,7 @@ end"
   check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=45; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav and patched menu and new-menu checks did not run"
+  skipped+=46; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav, twins and patched menu and new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.

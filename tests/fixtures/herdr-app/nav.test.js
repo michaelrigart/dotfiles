@@ -109,7 +109,44 @@ await w.press("agents");
 is("alt+a whose start throws warns",
   [names(w.app.calls), toast(w.app.calls, 0).level, toast(w.app.calls, 0).body], [["notify"], "warning", "terminals gone"]);
 await w.press("agents");
-is("...and the next press starts the agents", names(w.app.calls), ["notify", "notify", "exec"]);
+is("...and the next press jumps to the agents tab, running nothing", [names(w.app.calls), selected(w.app.calls)], [["notify", "run tab.select"], ["tb-agents"]]);
+await w.press("agents");
+is("...and the one after starts the agents", names(w.app.calls), ["notify", "run tab.select", "notify", "exec"]);
+
+// A start that keeps failing must not trap alt+a: the press after a failure goes to the agents tab,
+// where the cause is visible; the press after that tries again. A start that succeeds is forgotten.
+const refuse = async () => ({ code: 1, stdout: "t1: kept, nvim is running there\n", stderr: "" });
+const execs = (app) => call(app.calls, "exec").length;
+w = await live({ spaces: [local()], terminals: [slot], exec: refuse });
+await w.press("agents");
+is("alt+a whose run exits non-zero tells and warns", [sofar(w.app), toast(w.app.calls, 1).level], ["notify, exec, notify", "warning"]);
+await w.press("agents");
+is("...then alt+a jumps to the agents tab and does not run again", [execs(w.app), selected(w.app.calls)], [1, ["tb-agents"]]);
+await w.press("agents");
+is("...then alt+a starts again", execs(w.app), 2);
+await w.press("agents");
+is("...and a failure again is remembered again: the press after it jumps", [execs(w.app), selected(w.app.calls)], [2, ["tb-agents", "tb-agents"]]);
+
+w = await live({ spaces: [local()], terminals: [slot], exec: async () => { throw new Error("no such host"); } });
+await w.press("agents");
+await w.press("agents");
+is("an exec that rejects is a failed start too: the next alt+a jumps", [execs(w.app), selected(w.app.calls)], [1, ["tb-agents"]]);
+
+let outcome = refuse;
+w = await live({ spaces: [local()], terminals: [slot], exec: (...a) => outcome(...a) });
+await w.press("agents");
+await w.press("agents");
+outcome = async () => ({ code: 0, stdout: "t1: started claude\n", stderr: "" });
+await w.press("agents");
+is("a start that succeeds after a failure ran (the jump forgot the failure)", [execs(w.app), selected(w.app.calls)], [2, ["tb-agents"]]);
+await w.press("agents");
+is("alt+a after a successful start, on a space with a slot left, starts: no jump", [execs(w.app), selected(w.app.calls)], [3, ["tb-agents"]]);
+
+w = await live({ spaces: [local(), other], terminals: [slot, slotB], exec: refuse, focused: { terminal: "t9" } });
+await w.press("agents");
+w.app.spaces[0].active = false; w.app.spaces[1].active = true;
+await w.press("agents");
+is("a failed start is remembered for its own space only: another bare space still starts", [execs(w.app), selected(w.app.calls)], [2, []]);
 
 // The menu's overlay copy.
 app = await start({ props: { overlay: "o", agents: "sp1" }, commands: ["agents"], spaces: [local()], terminals: [slot] });
@@ -153,7 +190,7 @@ is("slots names the address and the label",
   slots(local(), [slot, { address: "t2", labels: {} }]), [{ address: "t1", label: { start: "claude", cwd: "/r" } }]);
 
 [r, calls] = await go(local(), { terminals: [slot], exec: done("t1: busy with vim\n", 1) });
-is("exec answering 1: a warning toast, still true", [r, toast(calls, 1).level, toast(calls, 1).body], [true, "warning", "t1: busy with vim"]);
+is("exec answering 1: a warning toast, and false", [r, toast(calls, 1).level, toast(calls, 1).body], [false, "warning", "t1: busy with vim"]);
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 1, stdout: "", stderr: "space-agents: lock busy\n" }) });
 is("a failure that only wrote to stderr shows it", toast(calls, 1).body, "space-agents: lock busy");
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 1, stdout: "", stderr: "" }) });
@@ -161,8 +198,8 @@ is("a failure with no output shows its exit code", [toast(calls, 1).body, toast(
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => ({ code: 0, stdout: "", stderr: "" }) });
 is("a clean run with no output tells only that it started", names(calls), ["notify", "exec"]);
 [r, calls] = await go(local(), { terminals: [slot], exec: async () => { throw new Error("no such host"); } });
-is("an exec that rejects: a warning with its message, true",
-  [r, names(calls), toast(calls, 1).level, toast(calls, 1).body], [true, ["notify", "exec", "notify"], "warning", "no such host"]);
+is("an exec that rejects: a warning with its message, and false",
+  [r, names(calls), toast(calls, 1).level, toast(calls, 1).body], [false, ["notify", "exec", "notify"], "warning", "no such host"]);
 for (const [what, tabs] of [["no tab", []], ["an agents tab", [tab]], ["a renamed one", [{ id: "tb-x", name: "chat" }]]]) {
   [r, calls] = await go(local(tabs), { terminals: [slot] });
   is(`a space with ${what}: the run, and no tab selected or warned about`, [r, names(calls), toast(calls, 1).level], [true, ["notify", "exec", "notify"], "info"]);

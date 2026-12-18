@@ -34,10 +34,11 @@ export function slots(space, all = terminals()) {
   return out;
 }
 
-// false: the space has no slot, so nothing was done. true: the agents were asked for and the
-// outcome shown, whatever it was. No tab is selected, before or after: the slots are plain shells
-// until their commands are typed, and where the person is while the run lasts is theirs. Once the
-// agents are up, the slots hold no label and alt+a jumps to the agents tab.
+// true: the run exited 0. false: the space has no slot (nothing was done), or the run failed (its
+// exit status, or the exec itself); the outcome is shown either way. No tab is selected, before or
+// after: the slots are plain shells until their commands are typed, and where the person is while
+// the run lasts is theirs. Once the agents are up, the slots hold no label and alt+a jumps to the
+// agents tab.
 export async function startAgents(space) {
   if (slots(space).length === 0) return false;
   notify({ title: `Starting agents in ${space.name}`, level: "info", timeout: 2500 });
@@ -46,11 +47,11 @@ export async function startAgents(space) {
     r = await exec(`${appHome()}/bin/space-agents`, ["up", bareId(space)], { on: space.machine ?? null, timeout: 120000 });
   } catch (e) {
     notify({ title: `Agents in ${space.name}`, body: String(e?.message ?? e), level: "warning", timeout: 4000 });
-    return true;
+    return false;
   }
   const body = [r.stdout, r.stderr].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n");
   if (body || r.code !== 0) {
     notify({ title: `Agents in ${space.name}`, body: body || `exit ${r.code}`, level: r.code === 0 ? "info" : "warning", timeout: 4000 });
   }
-  return true;
+  return r.code === 0;
 }
