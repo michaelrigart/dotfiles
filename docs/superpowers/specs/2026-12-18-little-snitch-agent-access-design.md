@@ -8,7 +8,7 @@
 110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
 instruction files 20. The README section gets shorter.
 
-**Provisioning:** `little-snitch-access`
+**Provisioning:** `little-snitch-access`, `little-snitch-rules`
 
 **Amends:**
 [2026-11-25-little-snitch-provisioning-design.md](2026-11-25-little-snitch-provisioning-design.md):
