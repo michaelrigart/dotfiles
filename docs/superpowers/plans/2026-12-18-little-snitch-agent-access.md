@@ -363,7 +363,7 @@ do not share code with it: each installer stays readable alone before Michael ru
   - `export-<UTC %Y%m%dT%H%M%S>-<pid>.json`;
   - `lock`;
   - `restores/<n>/old-rules.json`;
-  - `restores/<n>/state.json`, holding `{"state": "open|confirmed|rolled-back|refused|rollback-failed", "deadline": <epoch seconds>}`;
+  - `restores/<n>/state.json`, holding `{"state": "open|stuck|confirmed|rolled-back|refused|rollback-failed", "deadline": <epoch seconds>}`;
   - `restores/<n>/timer`, the timer's outcome line (`rolled back`, `rollback failed`,
     `not open`), written when it exits.
 - The machine: `socket.gethostname().split(".")[0].lower()`.
@@ -411,9 +411,17 @@ do not share code with it: each installer stays readable alone before Michael ru
     one-shot knob `hang` makes the stub apply the new rules and then sleep 300 s (it exits on
     SIGTERM). Within 30 s `restore` exits 1, the stub process is gone, the rollback has run
     (`inputs` ends with the old rules), the state is `rolled-back` and the lock is free.
-  - **A stuck helper.** The same with `hang-ignore`, where the stub ignores SIGTERM: `restore`
-    exits 1 within 30 s, no rollback call is made (`inputs` holds one record), the state is
-    `rollback-failed`, and the lock is free.
+  - **A stuck restore.** The same with `hang-ignore`, where the stub's `restore` ignores SIGTERM.
+    - `restore` exits 1 within 30 s. No rollback call is made (`inputs` holds one record), the
+      state is `stuck`, and the lock is free.
+    - A second `restore` is refused, naming the stuck number. The timer writes `not open` and
+      calls nothing. `confirm` is refused.
+    - `rollback <n>` then restores the old rules, and the state is `rolled-back`.
+  - **A stuck export.** The one-shot knobs `export-hang-ignore-first` and
+    `export-hang-ignore-after` make the stub's `export` ignore SIGTERM and hang.
+    - At the start of `restore`: exit 1, no `restores/` entry, nothing open.
+    - On the verification after a restore: the rollback runs (`inputs` ends with the old rules),
+      and the state is `rolled-back`.
   - **Second restore.** Refused while one is open, naming the open number.
   - **Old timer and old confirm.**
     1. Restore 1. Restore 2 is refused (1 is open). `rollback 1`.
@@ -472,9 +480,16 @@ do not share code with it: each installer stays readable alone before Michael ru
     Past it, SIGTERM, which sudo relays and the helper answers by stopping its tool. A helper that
     has exited counts as a failure that may have changed the configuration (rc 70), and a failed
     restore is then rolled back, bounded the same way. A helper still running `HELPER_GRACE`
-    seconds after the SIGTERM gets SIGKILL and counts as `stuck`. Nothing is rolled back after a
-    stuck call, since its restore may still be running. The state becomes `rollback-failed` with
-    the by-hand message. So the lock is always released and the timer can run.
+    seconds after the SIGTERM gets SIGKILL and counts as stuck. What follows depends on the word:
+    - **A stuck export** changes nothing. At the start of `restore` it is a refusal before any
+      number is taken. After the restore it is a failed verification, so the restore is rolled
+      back.
+    - **A stuck restore,** or the restore of a rollback, may still be running as root. The state
+      becomes `stuck`: it blocks every new restore, as `open` does. The timer and `confirm` leave
+      it alone. Only `rollback <n>` acts on it, once whoever runs it has seen Little Snitch idle.
+      The message says so.
+
+    Either way the lock is released and the timer can run.
   - `read_file(path, limit) -> bytes`: opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, refuses
     unless `fstat` shows a regular file, then reads at most `limit + 1` bytes. Every file the
     command reads goes through it: inputs, `state.json`, `old-rules.json`.
@@ -487,7 +502,7 @@ do not share code with it: each installer stays readable alone before Michael ru
     `flock`.
   - `restore`, in this order (refusals before step 9 change nothing):
     1. Lock (blocking `fcntl.flock`).
-    2. Refuse if any restore is open.
+    2. Refuse if any restore is `open` or `stuck`.
     3. Read and check `<rules>` with `read_file`: size, JSON, `rules_ok`.
     4. Read `<export>` with `read_file`: one object with a `.rules` list.
     5. Export the live configuration.
@@ -512,7 +527,7 @@ do not share code with it: each installer stays readable alone before Michael ru
     14. Print `settings changed: <paths>` for the top-level keys, and one level down in objects,
         that differ outside `.rules`.
   - `rollback(n)` (`rollback`, the timer and the failures above):
-    - The restore must be open.
+    - The restore must be `open`, or `stuck` for the `rollback` word.
     - Send `old-rules.json`, export, and compare.
     - The outcome is state `rolled-back`, or state `rollback-failed` with the message
       `restore <n>: the rollback failed; restore by hand with File › Restore from Backup… (Little
