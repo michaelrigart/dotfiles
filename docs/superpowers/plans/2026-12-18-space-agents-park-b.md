@@ -387,3 +387,8 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
   `mandate` and `xreview-rpc` stubs answer per folder and per call where a case needs it. A failed
   `hc keys` or `hc get` after the label removes the label, names it and exits 1.
   A missing `.foreground.cwd` is `its checkout's mandate cannot be read`, with no `mandate` run.
+- **Task 1, from the live check:** a Codex's title holds its full session id only until its thread
+  has a name; after that it starts with the id's first 29 characters and `...`. A Codex's session
+  is therefore named by the id prefix at the start of its title (29 to 36 characters), its record
+  is read before the thread check and must hold an id starting with that prefix, and the thread is
+  asked by the record's full id.
