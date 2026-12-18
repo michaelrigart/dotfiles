@@ -73,7 +73,7 @@ every agent: Claude Code and Codex both load it natively.
   `configure.sh` or Michael's `dotfiles-run`, never `chezmoi apply`; running one for real (sudo) is
   Michael's: agents use their suites and `tests/provision.test.sh`. `forge-protection.sh check` is
   read-only, its output (repository names) never committed; agents run only its mocked suite.
-  Scripts are mode `755` (not the 644 policy file, `little-snitch-root.sh` or an imported module).
+  Scripts are mode `755` (not the 644 policy file, a `little-snitch-*.sh` payload or a module).
 - The global pre-push hook and its secret scan live in `dot_config/git/hooks/` and deploy to
   `~/.config/git/hooks` (`core.hooksPath`, which replaces each repository's `.git/hooks`; the hook
   runs the repository's own one after its scan). Edit the source; never the deployed copy.

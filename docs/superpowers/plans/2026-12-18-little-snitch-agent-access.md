@@ -229,6 +229,7 @@ d385025). Read it before your task.
   `tests/subjects/little-snitch-access.tsv`, `tests/subjects/provision.tsv`
 - Modify: `.scripts/configure.sh` (a step after the Claude Code managed policy),
   `tests/provision.test.sh`
+- `AGENTS.md`'s mode sentence already excepts the `little-snitch-*.sh` payloads from mode 755.
 
 **Why two scripts.** Everything that reads or changes the sudo rule runs in one root process,
 started by one `sudo` call: `little-snitch-sudo-rule.sh`. sudo gives its command neither the
@@ -254,7 +255,7 @@ starts nothing privileged afterwards.
   | 25 | the new rule could not be staged, or did not pass alone | untouched |
   | 27 | the new rule was not confirmed after the rename; the previous rule is back and the configuration passes | as it was |
   | 30 | the rename reported a failure; nothing was touched after it | the earlier rule, or the new one |
-  | 31 | putting the previous rule back failed | may be the new rule |
+  | 31 | putting the previous rule back reported a failure | the new rule, or the previous one |
   | 32 | the previous rule is back, but the configuration still does not pass | as it was |
 
   It never exits 1 or 2 on purpose: those are sudo's and bash's own. It has one fixed line,
@@ -323,7 +324,9 @@ an ACL. No here-string and no here-document anywhere in either script.
   The stub `mv`, for copies of the rule script whose `MV=` line is rewritten (exit 2 unless the
   pattern matched once): `mv-fail` exits 1 and moves nothing; `mv-lose` removes its source and
   exits 1; `mv-then-fail` runs the real `/bin/mv "$@"` and then exits 1; `mv-other` runs the real
-  `/bin/mv "$@"`, then replaces its destination with a new file of other content, and exits 0.
+  `/bin/mv "$@"`, then replaces its destination with a new file holding another valid rule of the
+  form (another user name and path, mode 440), and exits 0. The stub `visudo` also records each
+  call's exit status.
 
   Cases and their assertions (after every case: stdout empty, and unless the case says otherwise no
   `.little-snitch.*` name in `sudoers.d`; the staged name is `.little-snitch.XXXXXX`, made by
@@ -373,7 +376,7 @@ an ACL. No here-string and no here-document anywhere in either script.
     - `mv-then-fail`, an earlier rule of the form: the expected rule is in place and the real
       visudo passes. A plain run after it gives status 20 and leaves the `.previous` name.
   - **The rename succeeded but the rule file is not the rule** (`mv-other`): status 27, with three
-    whole checks recorded. With no earlier rule: no rule file. With an earlier rule of the form:
+    whole checks recorded, the second of which passed (so only the content check sent it back). With no earlier rule: no rule file. With an earlier rule of the form:
     that rule back, byte for byte and the same inode.
   - **The rule path cannot be examined.** `before-whole-1` makes `sudoers.d` mode 000 (restored
     afterwards): status 24, nothing created. A lookup that fails is never read as "no rule file".
@@ -508,7 +511,8 @@ an ACL. No here-string and no here-document anywhere in either script.
     7. The whole check again, output kept. It passes and the rule file `cmp`s equal to the line:
        status 0. Otherwise (the check fails, or the file is not the rule) go on to the put-back.
     8. Put back: `/bin/mv -f "$PREV" "$TARGET"` when there was a previous rule, `/bin/rm -f
-       "$TARGET"` when there was none. A failure: status 31.
+       "$TARGET"` when there was none. It reports a failure: status 31, at once, with nothing
+       more touched; like step 6 it does not try to tell what happened.
     9. The whole check a third time: status 27 when it passes, 32 when it does not.
   - **`form_ok <line>`:** by parameter expansion and `[[ =~ ]]` without backreferences. A user name
     matching `^[a-z_][a-z0-9_-]*$`, one space, `ALL=(root) NOPASSWD: `, a path, ` export, `, the
@@ -555,7 +559,9 @@ an ACL. No here-string and no here-document anywhere in either script.
     The `unsure:` line says what the status means when it is 30, 31 or 32 (for 30: the rename of
     the new rule reported a failure and nothing was touched after it, the rule file holds the
     earlier rule or the new one, and a `.little-snitch.*.previous` name in the folder holds the
-    earlier rule when there was one; for 31 the same about that name), and for any other status
+    earlier rule when there was one; for 31 that putting the previous rule back reported a
+    failure, that the rule file holds the new rule or the previous one, and that such a name may
+    still be in the folder), and for any other status
     that the rule step ended with it (it did not finish, or sudo did not run it); every `unsure:`
     line ends with `run: sudo visudo -c`.
   - **Closing line on success:** `Little Snitch access in place: the helper and its sudo rule.`
