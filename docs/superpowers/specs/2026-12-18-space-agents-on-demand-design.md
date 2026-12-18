@@ -100,11 +100,15 @@ two shells, which works the same on both machines. The cost is two idle shells, 
 **A space's agents, on its terminals.** Each terminal of a space may carry one core label,
 `michael.agent`, whose value is JSON. Core labels live with the terminal on its machine, so every
 window sees them (probed: a JSON value round-trips) and they go when the terminal goes.
-- `{"start":"claude"}` or `{"start":"codex"}`: a bare slot, a shell waiting for that agent.
+- `{"start":"claude"|"codex","cwd":<folder>}`: a bare slot, a shell waiting for that agent, with
+  the folder the space was made in.
 - `{"park":{"app","id","cwd","cmd","fresh"}}`: a parked agent, with the resume mod's own record of
   it.
 
-A space is **bare** when a terminal has a start label, **parked** when one has a park label.
+A space is **bare** when a terminal has a start label, **parked** when one has a park label. A
+label of the wrong shape (another app, an id that is not a UUID, a command that does not begin
+with its app) is refused and named. Labels are no trust boundary: whatever can set one can already
+type into that terminal with `hc send`.
 
 **`bin/space-agents up|park <space-id>`** (new, zsh) runs on the space's machine and needs only its
 core: `hc ls --json --label herdr.space=<id>` lists the space's terminals and `hc get` reads each
@@ -113,24 +117,27 @@ every `hc` call (an agent's `hc send` would otherwise be wrapped as a message) a
 per-machine lock for the whole run, so two callers never act twice. It prints one line per
 terminal acted on or kept, which callers show; it exits 1 when it could not act.
 - `up`: each labeled terminal that has a shell in front gets its command, typed as the resume mod
-  does (`hc send … "cd <cwd> && <cmd>"`). A start slot gets `claude` or the Codex pane command (the
-  file `open-space` and `xreview` already read). A park slot (B) gets its `cmd`, or `fresh` when
-  `bin/session-written` says the session was never written, and is skipped (label kept, line
-  printed) while `bin/session-running` does not answer 1. A label goes only once that agent reports
-  in the terminal (up to 20 seconds); one that does not start keeps its label, so the next `up`
-  tries again. A labeled terminal where Claude or Codex already runs (started by hand) loses its
-  label; one busy with another program keeps it and is named.
+  does (`hc send … "cd <cwd> && <cmd>"`, the label's `cwd`, wherever the shell has gone). A start
+  slot gets `claude` or the Codex pane command (the file `open-space` and `xreview` already read). A
+  park slot (B) gets its `cmd`, or `fresh` when `bin/session-written` says the session was never
+  written, and is skipped (label kept, line printed) while `bin/session-running` does not answer 1.
+  A label goes only once that agent reports in the terminal (up to 20 seconds); one that does not
+  start keeps its label, so the next `up` tries again. A labeled terminal where Claude or Codex
+  already runs (started by hand) loses its label; one busy with another program keeps it and is
+  named.
 - `park` (B): each terminal whose foreground is `claude` or `codex` is parked unless one of these
   holds, each printed as the reason it was kept: its status is working, blocked or unknown; `mandate
   status`, run in its folder, says anything but `none` or `ended` with exit 0; its root process is
   not a shell (quitting would close the terminal); for a Claude, a child process is a shell or
   `sandbox-exec` (Claude runs every Bash command, background ones included, in one; MCP servers are
-  not shells), or a live terminal names it as `parent`; for a Codex, `xreview-rpc thread-status`
-  does not report its thread idle (xreview's own check before it frees its pane); no resume record
-  in the app's `shared.json` carries the session now running there (Claude's registry file, Codex's
-  title). Then it sets the park label first and quits the agent with Ctrl+C pairs, up to three,
-  each sent only while the same agent process is still in front: xreview's way of freeing its
-  pane. SIGTERM was probed and rejected: Codex leaves mouse tracking on.
+  not shells), or a live terminal names it as `parent`; for a Codex, `xreview-rpc thread-status` of
+  its thread fails or reports a status other than `idle` or `notLoaded` (a failed read reports
+  `unknown`); no resume record in the app's `shared.json` carries the session now running there
+  (Claude's registry file, Codex's title). Then it sets the park label first and quits the agent
+  with Ctrl+C pairs, up to three: xreview's way of freeing its pane. Right before each pair it reads
+  the terminal again and stops unless the same agent process is in front and its status is neither
+  working nor blocked. An agent that stopped or did not quit loses its park label and is named.
+  SIGTERM was probed and rejected: Codex leaves mouse tracking on.
 
 **`open-space` and `dev`.** `open-space --bare` makes the same space as today (agents tab by
 `space.new`, split right, runtime tab best effort) with plain shells in the agents tab, labeled
@@ -157,8 +164,9 @@ sits in `decide.js`, where the suite runs it.
 
 **`xreview` (A).** Before `find_pane`, xreview runs `space-agents up` for the local space at the
 pane root, which does nothing when no terminal there is labeled and waits for what it starts. A
-partly parked space is woken whole, even when its Codex runs. No space, or no Codex pane after
-that, dies as today.
+partly parked space is woken whole, even when its Codex runs. `dispatch` checks its round cap
+first, so an over-cap dispatch still touches no terminal. No space, or no Codex pane after that,
+dies as today.
 
 **Remote.** Everything acts where the space lives: the nav mod through `exec … {on}`, `dev` through
 its hand-over, `xreview` locally (it runs on the checkout's machine). The home's own window owns its
@@ -177,7 +185,8 @@ against a double resume.
   `--bare` on an existing one, the main checkout's bare space; jsc cases for the nav mod's
   decisions and the menu items.
 - `dev`: `--bare` in both orders, the hand-over's arguments and its tab select. `xreview`: a bare
-  space is started and the review goes on; a partly parked one is woken; no space still stops.
+  space is started and the review goes on; a partly parked one is woken; an over-cap dispatch
+  starts nothing; no space still stops.
 - Resume suite (B): `classify` keeps a parked terminal off the button and off the lost list.
 - Live check by the line before each PR, with the branch's scripts on a scratch space, on fenrir
   and on hercules (through `hc exec`): bare, `up`, (B) one short message to each agent so its
