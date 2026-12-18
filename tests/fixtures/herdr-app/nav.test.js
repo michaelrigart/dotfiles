@@ -181,10 +181,8 @@ const go = async (space, world) => {
   return [r, globalThis.__herdr.calls];
 };
 let [r, calls] = await go(local(), { terminals: [slot, { address: "t2", labels: {} }] });
-is("a local space with a slot: true, a start toast, exec, one outcome toast, no tab", [r, names(calls)], [true, ["notify", "exec", "notify"]]);
-is("...exec", call(calls, "exec")[0][1], ["/app/bin/space-agents", ["up", "sp1"], { on: null, timeout: 120000 }]);
-is("...the toasts", [toast(calls, 0), toast(calls, 1)],
-  [{ title: "Starting agents in r", level: "info", timeout: 2500 }, { title: "Agents in r", body: "t1: started claude", level: "info", timeout: 4000 }]);
+is("a local space with a slot: true, and the same calls as alt+a's start (its exec and toasts are pinned above)",
+  [r, names(calls)], [true, ["notify", "exec", "notify"]]);
 
 [r, calls] = await go(remote, { terminals: [{ address: "otherbox/t5", labels: { "herdr.space": "sp2", "michael.agent": claude } }] });
 is("a remote space: up sp2 on its machine", [r, call(calls, "exec")[0][1]], [true, ["/app/bin/space-agents", ["up", "sp2"], { on: "otherbox", timeout: 120000 }]]);
