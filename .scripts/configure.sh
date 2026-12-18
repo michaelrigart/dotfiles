@@ -38,6 +38,7 @@ sudo -v
 # stdout closed as well as stderr: a background loop holding stdout hangs any caller
 # capturing this script's output with $( ).
 while true; do sudo -n true; sleep 60; kill -0 "$$" 2>/dev/null || exit; done >/dev/null 2>&1 &
+KEEPALIVE_PID=$!
 
 # ============================================================================
 # Set Hostname
@@ -117,10 +118,17 @@ fi
 # ============================================================================
 # A root helper and a sudo rule, so agents can review the rules (spec 2026-12-18-little-snitch-agent-access).
 log_info "Installing the Little Snitch helper for agents..."
-if "${0:A:h}/install-little-snitch-access.sh"; then
+LS_RC=0
+"${0:A:h}/install-little-snitch-access.sh" || LS_RC=$?
+if [ "$LS_RC" -eq 0 ]; then
   log_info "✓ Little Snitch helper for agents in place"
+elif [ "$LS_RC" -eq 3 ]; then
+  # The installer cannot say that the whole sudo configuration passes: no later step may run sudo.
+  log_error "The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."
+  kill "$KEEPALIVE_PID" 2>/dev/null || true
+  exit 1
 else
-  log_warn "Little Snitch access for agents not set up — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
+  log_warn "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"
 fi
 
 # ============================================================================

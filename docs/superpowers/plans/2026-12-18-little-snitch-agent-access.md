@@ -217,10 +217,12 @@ d385025). Read it before your task.
 **Interfaces:**
 - Consumes: `.scripts/little-snitch-root.sh` from Task 1.
 - Produces:
-  - `install-little-snitch-access.sh` takes no argument (any argument: exit 2) and exits 0 when
-    both pieces are in place, 1 otherwise.
-  - Its output lines start with `installed: `, `unchanged: `, `refused: `, `unsafe directory: ` or
-    `removed: `.
+  - `install-little-snitch-access.sh` takes no argument (any argument: exit 2). It exits 0 when both
+    pieces are in place; 1 when it refused or failed and the whole sudo configuration is known to
+    pass, or was never touched; 3 when it cannot say that the whole configuration passes after what
+    it did.
+  - Its output lines start with `installed: `, `unchanged: `, `refused: `, `unsafe directory: `,
+    `rule left as it was: ` or `staged copy failed: `.
   - Test variables: `LITTLE_SNITCH_ACCESS_TEST_ROOT=<absolute dir>`, which redirects:
     - the helper to `<root>/PrivilegedHelperTools/be.netronix.little-snitch`;
     - the rule to `<root>/sudoers.d/little-snitch`;
@@ -265,8 +267,18 @@ do not share code with it: each installer stays readable alone before Michael ru
   - **A writable folder.** `sudoers.d` at 777: `unsafe directory:`, exit 1, and the helper is not
     installed either (both directories are walked before any write).
   - **A bad rule.** With `bad-rule`: exit 1, no rule file, no staged file left.
-  - **The whole configuration fails.** A garbage `sudoers.d/other` planted first: exit 1, a
-    `removed:` line, no rule file.
+  - **The whole configuration fails first.** A garbage `sudoers.d/other` planted before the run, also
+    when both files are already in place: exit 1, `refused:` (the check did not pass, or sudo did
+    not run it), no helper, no rule file.
+  - **A form check.** An existing rule file that is not exactly one rule of the form (a `Defaults`
+    line, two lines, two different paths, a comma or space in the path) is refused, byte for byte
+    as it was, no helper installed, no publication call. One of the form with another path or user
+    is replaced: exit 0, no `.little-snitch.previous` left.
+  - **A check that fails after the move.** A stub in the publication call (the visudo argument)
+    fails once: exit 1 and `rule left as it was`, the previous rule back byte for byte and the same
+    inode, or no rule file when there was none, and the whole configuration passes. Garbage planted
+    after the move: exit 3, the previous rule back, the configuration still failing. A put-back
+    that fails (`sudoers.d` made unwritable): exit 3. Any other code (a signal): exit 3.
   - **Outside test mode,** always on a copy whose four fixed lines are rewritten (exit 2 unless each
     matched once). `SUDO` points at a trap stub that records its call and exits 1. `HELPER_DIR`,
     `SUDOERS_DIR` and `VISUDO` point into a trap folder. In each case the trap stub records nothing
@@ -278,8 +290,7 @@ do not share code with it: each installer stays readable alone before Michael ru
     rewritten to append its arguments (one record per call) to a file and then run them:
     - a fresh run records exactly one call that holds both the move of the rule into place and the
       whole-configuration check;
-    - with a garbage `sudoers.d/other`, that same call also removes the rule, and no later call
-      names the rule.
+    - when the check fails once, that same call also puts the rule back, and no later call is made.
 
 - [ ] **Step 2: Run it; expect the installer cases to fail.**
 
@@ -292,18 +303,28 @@ do not share code with it: each installer stays readable alone before Michael ru
     match `^[a-z_][a-z0-9_-]*$`.
   - **Order:**
     1. Walk both directories (none written yet). Then check the whole configuration with the
-       publication's arguments, on every path: when it fails, change nothing (`refused:`).
+       publication's arguments, on every path: when it fails, change nothing (`refused:`, exit 1).
+       Then the form check: an existing rule file that does not pass `rule_ok` is read with
+       `priv /bin/cat` and must be one line, a user name, `ALL=(root) NOPASSWD: `, an absolute path
+       with no space or comma, ` export, `, the same path, ` restore`; anything else is refused
+       (`could not be read, or holds something other than one rule of this form`, exit 1).
     2. The helper: unchanged, or staged in `HELPER_DIR` as `.be.netronix.little-snitch.XXXXXX`,
        mode 755, checked, then moved into place. A target that is not a regular file is refused.
     3. The rule: unchanged, or staged in `SUDOERS_DIR` as `.little-snitch.XXXXXX`. sudo ignores a
        name with a dot. It is written through `priv /usr/bin/tee`, mode 440, and checked with
        `$VISUDO -c -f <staged>`.
     4. Publication, in one privileged call, so that no sudo has to start once the configuration may
-       be broken. `priv /bin/bash -p -c '<fixed script>' publish <staged> <target> <visudo>
-       [<whole-check args>]` moves the staged file into place and runs the whole-configuration
-       check (`$VISUDO -c`, or `-c -f <root>/sudoers` in test mode). When the check fails, it
-       removes the rule in the same call and exits 4, and the installer prints `removed:`; a
-       failed removal exits 5.
+       be broken: `priv /bin/bash -p -c '<fixed script>' publish <staged> <target> <prev>
+       <visudo> [<whole-check args>]`, where `<prev>` is `$SUDOERS_DIR/.little-snitch.previous`.
+       The script ignores HUP, INT, QUIT and TERM, removes a stale `<prev>`, hard-links an existing
+       target to `<prev>`, moves the staged file over the target, and runs the whole-configuration
+       check (`$VISUDO -c`, or `-c -f <root>/sudoers` in test mode). It passes: it removes `<prev>`,
+       exit 0. It fails: it moves `<prev>` back over the target (or removes the target when there
+       was none), runs the check again, and exits 4 when that passes, 6 when it fails, 5 when the
+       putting back failed; 3 when it could not put the rule in place. The installer answers 4 with
+       `rule left as it was` (exit 1); 3 with `staged copy failed` (exit 1); 5, 6 and any other code
+       with a line naming `sudo visudo -c` (exit 3). Why every state is valid: the pre-check, the
+       rule passing alone, and both lines defining nothing (the form check).
     5. Verify both, as the model does.
   - **Closing line on success:** `Little Snitch access in place: the helper and its sudo rule.`
 
@@ -314,7 +335,9 @@ do not share code with it: each installer stays readable alone before Michael ru
   - the comment `# A root helper and a sudo rule, so agents can review the rules (spec 2026-12-18-little-snitch-agent-access).`;
   - `log_info "Installing the Little Snitch helper for agents..."`;
   - on success, `log_info "✓ Little Snitch helper for agents in place"`;
-  - otherwise, `log_warn "Little Snitch access for agents not set up — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"`.
+  - the installer's status is read without tripping `set -e`; the keep-alive's pid is kept;
+  - status 3: `log_error "The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here."`, kill the keep-alive, `exit 1`;
+  - any other status: `log_warn "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access"`, and go on.
 
 - [ ] **Step 6: tests/provision.test.sh.**
   - Create `$T/lsaccess` (mode 755) with `PrivilegedHelperTools/`, `sudoers.d/` and the `sudoers`
@@ -324,8 +347,11 @@ do not share code with it: each installer stays readable alone before Michael ru
     away from `/Library`, `/private/etc` and the real sudo.
   - Add a section after K: a run prints `✓ Little Snitch helper for agents in place` and
     `installed: $T/lsaccess/PrivilegedHelperTools/be.netronix.little-snitch`.
-  - With `sudoers.d` at 777 it prints `Little Snitch access for agents not set up` and still
-    `macOS configuration complete`.
+  - With `sudoers.d` at 777 it prints `Little Snitch access for agents not confirmed` and still
+    `macOS configuration complete`; so does a stub installer exiting 1 or 2.
+  - A stub installer exiting 3 (a scratch copy of `.scripts`, since the real one cannot be made to
+    exit 3 there) stops it: the error line, exit 1, no `macOS configuration complete`, no
+    `Loading LaunchAgents`.
   - Add the subjects rows `.scripts/install-little-snitch-access.sh	bash	-` and
     `.scripts/little-snitch-root.sh	bash	-` to `tests/subjects/provision.tsv`.
 

@@ -3,12 +3,16 @@
 # /Library/PrivilegedHelperTools/be.netronix.little-snitch, and the sudo rule that lets the
 # invoking user run its two words without a password, as /private/etc/sudoers.d/little-snitch.
 #   install-little-snitch-access.sh
-# It takes no argument. Both directories are checked before anything is written: a link, a
-# directory not owned by root or writable by others, or a target that is not a regular file is
-# refused and never fixed. The helper goes first, the rule second; a copy that already matches is
-# left alone. The rule is checked alone before it is published, and published in one privileged
-# call together with the check of the whole sudo configuration, which removes the rule again when
-# that check fails, so no sudo has to start once the configuration may be broken. Writes use sudo.
+# It takes no argument. Exit 0: done. Exit 1: it refused or failed, and the whole sudo
+# configuration is known to pass, or was never touched. Exit 3: it cannot say that the whole
+# configuration passes after what it did (run sudo visudo -c). Exit 2: a usage error.
+# Both directories are checked before anything is written: a link, a directory not owned by root
+# or writable by others, or a target that is not a regular file is refused and never fixed. The
+# whole sudo configuration is checked before anything changes. The helper goes first, the rule
+# second; a copy that already matches is left alone. The rule is checked alone before it is
+# published, and published in one privileged call together with the check of the whole sudo
+# configuration, which puts the previous rule back when that check fails, so no sudo has to start
+# once the configuration may be broken. Writes use sudo.
 # Tests: LITTLE_SNITCH_ACCESS_TEST_ROOT=<absolute directory> redirects the helper to
 # <root>/PrivilegedHelperTools/be.netronix.little-snitch, the rule to <root>/sudoers.d/little-snitch
 # and the whole-configuration check to `visudo -c -f <root>/sudoers`, expects the invoking user as
@@ -170,8 +174,38 @@ done
 # Nothing changes while the whole sudo configuration is already broken: every state the
 # publication passes through must be a configuration that passes. Run on every path.
 if ! CHECK_OUT=$(priv "$VISUDO" "${CHECK_ARGS[@]}" 2>&1); then
-  echo "refused: the whole sudo configuration does not pass as it is; nothing changed; run: sudo visudo -c"
+  echo "refused: the whole sudo configuration check did not pass, or sudo did not run it; nothing changed; run: sudo visudo -c"
   printf '%s\n' "$CHECK_OUT"
+  exit 1
+fi
+
+# An existing rule file that is not exactly one rule of this form (a user, ALL=(root) NOPASSWD:,
+# a path with export, the same path with restore) is refused, and nothing changes: neither it nor
+# its replacement defines an alias or a Defaults line, which is what lets the publication swap one
+# for the other and still have a configuration that passes.
+rule_form_ok() {
+  local content body user rest p1 after p2 path_re
+  content=$(priv /bin/cat "$1" && echo x) || return 1
+  content=${content%x}
+  body=${content%$'\n'}
+  [ "$body"$'\n' = "$content" ] || return 1
+  case $body in *$'\n'*) return 1 ;; esac
+  user=${body%% *}
+  [[ $user =~ $USER_RE ]] || return 1
+  rest=${body#* }
+  case $rest in 'ALL=(root) NOPASSWD: '*) ;; *) return 1 ;; esac
+  rest=${rest#'ALL=(root) NOPASSWD: '}
+  case $rest in *' export, '*) ;; *) return 1 ;; esac
+  p1=${rest%%' export, '*}
+  after=${rest#*' export, '}
+  p2=${after%' restore'}
+  [ "$p2 restore" = "$after" ] || return 1
+  [ "$p1" = "$p2" ] || return 1
+  path_re='^/[^[:space:],]*$'
+  [[ $p1 =~ $path_re ]]
+}
+if [ -e "$RULE_TARGET" ] && ! rule_ok "$RULE_TARGET" && ! rule_form_ok "$RULE_TARGET"; then
+  echo "refused: $RULE_TARGET could not be read, or holds something other than one rule of this form; nothing changed"
   exit 1
 fi
 
@@ -218,21 +252,24 @@ if ! rule_ok "$RULE_TARGET"; then
     printf '%s\n' "$VISUDO_OUT"
     exit 1
   fi
-  # One privileged call: move the rule into place, check the whole configuration, and take the
-  # rule out again when that fails. The configuration passed before this call, and the rule
-  # passed alone and defines no alias or Defaults, so the old configuration plus that one line
-  # passes: every state the call can be cut in (the old configuration, plus the line, then the
-  # old one again) is a passing configuration, even after a SIGKILL or a power loss. The check
-  # after the move stays for a configuration that something else changed during the call. The
-  # command also ignores HUP, INT, QUIT and TERM itself (its children inherit that), whatever
-  # sudo does with signals, so a Ctrl-C or a closed terminal cannot stop it between the move and
-  # the removal. Exit 3: the move failed. Exit 4: the rule was removed. Exit 5: the removal
-  # failed, so the rule may still be in place.
-  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; visudo=$3; shift 3; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && exit 0; /bin/rm -f "$target" || exit 5; printf "%s\n" "$out" >&2; exit 4'
+  # One privileged call: keep the previous rule aside, move the new one into place, check the
+  # whole configuration, and put the previous rule back when that fails. The configuration
+  # passed before the call (the pre-check), the new rule passed alone, and both it and the rule
+  # it replaces are one line that defines nothing (the form check), so swapping one for the
+  # other keeps the configuration passing: every state the call can be cut in is a passing
+  # configuration, even after a SIGKILL or a power loss. The previous rule is a hard link under
+  # a dot name (sudo ignores it), so the live path holds it until the atomic rename. The check
+  # after the move stays as the proof, and another one follows a put-back. The command also
+  # ignores HUP, INT, QUIT and TERM itself (its children inherit that), whatever sudo does with
+  # signals, so a Ctrl-C or a closed terminal cannot stop it halfway. Exit 3: the rule could not
+  # be put in place, nothing moved. Exit 4: the new rule failed the check, the rule is back as it
+  # was and the configuration passes. Exit 5: putting the rule back failed. Exit 6: the rule is
+  # back as it was, but the configuration still does not pass.
+  PUBLISH='trap "" HUP INT QUIT TERM; staged=$1; target=$2; prev=$3; visudo=$4; shift 4; /bin/rm -f "$prev" || exit 3; if [ -e "$target" ]; then /bin/ln "$target" "$prev" || exit 3; fi; /bin/mv -f "$staged" "$target" || exit 3; out=$("$visudo" "$@" 2>&1) && { /bin/rm -f "$prev"; exit 0; }; printf "%s\n" "$out" >&2; if [ -e "$prev" ]; then /bin/mv -f "$prev" "$target" || exit 5; else /bin/rm -f "$target" || exit 5; fi; out=$("$visudo" "$@" 2>&1) && exit 4; printf "%s\n" "$out" >&2; exit 6'
   # The installer ignores the same signals for the call, so none of them runs the exit trap's
   # sudo cleanup while the configuration may be broken.
   trap '' HUP INT QUIT TERM
-  priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$VISUDO" "${CHECK_ARGS[@]}"
+  priv /bin/bash -p -c "$PUBLISH" publish "$STAGED_RULE" "$RULE_TARGET" "$SUDOERS_DIR/.little-snitch.previous" "$VISUDO" "${CHECK_ARGS[@]}"
   prc=$?
   # Settle the staged name before the exit trap comes back: after the call started nothing may
   # run sudo on it, except when the move itself failed (exit 3) and it is still there.
@@ -240,15 +277,21 @@ if ! rule_ok "$RULE_TARGET"; then
   [ "$prc" = 3 ] || STAGED_RULE=""
   trap 'exit 1' HUP INT QUIT TERM
   if [ "$prc" = 4 ]; then
-    echo "removed: $RULE_TARGET: the whole sudo configuration does not pass with it"
+    echo "rule left as it was: $RULE_TARGET: the whole-configuration check failed with the new rule in place"
     exit 1
   elif [ "$prc" = 3 ]; then
-    echo "staged copy failed: cannot move the rule into place; rule left as it was"; exit 1
+    echo "staged copy failed: cannot put the rule in place; rule left as it was"; exit 1
+  elif [ "$prc" = 5 ]; then
+    echo "the whole-configuration check failed with the new rule in place, and putting the rule back failed: $RULE_TARGET may hold the new rule; run: sudo visudo -c"
+    exit 3
+  elif [ "$prc" = 6 ]; then
+    echo "rule left as it was: $RULE_TARGET, but the whole sudo configuration still does not pass; run: sudo visudo -c"
+    exit 3
   elif [ "$prc" != 0 ]; then
-    # Any other code may be a cut-short call or sudo's own exit 1 (a cancelled password prompt,
-    # when nothing moved): say neither more nor less than what is known.
-    echo "publication did not finish cleanly (exit $prc): $RULE_TARGET may or may not be in place, and the staged copy $STAGED_PATH may remain (sudo ignores it); run: sudo visudo -c"
-    exit 1
+    # Cut short, or sudo's own exit 1 (a cancelled password prompt): say neither more nor less
+    # than what is known.
+    echo "publication did not finish cleanly (exit $prc): $RULE_TARGET may hold the new rule, the previous one or none, the staged copy $STAGED_PATH may remain (sudo ignores it), and the sudo configuration may not pass; run: sudo visudo -c"
+    exit 3
   fi
   STAGED_RULE=""
 fi

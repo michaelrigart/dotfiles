@@ -727,7 +727,8 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # sudo are CLAUDE_MANAGED_SETTINGS_TEST_ROOT and LITTLE_SNITCH_ACCESS_TEST_ROOT in the env -i list
 # below. The sudo stub never sees the installers, which call /usr/bin/sudo by absolute path;
 # sections K and K2 assert the redirects.
-# cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_DATA, when set, is
+# cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_SCRIPT, when set, is the
+# configure.sh to run (a scratch copy beside stub scripts). $CFG_DATA, when set, is
 # XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds). $CFG_ENV,
 # when set, is extra NAME=value words for the run's environment.
 cfg_run(){ local ans=$1; shift
@@ -735,7 +736,7 @@ cfg_run(){ local ans=$1; shift
         FV="${FV:-Off}" FV_MODE="${FV_MODE:-}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
         LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" ${CFG_ENV:-} \
         CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" LITTLE_SNITCH_ACCESS_TEST_ROOT="$T/lsaccess" \
-        zsh "$SRC/.scripts/configure.sh" "$@" 2>&1); RC=$?; }
+        zsh "${CFG_SCRIPT:-$SRC/.scripts/configure.sh}" "$@" 2>&1); RC=$?; }
 cfg(){ printf 'ComputerName=%s\nHostName=%s\nLocalHostName=%s\n' "$1" "$2" "$3" > "$IDDB"
   cfg_run '' --hostname "$4"; }
 # An attended run: no --hostname, so configure.sh asks for the name on stdin.
@@ -833,7 +834,7 @@ cmp -s "$LSA/PrivilegedHelperTools/be.netronix.little-snitch" "$SRC/.scripts/lit
 cfg fenrir fenrir fenrir fenrir
 has "unchanged: $LSA/PrivilegedHelperTools/be.netronix.little-snitch" "a second run leaves the helper alone"
 chmod 777 "$LSA/sudoers.d"; rm -f "$LSA/PrivilegedHelperTools/be.netronix.little-snitch"; cfg fenrir fenrir fenrir fenrir
-has "Little Snitch access for agents not set up" "an unsafe directory is refused, not fixed"
+has "Little Snitch access for agents not confirmed" "an unsafe directory is refused, not fixed"
 has "unsafe directory: $LSA/sudoers.d" "and the output names it"
 has "dotfiles-run install-little-snitch-access" "and the remedy is named"
 has "macOS configuration complete" "a refusal does not stop configure.sh"
@@ -841,6 +842,28 @@ has "macOS configuration complete" "a refusal does not stop configure.sh"
   && _pass "the refused run installed no helper" || _fail "the refused run installed no helper"
 hasnt "/private/etc/sudoers.d" "the refused run stays out of /private/etc"
 chmod 755 "$LSA/sudoers.d"
+# Any installer status other than 0 or 3 warns and goes on; 3 (it cannot say the sudo configuration
+# passes) stops configure.sh before any later step. The real installer cannot be made to exit 3
+# here, so these run a scratch copy of .scripts whose installer is a stub with a chosen status.
+rm -rf "$T/sc3"; mkdir -p "$T/sc3"; cp -R "$SRC/.scripts" "$T/sc3/.scripts"
+STUBI="$T/sc3/.scripts/install-little-snitch-access.sh"
+for st in 1 2; do
+  printf '#!/bin/sh\necho "stub installer exits %s"\nexit %s\n' "$st" "$st" > "$STUBI"; chmod 755 "$STUBI"
+  CFG_SCRIPT="$T/sc3/.scripts/configure.sh" cfg fenrir fenrir fenrir fenrir
+  has "stub installer exits $st" "the stub installer ran (status $st)"
+  has "Little Snitch access for agents not confirmed — fix what the output above names, then re-run: dotfiles-run install-little-snitch-access" "installer status $st warns"
+  has "Loading LaunchAgents" "installer status $st: a later step still runs"
+  has "macOS configuration complete" "installer status $st: configure.sh still completes"
+  hasnt "Provisioning stops here" "installer status $st does not stop configure.sh"
+done
+printf '#!/bin/sh\necho "stub installer exits 3"\nexit 3\n' > "$STUBI"; chmod 755 "$STUBI"
+CFG_SCRIPT="$T/sc3/.scripts/configure.sh" cfg fenrir fenrir fenrir fenrir
+has "stub installer exits 3" "the stub installer ran (status 3)"
+has "The sudo configuration may not pass — run: sudo visudo -c, and fix it before anything else. Provisioning stops here." "installer status 3 says the sudo configuration may not pass"
+rc_is 1 "installer status 3 makes configure.sh exit 1"
+hasnt "macOS configuration complete" "installer status 3: configure.sh does not complete"
+hasnt "Loading LaunchAgents" "installer status 3: no later step runs"
+hasnt "Little Snitch access for agents not confirmed" "installer status 3 is not the soft warning"
 
 echo "L. configure.sh with and without LaunchAgents plists"
 # zsh's nomatch turns an empty be.netronix.*.plist glob into a fatal error under set -e.
