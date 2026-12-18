@@ -10,7 +10,7 @@
 #                       active space is noted first and selected again at the end.
 #   --bare              make the space without agents: both shells are plain, each labeled
 #                       michael.agent={"start":"claude"|"codex","cwd":<folder>}, for space-agents
-#                       to start. It takes no --claude-cmd or --codex-cmd.
+#                       to start. It takes no --claude-cmd, --codex-cmd or --pick.
 #   --claude-cmd <cmd>  start Claude with this shell command instead of plain `claude`.
 #   --codex-cmd <cmd>   start Codex with this shell command instead of the TUI's pane command.
 #                       Both are for retire's reopen, which brings agents back with their
@@ -71,6 +71,7 @@ done
 
 [[ -z $on || ( -n $pick && -n ${1-} ) ]] || die "--on needs --pick and a folder"
 [[ -z $bare || ( -z $claude_cmd && -z $codex_cmd ) ]] || die "--bare starts no agents, so it takes no agent command"
+[[ -z $bare || -z $pick ]] || die "--bare takes no --pick: the pickers open a full space"
 
 # The popup closes with this command, so what must be read holds it open.
 hold() {

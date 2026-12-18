@@ -890,6 +890,15 @@ for opt in --codex-cmd --claude-cmd; do
   check "...making no space" not_did 'space.new'
 done
 
+# the pickers' hand-overs open a full space on the other side, so --bare cannot go with --pick
+for args in "--pick --bare" "--bare --pick" "--pick --on otherbox --bare $world/repos/fresh"; do
+  newworld bare-pick
+  "$bin/open-space" ${=args} >$world/out 2>$world/err; rc=$?
+  check "open-space $args: refused" test $rc -eq 1
+  check "...saying why" grep -qF 'open-space: --bare takes no --pick' $world/err
+  check "...with no app or hc call" test ! -s $LOG
+done
+
 # bare_space <folder> — the space sp-bare for a folder: an agents tab (tB1, tB2) and a runtime tab.
 bare_space() {
   jq --arg f $1 '.spaces += [{id: "sp-bare", name: "bare", folder: $f, machine: null, active: false, tabs: [
@@ -902,8 +911,9 @@ bare_space() {
   local t s; for t s in tB1 claude tB2 codex; do
     jq -n --arg l "$(jq -nc --arg s $s --arg c $1 '{start: $s, cwd: $c}')" \
       '{pid: 100, labels: {"michael.agent": $l}, foreground: {argv: ["zsh"], cwd: "/", name: "zsh", pid: 100}, status: null}' > $STUB_DIR/get-$t.json
-    jq -n --arg a $([[ $s == claude ]] && print claude-code || print codex) --arg n $s \
-      '{pid: 100, labels: {}, foreground: {argv: [$n], cwd: "/", name: $n, pid: 200}, status: {app: $a, state: "idle"}}' > $STUB_DIR/sent-$t.json
+    # the label survives the send: only space-agents' own `hc label` call clears it
+    jq -n --arg l "$(jq -nc --arg s $s --arg c $1 '{start: $s, cwd: $c}')" --arg a $([[ $s == claude ]] && print claude-code || print codex) --arg n $s \
+      '{pid: 100, labels: {"michael.agent": $l}, foreground: {argv: [$n], cwd: "/", name: $n, pid: 200}, status: {app: $a, state: "idle"}}' > $STUB_DIR/sent-$t.json
   done
 }
 codex_first=$(grep -v '^[[:space:]]*#' ${bin:h}/codex-pane-command | grep . | head -1)
@@ -916,6 +926,7 @@ check "...and the Codex pane command into the other" did "hc-args \\[send\\] \\[
 check "...selects the space" did 'space.select {"id":"sp-bare"}'
 check "...then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
 check "...makes no space" not_did 'space.new'
+check "...each label released by a call of space-agents" test "$(grep -c 'hc-args \[label\] \[tB[12]\] \[michael.agent=\]' $LOG)" -eq 2
 check "...and the labels are gone" test "$(jq -r '.labels | length' $STUB_DIR/get-tB1.json)$(jq -r '.labels | length' $STUB_DIR/get-tB2.json)" = 00
 check "...and prints what space-agents said on stderr" grep -qF 'tB1: started claude' $world/err
 
