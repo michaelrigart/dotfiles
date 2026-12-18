@@ -92,13 +92,16 @@ mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
 # through the same harness. LS_FAIL_STATE_WRITE names a state: every write of it fails after its
-# file was created, as a full disk would make it
+# file was created, as a full disk would make it. LS_TIME is the time the command then reads
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
-def deny(*args, **kwargs):
+real_signal = subprocess.Popen.send_signal
+def deny(self, sig):
+    if not self.args[0].endswith("/stubhelper"):
+        return real_signal(self, sig)        # the timer is the command's own process
     raise PermissionError(1, "Operation not permitted")
 subprocess.Popen.send_signal = deny
-subprocess.Popen.kill = deny
+subprocess.Popen.kill = lambda self: deny(self, 9)
 if os.environ.get("LS_FAIL_STATE_WRITE"):
     real_write = os.write
     def write(fd, data):
@@ -106,6 +109,9 @@ if os.environ.get("LS_FAIL_STATE_WRITE"):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_write(fd, data)
     os.write = write
+if os.environ.get("LS_TIME"):
+    import time
+    time.time = lambda: float(os.environ["LS_TIME"])
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
@@ -617,6 +623,31 @@ for offset in 0 -5; do
   check "deadline ($offset s): confirm is refused" rc_is 1
   check "deadline ($offset s): it was not confirmed" sh -c "! $JQ -e '.state == \"confirmed\"' '$CST/restores/1/state.json' >/dev/null"
 done
+
+# at the deadline itself, with the clock held there and the real timer a minute away
+newcase
+restore_with nosig "$DROP"
+AT=$(($(date +%s) + 60))
+$JQ --argjson d "$AT" '.deadline = $d' "$CST/restores/1/state.json" > "$CST/restores/1/state.tmp" && mv "$CST/restores/1/state.tmp" "$CST/restores/1/state.json"
+LS_TIME=$AT lsr nosig confirm 1
+check "deadline (exactly): confirm is refused" rc_is 1
+check "deadline (exactly): the restore is still open" state_is 1 open
+LS_TIME=$((AT - 1)) lsr nosig confirm 1
+check "deadline (one second before): confirm exits 0" rc_is 0
+check "deadline (one second before): confirmed" state_is 1 confirmed
+
+# ---- a helper refusal whose state cannot be written leaves no timer behind ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/refuse"
+LS_FAIL_STATE_WRITE=refused lsr nosig restore "$C/files/new.json" "$EXP"
+check "unwritten refusal: restore exits 1" rc_is 1
+check "unwritten refusal: it says nothing was restored" grep -q 'nothing was restored' "$C/err"
+$JQ "$ADD | {rules: .}" "$C/live.json" > "$C/added.json" && $JQ --slurpfile a "$C/added.json" '.rules = $a[0].rules' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+sleep 7
+check "unwritten refusal: no rollback after the deadline" eq "$(inputs_n)" 1
+check "unwritten refusal: a rule made since is still live" $JQ -e '[.rules[] | select(.process == "/usr/bin/added")] | length == 1' "$C/live.json"
+set_state_file() { $JQ --arg s "$2" '.state = $s' "$CST/restores/$1/state.json" > "$CST/restores/$1/state.tmp" && mv "$CST/restores/$1/state.tmp" "$CST/restores/$1/state.json"; }
+set_state_file 1 refused
 
 # ---- live rules that would not pass as input ----
 newcase
