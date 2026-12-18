@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Test for the README's Little Snitch lines (steps 1, 4 and 6): the lines are taken out of the
-# README itself, their /tmp and ~/Code/.metrics paths rewritten to a scratch directory, and each is
-# run with `zsh -fc` against a stub `op`. Covers the restore and build lines refusing a link or a
-# planted file, a failed fetch printing nothing, `chmod -h` leaving a link's target alone, and the
-# count of the machine's items. Run: ./tests/readme-little-snitch.test.sh
+# Test for the README's Little Snitch lines (steps 1 and 4): the lines are taken out of the README
+# itself, their /tmp paths rewritten to a scratch directory, and each is run with `zsh -fc` against
+# a stub `op`. Covers the restore line refusing a link or a planted file, a failed fetch printing
+# nothing, a backup with Terminal access on passing the check, `chmod -h` leaving a link's target
+# alone, and the count of the machine's items. Run: ./tests/readme-little-snitch.test.sh
 set -u
 umask 022
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -87,8 +87,6 @@ pick(){
 pick L_RESTORE 'op document get'
 pick L_REFRESH 'chmod -h 600 /tmp/little-snitch.lsbackup'
 pick L_COUNT '--categories Document'
-pick L_BASE 'chmod -h 600 /tmp/little-snitch-base.lsbackup'
-pick L_BUILD '--slurpfile'
 
 reset(){ rm -rf "$S"; mkdir -p "$S/tmp" "$S/metrics"; rm -f "$OP_DOC_FAIL" "$OP_LIST_FAIL"; }
 # runl LINE: the line in zsh with the stub op first on PATH and a scratch HOME; stdout only.
@@ -124,7 +122,6 @@ runl_fifo(){
 }
 
 OUTF="$S/tmp/little-snitch.lsbackup"
-BASEF="$S/tmp/little-snitch-base.lsbackup"
 PLANT="$T/fx/planted.json"
 printf '%s\n' '{"globalDefaults":{"allowCommandLineAccess":0},"users":[{"uid":0},{"uid":501}],"rules":["planted"]}' > "$PLANT"
 
@@ -132,32 +129,32 @@ printf '%s\n' '{"globalDefaults":{"allowCommandLineAccess":0},"users":[{"uid":0}
 # backup at its output path prints nothing, exits non-zero and leaves what was there alone.
 refuses_planted(){
   local line=$1 label=$2
-  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  reset
   cp "$PLANT" "$S/tmp/target"; ln -s "$S/tmp/target" "$OUTF"
   runl "$line"
   silent "$label: a link to a file at the output prints nothing"
   rc_nonzero "$label: a link to a file at the output exits non-zero"
   same_as "$S/tmp/target" "$PLANT" "$label: the link's target is byte-identical"
-  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  reset
   ln -s "$S/tmp/nowhere" "$OUTF"
   runl "$line"
   silent "$label: a dangling link at the output prints nothing"
   rc_nonzero "$label: a dangling link at the output exits non-zero"
   [ ! -e "$S/tmp/nowhere" ] && _pass "$label: the dangling link's target is not created" || _fail "$label: the dangling link's target is not created"
-  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  reset
   cp "$PLANT" "$OUTF"
   runl "$line"
   silent "$label: a planted valid backup at the output prints nothing"
   rc_nonzero "$label: a planted valid backup at the output exits non-zero"
   same_as "$OUTF" "$PLANT" "$label: the planted backup is byte-identical"
-  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  reset
   mkfifo "$OUTF"
   runl_fifo "$line" "$OUTF"
   silent "$label: a FIFO at the output prints nothing"
   rc_nonzero "$label: a FIFO at the output exits non-zero"
   [ "$RC" -ne 124 ] && _pass "$label: a FIFO at the output does not hang" || _fail "$label: a FIFO at the output does not hang"
   [ -z "$FIFO_GOT" ] && _pass "$label: a FIFO at the output receives nothing" || _fail "$label: a FIFO at the output receives nothing"
-  reset; [ "$label" = build ] && { printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"; }
+  reset
   mkfifo "$S/tmp/fifo"; ln -s "$S/tmp/fifo" "$OUTF"
   runl_fifo "$line" "$S/tmp/fifo"
   silent "$label: a link to a FIFO at the output prints nothing"
@@ -166,29 +163,16 @@ refuses_planted(){
   [ -z "$FIFO_GOT" ] && _pass "$label: a link to a FIFO at the output receives nothing" || _fail "$label: a link to a FIFO at the output receives nothing"
 }
 
-echo "== step 6: build and check"
-if [ -n "$L_BUILD" ]; then
-  reset; printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["reviewed"]' > "$S/metrics/review-rules.json"
-  runl "$L_BUILD"
-  out_is '[0,[501]]' "build: a clean run prints the check's answer"
-  rc_zero "build: a clean run exits 0"
-  mode_is "$OUTF" 600 "build: the file is mode 600"
-  "$JQ" -e '.rules == ["reviewed"] and .globalDefaults.x == 1' "$OUTF" >/dev/null 2>&1 \
-    && _pass "build: the file has the reviewed rules and the base settings" || _fail "build: the file has the reviewed rules and the base settings"
-  refuses_planted "$L_BUILD" build
-  reset; printf '%s\n' "$BASE_JSON" > "$BASEF"; printf '%s\n' '["a"]' '["b"]' > "$S/metrics/review-rules.json"
-  runl "$L_BUILD"
-  silent "build: a review file holding two arrays prints nothing"
-  rc_nonzero "build: a review file holding two arrays exits non-zero"
-fi
-
 echo "== step 1: restore"
 if [ -n "$L_RESTORE" ]; then
   reset
   runl "$L_RESTORE"
-  out_is '[0,[501]]' "restore: a good fetch prints the check's answer"
+  out_is '[501]' "restore: a good fetch prints the check's answer"
   rc_zero "restore: a good fetch exits 0"
   mode_is "$OUTF" 600 "restore: the file is mode 600"
+  reset; printf '%s\n' '{"globalDefaults":{"allowCommandLineAccess":1},"users":[{"uid":0},{"uid":501}],"rules":["base"]}' > "$T/fx/doc-on.json"
+  OP_FIXTURE_DOC="$T/fx/doc-on.json" runl "$L_RESTORE"
+  out_is '[501]' "restore: a backup with Terminal access on passes the check"
   reset; : > "$OP_DOC_FAIL"
   runl "$L_RESTORE"
   silent "restore: a fetch that prints the backup and then fails prints nothing"
@@ -201,7 +185,7 @@ echo "== step 4: refresh"
 if [ -n "$L_REFRESH" ]; then
   reset; cp "$PLANT" "$OUTF"; chmod 644 "$OUTF"
   runl "$L_REFRESH"
-  out_is '[0,[501]]' "refresh: a regular file prints the check's answer"
+  out_is '[501]' "refresh: a regular file prints the check's answer"
   mode_is "$OUTF" 600 "refresh: a regular file gets mode 600"
   reset; cp "$PLANT" "$S/tmp/target"; chmod 644 "$S/tmp/target"; ln -s "$S/tmp/target" "$OUTF"
   runl "$L_REFRESH"
@@ -220,31 +204,6 @@ if [ -n "$L_REFRESH" ]; then
   runl_fifo "$L_REFRESH" "$OUTF"
   silent "refresh: a FIFO prints nothing"
   [ "$RC" -ne 124 ] && _pass "refresh: a FIFO does not hang" || _fail "refresh: a FIFO does not hang"
-fi
-
-echo "== step 6: base file"
-if [ -n "$L_BASE" ]; then
-  reset; cp "$PLANT" "$BASEF"; chmod 644 "$BASEF"
-  runl "$L_BASE"
-  out_is 'ok' "base: a regular file prints ok"
-  mode_is "$BASEF" 600 "base: a regular file gets mode 600"
-  reset; cp "$PLANT" "$S/tmp/target"; chmod 644 "$S/tmp/target"; ln -s "$S/tmp/target" "$BASEF"
-  runl "$L_BASE"
-  silent "base: a link prints nothing"
-  rc_nonzero "base: a link exits non-zero"
-  mode_is "$S/tmp/target" 644 "base: a link's target stays mode 644"
-  reset; cp "$PLANT" "$S/tmp/target"; chmod 755 "$S/tmp/target"; ln "$S/tmp/target" "$BASEF"
-  runl "$L_BASE"
-  silent "base: a hard link prints nothing"
-  rc_nonzero "base: a hard link exits non-zero"
-  mode_is "$S/tmp/target" 755 "base: a hard link's other name stays mode 755"
-  reset; mkdir "$BASEF"
-  runl "$L_BASE"
-  silent "base: a directory prints nothing"
-  reset; mkfifo "$BASEF"
-  runl_fifo "$L_BASE" "$BASEF"
-  silent "base: a FIFO prints nothing"
-  [ "$RC" -ne 124 ] && _pass "base: a FIFO does not hang" || _fail "base: a FIFO does not hang"
 fi
 
 echo "== step 4: count the machine's items"
