@@ -47,6 +47,7 @@ tests/fixtures/herdr-app/newmenu.test.js	data	-
 tests/fixtures/herdr-app/plus.test.js	data	-
 tests/fixtures/herdr-app/popup.test.js	data	-
 tests/fixtures/herdr-app/remote.test.js	data	-
+tests/fixtures/herdr-app/resume.test.js	data	-
 tests/fixtures/herdr-app/render.zsh	zsh	-
 tests/fixtures/herdr-app/respaces-guard.test.js	data	-
 tests/fixtures/herdr-app/rows-stubs.js	data	-

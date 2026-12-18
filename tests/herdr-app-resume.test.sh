@@ -45,7 +45,7 @@ check "...and is not once it is closed, whatever a leftover TUI session file say
 mkdir -p "$root/decide"
 cp "$D" "$root/decide/decide.js"
 cat > "$root/decide/test.js" <<'JS'
-import { SETTLE, classify, reserve, claim } from "./decide.js";
+import { SETTLE, classify, reserve, claim, isParked, mayType } from "./decide.js";
 const check = (what, ok) => print(`  ${ok ? "PASS" : "FAIL"}: ${what}`);
 const agent = (id) => ({ app: "claude", id, cwd: "/w", cmd: `claude --resume ${id}`, fresh: "claude" });
 const rec = (id, pid, more = {}) => ({ ...agent(id), pid, ...more });
@@ -80,6 +80,38 @@ const T = 1000000;
   const r4 = classify(after, running, {}, T + 10000);
   check("seen running clears sent", r4.saved.a.sent !== true);
   check("...and the session stays taken while it runs", reserve(["b"], r4.saved, running, new Set()).go.length === 0);
+}
+// A parked terminal: its agent was quit on purpose to its shell, and the record stays for the wake.
+{
+  const park = JSON.stringify({ park: { app: "claude", id: "X" } });
+  const labelled = { "michael.agent": park };
+  const saved = { t1: rec("X", 100), t2: rec("Y", 200), t3: rec("Z", 300), t4: rec("V", 400, { quit: true }) };
+  const seen = [{ address: "t1", pid: 100, shell: true, other: false, parked: true, now: null },
+                { address: "t2", pid: 999, shell: true, other: false, parked: true, now: null },
+                { address: "t3", pid: 300, shell: false, other: false, parked: true, now: agent("Z") },
+                { address: "t4", pid: 400, shell: true, other: false, parked: true, now: null }];
+  const r = classify(saved, seen, {}, T);
+  check("parked: a shell under the record's pid is not on the button, and its record is marked quit", !r.button.includes("t1") && r.saved.t1.quit === true && r.changed);
+  const r2 = classify(r.saved, seen, r.firstSeen, T + SETTLE + 1);
+  check("parked: a shell under another pid is neither lost nor waited for, and starts no firstSeen entry", r2.lost.length === 0 && !r2.again && !("t2" in r2.firstSeen) && !r2.button.includes("t2"));
+  check("parked: a parked label with the agent still in front keeps the record as today", r.saved.t3 === saved.t3);
+  check("parked: an already quit record stays quiet, not on the button", !r.button.includes("t4") && r.saved.t4 === saved.t4);
+  const unparked = seen.map((s) => ({ ...s, parked: false }));
+  const r3 = classify(r.saved, unparked, {}, T);
+  check("parked: once the label is gone the same terminal is on the button, as a quit one is today", r3.button.includes("t1") && r3.button.includes("t4"));
+  check("isParked: an object under park", isParked(labelled) === true && isParked({ "michael.agent": '{"park":{}}' }) === true);
+  check("isParked: null or an array under park, a start label, bad JSON, an array, no label", [
+    { "michael.agent": '{"park":null}' }, { "michael.agent": '{"park":[1]}' }, { "michael.agent": '{"park":"x"}' },
+    { "michael.agent": JSON.stringify({ start: "claude", cwd: "/r" }) }, { "michael.agent": "{nope" },
+    { "michael.agent": '[{"park":{}}]' }, { "michael.agent": "null" }, { "michael.agent": 5 }, {}, undefined, null,
+  ].every((l) => isParked(l) === false));
+  const shells = ["zsh", "bash"];
+  const t = (name, pid, labels = {}) => ({ pid, foreground: { name }, labels });
+  check("mayType: a shell under the record's pid", mayType(t("zsh", 100), rec("X", 100), shells) === true && mayType(t("-zsh", 100), rec("X", 100), shells) === true);
+  check("mayType: not with a park label", mayType(t("zsh", 100, labelled), rec("X", 100), shells) === false);
+  check("mayType: not under another pid", mayType(t("zsh", 101), rec("X", 100), shells) === false);
+  check("mayType: not with an agent or an unknown program in front", mayType(t("claude", 100), rec("X", 100), shells) === false && mayType({ pid: 100 }, rec("X", 100), shells) === false && mayType(null, rec("X", 100), shells) === false);
+  check("mayType: a record without a pid has nothing to compare", mayType(t("zsh", 555), agent("X"), shells) === true);
 }
 JS
 out=$("$J" -m "$root/decide/test.js" 2>&1); jrc=$?
