@@ -348,9 +348,11 @@ never `labels`, so the label a later `up` reads is the one `park` wrote.
 
 ### Task 6: The cheatsheet note, the live check and the gate
 
-**Depends on:** Tasks 1–5.
+**Depends on:** in B1's line, Tasks 1–3; in B2's line, Tasks 4–5 and B1's branch.
 
-The controller does this task itself.
+The controller of each line does this task itself, once per increment (the spec's decision 4).
+Step 1 and the live check of steps 2 to 4 were done in B1's line and are not repeated in B2's:
+B2 changes no script. Step 5 runs in both, each against its own base.
 
 - [ ] **Step 1:** In the vault note `1. Inbox/2026-07-14-terminal-ide-cheatsheet.md`: `alt-shift-a`
   parks the space's idle agents, `alt-a` wakes them, and the menu's two items.
@@ -371,10 +373,11 @@ The controller does this task itself.
   folder there. Close both scratch spaces (`space.close` with `"confirmed": true`); removing the
   scratch folders waits for the end of the run.
 - [ ] **Step 4:** Record both in the ledger; anything unexpected is a finding for the final review.
-- [ ] **Step 5: The size check and the full gate.** `change-facts main...HEAD`; past about 500
-  lines of code, split and record it. On the final commit, `./tests/run.sh --changed`; record
-  passed/total and each heavy suite's `needs:` line. The spec's Status becomes `Implemented` with
-  the PR in the final pre-merge commit.
+- [ ] **Step 5: The size check and the full gate.** `change-facts <base>...HEAD` (B1: `main`;
+  B2: `feat/space-agents-park`); B was split at this step, and an increment that passes its
+  estimate in decision 4 by half is split again and recorded. On the final commit, `./tests/run.sh --changed`; record
+  passed/total and each heavy suite's `needs:` line. Only B2, the last increment, sets the spec's
+  Status to `Implemented` with its PR, in its final pre-merge commit; B1 leaves it `In progress`.
 
 ## Amendments made in the run
 

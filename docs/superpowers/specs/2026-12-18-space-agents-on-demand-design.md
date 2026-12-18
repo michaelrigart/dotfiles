@@ -269,12 +269,14 @@ against a double resume.
    - **B1 — park and wake in the script** (branch `feat/space-agents-park`, PR against `main`;
      407 lines measured). `space-agents park`, `up` waking parked slots, the resume mod's
      exclusion. Done when 9, 10, 11, and of 7 and 8 the script's rule and the resume mod, with
-     their suite cases. Main works alone: nothing in the app parks yet, `space-agents park
-     <space>` from a shell does, and `alt-a`, `dev` and `xreview` already call `up`, which now
-     wakes a parked slot.
+     their suite cases. Main works alone: nothing in the app parks or wakes yet (the nav mod
+     and the menu read only start labels, so `alt-a` on a parked space still only jumps to the
+     agents tab); `space-agents park <space>` from a shell parks, and `dev`, `xreview` and
+     `space-agents up` wake a parked slot.
    - **B2 — the key and the menu** (branch `feat/space-agents-keys`, stacked on B1; about 200
-     lines, built and reviewed in the run before the split). `alt-shift-a`, `alt-a`'s wake toast,
-     the menu's "Wake agents" and "Park agents", their nav, menu and twin tests. Completes done
+     lines, built and reviewed in the run before the split). `alt-shift-a`, `alt-a` and the menu reading
+     park labels (waking a parked space, with its toast), "Wake agents" and "Park agents", their
+     nav, menu and twin tests. Completes done
      when 7 and 8; the last increment, which sets `Implemented`.
    B's plan stays one file: tasks 1 to 3 are B1, tasks 4 and 5 are B2. To reverse: merge B2's PR
    into B1's branch before B1 merges.
