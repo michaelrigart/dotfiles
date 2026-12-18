@@ -40,8 +40,8 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
   3. The root helper refuses any other argument, an unsigned or changed Little Snitch tool, and
      input that is not one array of rules; it takes no path from its caller (same suite).
   4. A restore that is not confirmed within ten minutes is undone while the Mac stays up, and on
-     hercules a rule set that removes, changes or blocks anything is refused
-     (`tests/little-snitch-rules.test.sh`).
+     hercules a rule set that removes or changes a rule, or adds one that is not an allow, is
+     refused (making an allow permanent excepted) (`tests/little-snitch-rules.test.sh`).
   5. `configure.sh` installs the helper, the checklist shows when it is missing, and the README
      describes the new procedure.
   6. `./tests/run.sh --changed` passes on the final commit, and the PR is open.
@@ -217,9 +217,10 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
 - `tests/little-snitch-access.test.sh`: the helper, as a copy with its fixed paths pointed at a
   scratch folder and stub tools, never through a switch in the real one: wrong, missing and extra
   words; a tool that fails the signature check is never run; each bad input, an entry that is no
-  rule and a live list in another format leave the configuration alone; settings survive, big
-  numbers digit for digit; nothing is left behind. The installer in a scratch root: fresh, again, an
-  older copy, a link, a writable folder, a bad rule.
+  rule and a live list in another format leave the configuration alone; a live list over the input
+  size with a smaller valid input restores; settings survive, big numbers digit for digit; nothing
+  is left behind. The installer in a scratch root: fresh, again, an older copy, a link, a writable
+  folder, a bad rule.
 - `tests/little-snitch-rules.test.sh`, with a stub helper and a short timer: rules changed since the
   named export, also after a newer export; a file that is no array; a restore that returns other
   rules; confirm, no confirm, rollback; a second restore while one is open; an old timer and an old
