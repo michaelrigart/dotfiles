@@ -728,21 +728,51 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # The harness stubs configure.sh for provision.sh's benefit, so its own validation was
 # never exercised: deleting the HostName check left every assertion green. These call
 # the real script. Mismatches exit before configure.sh touches anything.
-# The only things keeping this real configure.sh run away from /Library, /private/etc and the REAL
-# sudo are CLAUDE_MANAGED_SETTINGS_TEST_ROOT and LITTLE_SNITCH_ACCESS_TEST_ROOT in the env -i list
-# below. The sudo stub never sees the installers, which call /usr/bin/sudo by absolute path;
-# sections K and K2 assert the redirects.
+# Two barriers keep this real configure.sh run away from /Library, /private/etc and the REAL sudo.
+# First, CLAUDE_MANAGED_SETTINGS_TEST_ROOT and LITTLE_SNITCH_ACCESS_TEST_ROOT in the env -i list
+# below redirect the two installers (sections K and K2 assert it; the sudo stub never sees them,
+# since they call /usr/bin/sudo by absolute path). Second, configure.sh always runs from the
+# prepared scratch copy of .scripts in $CFG_BASE, whose Little Snitch installer has its four fixed
+# lines (SUDO, HELPER_DIR, SUDOERS_DIR, VISUDO) pointed into $LSTRAP: a sudo that records its call
+# and fails, empty folders, and a visudo that records and fails any call without -f (the test
+# mode's whole check always has -f and runs the real one). If the first barrier were lost, the
+# installer would meet the trap and not the machine; assert_ls_trap checks that nothing reached it.
+LSTRAP="$T/ls-trap"; mkdir -m 755 "$LSTRAP" "$LSTRAP/h" "$LSTRAP/s"
+printf '#!/bin/bash\necho "$*" >> "%s/sudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/sudo"
+printf '#!/bin/bash\ncase " $* " in *" -f "*) exec /usr/sbin/visudo "$@" ;; esac\necho "$*" >> "%s/visudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/visudo"
+chmod 755 "$LSTRAP/sudo" "$LSTRAP/visudo"
+# The loader finds the plist templates at ../Library of its own folder: the copy sits in a tree
+# of its own with a link to the checkout's Library.
+mkdir "$T/cfg-src"; ln -s "$SRC/Library" "$T/cfg-src/Library"
+CFG_BASE="$T/cfg-src/.scripts"; cp -R "$SRC/.scripts" "$CFG_BASE"
+# rewrite_once <file> <exact line> <replacement>: exit 2 unless the line matched exactly once.
+rewrite_once(){
+  local n
+  n=$(PAT="$2" REP="$3" /usr/bin/awk 'BEGIN { pat = ENVIRON["PAT"]; rep = ENVIRON["REP"] }
+    $0 == pat { c++; print rep; next } { print } END { print c + 0 > "/dev/stderr" }' "$1" 2>&1 >"$1.new")
+  [ "$n" = 1 ] || { echo "REFUSING: the line did not match exactly once ($n): $2"; exit 2; }
+  mv "$1.new" "$1"; chmod 755 "$1"
+}
+LSI="$CFG_BASE/install-little-snitch-access.sh"
+rewrite_once "$LSI" 'SUDO=/usr/bin/sudo' "SUDO=$LSTRAP/sudo"
+rewrite_once "$LSI" 'HELPER_DIR=/Library/PrivilegedHelperTools' "HELPER_DIR=$LSTRAP/h"
+rewrite_once "$LSI" 'SUDOERS_DIR=/private/etc/sudoers.d' "SUDOERS_DIR=$LSTRAP/s"
+rewrite_once "$LSI" 'VISUDO=/usr/sbin/visudo' "VISUDO=$LSTRAP/visudo"
+assert_ls_trap(){ [ ! -e "$LSTRAP/sudo-calls" ] && [ ! -e "$LSTRAP/visudo-calls" ] \
+    && [ -z "$(/bin/ls -A "$LSTRAP/h")" ] && [ -z "$(/bin/ls -A "$LSTRAP/s")" ] \
+    && _pass "$1" || _fail "$1"; }
 # cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_DATA, when set, is
 # XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds). $CFG_ENV,
-# when set, is extra NAME=value words for the run's environment. $CFG_SCRIPTS, when set, is a
-# scratch copy of .scripts to run instead.
+# when set, is extra NAME=value words for the run's environment. $CFG_SCRIPTS, when set, is
+# another scratch copy of .scripts to run instead of $CFG_BASE. $LS_NOROOT, when set (to
+# NOROOT=1), takes the place of LITTLE_SNITCH_ACCESS_TEST_ROOT in the environment.
 cfg_run(){ local ans=$1; shift
   OUT=$(cd "$T" && printf '%b' "$ans" | env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T/home" USER=tester \
         FV="${FV:-Off}" FV_MODE="${FV_MODE:-}" PMSET_RC="${PMSET_RC:-0}" OSA_RC="${OSA_RC:-0}" PGREP_RC="${PGREP_RC:-1}" \
         LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_FAIL="${LAUNCHCTL_FAIL:-}" XDG_DATA_HOME="${CFG_DATA:-}" ${CFG_ENV:-} \
         CALLS="$CALLS" IDDB="$IDDB" MUTLOG="$MUTLOG" SBX_ROOT="$SBX_ROOT" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$T/managed" \
-        LITTLE_SNITCH_ACCESS_TEST_ROOT="$T/lsaccess" \
-        zsh "${CFG_SCRIPTS:-$SRC/.scripts}/configure.sh" "$@" 2>&1); RC=$?; }
+        ${LS_NOROOT:-LITTLE_SNITCH_ACCESS_TEST_ROOT="$T/lsaccess"} \
+        zsh "${CFG_SCRIPTS:-$CFG_BASE}/configure.sh" "$@" 2>&1); RC=$?; }
 cfg(){ printf 'ComputerName=%s\nHostName=%s\nLocalHostName=%s\n' "$1" "$2" "$3" > "$IDDB"
   cfg_run '' --hostname "$4"; }
 # An attended run: no --hostname, so configure.sh asks for the name on stdin.
@@ -842,6 +872,7 @@ ls_reset; chmod 777 "$T/lsaccess/sudoers.d"; cfg fenrir fenrir fenrir fenrir
 has "Little Snitch access for agents not confirmed" "an unsafe sudoers folder is a warning"
 has "unsafe directory:" "and the installer's own line says why"
 has "macOS configuration complete" "and configure.sh still completes"
+assert_ls_trap "K2 so far: the trap sudo recorded nothing and the trap folders are as they were"
 ls_reset
 LSC="$T/scripts-copy"; rm -rf "$LSC"; cp -R "$SRC/.scripts" "$LSC"
 ls_stub(){ printf '#!/bin/bash\necho "stub installer ends with %s"\nexit %s\n' "$1" "$1" > "$LSC/install-little-snitch-access.sh"
@@ -861,6 +892,19 @@ for st in 3 137 75; do
   hasnt "Loading LaunchAgents" "status $st: no later step runs"
   hasnt "Little Snitch access for agents not confirmed" "status $st: no soft warning"
 done
+ls_reset
+
+echo "K3. the second barrier: no test root, no machine"
+# With LITTLE_SNITCH_ACCESS_TEST_ROOT out of the environment the installer meets the trap
+# folders, which are not root's: it refuses there, and nothing reaches the trap sudo.
+ls_reset; LS_NOROOT=NOROOT=1 cfg fenrir fenrir fenrir fenrir
+has "unsafe directory: $LSTRAP/h" "without the test root the installer refuses at the trap folder"
+has "Little Snitch access for agents not confirmed" "and configure.sh warns that it is not confirmed"
+has "macOS configuration complete" "and configure.sh still completes"
+hasnt "/Library/PrivilegedHelperTools" "the run never names /Library/PrivilegedHelperTools"
+hasnt "/private/etc/sudoers.d" "the run never names /private/etc/sudoers.d"
+assert_ls_trap "without the test root: the trap sudo recorded nothing and the trap folders are as they were"
+[ -z "$(/bin/ls -A "$T/lsaccess/PrivilegedHelperTools")" ] && _pass "and the scratch root was not touched either" || _fail "and the scratch root was not touched either"
 ls_reset
 
 echo "L. configure.sh with and without LaunchAgents plists"
@@ -1666,6 +1710,8 @@ has "Setup secrets ...... none needed" "the summary says nothing was needed"
 warns=$(printf '%s\n' "$OUT" | grep '⚠' | sed 's/^[[:space:]]*//')
 [ "$warns" = "$warns1" ] && _pass "the second run adds no warning" || _fail "the second run adds no warning (got: $warns)"
 rm -f "$T/fast-sleep" "$T/config.z"
+
+assert_ls_trap "at the end: the trap sudo recorded nothing and the trap folders are as they were"
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

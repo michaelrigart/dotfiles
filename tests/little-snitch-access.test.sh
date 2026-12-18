@@ -117,7 +117,7 @@ inject(){
 LIVE="$FX/live.json"; LIVE_GOOD="$FX/live-good.json"
 printf '%s\n' '{"globalDefaults":{"big":123456789012345678901234567890,"f":0.1,"mode":"example"},"users":[{"uid":0,"name":"root"},{"uid":501,"name":"example"}],"rules":[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"lastUsed":1,"useCount":3},{"action":"deny","process":"/usr/bin/example-two","remote":{"domains":"example.org"}}]}' > "$LIVE_GOOD"
 GOODIN="$T/good-in.json"
-printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":987654321098765432109876543210},{"action":"ask","process":"/usr/bin/example-three"},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
+printf '%s\n' '[{"action":"allow","process":"/usr/bin/example","remote":{"domains":"example.com"},"serial":987654321098765432109876543210},{"action":"ask","process":"/usr/bin/example-three","extra":{"n":[0,-5,1.5,1700000000]}},{"action":"suggestion","process":"/usr/bin/example-four"}]' > "$GOODIN"
 
 IN=/dev/null; HX_ENV=""; HX_CWD="$T"
 kn_clear(){ rm -f "$K"/*; }
@@ -283,6 +283,23 @@ rc_is 65 "a valid array and a trailing NUL exits 65"
 ok "a trailing NUL: restore-model never called, nothing restored" no_restore
 ok "a trailing NUL: the refusal is the one for input that is not rules" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
 
+echo "A5c. numbers jq would change (exit 65)"
+set_live; kn_clear; IN="$T/in.json"
+for tok in NaN nan Infinity -Infinity 1e999; do
+  printf '%s' '[{"action":"allow","process":"/usr/bin/example","extra":'"$tok"'}]' > "$IN"
+  hx "number $tok" restore
+  rc_is 65 "the number $tok as a value of an extra key exits 65"
+  ok "the number $tok: restore-model never called, nothing restored" no_restore
+  ok "the number $tok: the refusal is the one for input that is not rules" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
+  printf '%s' '[{"action":"allow","process":"/usr/bin/example","extra":{"a":[1,[{"b":'"$tok"'}]]}}]' > "$IN"
+  hx "nested number $tok" restore
+  rc_is 65 "the number $tok nested in an array in a rule exits 65"
+  ok "the nested number $tok: restore-model never called, nothing restored" no_restore
+done
+printf '%s' '[{"action":"allow","process":"/usr/bin/example","extra":{"n":[0,-5,1.5,1700000000,123456789012345678901234567890]}}]' > "$IN"
+hx "ordinary numbers" restore
+rc_is 0 "a rule with ordinary numbers (0, a negative, a float, large integers) is accepted"
+
 echo "A6. live configuration refused (exit 66)"
 kn_clear; IN="$GOODIN"
 set_live '.rules[0].action = "xyz"'
@@ -440,6 +457,48 @@ hx "signal in the cleanup" restore
 rc_is 65 "a signal during the cleanup keeps the exit code of a refused input"
 ok "a signal during the cleanup leaves one stderr line, the refusal" test "$(cat "$T/err")" = "${PREFIX}the input is not one array of rules"
 H=$HOLD; IN=/dev/null
+
+echo "A11e. a signal while the helper reads stdin"
+# stdin is a pipe whose writer stays open (the python parent holds it), so the read never ends.
+set_live; kn_clear
+rm -f "$T/calls" "$T/codesign-calls" "$T/out" "$T/err" "$T/rpid" "$T/rrc" "$T/headpid"
+# The reader's pid comes from a stub in front of head (a sandboxed ps cannot list processes).
+printf '#!/bin/bash\necho $$ > "%s"\nexec /usr/bin/head "$@"\n' "$T/headpid" > "$T/headstub"; chmod 755 "$T/headstub"
+/usr/bin/sed "s|/usr/bin/head|$T/headstub|g" "$H" > "$T/helper-head"; chmod 755 "$T/helper-head"
+ok "the helper copy reads through the head stub" /usr/bin/grep -q "$T/headstub" "$T/helper-head"
+/usr/bin/python3 -I -c 'import os, signal, sys
+r, w = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.close(w); os.dup2(r, 0); os.close(r)
+    for n in (signal.SIGINT, signal.SIGPIPE, signal.SIGQUIT): signal.signal(n, signal.SIG_DFL)
+    os.execv(sys.argv[1], [sys.argv[1], "restore"])
+open(sys.argv[2], "w").write(str(pid))
+st = os.waitpid(pid, 0)[1]
+open(sys.argv[3], "w").write(str(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st)))' \
+  "$T/helper-head" "$T/rpid" "$T/rrc" >"$T/out" 2>"$T/err" </dev/null & PYPID=$!
+i=0; while [ ! -s "$T/rpid" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+hp=$(cat "$T/rpid" 2>/dev/null); i=0
+while [ ! -s "$T/headpid" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+rp=$(cat "$T/headpid" 2>/dev/null)
+if [ -z "$rp" ]; then
+  _fail "the helper never started reading stdin"; [ -n "$hp" ] && kill -9 "$hp" 2>/dev/null
+  /bin/rm -rf "$WORKD"/.be.netronix.little-snitch.*
+else
+  kill -TERM "$hp"; i=0
+  while kill -0 "$hp" 2>/dev/null && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i+1)); done
+  if kill -0 "$hp" 2>/dev/null; then _fail "the helper is still running 5 s after TERM while reading"; kill -9 "$hp" "$rp" 2>/dev/null
+  else _pass "the helper ended within 5 s of TERM while reading"; fi
+  i=0; while [ ! -s "$T/rrc" ] && [ $i -lt 30 ]; do /bin/sleep 0.1; i=$((i+1)); done
+  RC=$(cat "$T/rrc" 2>/dev/null || echo none)
+  rc_is 70 "TERM while reading stdin: exit 70"
+  if kill -0 "$rp" 2>/dev/null; then _fail "the reader process is still running"; kill -9 "$rp" 2>/dev/null
+  else _pass "the reader process is gone"; fi
+  if hygiene; then _pass "TERM while reading: hygiene (work folder removed)"; else _fail "TERM while reading: hygiene"; fi
+  ok "TERM while reading: stderr is the fixed line" test "$(cat "$T/err")" = "${PREFIX}stopped by a signal"
+fi
+kill -9 "$PYPID" 2>/dev/null; wait "$PYPID" 2>/dev/null
+IN=/dev/null
 
 echo "A12. environment"
 set_live; kn_clear

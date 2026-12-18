@@ -120,13 +120,20 @@ if [ "$WORD" = export ]; then
 fi
 
 # restore
-/usr/bin/head -c $((LIMIT + 1)) >"$WORK/in.json" 2>/dev/null || fail 71 "cannot read the input"
+# The read runs in the background and is waited for, so a signal stops it at once; a background
+# job of a non-interactive shell gets /dev/null as stdin unless it is passed on explicitly.
+/usr/bin/head -c $((LIMIT + 1)) <&0 >"$WORK/in.json" 2>/dev/null &
+TOOLPID=$!
+wait "$TOOLPID"
+TOOLRC=$?
+TOOLPID=""
+[ "$TOOLRC" -eq 0 ] || fail 71 "cannot read the input"
 SIZE=$(/usr/bin/wc -c <"$WORK/in.json") || fail 71 "cannot measure the input"
 [ $((SIZE)) -le "$LIMIT" ] || fail 65 "the input is over $LIMIT bytes"
 /usr/bin/tr -d '\000' <"$WORK/in.json" >"$WORK/in.nonul" 2>/dev/null || fail 71 "cannot read the input"
 SIZE_NONUL=$(/usr/bin/wc -c <"$WORK/in.nonul") || fail 71 "cannot measure the input"
 [ $((SIZE_NONUL)) -eq $((SIZE)) ] || fail 65 "the input is not one array of rules"
-"$JQ" -e -s "$ACTIONS length == 1 and (.[0] | rules_ok)" "$WORK/in.json" >/dev/null 2>&1 \
+"$JQ" -e -s "$ACTIONS"' length == 1 and (.[0] | rules_ok) and ([.. | numbers | select(isnan or isinfinite)] | length == 0)' "$WORK/in.json" >/dev/null 2>&1 \
   || fail 65 "the input is not one array of rules"
 
 export_live
