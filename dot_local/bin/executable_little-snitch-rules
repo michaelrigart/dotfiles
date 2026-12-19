@@ -20,8 +20,8 @@ One restore may be unfinished at a time. Everything acts under one lock. A helpe
 not stop after HELPER_SECONDS and HELPER_GRACE may still run as root: that restore is `stuck`, only
 `rollback` acts on it, and not before that helper has ended (it holds a lock on restores/<n>/helper).
 A restore is `restoring` until its rules were checked, then `open`, and `rolling-back` from before a
-rollback until its outcome is written; only an `open` one can be confirmed. State, in $XDG_STATE_HOME/little-snitch (default ~/.local/state, mode
-700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer,helper}.
+rollback until its outcome is written; only an `open` one can be confirmed. State, in ~/.local/state/little-snitch (the
+user's own home, whatever the environment says, so that every caller shares one lock; mode 700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer,helper}.
 
 Exit 0 done, 1 refused, failed or rolled back, 2 usage. No message quotes a rule or a setting's value.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), standard library only.
@@ -29,6 +29,7 @@ Pinned to the system Python 3.9 (`/usr/bin/python3`), standard library only.
 import fcntl
 import json
 import os
+import pwd
 import re
 import select
 import signal
@@ -50,6 +51,8 @@ LIMIT = 20971520
 EXPORT_LIMIT = 268435456
 READY_SECONDS = 10
 GATE_SECONDS = 5
+STATE_HOME = None
+STOPPED = -1                                              # a helper call ended for outliving its time
 IGNORED_KEYS = ("lastUsed", "useCount", "creationDate", "modificationDate")
 REFUSED_BY_HELPER = (64, 65, 66, 67, 71)
 USAGE = "usage: little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>"
@@ -246,9 +249,7 @@ def own_dir(path, create=False):
 
 
 def state_root():
-    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
-    if not os.path.isabs(base):
-        raise Die("XDG_STATE_HOME is not an absolute path")
+    base = STATE_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state")
     return os.path.join(base, "little-snitch")
 
 
@@ -391,7 +392,7 @@ def pass_on(err):
 
 
 def run_helper(word, data=None, gate=None):
-    """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc 70); stuck: it ignored that.
+    """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc STOPPED); stuck: it ignored that.
 
     The helper's stderr is never the caller's: a stuck helper would keep it open, and an ssh that
     ran this command would wait for it. It is a pipe, or the gate (helper_gate) for a restore,
@@ -425,7 +426,7 @@ def run_helper(word, data=None, gate=None):
     try:
         out, err = proc.communicate(timeout=HELPER_GRACE)
         ended(err)
-        return 70, out, False
+        return STOPPED, out, False
     except subprocess.TimeoutExpired:
         pass
     stop_helper(proc, signal.SIGKILL)
@@ -440,7 +441,11 @@ def run_helper(word, data=None, gate=None):
             pass
     if gate is not None:
         os.close(gate)
-    return 70, b"", True
+    return STOPPED, b"", True
+
+
+def how(rc):
+    return "was stopped after %d seconds" % HELPER_SECONDS if rc == STOPPED else "failed (exit %d)" % rc
 
 
 def parse_config(raw):
@@ -459,7 +464,7 @@ def fetch_live():
     if stuck:
         return None, b"", "the helper's export did not stop"
     if rc != 0:
-        return None, b"", "the helper's export failed (exit %d)" % rc
+        return None, b"", "the helper's export %s" % how(rc)
     config = parse_config(out)
     if config is None:
         return None, b"", "the helper's export is not a configuration with rules"
@@ -653,7 +658,7 @@ def cmd_restore(root, rules_path, export_path):
         refuse(root, n, timer, "the helper refused it (exit %d)" % rc)
     if rc != 0:
         outcome, recorded = do_rollback(root, n)
-        raise Die(rollback_message(n, outcome, "the helper's restore failed (exit %d)" % rc, recorded))
+        raise Die(rollback_message(n, outcome, "the helper's restore %s" % how(rc), recorded))
     after, _, why = fetch_live()
     if after is None or not same_rules(after["rules"], new):
         outcome, recorded = do_rollback(root, n)

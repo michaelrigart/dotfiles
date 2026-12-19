@@ -43,6 +43,7 @@ echo $$ >> "$C/stub.pids"
 case ${1-} in
 export)
   if knob export-fail; then exit 70; fi
+  if knob export-hang; then hang; fi
   if knob export-hang-ignore-first; then trap '' TERM; hang; fi
   if [ -e "$C/stub.restored" ] && knob export-hang-ignore-after; then trap '' TERM; hang; fi
   cat "$C/live.json"
@@ -76,7 +77,7 @@ chmod 755 "$T/stubhelper"
 # mkcopy <name> <line>=<value>...: each fixed line must match exactly once
 mkcopy() {
   local name=$1; shift; local sedargs=() spec key val
-  for spec in "$@"; do
+  for spec in "$@" 'STATE_HOME=os.environ["LS_CASE"] + "/state"'; do
     key=${spec%%=*}; val=${spec#*=}
     [ "$(grep -c "^$key = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $key does not match once" >&2; exit 2; }
     sedargs+=(-e "s|^$key = .*\$|$key = $val|")
@@ -137,6 +138,7 @@ done
 
 # every copy rewrites these two, so the values a real run uses are pinned here
 if grep -qx 'UNDO_SECONDS = 600' "$CMD"; then _pass "the command's undo timer is ten minutes"; else _fail "the command's undo timer is ten minutes" "$(grep '^UNDO_SECONDS = ' "$CMD")"; fi
+if grep -qx 'STATE_HOME = None' "$CMD"; then _pass "the command's state folder is the user's own"; else _fail "the command's state folder is the user's own" "$(grep '^STATE_HOME = ' "$CMD")"; fi
 if grep -qx 'FULL_REPLACE_HOSTS = ("fenrir",)' "$CMD"; then _pass "only fenrir may replace rules freely"; else _fail "only fenrir may replace rules freely" "$(grep '^FULL_REPLACE_HOSTS = ' "$CMD")"; fi
 
 # ---- the fixture live configuration ----
@@ -340,11 +342,29 @@ check "return-other: state rolled-back" state_is 1 rolled-back
 check "return-other: the old rules are live" live_is_old
 check "return-other: a rollback call was made" eq "$(inputs_n)" 2
 
+# ---- a hanging export ----
+newcase
+touch "$C/knob/export-hang"
+runb 30 slow export
+check "hanging export: exit 1 within 30 s" rc_is 1
+check "hanging export: it says the helper was stopped" grep -q "the helper's export was stopped after 2 seconds" "$C/err"
+
+# ---- the state folder is one per user, whatever the caller's environment says ----
+newcase
+restore_with long "$DROP"
+doexport
+( HOME="$C/elsewhere" XDG_STATE_HOME="$C/elsewhere" LS_CASE="$C" "$T/cmd-long" restore "$C/files/new.json" "$EXP" >"$C/out" 2>"$C/err" </dev/null ); rc=$?
+check "another XDG_STATE_HOME: the open restore still blocks" rc_is 1
+check "another XDG_STATE_HOME: it names restore 1" grep -q 'restore 1 is open' "$C/err"
+check "another XDG_STATE_HOME: nothing was made there" sh -c "! ls -A '$C/elsewhere' | grep -q ."
+lsr long rollback 1
+
 # ---- a hanging restore ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/hang"
 runb 30 slow restore "$C/files/new.json" "$EXP"
 check "hanging restore: exit 1 within 30 s" rc_is 1
+check "hanging restore: it says the helper was stopped" grep -q "the helper's restore was stopped after 2 seconds" "$C/err"
 check "hanging restore: the stub ran" test -s "$C/hang.pid"
 check "hanging restore: the stub process is gone" sh -c "! kill -0 $(tail -n 1 "$C/hang.pid") 2>/dev/null"
 check "hanging restore: the rollback ran" last_input_is_old
