@@ -684,6 +684,23 @@ check "unfit live rules: refused" rc_is 1
 check "unfit live rules: nothing restored" eq "$(inputs_n)" 0
 check "unfit live rules: no restore folder" no_restores
 
+# a live number too large to be saved and restored again: the rollback could not put it back
+newcase
+sed -i '' 's|"action"|"lastUsed":1e400,"action"|' "$C/live.json"
+doexport
+printf '[{"process":"/usr/bin/example","action":"allow"}]' > "$C/files/new.json"
+lsr fen restore "$C/files/new.json" "$EXP"
+check "live number out of range: the export kept it" grep -q '1e400' "$EXP"
+check "live number out of range: refused" rc_is 1
+check "live number out of range: nothing restored" eq "$(inputs_n)" 0
+check "live number out of range: no restore folder" no_restores
+newcase
+doexport
+printf '[{"process":"/usr/bin/example","action":"allow","lastUsed":1e400}]' > "$C/files/new.json"
+lsr fen restore "$C/files/new.json" "$EXP"
+check "new number out of range: refused" rc_is 1
+check "new number out of range: no restore folder" no_restores
+
 # ---- a grown live list ----
 newcase
 restore_with long "$DROP"

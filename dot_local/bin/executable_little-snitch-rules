@@ -85,8 +85,19 @@ def say(message):
 # ---- rules ----
 
 def rules_ok(value):
-    return isinstance(value, list) and all(
+    """The helper's input test: a list of rules, and no number it would not take back."""
+    return isinstance(value, list) and finite(value) and all(
         isinstance(rule, dict) and rule.get("action") in RULE_ACTIONS for rule in value)
+
+
+def finite(value):
+    if isinstance(value, float):
+        return value == value and abs(value) != float("inf")
+    if isinstance(value, list):
+        return all(finite(item) for item in value)
+    if isinstance(value, dict):
+        return all(finite(item) for item in value.values())
+    return True
 
 
 def normalize(value):
@@ -589,7 +600,7 @@ def cmd_restore(root, rules_path, export_path):
         raise Die("%s is over the size limit of %d bytes" % (rules_path, LIMIT))
     new = parse_json(raw, rules_path)
     if not rules_ok(new):
-        raise Die("%s is not a list of rules, each with action allow, deny, ask or suggestion" % rules_path)
+        raise Die("%s is not a list of rules, each with action allow, deny, ask or suggestion, and no number out of range" % rules_path)
     exported = read_file(export_path, EXPORT_LIMIT)
     if len(exported) > EXPORT_LIMIT:
         raise Die("%s is too large" % export_path)
