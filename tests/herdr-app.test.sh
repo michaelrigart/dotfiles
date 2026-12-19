@@ -17,7 +17,7 @@ SRC=${0:A:h:h}
 # The installed Herdr app's own mods, which the patch-mod checks read; taken before any
 # newworld points HERDR_APP_HOME at a scratch folder.
 shipped=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods
-for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-written,space-agents,wt-app} \
+for f in dot_config/herdr-app/bin/executable_{checkout-spaces,close-own-tab,edit-scrollback,folder-gone,open-space,patch-mod,respaces,retire,session-running,session-written,space-agents,wt-app} \
          dot_config/herdr-app/programs.json.tmpl dot_config/zsh/functions .scripts/machine-checklist.tsv; do
   [[ -f $SRC/$f ]] || { print -u2 -- "missing $f"; exit 2 }
 done
@@ -950,6 +950,26 @@ check "an agent that does not report fails open-space" test $rc -eq 1
 check "...saying so on stderr" grep -qF 'tB1: not started in 1 s; its label is kept' $world/err
 check "...and still selects the space and its agents tab" did 'tab.select {"id":"tb-agents"}'
 
+# park_space <folder> <claude-id> — the space sp-bare whose agents tab has a parked Claude (tB1), as space-agents park leaves it
+park_space() {
+  bare_space $1
+  local rec lab
+  rec=$(jq -nc --arg c $2 --arg f $1 '{app: "claude", id: $c, cwd: $f, cmd: "'"'"'claude'"'"' '"'"'--resume'"'"' '"'"'\($c)'"'"'", fresh: "'"'"'claude'"'"'"}')
+  lab=$(jq -nc --argjson r "$rec" '{park: $r}')
+  jq --arg l "$lab" '.labels["michael.agent"] = $l' $STUB_DIR/get-tB1.json > $STUB_DIR/get-tB1.json.new && mv $STUB_DIR/get-tB1.json.new $STUB_DIR/get-tB1.json
+  jq --arg l "$lab" '.labels["michael.agent"] = $l' $STUB_DIR/sent-tB1.json > $STUB_DIR/sent-tB1.json.new && mv $STUB_DIR/sent-tB1.json.new $STUB_DIR/sent-tB1.json
+  jq -n '{terminals: [{address: "tB1"}]}' > $STUB_DIR/hc-ls.json
+  rm -f $STUB_DIR/get-tB2.json $STUB_DIR/sent-tB2.json
+}
+newworld bare-parked; park_space $world/repos/fresh 11111111-1111-4111-8111-111111111111
+mkdir -p $HOME/.claude/projects/p; : > $HOME/.claude/projects/p/11111111-1111-4111-8111-111111111111.jsonl
+"$bin/open-space" $world/repos/fresh >$world/out 2>$world/err; rc=$?
+check "opening a space whose terminal is parked succeeds" test $rc -eq 0
+check "...types the resume command of its session" did "hc-args \\[send\\] \\[tB1\\] \\[cd '$world/repos/fresh' && '$world/home/.local/bin/claude' '--resume' '11111111-1111-4111-8111-111111111111'\\]"
+check "...selects the space, then its agents tab" before 'space.select {"id":"sp-bare"}' 'tab.select {"id":"tb-agents"}'
+check "...the park label released by space-agents" did 'hc-args \[label\] \[tB1\] \[michael.agent=\]'
+check "...and says what space-agents said on stderr" grep -qF 'tB1: resumed claude' $world/err
+
 newworld bare-unlabeled
 jq -n '{terminals: [{address: "t1"}, {address: "t2"}]}' > $STUB_DIR/hc-ls.json
 "$bin/open-space" $wt >$world/out 2>$world/err; rc=$?
@@ -1144,8 +1164,8 @@ fi
 # Each test prints PASS/FAIL lines, counted here.
 jsc=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 for f in $SRC/dot_config/herdr-app/patches/{phases,rows}.js $SRC/dot_config/herdr-app/mods/usage/main.js \
-         $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/mods/nav/{main,agents,nvim}.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
-         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js; do
+         $SRC/dot_config/herdr-app/mods/popup/main.js $SRC/dot_config/herdr-app/mods/nav/{main,agents,nvim}.js $SRC/dot_config/herdr-app/mods/resume/{main,decide}.js $SRC/dot_config/herdr-app/patches/worktree-actions.js $SRC/dot_config/herdr-app/mods/respaces-guard/main.js \
+         $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,resume.test,menu-stubs}.js; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
 if [[ -x $jsc ]]; then
@@ -1154,7 +1174,7 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/patches/phases.js > $d/phases.js
   stubbed $SRC/dot_config/herdr-app/patches/rows.js > $d/rows.js
   stubbed $SRC/dot_config/herdr-app/mods/usage/main.js > $d/usage.js
-  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,menu-stubs}.js $d/
+  cp $here/fixtures/herdr-app/{rows.test,hidden.test,usage.test,remote.test,local.test,respaces-guard.test,rows-stubs,plus.test,newmenu.test,menu.test,popup.test,nav.test,twins.test,resume.test,menu-stubs}.js $d/
   # Each start of the guard the test makes is a fresh copy, so its module state is new and the stubs' shared values are not.
   for n in {1..24}; do stubbed $SRC/dot_config/herdr-app/mods/respaces-guard/main.js > $d/respaces-guard-$n.js; done
   stubbed $SRC/dot_config/herdr-app/patches/worktree-actions.js menu-stubs.js > $d/worktree-actions.js
@@ -1164,8 +1184,10 @@ if [[ -x $jsc ]]; then
   stubbed $SRC/dot_config/herdr-app/mods/nav/main.js menu-stubs.js > $d/nav.js
   stubbed $SRC/dot_config/herdr-app/mods/nav/agents.js menu-stubs.js > $d/agents.js
   stubbed $SRC/dot_config/herdr-app/mods/nav/nvim.js menu-stubs.js > $d/nvim.js
-  check "worktree-actions.js, the popup mod and the nav mod's main.js, agents.js and nvim.js import only what menu-stubs.js stands in for" \
-    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js $d/popup.js $d/nav.js $d/agents.js $d/nvim.js)"
+  stubbed $SRC/dot_config/herdr-app/mods/resume/main.js menu-stubs.js > $d/resume.js
+  cp $SRC/dot_config/herdr-app/mods/resume/decide.js $d/decide.js
+  check "worktree-actions.js, the popup mod, the nav mod's main.js, agents.js and nvim.js and the resume mod's main.js import only what menu-stubs.js stands in for" \
+    test -z "$(grep -h '^import .* from "[^.]' $d/worktree-actions.js $d/popup.js $d/nav.js $d/agents.js $d/nvim.js $d/resume.js)"
   jstest() {
     js_out=$($jsc -m $d/$1.test.js 2>&1); js_rc=$?
     print -r -- $js_out
@@ -1173,7 +1195,7 @@ if [[ -x $jsc ]]; then
     (( passed += js_pass, total += js_pass + js_fail ))
     check "the $1 test ran cleanly (jsc exit $js_rc, $((js_pass + js_fail)) assertions)" test $js_rc -eq 0 -a $((js_pass + js_fail)) -gt 0
   }
-  for t in rows hidden usage remote local respaces-guard plus popup nav twins; do jstest $t; done
+  for t in rows hidden usage remote local respaces-guard plus popup nav twins resume; do jstest $t; done
   # The patched new-menu, as the installed app ships it: patch-mod's edits, then its imports stubbed.
   if have_shipped; then
     mkdir -p $d/nm; cp $shipped/new-menu/main.js $d/nm/main.js; $bin/patch-mod new-menu $d/nm >/dev/null 2>&1
@@ -1270,7 +1292,7 @@ end"
   check "...and gives one 8-field line with an empty URL field, the tab rule applying before the userinfo goes" url_is $'https://some\tone:s3cr3t-synthetic@gitlab.example/Org/repo.git' ""
   check "the output ends with end and numbers lines by the pair's position" test "$(facts $fr/plain $fr/plain $fr/w-clean $fr/w-clean | cut -f1-2 | tr '\t\n' ' ')" = "2 wt end "
 else
-  skipped+=46; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav, twins and patched menu and new-menu checks did not run"
+  skipped+=53; print -u2 -- "SKIP: no jsc here; the rows, phases, usage, remote look, remote read script, respaces guard, plus row, popup, nav, twins, resume and patched menu and new-menu checks did not run"
 fi
 
 # With the window closed respaces stops before anything is moved, and says why.

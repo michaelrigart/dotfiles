@@ -1,35 +1,72 @@
 #!/bin/zsh
-# space-agents up <space-id> — start the agents of a bare space. <space-id> is the bare id of a
-# space on this machine (never machine/…).
+# space-agents up|park <space-id> — start the agents of a bare space, or park the idle ones of a
+# space. <space-id> is the bare id of a space on this machine (never machine/…).
 #
-# A bare slot is a plain shell carrying the core label michael.agent, whose value is one JSON object,
-# exactly {"start":"claude"|"codex","cwd":"/abs"}. `up` types `cd <cwd> && <command>` into each
-# such terminal that has a shell in front (zsh, bash, sh, dash or ksh: single quotes keep text
+# A bare slot is a plain shell carrying the core label michael.agent, whose value is one JSON
+# object, exactly {"start":"claude"|"codex","cwd":"/abs"}. `up` types `cd <cwd> && <command>` into
+# each such terminal that has a shell in front (zsh, bash, sh, dash or ksh: single quotes keep text
 # literal in each, unlike tcsh's history expansion and fish's escapes inside them; Ctrl+C is sent
 # first, so a line someone left unfinished there is not run with the start), `claude` or the Codex
-# pane command
-# (~/.config/herdr-app/codex-pane-command, its first line that is neither a comment nor empty: the
-# rule open-space and xreview use), into every slot first and then waits for all of them together.
-# The program is resolved here, on the pinned PATH below, never by the receiving shell, whose PATH a
-# repository's mise config can put first: Claude is typed as its single-quoted absolute path, and the
-# Codex line's first word is replaced by its absolute path when it holds no `/` (one that does is typed
-# as is). A program not on the pinned PATH keeps its terminal's label and is named, nothing typed.
-# A label goes once its agent reports in the terminal (SPACE_AGENTS_WAIT seconds, default 20); one
-# that does not report keeps its label, so the next run tries again. A terminal where Claude or
-# Codex already runs (started by hand) loses its label without a word typed; one busy with another
-# program keeps it and is named. A label of any other shape is refused and named, nothing typed.
+# pane command (~/.config/herdr-app/codex-pane-command, its first line that is neither a comment
+# nor empty: the rule open-space and xreview use), into every slot first and then waits for all of
+# them together. The program is resolved here, on the pinned PATH below, never by the receiving
+# shell, whose PATH a repository's mise config can put first: Claude is typed as its single-quoted
+# absolute path, and the Codex line's first word is replaced by its absolute path when it holds no
+# `/` (one that does is typed as is). A program not on the pinned PATH keeps its terminal's label
+# and is named, nothing typed. A label goes once its agent reports in the terminal
+# (SPACE_AGENTS_WAIT seconds, default 20); one that does not report keeps its label, so the next
+# run tries again. A terminal where Claude or Codex already runs (started by hand) loses its label
+# without a word typed; one busy with another program keeps it and is named. A label of any other
+# shape is refused and named, nothing typed. The last thing before the keys of a slot, of either
+# kind, is a fresh read of its terminal: what was started there while the checks ran is judged as
+# above, never typed into.
+#
+# A parked slot carries exactly {"park":<record>} instead (what `park` below writes: the resume
+# mod's record of a session, app, id, cwd, cmd and fresh, judged by park_record_ok). It follows the
+# start slot's rules for what is in front. With a shell in front, bin/session-written (next to
+# this script) answers 0 for the session's transcript on disk, and `<terminal>: resumed <app>`
+# types cmd; 1 types fresh and says `started <app> fresh (its session was never written)`; any
+# other answer keeps the terminal (`kept, whether its session was written cannot be told`), so a
+# missing helper never costs a session. Then bin/session-running (also next to this script) must
+# answer 1, else the terminal is kept (`kept, its session runs elsewhere or cannot be told`).
+# What is typed is `cd <cwd> && <program><rest>`: the app's absolute path from the pinned
+# PATH, then the record's words after its leading '<app>'.
 #
 # It prints one line per labeled terminal, `<terminal>: <what>`, and exits 0 when every one was
 # started or released, 1 when any was not, the lock could not be taken or the terminals could not
 # be listed, 2 on usage. Callers judge the exit, never the output alone.
 #
 # Every hc call drops the caller's terminal identity: an agent's `hc send` would otherwise be
-# wrapped as a message to the terminal instead of typed into it. A space with no labeled terminal
-# (every terminal read, or closed since the listing) exits 0, printing nothing, before the lock is
-# taken, so focusing a space whose agents run never waits behind another run; what that look saw is
-# not trusted, the run reads again under the lock. One run at a time per machine holds the lock
-# for the whole run, sends included (SPACE_AGENTS_LOCK_WAIT seconds, default 60), so alt-a pressed
-# twice, or xreview with alt-a, types each command once.
+# wrapped as a message to the terminal instead of typed into it. `up` on a space with no labeled
+# terminal (every terminal read, or closed since the listing) exits 0, printing nothing, before the
+# lock is taken, so focusing a space whose agents run never waits behind another run; what that
+# look saw is not trusted, the run reads again under the lock. `park` always takes the lock. One
+# run at a time per machine holds the lock for the whole run, sends included
+# (SPACE_AGENTS_LOCK_WAIT seconds, default 60), so alt-a pressed twice, or xreview with alt-a,
+# types each command once.
+#
+# `park` quits each idle Claude and Codex of the space to its shell, to be started again by `up`.
+# A terminal whose foreground is claude or codex is kept, with `<terminal>: kept, <reason>`,
+# unless every check holds, in this order: its status is idle or done; its root process is a
+# shell; its checkout has no active mandate (`mandate status`, run in the agent's folder); Claude
+# has no shell or sandbox-exec child and no live terminal whose parent it is (every terminal of
+# this machine that `hc ls` lists is read with `hc get`: the listing carries no parent); Codex's
+# session is named by the id prefix at the start of its title (29 to 36 characters: the title cuts
+# the id once the thread has a name), which the resume mod's record of the terminal must extend to
+# a full id, and that thread is idle or not loaded; and the resume mod holds a valid park record
+# of exactly the session now running (shared.json, `resume.sessions`, cut down to app, id, cwd,
+# cmd and fresh). The label michael.agent={"park":<that record>} is written before any key is
+# sent, so a quit agent is never left unlabeled; then up to three rungs, each re-reading
+# everything the checks read and re-running the same checks, then one fresh `hc get`, the last
+# thing before the keys: the same foreground process, the agent's own status app, idle or done and,
+# for Codex, a title prefix of the record's id. A terminal that changed loses its label (`kept, it
+# changed while parking`). Then one Ctrl+C pair, then SPACE_AGENTS_RUNG_WAIT seconds (default 5) of
+# looking for a shell in front. An agent that never quits loses the label too, and the exit status
+# is 1; a terminal kept by a check leaves it 0. A park ended by TERM, INT or HUP (the app's exec
+# times out) releases the label of the terminal it was working on, unless a shell is already in
+# front there: the agent quit, and the label is what brings it back. It takes the same lock first,
+# and the same pinned PATH finds mandate, xreview-rpc, ps and jq. One function judges a park
+# record.
 #
 # It runs unsandboxed, after the caller's PATH has served a repository's hooks, so its PATH is
 # pinned before anything runs, as open-space pins it.
@@ -38,12 +75,15 @@ emulate -L zsh
 setopt no_unset pipe_fail
 zmodload zsh/system 2>/dev/null || { print -ru2 -- "space-agents: zsh/system unavailable"; exit 1 }
 
-usage() { print -ru2 -- "usage: space-agents up <space-id>"; exit 2 }
-[[ $# -eq 2 && $1 == up && $2 =~ '^sp[[:alnum:]-]+$' ]] || usage
+usage() { print -ru2 -- "usage: space-agents up|park <space-id>"; exit 2 }
+[[ $# -eq 2 && $1 == (up|park) && $2 =~ '^sp[[:alnum:]-]+$' ]] || usage
+verb=$1
 space=$2
 wait_s=${SPACE_AGENTS_WAIT:-20}
 lock_s=${SPACE_AGENTS_LOCK_WAIT:-60}
-[[ $wait_s == <-> && $lock_s == <-> ]] || { print -ru2 -- "space-agents: the wait knobs are whole seconds"; exit 2 }
+rung_s=${SPACE_AGENTS_RUNG_WAIT:-5}
+here=${0:A:h}
+[[ $wait_s == <-> && $lock_s == <-> && $rung_s == <-> ]] || { print -ru2 -- "space-agents: the wait knobs are whole seconds"; exit 2 }
 
 hcall() { env -u HC_TERMINAL_ID -u HC_SCOPE hc "$@" }
 
@@ -62,7 +102,7 @@ labeled_or_unsure() {
   done
   return 1
 }
-labeled_or_unsure || exit 0
+[[ $verb == park ]] || labeled_or_unsure || exit 0
 
 lockfile=${XDG_STATE_HOME:-$HOME/.local/state}/herdr-app/space-agents.lock
 mkdir -p ${lockfile:h} && : >> $lockfile || { print -ru2 -- "space-agents: cannot create $lockfile"; exit 1 }
@@ -85,7 +125,196 @@ listing=$(hcall ls --json --label herdr.space=$space) && jq -e '.terminals | arr
   { print -ru2 -- "space-agents: cannot list the terminals of $space"; exit 1 }
 terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 
-pend_t=() pend_n=()
+# park_record_ok <text> — succeeds when it is one JSON document, exactly a park record: the resume
+# mod's own record of a session, whose cmd and fresh hold single-quoted words and nothing else (its
+# `quote`), so no text in them is shell syntax once typed, and whose cmd resumes that id the way
+# the mod writes it (claude … --resume <id>, codex resume … <id>), and a cmd with a `--` word is
+# refused, since what follows one is no option. A positional word the agent was started with stays
+# in cmd as the mod wrote it.
+park_record_ok() {
+  jq -es '
+    def clean: type == "string" and (explode | any(. < 32 or . == 127) | not);
+    length == 1 and (.[0] | . as $r | type == "object" and keys == ["app", "cmd", "cwd", "fresh", "id"]
+    and (.app | IN("claude", "codex"))
+    and (.id | type == "string" and test("\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"))
+    and (.cwd | clean and startswith("/"))
+    and ([.cmd, .fresh] | all(clean and test("\\A\u0027" + $r.app + "\u0027( \u0027([^\u0027]|\u0027\\\\\u0027\u0027)*\u0027)*\\z")))
+    and (.cmd | test(" \u0027--\u0027( |\\z)") | not)
+    and (.cmd | if $r.app == "claude" then test(" \u0027--resume\u0027 \u0027" + $r.id + "\u0027\\z")
+      else test("\\A\u0027codex\u0027 \u0027resume\u0027 (.* )?\u0027" + $r.id + "\u0027\\z") end))' <<<$1 >/dev/null 2>&1
+}
+
+# An empty name passes no argument at an unquoted call; it is no shell.
+is_shell() { [[ ${${1-}#-} == (zsh|bash|sh|dash|ksh) ]] }
+
+# title_prefix <title> — prints the session id, or the prefix of one, that a Codex's title starts
+# with
+title_prefix() {
+  [[ $1 =~ '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{5,12})([^0-9a-f]|$)' ]] && print -r -- $match[1]
+}
+
+# read_fields <hc get answer> — sets f_pid f_fpid f_name f_cwd f_app f_state f_title
+read_fields() {
+  local fields
+  fields=$(jq -r '[.pid, .foreground.pid, .foreground.name, .foreground.cwd, .status.app, .status.state, .title] | map(. // "" | tostring) | join("\u001f")' <<<$1 2>/dev/null) || return 1
+  IFS=$'\x1f' read -r f_pid f_fpid f_name f_cwd f_app f_state f_title <<<$fields
+}
+
+# park_check <terminal> <hc get answer> — succeeds when the agent may be parked, setting p_rec to
+# the park record of its session. Else it sets why and fails. Every read is made here, so a run
+# before a rung sees what is true then.
+park_check() {
+  local t=$1 comm out psout ls line c addr sess st rec rc_m pre
+  local -a w
+  why= p_rec=
+  read_fields $2 || { why="its state cannot be read"; return 1 }
+  local agent=$f_name want=codex
+  [[ $agent == claude ]] && want=claude-code
+  if [[ $f_app != $want ]]; then why="it is unknown"; return 1; fi
+  if [[ $f_state != (idle|done) ]]; then why="it is ${f_state:-unknown}"; return 1; fi
+  comm=$(ps -o comm= -p $f_pid 2>/dev/null) || comm=
+  comm=${${comm//[[:space:]]/}:t}
+  is_shell $comm || { why="no shell under it"; return 1 }
+  if [[ -n $f_cwd ]]; then
+    out=$(cd -- "$f_cwd" 2>/dev/null && mandate status 2>/dev/null) && rc_m=0 || rc_m=1
+  else
+    out= rc_m=1
+  fi
+  if [[ $rc_m == 0 && ( $out == none || $out == ended\ * ) ]]; then :
+  elif [[ $rc_m == 0 && $out == active\ * ]]; then why="its checkout's mandate is active"; return 1
+  else why="its checkout's mandate cannot be read"; return 1; fi
+  rec=$(jq -c --arg t $t '.["resume.sessions"][$t] | objects | {app, id, cwd, cmd, fresh}' ${HERDR_APP_HOME:-$HOME/.config/herdr-app}/shared.json 2>/dev/null) || rec=
+  if [[ $agent == claude ]]; then
+    psout=$(ps -axo pid=,ppid=,comm= 2>/dev/null) || { why="its processes cannot be read"; return 1 }
+    for line in ${(f)psout}; do
+      w=( ${=line} )
+      [[ ${w[2]-} == $f_fpid ]] || continue
+      c=${${(j: :)w[3,-1]}:t}; c=${c#-}
+      if is_shell $c || [[ $c == sandbox-exec ]]; then why="a command is running in it"; return 1; fi
+    done
+    ls=$(hcall ls --json 2>/dev/null) && jq -e '.terminals | arrays' <<<$ls >/dev/null 2>&1 || { why="its processes cannot be read"; return 1 }
+    for addr in ${(f)"$(jq -r '.terminals[].address | strings | select(contains("/") | not)' <<<$ls)"}; do
+      line=$(hcall get $addr --json 2>&1) || {
+        [[ $(jq -r '.error.kind // empty' <<<$line 2>/dev/null) == not_found ]] && continue
+        why="its processes cannot be read"; return 1 }
+      c=$(jq -r '.parent | strings' <<<$line 2>/dev/null) || { why="its processes cannot be read"; return 1 }
+      [[ $c == $t ]] && { why="a sub-agent terminal is open"; return 1 }
+    done
+    sess=$(jq -r '.sessionId // empty' $HOME/.claude/sessions/$f_fpid.json 2>/dev/null) || sess=
+  else
+    pre=$(title_prefix $f_title) || { why="its session cannot be read"; return 1 }
+    if [[ -n $rec ]] && park_record_ok "$rec" && [[ $(jq -r '.app' <<<$rec) == codex ]]; then
+      sess=$(jq -r '.id' <<<$rec)
+    fi
+    [[ -n $sess && $sess == "$pre"* ]] || { why="no resume record for its session"; return 1 }
+    st=$(xreview-rpc thread-status --thread $sess 2>/dev/null | jq -r '.status | strings' 2>/dev/null) || st=
+    [[ $st == (idle|notLoaded) ]] || { why="its thread is ${st:-unknown}"; return 1 }
+  fi
+  if [[ -n $sess && -n $rec ]] && park_record_ok $rec && [[ $(jq -r '[.app, .id] | join(" ")' <<<$rec) == "$agent $sess" ]]; then
+    p_rec=$rec
+    return 0
+  fi
+  why="no resume record for its session"
+  return 1
+}
+
+# drop_fail <terminal> <what> — a park that cannot go on: the park label goes, the run fails.
+drop_fail() {
+  if release $1; then fail $1 "$2; its park label is removed"; else fail $1 "$2; its park label could not be removed"; fi
+}
+# drop_kept <terminal> <why> — a park that stopped before any key was sent, or on a change: the
+# label goes.
+drop_kept() {
+  if release $1; then say $1 "kept, $2"; else fail $1 "kept, $2; its park label could not be removed"; fi
+}
+
+# still_there <terminal> <agent> <its foreground pid> <its record> — the last read before the
+# keys: the same process in front, the agent's own status app, idle or done, and (Codex) a title
+# prefix of the record's id. Nothing is read between it and the keys.
+still_there() {
+  local info pre
+  info=$(hcall get $1 --json 2>/dev/null) && read_fields $info || return 1
+  [[ $f_fpid == $3 && $f_name == $2 && $f_app == $(app_of $2) && $f_state == (idle|done) ]] || return 1
+  [[ $2 == claude ]] && return 0
+  pre=$(title_prefix $f_title) && [[ -n $pre && $(jq -r .id <<<$4) == "$pre"* ]]
+}
+
+# The terminal whose park label is set and whose agent has not been reported parked. A run ended
+# by a signal (the app's exec times out) releases it, unless a shell is already in front: the
+# agent quit, and the label is what brings it back.
+parking=
+park_abort() {
+  local info
+  if [[ -n $parking ]]; then
+    info=$(hcall get $parking --json 2>/dev/null) && read_fields $info && [[ $f_fpid == $f_pid ]] && is_shell $f_name ||
+      release $parking
+  fi
+  exit 1
+}
+
+park_one() { park_try $1; parking= }
+park_try() {
+  local t=$1 info lab want agent ofpid r w
+  info=$(hcall get $t --json 2>&1) || {
+    [[ $(jq -r '.error.kind // empty' <<<$info 2>/dev/null) == not_found ]] || fail $t "cannot read it (hc get failed)"
+    return 0 }
+  read_fields $info || { fail $t "cannot read it (unreadable answer)"; return 0 }
+  [[ $f_name == (claude|codex) ]] || return 0
+  agent=$f_name ofpid=$f_fpid
+  park_check $t $info || { say $t "kept, $why"; return 0 }
+  want=$p_rec
+  parking=$t
+  lab=$(jq -c '{park: .}' <<<$want) && hcall label $t "michael.agent=$lab" >/dev/null || { parking=; fail $t "cannot read it (hc label failed)"; return 0 }
+
+  for (( r = 1; r <= 3; r++ )); do
+    info=$(hcall get $t --json 2>/dev/null) && read_fields $info || { drop_fail $t "cannot read it (hc get failed)"; return 0 }
+    if [[ $f_fpid == $f_pid ]] && is_shell $f_name; then
+      if (( r == 1 )); then drop_kept $t "it quit by itself"; else parking=; say $t "parked $agent"; fi
+      return 0
+    fi
+    if ! park_check $t $info || [[ $p_rec != $want ]] || ! still_there $t $agent $ofpid $want; then
+      drop_kept $t "it changed while parking"
+      return 0
+    fi
+    { hcall keys $t ctrl+c >/dev/null && sleep 0.5 && hcall keys $t ctrl+c >/dev/null } ||
+      { drop_fail $t "cannot read it (hc keys failed)"; return 0 }
+    for (( w = 0; w < rung_s; w++ )); do
+      sleep 1
+      info=$(hcall get $t --json 2>/dev/null) && read_fields $info || continue
+      if [[ $f_fpid == $f_pid ]] && is_shell $f_name; then parking=; say $t "parked $agent"; return 0; fi
+    done
+  done
+  drop_fail $t "did not quit"
+}
+
+if [[ $verb == park ]]; then
+  trap park_abort TERM INT HUP
+  for t in $terminals; do park_one $t; done
+  exit $rc
+fi
+
+# shell_in_front <terminal> <hc get answer> — succeeds when a shell is in front, under the root
+# process. Else it says why and fails: the label goes when an agent runs there, stays when another
+# program does.
+shell_in_front() {
+  local t=$1 fields pid fpid fname app running=
+  fields=$(jq -r '[.pid, .foreground.pid, .foreground.name, .status.app] | map(. // "" | tostring) | join("\u001f")' <<<$2 2>/dev/null) ||
+    { fail $t "cannot read it (unreadable answer)"; return 1 }
+  IFS=$'\x1f' read -r pid fpid fname app <<<$fields
+  [[ -n $pid && -n $fpid && -n $fname ]] || { fail $t "cannot read it (no process)"; return 1 }
+  case $app in claude-code) running=claude ;; codex) running=codex ;; esac
+  [[ -n $running || $fname != (claude|codex) ]] || running=$fname
+  if [[ -n $running ]]; then
+    release $t && say $t "label removed, $running already runs" || fail $t "cannot read it (hc label failed)"
+    return 1
+  fi
+  if [[ $fpid != $pid ]] || ! is_shell $fname; then
+    fail $t "kept, $fname is running there"
+    return 1
+  fi
+}
+
+pend_t=() pend_n=() pend_m=()
 for t in $terminals; do
   # hc answers a failure on stderr; a terminal that closed since the listing (not_found) has no slot.
   info=$(hcall get $t --json 2>&1) || {
@@ -99,37 +328,46 @@ for t in $terminals; do
   jq -e . <<<$label >/dev/null 2>&1 || { fail $t "label refused (not JSON)"; continue }
   jq -se 'length == 1 and (.[0] | type == "object")' <<<$label >/dev/null 2>&1 ||
     { fail $t "label refused (not one JSON object)"; continue }
-  jq -e 'keys == ["cwd", "start"]' <<<$label >/dev/null 2>&1 ||
-    { fail $t "label refused (not exactly start and cwd)"; continue }
-  # Checked in jq: `$(…)` would trim a trailing newline off a value, and a control character typed
-  # into a terminal is a key, so neither reaches a command line.
-  jq -e '.start | IN("claude", "codex")' <<<$label >/dev/null 2>&1 ||
-    { fail $t "label refused (start is not claude or codex)"; continue }
-  jq -e '.cwd | type == "string" and startswith("/") and (explode | any(. < 32 or . == 127) | not)' <<<$label >/dev/null 2>&1 ||
-    { fail $t "label refused (cwd is not an absolute path without control characters)"; continue }
-  start=$(jq -r .start <<<$label)
-  cwd=$(jq -r .cwd <<<$label)
-
-  fields=$(jq -r '[.pid, .foreground.pid, .foreground.name, .status.app] | map(. // "" | tostring) | join("\u001f")' <<<$info 2>/dev/null) ||
-    { fail $t "cannot read it (unreadable answer)"; continue }
-  IFS=$'\x1f' read -r pid fpid fname app <<<$fields
-  [[ -n $pid && -n $fpid && -n $fname ]] || { fail $t "cannot read it (no process)"; continue }
-
-  running=
-  case $app in claude-code) running=claude ;; codex) running=codex ;; esac
-  [[ -n $running || $fname != (claude|codex) ]] || running=$fname
-  if [[ -n $running ]]; then
-    release $t && say $t "label removed, $running already runs" || fail $t "cannot read it (hc label failed)"
-    continue
+  if jq -e 'keys == ["park"]' <<<$label >/dev/null 2>&1; then
+    rec=$(jq -c .park <<<$label) && park_record_ok "$rec" ||
+      { fail $t "label refused (not a valid park record)"; continue }
+    kind=park
+    start=$(jq -r .app <<<$rec)
+    cwd=$(jq -r .cwd <<<$rec)
+    sid=$(jq -r .id <<<$rec)
+  else
+    jq -e 'keys == ["cwd", "start"]' <<<$label >/dev/null 2>&1 ||
+      { fail $t "label refused (not exactly start and cwd)"; continue }
+    # Checked in jq: `$(…)` would trim a trailing newline off a value, and a control character typed
+    # into a terminal is a key, so neither reaches a command line.
+    jq -e '.start | IN("claude", "codex")' <<<$label >/dev/null 2>&1 ||
+      { fail $t "label refused (start is not claude or codex)"; continue }
+    jq -e '.cwd | type == "string" and startswith("/") and (explode | any(. < 32 or . == 127) | not)' <<<$label >/dev/null 2>&1 ||
+      { fail $t "label refused (cwd is not an absolute path without control characters)"; continue }
+    kind=start
+    start=$(jq -r .start <<<$label)
+    cwd=$(jq -r .cwd <<<$label)
   fi
-  if [[ $fpid != $pid || ${fname#-} != (zsh|bash|sh|dash|ksh) ]]; then
-    fail $t "kept, $fname is running there"
-    continue
-  fi
+
+  shell_in_front $t $info || continue
 
   # The receiving shell's PATH can hold a repository's own `claude` or `codex` first, so the program
   # is found here, on the pinned PATH, and typed as an absolute path.
-  if [[ $start == codex ]]; then
+  said="started $start"
+  if [[ $kind == park ]]; then
+    abs=$(whence -p -- $start) || { fail $t "cannot read it (no $start on the trusted PATH)"; continue }
+    "$here/session-written" $start $sid >/dev/null 2>&1 && rc_w=0 || rc_w=$?
+    case $rc_w in
+      0) words=$(jq -r .cmd <<<$rec); said="resumed $start" ;;
+      1) words=$(jq -r .fresh <<<$rec); said="started $start fresh (its session was never written)" ;;
+      *) fail $t "kept, whether its session was written cannot be told"; continue ;;
+    esac
+    # Asked last, after the slower look for the transcript: a session resumed elsewhere meanwhile
+    # is seen here.
+    "$here/session-running" $start $sid >/dev/null 2>&1 && rc_r=0 || rc_r=$?
+    [[ $rc_r == 1 ]] || { fail $t "kept, its session runs elsewhere or cannot be told"; continue }
+    cmd="${(qq)abs}${words#\'$start\'}"
+  elif [[ $start == codex ]]; then
     codex_command || { fail $t "cannot read it (no Codex pane command)"; continue }
     cmd=$codex_cmd
     prog=${codex_cmd%%[[:space:]]*}
@@ -141,25 +379,31 @@ for t in $terminals; do
     abs=$(whence -p -- claude) || { fail $t "cannot read it (no claude on the trusted PATH)"; continue }
     cmd=${(qq)abs}
   fi
+  # The last read before a key: what ran in the terminal while the checks above were made decides
+  # here.
+  info=$(hcall get $t --json 2>&1) || {
+    [[ $(jq -r '.error.kind // empty' <<<$info 2>/dev/null) == not_found ]] || fail $t "cannot read it (hc get failed)"
+    continue }
+  shell_in_front $t $info || continue
   # hc send pastes after what is on the command line, so a person's unfinished line would run with the start.
   hcall keys $t ctrl+c >/dev/null || { fail $t "cannot read it (hc keys failed)"; continue }
   hcall send $t "cd ${(qq)cwd} && $cmd" >/dev/null || { fail $t "cannot read it (hc send failed)"; continue }
-  pend_t+=$t pend_n+=$start
+  pend_t+=$t pend_n+=$start pend_m+=$said
 done
 
 typeset -i i=0
 while (( $#pend_t )); do
-  keep_t=() keep_n=()
+  keep_t=() keep_n=() keep_m=()
   for (( k = 1; k <= $#pend_t; k++ )); do
-    t=$pend_t[k] n=$pend_n[k]
+    t=$pend_t[k] n=$pend_n[k] m=$pend_m[k]
     a=$(hcall get $t --json 2>/dev/null | jq -r '.status.app // empty' 2>/dev/null) || a=
     if [[ $a == $(app_of $n) ]]; then
-      release $t && say $t "started $n" || fail $t "cannot read it (hc label failed)"
+      release $t && say $t $m || fail $t "cannot read it (hc label failed)"
     else
-      keep_t+=$t keep_n+=$n
+      keep_t+=$t keep_n+=$n keep_m+=$m
     fi
   done
-  pend_t=( $keep_t ) pend_n=( $keep_n )
+  pend_t=( $keep_t ) pend_n=( $keep_n ) pend_m=( $keep_m )
   (( $#pend_t && i < wait_s )) || break
   sleep 1
   (( ++i ))

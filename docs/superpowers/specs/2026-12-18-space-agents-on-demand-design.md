@@ -1,7 +1,8 @@
 # Herdr spaces without running agents
 
-**Status:** In progress — branch `feat/space-agents-on-demand` (increment A), then
-`feat/space-agents-park` (increment B, stacked on A).
+**Status:** In progress — increment A merged as PR #118 (`dff6415`); increment B is split
+(decision 4): B1 on branch `feat/space-agents-park`, from `main`; B2 on branch
+`feat/space-agents-keys`, stacked on B1.
 
 **Sign-off:** Michaël Rigart, 2026-12-18: "yes, signed"
 
@@ -256,3 +257,44 @@ against a double resume.
    launcher (`dot_local/bin/executable_codex`, outside May touch) and those older paths is its own
    change, proposed in the PR. To reverse: run the typed command through `/usr/bin/env PATH=<pinned>`
    in `bin/space-agents`, and the same in `open-space`, the resume mod and `xreview`.
+4. **Increment B is split into B1 and B2.** Came up at the run's size check after the final
+   review's fixes (`change-facts main...HEAD`: code 610; about 370 planned, and decision 2 put the
+   split at about 500). The mandate's expected decision 6 applies: split and record. The overrun is
+   the park rule in `bin/space-agents` (every check run again on fresh reads before each Ctrl+C
+   pair and one more read right before the keys, the same before `up` types, the sub-agent lookup
+   through `hc get`, the Codex title's id prefix, the record check, the trap) and the nav mod's own
+   `running` rule. Options: keep B whole (against the mandate); split by file ownership; split
+   `space-agents` itself (park and wake share the record check and the lock, and neither works
+   without the other). Taken, by ownership:
+   - **B1 — park and wake in the script** (branch `feat/space-agents-park`, PR against `main`;
+     407 lines measured). `space-agents park`, `up` waking parked slots, the resume mod's
+     exclusion. Done when 9, 10, 11, and of 7 and 8 the script's rule and the resume mod, with
+     their suite cases. Main works alone: nothing in the app parks or wakes yet (the nav mod
+     and the menu read only start labels, so `alt-a` on a parked space still only jumps to the
+     agents tab); `space-agents park <space>` from a shell parks, and `dev`, `xreview` and
+     `space-agents up` wake a parked slot.
+   - **B2 — the key and the menu** (branch `feat/space-agents-keys`, stacked on B1; about 200
+     lines, built and reviewed in the run before the split). `alt-shift-a`, `alt-a` and the menu reading
+     park labels (waking a parked space, with its toast), "Wake agents" and "Park agents", their
+     nav, menu and twin tests. Completes done
+     when 7 and 8; the last increment, which sets `Implemented`.
+   B's plan stays one file: tasks 1 to 3 are B1, tasks 4 and 5 are B2. To reverse: merge B2's PR
+   into B1's branch before B1 merges.
+5. **A parked Codex cannot be woken for one to two minutes after it was parked: an exception to
+   done when 8 and 9 for that window.** Came up in the live check on both machines. After a Codex
+   quits, the Codex daemon keeps its thread loaded, and the thread's rollout file open, until it
+   unloads (60 to 150 seconds measured). `bin/session-running` counts an open rollout as a running
+   session, and the signed Design has `up` skip a park slot while that helper does not answer 1.
+   So a wake (`alt-a`, the menu, `dev`, `xreview`) inside that window resumes Claude, says of
+   Codex `kept, its session runs elsewhere or cannot be told`, keeps its label and exits 1; a
+   retry inside the window does the same, and the first wake after the daemon lets go resumes the
+   same session. Done when 8 ("each agent whose session was written resumes it") and 9 ("wake it
+   first") therefore hold for Codex only once that window has passed, and the live check woke
+   Codex after waiting for it. Options: teach `session-running` that the daemon's own handle is no
+   running session (outside May touch; it is the resume mod's guard against a double resume);
+   have `up` decide by itself for Codex (a second rule beside the helper's, and it cannot tell the
+   daemon's handle from a second Codex on the thread either); have `up` wait up to two and a half
+   minutes (it holds the machine's lock and the caller's toast that long); keep the guard. Taken:
+   keep the guard. Waking a session that still runs is the worse failure, nothing is lost, and
+   the line says why. To reverse: in `bin/session-running`, ignore a rollout held only by the
+   daemon's process; proposed in the PR as a follow-up.

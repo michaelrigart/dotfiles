@@ -1,3 +1,8 @@
 dot_config/herdr-app/bin/executable_space-agents	zsh	own,guard
 dot_config/herdr-app/codex-pane-command	data	-
 tests/fixtures/herdr-app/stubs/hc	sh	-
+tests/fixtures/herdr-app/stubs/ps	sh	-
+tests/fixtures/herdr-app/stubs/mandate	sh	-
+tests/fixtures/herdr-app/stubs/xreview-rpc	sh	-
+dot_config/herdr-app/bin/executable_session-running	sh	-
+dot_config/herdr-app/bin/executable_session-written	sh	-

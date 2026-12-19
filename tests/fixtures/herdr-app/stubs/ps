@@ -1,12 +1,19 @@
 #!/bin/sh
-# Stub ps for tests/xreview-app-pane.test.sh and tests/herdr-app.test.sh, logging what it answers to $STUB_LOG; anything else is the real
-# ps, which the other suites may use.
+# Stub ps for tests/xreview-app-pane.test.sh and tests/herdr-app.test.sh, logging what it answers to $STUB_LOG; anything else but
+# -axo is the real ps, which the other suites may use.
 #   -o pgid= -p <pid>   $STUB_DIR/pgid-<pid>; fails without it
 #   -o tpgid= -p <pid>  (tests/herdr-app.test.sh) $STUB_DIR/tpgid-<pid>; fails without it
 #   -A -o uid=,pgid=    (tests/herdr-app.test.sh) $STUB_DIR/uid-pgid, then the stub's own row, uid 0 in its
 #                       own process group, as the setuid real ps lists itself; fails without the file
 #   -o comm= -p <pid>   $STUB_DIR/comm-<pid> (a login shell is "-zsh", a path is a path); a shell,
 #                       /bin/zsh, when there is none; fails if $STUB_DIR/commfail-<pid> exists
+#   -axo pid=,ppid=,comm=  (tests/space-agents.test.sh) $STUB_DIR/ps-all, nothing when there is none; fails if $STUB_DIR/ps-fail exists
+if [ "$1" = -axo ]; then
+  echo "ps $*" >> "$STUB_LOG"
+  [ ! -f "$STUB_DIR/ps-fail" ] || exit 1
+  [ ! -f "$STUB_DIR/ps-all" ] || cat "$STUB_DIR/ps-all"
+  exit 0
+fi
 if [ "$1" = -o ] && [ "$3" = -p ]; then
   case "$2" in
     pgid=)
