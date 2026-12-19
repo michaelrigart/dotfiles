@@ -2,9 +2,9 @@
 // (./menu-stubs.js stands in for the app's modules): on a bare space it starts the space's agents
 // with bin/space-agents in a task of its own, never selecting a tab, else it jumps to that tab as
 // before; the menu's overlay copy (props.agents) starts them once and closes itself. Then startAgents
-// on its own.
+// on its own. alt+shift+a parks a space's agents the same way, and alt+a wakes the parked ones.
 import Nav from "./nav.js";
-import { slots, startAgents } from "./agents.js";
+import { slots, running, startAgents, parkAgents } from "./agents.js";
 
 const check = (what, ok, got) => print(`  ${ok ? "PASS" : "FAIL"}: ${what}${ok ? "" : ` (got ${JSON.stringify(got)})`}`);
 const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
@@ -218,3 +218,156 @@ for (const [what, tabs] of [["no tab", []], ["an agents tab", [tab]], ["a rename
   [r, calls] = await go(local(tabs), { terminals: [slot] });
   is(`a space with ${what}: the run, and no tab selected or warned about`, [r, names(calls), toast(calls, 1).level], [true, ["notify", "exec", "notify"], "info"]);
 }
+
+// alt+shift+a parks the space's agents; a parked terminal is a slot, so alt+a wakes it.
+const parkLabel = JSON.stringify({ park: { app: "claude", id: "0b0c3a52-1111-4222-8333-444455556666", cwd: "/r", cmd: "'claude' '--resume' '0b0c3a52-1111-4222-8333-444455556666'", fresh: "'claude'" } });
+const parked = { address: "t1", labels: { "herdr.space": "sp1", "michael.agent": parkLabel } };
+const agentOn = (address, report, program) => ({ address, labels: { "herdr.space": "sp1" }, report, program });
+const claudeAgent = agentOn("t1", { app: "claude-code" }, { key: "claude", agent: true });
+const parkDone = (stdout = "t1: parked claude\n", code = 0) => async () => ({ code, stdout, stderr: "" });
+const execArgs = (app) => call(app.calls, "exec").map((c) => c[1][1].join(" "));
+
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent, { address: "t2", labels: { "herdr.space": "sp1" } }], exec: parkDone() });
+is("alt+shift+a on a space with a running agent tells, runs space-agents park and tells its lines", names(app.calls), ["notify", "exec", "notify"]);
+is("...the first toast", toast(app.calls, 0), { title: "Parking agents in r", level: "info", timeout: 2500 });
+is("...exec: the script, park and the bare id, here, with the same room as a start",
+  call(app.calls, "exec")[0][1], ["/app/bin/space-agents", ["park", "sp1"], { on: null, timeout: 120000 }]);
+is("...the outcome", toast(app.calls, 1), { title: "Agents in r", body: "t1: parked claude", level: "info", timeout: 4000 });
+
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [remote], terminals: [agentOn("otherbox/t5", { app: "codex" }, null)].map((t) => ({ ...t, labels: { "herdr.space": "sp2" } })), exec: parkDone("t5: parked codex\n") });
+is("a remote space: park sp2 on its machine", call(app.calls, "exec")[0][1], ["/app/bin/space-agents", ["park", "sp2"], { on: "otherbox", timeout: 120000 }]);
+
+for (const [what, t] of [["a program flagged as an agent and no report", agentOn("t1", null, { key: "claude", agent: true })], ["an agent flag and an undefined report", agentOn("t1", undefined, { agent: true })]]) {
+  app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [t], exec: parkDone("t1: kept, not idle\n", 0) });
+  is(`a space whose only agent has ${what} still runs park (the script says why it is kept)`, execArgs(app), ["park sp1"]);
+}
+for (const [what, t] of [["a plain shell", agentOn("t1", null, { key: "shell", shell: true, agent: false })], ["a Neovim", agentOn("t1", null, { key: "nvim", agent: false })], ["a program named claude that is not flagged an agent", agentOn("t1", null, { key: "claude", agent: false })], ["an agent of another app that is not flagged an agent", agentOn("t1", { app: "pi" }, { key: "pi", agent: false })], ["a terminal with no program", agentOn("t1")]]) {
+  app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [t] });
+  is(`a space with ${what}: one toast and no exec`, [names(app.calls), toast(app.calls, 0)], [["notify"], { title: "No agents running in r", level: "info", timeout: 2500 }]);
+}
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [{ ...claudeAgent, labels: { "herdr.space": "sp9" } }, { ...claudeAgent, address: "otherbox/t7" }] });
+is("an agent of another space, or of another machine, does not count", names(app.calls), ["notify"]);
+
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: async () => ({ code: 1, stdout: "t1: parked claude\n", stderr: "t2: did not quit; its park label is removed\n" }) });
+is("park exiting 1 warns with its lines, those on stderr after those on stdout", [toast(app.calls, 1).level, toast(app.calls, 1).body], ["warning", "t1: parked claude\nt2: did not quit; its park label is removed"]);
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: parkDone("", 0) });
+is("park printing nothing says so", [toast(app.calls, 1).body, toast(app.calls, 1).level], ["Nothing was parked", "info"]);
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: async () => ({ code: 2, stdout: "", stderr: "space-agents: lock busy\n" }) });
+is("park failing on stderr only shows it", [toast(app.calls, 1).body, toast(app.calls, 1).level], ["space-agents: lock busy", "warning"]);
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: async () => { throw new Error("no such host"); } });
+is("an exec that rejects is a warning toast", [names(app.calls), toast(app.calls, 1).level, toast(app.calls, 1).body], [["notify", "exec", "notify"], "warning", "no such host"]);
+
+// One run per space, whichever kind.
+w = await live({ spaces: [local()], terminals: [slot, claudeAgent] });
+await w.press("agents");
+await w.press("park");
+is("alt+shift+a pressed during a start of its space does nothing", [sofar(w.app), execs(w.app)], ["notify, exec", 1]);
+await w.finish();
+w = await live({ spaces: [local()], terminals: [claudeAgent] });
+await w.press("park");
+await w.press("park");
+is("alt+shift+a pressed during a park of its space does nothing", [sofar(w.app), execs(w.app)], ["notify, exec", 1]);
+w.app.terminals = [slot, claudeAgent];
+await w.press("agents");
+is("...and neither does alt+a", [sofar(w.app), execs(w.app), selected(w.app.calls)], ["notify, exec", 1, []]);
+await w.finish();
+is("...the run ending tells once", sofar(w.app), "notify, exec, notify");
+await w.press("park");
+is("...and the next press parks again", execs(w.app), 2);
+await w.finish();
+
+w = await live({ spaces: [local(), other], terminals: [claudeAgent, { ...claudeAgent, address: "t3", labels: { "herdr.space": "sp3" } }], focused: { terminal: "t9" } });
+await w.press("park");
+w.app.spaces[0].active = false; w.app.spaces[1].active = true;
+await w.press("park");
+is("a park of another space runs while the first one's is held", execArgs(w.app), ["park sp1", "park sp3"]);
+await w.finish();
+
+// A parked terminal is a slot: alt+a wakes it.
+app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [parked] });
+is("alt+a on a space with only a park label runs up", [names(app.calls), execArgs(app), selected(app.calls)], [["notify", "exec", "notify"], ["up sp1"], []]);
+is("...and its first toast says Waking", toast(app.calls, 0), { title: "Waking agents in r", level: "info", timeout: 2500 });
+app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [parked, slot] });
+is("a space with a park label and a start label says Waking", toast(app.calls, 0).title, "Waking agents in r");
+app = await start({ props: { overlay: null }, commands: ["agents"], spaces: [local()], terminals: [slot] });
+is("a space with only a start label still says Starting", toast(app.calls, 0).title, "Starting agents in r");
+is("slots returns a park label as it is",
+  slots(local(), [parked, { address: "t2", labels: {} }]), [{ address: "t1", label: JSON.parse(parkLabel) }]);
+for (const [what, value] of [["null", '{"park":null}'], ["a string", '{"park":"x"}'], ["a list", '{"park":[]}'], ["a number", '{"park":3}'], ["a list of its own", '[{"park":{}}]']]) {
+  is(`a label whose park is ${what} is no slot`, slots(local(), [{ address: "t1", labels: { "herdr.space": "sp1", "michael.agent": value } }]), []);
+}
+is("an empty park object is a slot (up judges it)", slots(local(), [{ address: "t1", labels: { "herdr.space": "sp1", "michael.agent": '{"park":{}}' } }]).length, 1);
+
+// A wake that fails is a failed start; a park that fails is nothing to remember.
+const byKind = (park, up) => async (_path, args) => (args[0] === "park" ? park : up);
+const fail = { code: 1, stdout: "t1: kept, trouble\n", stderr: "" };
+const ok = { code: 0, stdout: "t1: parked claude\n", stderr: "" };
+w = await live({ spaces: [local()], terminals: [parked], exec: byKind(ok, fail) });
+await w.press("agents");
+is("a wake that exits 1 tells, warns and selects nothing", [sofar(w.app), toast(w.app.calls, 1).level, selected(w.app.calls)], ["notify, exec, notify", "warning", []]);
+await w.press("agents");
+is("...then alt+a selects the agents tab without an exec", [execs(w.app), selected(w.app.calls)], [1, ["tb-agents"]]);
+await w.press("agents");
+is("...then alt+a wakes again", execArgs(w.app), ["up sp1", "up sp1"]);
+
+w = await live({ spaces: [local()], terminals: [parked, claudeAgent], exec: byKind(fail, ok) });
+await w.press("park");
+is("a park that exits 1 warns", [sofar(w.app), toast(w.app.calls, 1).level], ["notify, exec, notify", "warning"]);
+await w.press("agents");
+is("...and the next alt+a wakes, with no jump", [execArgs(w.app), selected(w.app.calls)], [["park sp1", "up sp1"], []]);
+await w.press("park");
+is("...and the next park runs", execArgs(w.app), ["park sp1", "up sp1", "park sp1"]);
+
+w = await live({ spaces: [local()], terminals: [claudeAgent], exec: byKind(fail, ok) });
+await w.press("park");
+await w.press("agents");
+is("a park that failed leaves a space with no slot as it was: alt+a selects the agents tab", [execs(w.app), selected(w.app.calls)], [1, ["tb-agents"]]);
+
+w = await live({ spaces: [local()], terminals: [slot, claudeAgent], exec: byKind(ok, fail) });
+await w.press("agents");
+await w.press("park");
+await w.press("agents");
+is("a failed start is remembered through a park: the next alt+a jumps, with no second up",
+  [execArgs(w.app), selected(w.app.calls)], [["up sp1", "park sp1"], ["tb-agents"]]);
+
+// A park that fails outside its exec (here terminals() throws once, inside parkAgents) warns and
+// clears its entry, so the next press parks.
+w = await live({ spaces: [local()], terminals: [claudeAgent], exec: byKind(ok, ok) });
+reads = 0;
+const kept = w.app.terminals;
+Object.defineProperty(w.app, "terminals", { get() { if (++reads === 1) throw new Error("terminals gone"); return kept; } });
+await w.press("park");
+is("alt+shift+a whose park throws warns",
+  [names(w.app.calls), toast(w.app.calls, 0).level, toast(w.app.calls, 0).body, toast(w.app.calls, 0).title], [["notify"], "warning", "terminals gone", "Agents in r"]);
+await w.press("park");
+is("...and the next press parks: the space left the held set", [execArgs(w.app), sofar(w.app)], [["park sp1"], "notify, notify, exec, notify"]);
+
+// The overlay copy with action park.
+app = await start({ props: { overlay: "o", agents: "sp1", action: "park" }, commands: ["agents"], spaces: [local()], terminals: [claudeAgent], exec: parkDone() });
+is("the overlay copy with action park parks once and closes itself", [names(app.calls), execArgs(app)], [["notify", "exec", "notify", "closeOverlay"], ["park sp1"]]);
+is("...closing its own overlay and reading no command", [call(app.calls, "closeOverlay")[0][1], app.commands], [["o"], ["agents"]]);
+app = await start({ props: { overlay: "o", agents: "sp1", action: "park" }, spaces: [local()], terminals: [{ address: "t2", labels: {} }] });
+is("the overlay copy of a park with no agent running only tells and closes", [names(app.calls), toast(app.calls, 0).title], [["notify", "closeOverlay"], "No agents running in r"]);
+app = await start({ props: { overlay: "o", agents: "sp1", action: "park" }, spaces: [local()], terminals: [claudeAgent], exec: async () => { throw new Error("boom"); } });
+is("the overlay copy closes after a park that failed", names(app.calls), ["notify", "exec", "notify", "closeOverlay"]);
+const unreadable = new Proxy([], { get(t, p) { if (p === "filter") throw new Error("terminals gone"); return t[p]; } });
+app = await start({ props: { overlay: "o", agents: "sp1", action: "park" }, spaces: [local()], terminals: unreadable });
+is("the overlay copy whose park throws warns as a park and closes",
+  [names(app.calls), toast(app.calls, 0).title, toast(app.calls, 0).body], [["notify", "closeOverlay"], "Parking agents failed", "terminals gone"]);
+app = await start({ props: { overlay: "o", agents: "sp1", action: "wake" }, spaces: [local()], terminals: [slot] });
+is("an overlay action that is not park starts", execArgs(app), ["up sp1"]);
+
+// parkAgents and running on their own.
+const goPark = async (space, world) => {
+  globalThis.__herdr = { calls: [], exec: done(), spaces: [space], ...world };
+  const r = await parkAgents(space);
+  return [r, globalThis.__herdr.calls];
+};
+[r, calls] = await goPark(local(), { terminals: [claudeAgent], exec: parkDone("t1: parked claude\n", 0) });
+is("parkAgents with a running agent: true", [r, names(calls)], [true, ["notify", "exec", "notify"]]);
+[r, calls] = await goPark(local(), { terminals: [claudeAgent], exec: parkDone("t1: kept, busy\n", 1) });
+is("parkAgents whose run exits 1: false", r, false);
+[r, calls] = await goPark(local(), { terminals: [] });
+is("parkAgents with no agent: false, one toast", [r, names(calls)], [false, ["notify"]]);
+is("running names the address of each terminal where an agent runs or may run",
+  running(local(), [claudeAgent, agentOn("t2", null, { agent: true }), agentOn("t3", null, { key: "shell", shell: true, agent: false }), agentOn("t4", { app: "claude-code" }), agentOn("t5", { app: "codex" }, { agent: false })]).map((t) => t.address), ["t1", "t2", "t4", "t5"]);
