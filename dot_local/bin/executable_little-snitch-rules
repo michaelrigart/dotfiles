@@ -474,8 +474,10 @@ def fetch_live():
 # ---- rollback ----
 
 def do_rollback(root, n):
-    """(outcome, recorded): the one way a restore is rolled back; outcome is rolled-back, stuck or
-    rollback-failed. Nothing is sent while a helper of this restore still runs (stuck), with old
+    """(outcome, recorded): the one way a restore is rolled back; outcome is rolled-back, stuck,
+    rollback-failed or unfinished. Unfinished: the helper was stopped for outliving its time, or
+    the rules could not be read back; the state stays "rolling-back", so `rollback` runs it again.
+    Nothing is sent while a helper of this restore still runs (stuck), with old
     rules that cannot be read (Die, the state untouched), or before "rolling-back" is written
     (Unwritten): once a rollback may have happened, the timer must not repeat it over rules made
     since."""
@@ -496,12 +498,17 @@ def do_rollback(root, n):
         raise
     rc, _, stuck = run_helper("restore", raw, gate)
     if stuck:
-        outcome = "stuck"
-    elif rc != 0:
-        outcome = "rollback-failed"
-    else:
-        config, _, _ = fetch_live()
-        outcome = "rolled-back" if config is not None and same_rules(config["rules"], old) else "rollback-failed"
+        return "stuck", record(root, n, "stuck")
+    if rc == STOPPED:
+        say("restore %d: the helper's rollback %s" % (n, how(rc)))
+        return "unfinished", True
+    if rc != 0:
+        return "rollback-failed", record(root, n, "rollback-failed")
+    config, _, why = fetch_live()
+    if config is None:
+        say("restore %d: the rollback could not be checked (%s)" % (n, why))
+        return "unfinished", True
+    outcome = "rolled-back" if same_rules(config["rules"], old) else "rollback-failed"
     return outcome, record(root, n, outcome)
 
 
@@ -513,6 +520,8 @@ def rollback_message(n, outcome, why=None, recorded=True):
     if outcome == "stuck":
         return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
                 "idle, run: little-snitch-rules rollback %d" % (n, n))
+    if outcome == "unfinished":
+        return "restore %d: the rollback did not finish; run: little-snitch-rules rollback %d" % (n, n)
     return ("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
             "(the rules it replaced are in restores/%d/old-rules.json of the command's folder)" % (n, n))
 
@@ -661,8 +670,10 @@ def cmd_restore(root, rules_path, export_path):
         raise Die(rollback_message(n, outcome, "the helper's restore %s" % how(rc), recorded))
     after, _, why = fetch_live()
     if after is None or not same_rules(after["rules"], new):
+        reason = "the rules that came back differ from %s" % rules_path if after is not None else \
+            "the rules could not be read back (%s)" % why
         outcome, recorded = do_rollback(root, n)
-        raise Die(rollback_message(n, outcome, "the rules that came back differ from %s" % rules_path, recorded))
+        raise Die(rollback_message(n, outcome, reason, recorded))
     try:
         set_state(root, n, "open")
     except Die as problem:
@@ -769,7 +780,8 @@ def cmd_timer(n, fd):
                 continue
             except Die:
                 outcome = "rollback-failed"
-            note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck"}.get(outcome, "rollback failed"))
+            note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck",
+                                  "unfinished": "rollback unfinished"}.get(outcome, "rollback failed"))
             return 0
         finally:
             os.close(lock)

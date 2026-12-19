@@ -44,6 +44,7 @@ case ${1-} in
 export)
   if knob export-fail; then exit 70; fi
   if knob export-hang; then hang; fi
+  if [ -e "$C/stub.restored" ] && knob export-hang-after; then hang; fi
   if knob export-hang-ignore-first; then trap '' TERM; hang; fi
   if [ -e "$C/stub.restored" ] && knob export-hang-ignore-after; then trap '' TERM; hang; fi
   cat "$C/live.json"
@@ -77,7 +78,9 @@ chmod 755 "$T/stubhelper"
 # mkcopy <name> <line>=<value>...: each fixed line must match exactly once
 mkcopy() {
   local name=$1; shift; local sedargs=() spec key val
-  for spec in "$@" 'STATE_HOME=os.environ["LS_CASE"] + "/state"'; do
+  # every copy keeps its state in the case's folder; PLAIN_STATE leaves the command's own choice
+  local state='STATE_HOME=os.environ["LS_CASE"] + "/state"'; [ -z "${PLAIN_STATE-}" ] || state='STATE_HOME=None'
+  for spec in "$@" "$state"; do
     key=${spec%%=*}; val=${spec#*=}
     [ "$(grep -c "^$key = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $key does not match once" >&2; exit 2; }
     sedargs+=(-e "s|^$key = .*\$|$key = $val|")
@@ -94,7 +97,7 @@ mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
 # through the same harness. LS_FAIL_STATE_WRITE names a state: every write of it fails after its
 # file was created, as a full disk would make it. LS_FAIL_GATE fails the creation of a helper's gate the same way.
-# LS_TIME is the time the command then reads
+# LS_TIME is the time the command then reads, and LS_PW_HOME the home the account database gives
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
 real_signal = subprocess.Popen.send_signal
@@ -118,6 +121,9 @@ if os.environ.get("LS_FAIL_GATE"):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_open(path, flags, *rest, **kw)
     os.open = gate_open
+if os.environ.get("LS_PW_HOME"):
+    import pwd, types
+    pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["LS_PW_HOME"])
 if os.environ.get("LS_TIME"):
     import time
     time.time = lambda: float(os.environ["LS_TIME"])
@@ -132,6 +138,7 @@ mknosig() {
   printf '#!/bin/bash\nexec "%s" -I "%s" "%s" "$@"\n' "$PY" "$T/harness.py" "$T/cmd-${name}body" > "$T/cmd-$name" && chmod 755 "$T/cmd-$name" || exit 2
 }
 mknosig nosig
+PLAIN_STATE=1 mknosig home
 for f in HELPER_SECONDS HELPER_GRACE UNDO_SECONDS FULL_REPLACE_HOSTS RULE_ACTIONS TIMER_ARGV; do
   [ "$(grep -c "^$f = " "$CMD")" = 1 ] || { echo "little-snitch-rules.test: fixed line $f does not match once" >&2; exit 2; }
 done
@@ -349,15 +356,35 @@ runb 30 slow export
 check "hanging export: exit 1 within 30 s" rc_is 1
 check "hanging export: it says the helper was stopped" grep -q "the helper's export was stopped after 2 seconds" "$C/err"
 
-# ---- the state folder is one per user, whatever the caller's environment says ----
+# ---- the state folder is the account's own, whatever the caller's environment says ----
 newcase
-restore_with long "$DROP"
-doexport
-( HOME="$C/elsewhere" XDG_STATE_HOME="$C/elsewhere" LS_CASE="$C" "$T/cmd-long" restore "$C/files/new.json" "$EXP" >"$C/out" 2>"$C/err" </dev/null ); rc=$?
-check "another XDG_STATE_HOME: the open restore still blocks" rc_is 1
-check "another XDG_STATE_HOME: it names restore 1" grep -q 'restore 1 is open' "$C/err"
-check "another XDG_STATE_HOME: nothing was made there" sh -c "! ls -A '$C/elsewhere' | grep -q ."
-lsr long rollback 1
+( HOME="$C/elsewhere" XDG_STATE_HOME="$C/elsewhere" LS_PW_HOME="$C/home" LS_CASE="$C" "$T/cmd-home" export >"$C/out" 2>"$C/err" </dev/null ); rc=$?
+check "the account's home: export exits 0" rc_is 0
+check "the account's home: the export is in its .local/state" eq "$(dirname "$(cat "$C/out")")" "$C/home/.local/state/little-snitch"
+check "the account's home: nothing was made where HOME and XDG_STATE_HOME point" sh -c "! ls -A '$C/elsewhere' | grep -q ."
+
+# ---- a rollback whose helper is stopped can be run again ----
+newcase
+restore_with slow "$DROP"
+touch "$C/knob/hang"
+runb 30 slow rollback 1
+check "stopped rollback: exit 1" rc_is 1
+check "stopped rollback: it says the helper was stopped" grep -q "the helper's rollback was stopped after 2 seconds" "$C/err"
+check "stopped rollback: it names the next step" grep -q 'little-snitch-rules rollback 1' "$C/err"
+check "stopped rollback: state rolling-back" state_is 1 rolling-back
+lsr slow rollback 1
+check "stopped rollback: the second one exits 0" rc_is 0
+check "stopped rollback: state rolled-back" state_is 1 rolled-back
+check "stopped rollback: the old rules are live" live_is_old
+
+# ---- the export after a restore is stopped: the reason is named, the restore rolled back ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/export-hang-after"
+runb 30 slow restore "$C/files/new.json" "$EXP"
+check "stopped check: exit 1" rc_is 1
+check "stopped check: it says the export was stopped" grep -q "the helper's export was stopped after 2 seconds" "$C/err"
+check "stopped check: state rolled-back" state_is 1 rolled-back
+check "stopped check: the old rules are live" live_is_old
 
 # ---- a hanging restore ----
 newcase
