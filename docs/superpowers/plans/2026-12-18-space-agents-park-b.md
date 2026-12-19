@@ -5,7 +5,8 @@
 
 **Status:** Completed; do not run it again. Split by the spec's decision 4: tasks 1 to 3 are on
 branch `feat/space-agents-park` (increment B1, PR #120), tasks 4 and 5 on branch
-`feat/space-agents-keys` (increment B2, stacked on B1); task 6 (the finish) ran once in each line.
+`feat/space-agents-keys` (increment B2, PR #121, opened stacked on B1 and rebased onto `main` once
+B1 merged); task 6 (the finish) ran once in each line.
 
 **Goal:** `alt-shift-a` and the menu's Park agents quit a space's idle Claude and Codex to their
 shells; `alt-a`, the menu's Wake agents, `dev` and `xreview` bring each back into its exact session.

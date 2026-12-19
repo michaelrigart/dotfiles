@@ -1,8 +1,8 @@
 # Herdr spaces without running agents
 
 **Status:** Implemented — increment A merged as PR #118 (`dff6415`); increment B is split
-(decision 4): B1 is PR #120, from branch `feat/space-agents-park` against `main`; B2, the last
-increment, is the pull request from branch `feat/space-agents-keys`, stacked on B1.
+(decision 4): B1 merged as PR #120 (`ed21bdc`); B2, the last increment, is PR #121, from branch
+`feat/space-agents-keys` against `main`.
 
 **Sign-off:** Michaël Rigart, 2026-12-18: "yes, signed"
 
