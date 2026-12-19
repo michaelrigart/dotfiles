@@ -3,9 +3,9 @@
 > **For agentic workers:** run with the `plan-run` skill (it overrides
 > superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Split by the spec's decision 4. Tasks 1 to 3 are completed on branch
-`feat/space-agents-park` (increment B1); do not run them again. Tasks 4 and 5 belong to increment
-B2, branch `feat/space-agents-keys`, stacked on B1; task 6 (the finish) runs once in each line.
+**Status:** Completed; do not run it again. Split by the spec's decision 4: tasks 1 to 3 are on
+branch `feat/space-agents-park` (increment B1, PR #120), tasks 4 and 5 on branch
+`feat/space-agents-keys` (increment B2, stacked on B1); task 6 (the finish) ran once in each line.
 
 **Goal:** `alt-shift-a` and the menu's Park agents quit a space's idle Claude and Codex to their
 shells; `alt-a`, the menu's Wake agents, `dev` and `xreview` bring each back into its exact session.
