@@ -43,12 +43,16 @@ export function slots(space, all = terminals()) {
   return out;
 }
 
-// The terminals of the space where an agent runs or may run: it reported claude-code or codex, or,
-// never having reported, the app's own flag says its program is an agent (Program.agent). It errs
-// towards offering Park; space-agents park judges and names what it keeps. The twin of `isRunning`
-// in patches/worktree-actions.js.
+// The terminals of the space where an agent runs or may run: it reported claude-code or codex, or
+// the app's own flag says its program is an agent (Program.agent: any agent, and the only sign of
+// one that never reported). A parked terminal is none: the app keeps an agent's last report after
+// it has quit. It errs towards offering Park; space-agents park judges and names what it keeps. The
+// twin of `isRunning` in patches/worktree-actions.js.
 export function running(space, all = terminals()) {
-  return inSpace(space, all).filter((t) => ["claude-code", "codex"].includes(t.report?.app) || t.program?.agent === true);
+  return inSpace(space, all).filter((t) => {
+    if (isObject(agentOf((t.labels ?? {})["michael.agent"])?.park)) return false;
+    return ["claude-code", "codex"].includes(t.report?.app) || t.program?.agent === true;
+  });
 }
 
 const toastOf = (space, body, level) => notify({ title: `Agents in ${space.name}`, body, level, timeout: 4000 });

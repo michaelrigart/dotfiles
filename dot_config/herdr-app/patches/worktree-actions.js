@@ -80,9 +80,12 @@ function slotKind(value) {
 }
 
 // Whether an agent runs or may run in a terminal: the twin of `running` in mods/nav/agents.js. It
-// reported claude-code or codex, or, never having reported, the app's own flag says its program is
-// an agent (Program.agent). It errs towards offering Park: space-agents park names what it keeps.
+// reported claude-code or codex, or the app's own flag says its program is an agent
+// (Program.agent: any agent, and the only sign of one that never reported). A parked terminal is
+// none: the app keeps an agent's last report after it has quit. It errs towards offering Park:
+// space-agents park names what it keeps.
 function isRunning(t) {
+  if (slotKind((t.labels ?? {})["michael.agent"]) === "park") return false;
   return ["claude-code", "codex"].includes(t.report?.app) || t.program?.agent === true;
 }
 

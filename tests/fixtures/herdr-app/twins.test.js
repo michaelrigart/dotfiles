@@ -69,6 +69,9 @@ const runCases = [
   ["a local terminal for a remote space's id", remote, [agent(remote, "t5", { report: { app: "claude-code" } })], false],
   ["a terminal of another machine for a remote space", remote, [agent(remote, "thirdbox/t5", { report: { app: "claude-code" } })], false],
   ["a parked terminal whose agent is gone", local, [on(local, "t1", JSON.stringify({ park: {} }))], false],
+  ["a parked terminal that still shows its agent's last report", local, [{ ...on(local, "t1", JSON.stringify({ park: {} })), report: { app: "claude-code" }, program: { key: "claude", agent: true } }], false],
+  ["a parked terminal beside a running agent", local, [{ ...on(local, "t1", JSON.stringify({ park: {} })), program: { agent: true } }, agent(local, "t2", { report: { app: "codex" } })], true],
+  ["a start slot whose program is flagged an agent", local, [{ ...on(local, "t1", label("claude")), program: { agent: true } }], true],
   ["no terminals", local, [], false],
 ];
 

@@ -409,3 +409,9 @@ Rulings on task reviews that change this plan's text, inside the spec; each is i
   decision 4). They were built and reviewed in this run; B2's line takes their commits
   (`a1ce60e`, `9bfcf44`, and the nav and `patch-mod` parts of `8e18868`) onto its branch.
 - **Pre-merge review:** a park record's `cmd` must resume its id the way the resume mod writes it (`'claude' … '--resume' '<id>'` last, `'codex' 'resume' … '<id>'` last), not merely contain it; and `up` asks `session-running` after `session-written`, right before the last read.
+- **Task 4 and 5, B2's final review:** `running` and its twin read the app's own `program.agent`
+  flag, not a program that "names Claude or Codex": the flag is the documented field, it is true
+  for any agent, and `space-agents park` skips what is neither. A terminal that carries a park label
+  is not running, whatever its report says: the app keeps an agent's last report after it has quit,
+  so a just-parked space would otherwise offer Park agents beside Wake agents. An agent started by
+  hand in a terminal that still carries a park label is offered Wake first, which removes the label.
