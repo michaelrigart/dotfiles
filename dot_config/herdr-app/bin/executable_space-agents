@@ -128,7 +128,8 @@ terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 # park_record_ok <text> — succeeds when it is one JSON document, exactly a park record: the resume
 # mod's own record of a session, whose cmd and fresh hold single-quoted words and nothing else (its
 # `quote`), so no text in them is shell syntax once typed, and whose cmd resumes that id the way
-# the mod writes it (claude … --resume <id>, codex resume … <id>), so the id is never a prompt.
+# the mod writes it (claude … --resume <id>, codex resume … <id>), so the id is never a prompt; a
+# cmd with a `--` word is refused, since what follows one is no option.
 park_record_ok() {
   jq -es '
     def clean: type == "string" and (explode | any(. < 32 or . == 127) | not);
@@ -137,6 +138,7 @@ park_record_ok() {
     and (.id | type == "string" and test("\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"))
     and (.cwd | clean and startswith("/"))
     and ([.cmd, .fresh] | all(clean and test("\\A\u0027" + $r.app + "\u0027( \u0027([^\u0027]|\u0027\\\\\u0027\u0027)*\u0027)*\\z")))
+    and (.cmd | test(" \u0027--\u0027( |\\z)") | not)
     and (.cmd | if $r.app == "claude" then test(" \u0027--resume\u0027 \u0027" + $r.id + "\u0027\\z")
       else test("\\A\u0027codex\u0027 \u0027resume\u0027 (.* )?\u0027" + $r.id + "\u0027\\z") end))' <<<$1 >/dev/null 2>&1
 }
