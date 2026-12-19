@@ -377,6 +377,19 @@ check "stopped rollback: the second one exits 0" rc_is 0
 check "stopped rollback: state rolled-back" state_is 1 rolled-back
 check "stopped rollback: the old rules are live" live_is_old
 
+# ---- a rollback the helper took but that could not be read back is never sent again ----
+newcase
+restore_with slow "$DROP"
+rm -f "$C/stub.restored"; touch "$C/knob/export-hang-after"
+runb 30 slow rollback 1
+check "unchecked rollback: exit 1" rc_is 1
+check "unchecked rollback: it says the rules could not be checked" grep -q 'rolled back, but the rules could not be read back to check' "$C/err"
+check "unchecked rollback: state rolled-back" state_is 1 rolled-back
+before=$(inputs_n)
+lsr slow rollback 1
+check "unchecked rollback: a second rollback is refused" rc_is 1
+check "unchecked rollback: nothing more was sent" eq "$(inputs_n)" "$before"
+
 # ---- the export after a restore is stopped: the reason is named, the restore rolled back ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/export-hang-after"
