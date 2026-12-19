@@ -1020,6 +1020,8 @@ check "keys.json binds cmd-0 and ABC-AZERTY's cmd-à to app.zoom_reset" \
   jq -e '[.global["cmd-0", "cmd-à"] == "app.zoom_reset"] | all' ${bin:h}/keys.json >/dev/null
 check "keys.json binds Ctrl+Cmd+arrows to pane.resize that way" \
   jq -e '[("left", "right", "up", "down") as $d | .global["ctrl-cmd-\($d)"] == "pane.resize:\($d)"] | all' ${bin:h}/keys.json >/dev/null
+check "keys.json binds alt-a to nav.agents and alt-shift-a to nav.park" \
+  jq -e '.global["alt-a"] == "nav.agents" and .global["alt-shift-a"] == "nav.park"' ${bin:h}/keys.json >/dev/null
 check "keys.json gives the michael layout popup.open on cmd-shift-o, and the rest open-space --pick in a tab" \
   jq -e '.["layout:michael"]["cmd-shift-o"] == "popup.open" and (.global["cmd-shift-o"].args.argv | (.[0] | endswith("/bin/open-space")) and .[1:] == ["--pick"])' ${bin:h}/keys.json >/dev/null
 # A key written twice in one object keeps one of its bindings at most, and jq never says so.

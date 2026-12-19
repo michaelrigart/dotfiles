@@ -248,8 +248,8 @@ for (const [what, t] of [["a plain shell", agentOn("t1", null, { key: "shell", s
 app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [{ ...claudeAgent, labels: { "herdr.space": "sp9" } }, { ...claudeAgent, address: "otherbox/t7" }] });
 is("an agent of another space, or of another machine, does not count", names(app.calls), ["notify"]);
 
-app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: parkDone("t1: kept, a command is running in it\n", 1) });
-is("park exiting 1 warns with its lines", [toast(app.calls, 1).level, toast(app.calls, 1).body], ["warning", "t1: kept, a command is running in it"]);
+app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: async () => ({ code: 1, stdout: "t1: parked claude\n", stderr: "t2: did not quit; its park label is removed\n" }) });
+is("park exiting 1 warns with its lines, those on stderr after those on stdout", [toast(app.calls, 1).level, toast(app.calls, 1).body], ["warning", "t1: parked claude\nt2: did not quit; its park label is removed"]);
 app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: parkDone("", 0) });
 is("park printing nothing says so", [toast(app.calls, 1).body, toast(app.calls, 1).level], ["Nothing was parked", "info"]);
 app = await start({ props: { overlay: null }, commands: ["park"], spaces: [local()], terminals: [claudeAgent], exec: async () => ({ code: 2, stdout: "", stderr: "space-agents: lock busy\n" }) });
