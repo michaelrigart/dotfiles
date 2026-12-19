@@ -523,6 +523,15 @@ check "both idle: the Codex thread asked by the record's full id, its title hold
 check "both idle: every hc call drops the caller's identity" test "$(grep '^hc ' $STUB_LOG | grep -vc 'id=unset scope=unset')" = 0
 check "both idle: the lock file is created" test -f $lockfile
 
+# a root process whose name cannot be read is no shell: the run goes on to the next terminal
+parkcase "root name unreadable"; : > $STUB_DIR/commfail-100; run_park
+kept t1 "t1: kept, no shell under it"
+parkcase "root name unreadable at the rung"; print -r -- ": > $STUB_DIR/commfail-100" > $STUB_DIR/labeled-t1.sh; run_park
+check "root name unreadable at the rung: named, the run goes on" out_is $'t1: kept, it changed while parking\nt2: parked codex'
+check "root name unreadable at the rung: no key, label removed" test "$(keys_of t1)$(label_gone t1 && print gone)" = 0gone
+parkcase "no process after the label"; print '{"pid":null,"foreground":null}' > $STUB_DIR/labeled-t1.json; run_park
+check "no process after the label: the run goes on to t2" grep -qx 't2: parked codex' $world/out
+check "no process after the label: no key, label removed" test "$(keys_of t1)$(label_gone t1 && print gone)" = 0gone
 parkcase "working"; edit get-t1.json '.status.state = "working"'; run_park
 kept t1 "t1: kept, it is working"
 parkcase "blocked"; edit get-t1.json '.status.state = "blocked"'; run_park

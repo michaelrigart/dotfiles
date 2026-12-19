@@ -23,13 +23,13 @@
 #
 # A parked slot carries exactly {"park":<record>} instead (what `park` below writes: the resume
 # mod's record of a session, app, id, cwd, cmd and fresh, judged by park_record_ok). It follows the
-# start slot's rules for what is in front. With a shell in front, bin/session-running (next to
-# this script) must answer 1, else the terminal is kept (`kept, its session runs elsewhere or
-# cannot be told`); then bin/session-written (also next to this script) answers 0 for the
-# session's transcript on disk, and `<terminal>: resumed <app>` types cmd; 1 types fresh and says
-# `started <app> fresh (its session was never written)`; any other answer keeps the terminal
-# (`kept, whether its session was written cannot be told`), so a missing helper never costs a
-# session. What is typed is `cd <cwd> && <program><rest>`: the app's absolute path from the pinned
+# start slot's rules for what is in front. With a shell in front, bin/session-written (next to
+# this script) answers 0 for the session's transcript on disk, and `<terminal>: resumed <app>`
+# types cmd; 1 types fresh and says `started <app> fresh (its session was never written)`; any
+# other answer keeps the terminal (`kept, whether its session was written cannot be told`), so a
+# missing helper never costs a session. Then bin/session-running (also next to this script) must
+# answer 1, else the terminal is kept (`kept, its session runs elsewhere or cannot be told`).
+# What is typed is `cd <cwd> && <program><rest>`: the app's absolute path from the pinned
 # PATH, then the record's words after its leading '<app>'.
 #
 # It prints one line per labeled terminal, `<terminal>: <what>`, and exits 0 when every one was
@@ -128,8 +128,9 @@ terminals=( ${(f)"$(jq -r '.terminals[].address' <<<$listing)"} )
 # park_record_ok <text> — succeeds when it is one JSON document, exactly a park record: the resume
 # mod's own record of a session, whose cmd and fresh hold single-quoted words and nothing else (its
 # `quote`), so no text in them is shell syntax once typed, and whose cmd resumes that id the way
-# the mod writes it (claude … --resume <id>, codex resume … <id>), so the id is never a prompt; a
-# cmd with a `--` word is refused, since what follows one is no option.
+# the mod writes it (claude … --resume <id>, codex resume … <id>), and a cmd with a `--` word is
+# refused, since what follows one is no option. A positional word the agent was started with stays
+# in cmd as the mod wrote it.
 park_record_ok() {
   jq -es '
     def clean: type == "string" and (explode | any(. < 32 or . == 127) | not);
@@ -143,7 +144,8 @@ park_record_ok() {
       else test("\\A\u0027codex\u0027 \u0027resume\u0027 (.* )?\u0027" + $r.id + "\u0027\\z") end))' <<<$1 >/dev/null 2>&1
 }
 
-is_shell() { [[ ${1#-} == (zsh|bash|sh|dash|ksh) ]] }
+# An empty name passes no argument at an unquoted call; it is no shell.
+is_shell() { [[ ${${1-}#-} == (zsh|bash|sh|dash|ksh) ]] }
 
 # title_prefix <title> — prints the session id, or the prefix of one, that a Codex's title starts
 # with
