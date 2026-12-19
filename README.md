@@ -536,6 +536,10 @@ To try again, start the part again from its first step.
    adds rules, or as the fallback: File › Restore from Backup… on that machine, with the automatic
    copy from before the restore if Little Snitch lists one.
 
+   If a restore is refused while the disk is full, the command may keep it as `restoring` and
+   refuse the next one. `little-snitch-rules rollback <n>` ends it; it restores the rules saved when
+   that restore started, so answer again any alert you answered since.
+
 ---
 
 ## 🛠️ Maintenance

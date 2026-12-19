@@ -92,7 +92,8 @@ mkcopy long "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=(
 # nosig: the slow copy run through a harness in which signalling the helper fails with EPERM, as it
 # does for the real one (sudo runs as root, which a user's signal cannot reach); its timer runs
 # through the same harness. LS_FAIL_STATE_WRITE names a state: every write of it fails after its
-# file was created, as a full disk would make it. LS_TIME is the time the command then reads
+# file was created, as a full disk would make it. LS_FAIL_GATE fails the creation of a helper's gate the same way.
+# LS_TIME is the time the command then reads
 cat > "$T/harness.py" <<'EOF'
 import errno, os, runpy, subprocess, sys
 real_signal = subprocess.Popen.send_signal
@@ -109,6 +110,13 @@ if os.environ.get("LS_FAIL_STATE_WRITE"):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_write(fd, data)
     os.write = write
+if os.environ.get("LS_FAIL_GATE"):
+    real_open = os.open
+    def gate_open(path, flags, *rest, **kw):
+        if str(path).endswith("/helper") and flags & os.O_CREAT:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_open(path, flags, *rest, **kw)
+    os.open = gate_open
 if os.environ.get("LS_TIME"):
     import time
     time.time = lambda: float(os.environ["LS_TIME"])
@@ -646,8 +654,25 @@ $JQ "$ADD | {rules: .}" "$C/live.json" > "$C/added.json" && $JQ --slurpfile a "$
 sleep 7
 check "unwritten refusal: no rollback after the deadline" eq "$(inputs_n)" 1
 check "unwritten refusal: a rule made since is still live" $JQ -e '[.rules[] | select(.process == "/usr/bin/added")] | length == 1' "$C/live.json"
-set_state_file() { $JQ --arg s "$2" '.state = $s' "$CST/restores/$1/state.json" > "$CST/restores/$1/state.tmp" && mv "$CST/restores/$1/state.tmp" "$CST/restores/$1/state.json"; }
-set_state_file 1 refused
+# the known limit: the restore still blocks the next one, and only a rollback ends it
+lsr nosig restore "$C/files/new.json" "$EXP"
+check "unwritten refusal: the next restore is refused" rc_is 1
+check "unwritten refusal: it names the rollback" grep -q 'restore 1 is restoring; confirm or roll it back first' "$C/err"
+lsr nosig rollback 1
+check "unwritten refusal: rollback 1 ends it" state_is 1 rolled-back
+
+# ---- a gate that cannot be created: nothing is restored and no timer is left behind ----
+newcase
+doexport; newrules "$DROP"
+LS_FAIL_GATE=1 lsr nosig restore "$C/files/new.json" "$EXP"
+check "no gate: restore exits 1" rc_is 1
+check "no gate: it says nothing was restored" grep -q 'nothing was restored' "$C/err"
+check "no gate: the restore is refused" state_is 1 refused
+check "no gate: the helper restored nothing" eq "$(inputs_n)" 0
+$JQ "$ADD | {rules: .}" "$C/live.json" > "$C/added.json" && $JQ --slurpfile a "$C/added.json" '.rules = $a[0].rules' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+sleep 7
+check "no gate: no rollback after the deadline" eq "$(inputs_n)" 0
+check "no gate: a rule made since is still live" $JQ -e '[.rules[] | select(.process == "/usr/bin/added")] | length == 1' "$C/live.json"
 
 # ---- live rules that would not pass as input ----
 newcase

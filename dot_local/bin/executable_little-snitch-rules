@@ -628,7 +628,10 @@ def cmd_restore(root, rules_path, export_path):
     timer = start_timer(root, n)
     if timer is None:
         refuse(root, n, None, "the undo timer did not start")
-    gate = helper_gate(root, n)
+    try:
+        gate = helper_gate(root, n)
+    except Die as e:
+        refuse(root, n, timer, str(e))
     if gate is None:
         refuse(root, n, timer, "a helper is already running for it")
     rc, _, stuck = run_helper("restore", raw, gate)

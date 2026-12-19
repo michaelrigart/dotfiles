@@ -1,7 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** Implemented (increment 1 on `feat/little-snitch-agent-access`, increment 2 on
-`feat/little-snitch-rules`; a PR each)
+**Status:** Implemented (increment 1 on `feat/little-snitch-root-access`, PR #119; increment 2 on
+`feat/little-snitch-rules`)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
@@ -404,3 +404,15 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    - To reverse: drop that clause from the sentence in
      `dot_claude/modify_private_settings.json` and its pin in `tests/claude-settings.test.sh`; a
      refresh then goes by hand, as the README's fallback says.
+
+9. **A known limit: a refusal that cannot be recorded blocks until a rollback** (2026-12-19,
+   Michael's choice in this line's pane, after increment 2's pre-merge review ran eight rounds on
+   state files that cannot be written). When a restore changed nothing (the helper refused the
+   rules, or its lock could not be made) and the disk is too full to record that, the undo timer is
+   stopped, so nothing rolls back later, but the restore stays `restoring`.
+   - Options: accept it; write every state a restore can take when it starts, so that a later
+     change is a rename; restart the increment.
+   - Taken: accept it. The restore blocks the next one, and `rollback <n>` ends it by restoring
+     the rules saved when it started, which drops a rule made since. It needs a full disk in the
+     seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
+   - To reverse: take up the second option in a line of its own.
