@@ -125,3 +125,37 @@ goneView.click("Start agents");
 const after = globalThis.__herdr.calls.find(([name]) => name === "openOverlay")?.[1][0];
 check("a label that went before the choice still chooses Start agents, not another row",
   after?.props?.agents === "s1" && !globalThis.__herdr.calls.some(([name, args]) => name === "run" && args[0] === "space.close"), globalThis.__herdr.calls);
+
+// Wake agents and Park agents: a park label makes the Start row a Wake row, and an agent that runs adds
+// a Park row after it; the rows are the ones worked out when the menu opened.
+const parkLabel = JSON.stringify({ park: { app: "claude", id: "0b0c3a52-1111-4222-8333-444455556666", cwd: "/r-feat", cmd: "'claude'", fresh: "'claude'" } });
+const parkedSlot = (address, space) => ({ address, labels: { "herdr.space": space, "michael.agent": parkLabel } });
+const running = (address, space, extra = { report: { app: "claude-code" } }) => ({ address, labels: { "herdr.space": space }, ...extra });
+const REST = "New worktree, Open worktree, Retire worktree, Close";
+is("a space with a parked terminal offers Wake agents, not Start agents", labels(await starting({ folder: "/r-feat" }, [parkedSlot("t1", "s1")])), `Rename, Wake agents, ${REST}`);
+is("a parked terminal beside a bare slot still offers only Wake agents", labels(await starting({ folder: "/r-feat" }, [parkedSlot("t1", "s1"), slot("t2", "s1")])), `Rename, Wake agents, ${REST}`);
+is("a space with one parked and one running agent offers Wake agents then Park agents",
+  labels(await starting({ folder: "/r-feat" }, [parkedSlot("t1", "s1"), running("t2", "s1")])), `Rename, Wake agents, Park agents, ${REST}`);
+is("a space with a bare slot and a running agent offers Start agents then Park agents",
+  labels(await starting({ folder: "/r-feat" }, [slot("t1", "s1"), running("t2", "s1")])), `Rename, Start agents, Park agents, ${REST}`);
+is("a running agent alone offers Park agents second", labels(await starting({ folder: "/r-feat" }, [running("t1", "s1")])), `Rename, Park agents, ${REST}`);
+is("an agent known only by its program flag offers Park agents", labels(await starting({ folder: "/r-feat" }, [running("t1", "s1", { program: { agent: true } })])), `Rename, Park agents, ${REST}`);
+is("a plain shell offers neither", labels(await starting({ folder: "/r-feat" }, [running("t1", "s1", { program: { shell: true, agent: false } })])), ALL);
+is("a running agent of another space does not count", labels(await starting({ folder: "/r-feat" }, [running("t1", "s2")])), ALL);
+is("a local agent does not count for a remote space", labels(await startingFar([running("t1", "s1")])), ALL);
+is("a remote space has Park agents for its machine's agents", labels(await startingFar([running("otherbox/t1", "s1")])), `Rename, Park agents, ${REST}`);
+
+const wakeView = rendered(await starting({ folder: "/r-feat" }, [parkedSlot("t1", "s1"), running("t2", "s1")]));
+globalThis.__herdr.calls = [];
+wakeView.click("Wake agents");
+const woke = globalThis.__herdr.calls.find(([name]) => name === "openOverlay")?.[1][0];
+is("choosing Wake agents opens the nav mod's copy with the space alone, selecting nothing", JSON.stringify([woke?.mod, woke?.props, globalThis.__herdr.calls.some(([name, args]) => name === "run" && args[0] === "space.select")]), JSON.stringify(["nav", { agents: "s1" }, false]));
+
+const parkView = rendered(await starting({ folder: "/r-feat" }, [parkedSlot("t1", "s1"), running("t2", "s1")]));
+globalThis.__herdr.terminals = [];
+globalThis.__herdr.calls = [];
+parkView.click("Park agents");
+const parking = globalThis.__herdr.calls.find(([name]) => name === "openOverlay")?.[1][0];
+is("choosing Park agents closes the menu and opens the nav mod's copy with the park action, selecting nothing, from the rows worked out at the open",
+  JSON.stringify([globalThis.__herdr.calls.map(([name, args]) => (name === "run" ? `run ${args[0]}` : name)), parking?.mod, parking?.kind, parking?.props]),
+  JSON.stringify([["closeOverlay", "openOverlay"], "nav", "window", { agents: "s1", action: "park" }]));
