@@ -43,8 +43,9 @@ EDITS = {
         ('} from "herdr";\n',
          '} from "herdr";\nimport { worktree, checkoutPlan, agentItems, agents } from "./worktree-actions.js";\n'),
         # 2. Remove becomes Retire, offered from `retire`: the checkout of the space's own
-        #    folder, worked out below. New and Open stay on the shipped, live-folder rule. Start
-        #    agents comes second, from `agentRows`, which init works out once, as the menu opens.
+        #    folder, worked out below. New and Open stay on the shipped, live-folder rule. The
+        #    agent rows (Start, Wake and Park agents) come second, from `agentRows`, which init
+        #    works out once, as the menu opens.
         ('    this.git = null;\n',
          '    this.git = null;\n    this.agentRows = props()?.tab === "space" ? agentItems(props().target?.id) : [];\n'),
         ('function items(p, git) {\n', 'function items(p, git, retire, agentRows = []) {\n'),
@@ -59,7 +60,7 @@ EDITS = {
         ('    if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", '
          '...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });\n',
          '    if (it[1] === "worktree") worktree(it[2], it[2].action === "retire" ? this.retirePlan : this.plan);\n'),
-        #    Start agents hands over to the nav mod's copy the same way.
+        #    The Start, Wake and Park agents rows hand over to the nav mod's copy the same way.
         ('    else run(it[1], it[2]);\n',
          '    else if (it[1] === "agents") agents(it[2]);\n    else run(it[1], it[2]);\n'),
         # 4. What the actions need is worked out here, while the menu is open, on the space's

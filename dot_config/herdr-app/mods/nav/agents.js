@@ -11,12 +11,13 @@ import { terminals, exec, notify, appHome } from "herdr";
 // that machine's terminals does not.
 const bareId = (space) => (space.machine ? space.id.slice(space.machine.length + 1) : space.id);
 
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
 const agentOf = (value) => {
   try {
     const v = JSON.parse(value);
-    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-    const parked = v.park && typeof v.park === "object" && !Array.isArray(v.park);
-    return parked || v.start === "claude" || v.start === "codex" ? v : null;
+    if (!isObject(v)) return null;
+    return isObject(v.park) || v.start === "claude" || v.start === "codex" ? v : null;
   } catch {
     return null;
   }
@@ -62,7 +63,7 @@ const outputOf = (r) => [r.stdout, r.stderr].map((s) => String(s ?? "").trim()).
 export async function startAgents(space) {
   const found = slots(space);
   if (found.length === 0) return false;
-  const waking = found.some((s) => s.label.park);
+  const waking = found.some((s) => isObject(s.label.park));
   notify({ title: `${waking ? "Waking" : "Starting"} agents in ${space.name}`, level: "info", timeout: 2500 });
   let r;
   try {

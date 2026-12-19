@@ -110,10 +110,11 @@ export default class Nav extends View {
 
   // alt+a jumps to the agents tab. On a bare space it starts the agents instead (on a parked one,
   // wakes them), in a task of its own: the run takes seconds (up to minutes behind a lock or a far
-  // machine) and must not hold the keys above. Nothing is selected: the slots are plain shells until then, and the person
-  // stays where they are. A press while that space's start runs does nothing. After a start that
-  // failed the next press jumps to the agents tab instead, where the cause shows, and the one after
-  // starts again: a start that keeps failing must not make alt+a unable to get there.
+  // machine) and must not hold the keys above. Nothing is selected: the slots are plain shells
+  // until then, and the person stays where they are. A press while that space's start runs does
+  // nothing. After a start that failed the next press jumps to the agents tab instead, where the
+  // cause shows, and the one after starts again: a start that keeps failing must not make alt+a
+  // unable to get there.
   agents(cx) {
     const s = spaces().find((x) => x.active);
     if (!s) return;
@@ -138,9 +139,9 @@ export default class Nav extends View {
     });
   }
 
-  // alt+shift+a parks the active space's agents, in a task of its own for the same reason. It shares
-  // `starting` with alt+a: one run per space, whichever kind. Whether it worked changes nothing for
-  // later presses.
+  // alt+shift+a parks the active space's agents, in a task of its own for the same reason. It
+  // shares `starting` with alt+a: one run per space, whichever kind. Whether it worked changes
+  // nothing for later presses.
   park(cx) {
     const s = spaces().find((x) => x.active);
     if (!s || this.starting.has(s.id)) return;
