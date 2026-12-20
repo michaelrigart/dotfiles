@@ -251,12 +251,13 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   accepted: an added allow and an allow made permanent.
 - Increment 3, in the same two suites. The helper: a live user list without user 0 still maps
   `0 > 0`; a rule of a user outside the mapping, and an owner that is not the system user, exit 65
-  and restore nothing. The command: temporary rules that end and suggestions that change leave a
-  restore open and a rollback rolled back; a lost or changed rule that filters still rolls back; a
-  failed rollback names why the restore was undone, with counts; a rule of an unmapped user is
-  refused before anything changes; the success line counts the system user's rules; on hercules a
-  set with a temporary rule is refused, a live temporary deny refuses every restore, and a rollback
-  sends each live temporary allow as a permanent one and says how many.
+  and restore nothing. The command: a rules file with a temporary rule is refused; live temporary
+  rules and changed suggestions leave a restore open and a rollback rolled back, and the success
+  line counts the ended ones and the system user's rules; a lost or changed rule that filters still
+  rolls back; a failed rollback names why the restore was undone, with counts; a rule of an
+  unmapped user is refused before anything changes; on hercules a live temporary deny refuses every
+  restore, and a rollback gives back each live temporary allow as a permanent one and says how
+  many.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -430,8 +431,8 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
    - To reverse: take up the second option in a line of its own.
 
-10. **Increment 3: the helper maps the system user, and the check after a restore looks at rules
-    that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
+10. **Increment 3: the helper maps the system user, no temporary rule is sent, and the check after
+    a restore looks at rules that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
     Opening this line was the review line's decision, after Michael was shown both bugs.
     - **The mapping.** The helper mapped the users in the live export's `users` list. hercules'
       list holds only user 501, yet rules with `"owner": "system"` exist, and Little Snitch does
@@ -471,35 +472,32 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         proof that any program can write, and it would stop hercules when Michael has put rules
         back by hand, which costs him more than the failure it guards against.
       - To reverse: build the mapping from the `users` list alone again and drop the owner test.
-    - **The comparison.** Little Snitch 7 ends temporary rules when a configuration is restored
-      and turns each into a suggestion, which may replace an older one. The command compared every
+    - **Temporary rules.** Little Snitch 7 ends every temporary rule when a configuration is
+      restored, the app's own restore included, and turns each into a suggestion, which may
+      replace an older one. It cannot restore a rule as temporary. The command compared every
       rule, so with a temporary rule live neither a restore nor its rollback could match.
       - Options: keep the comparison and remove temporary rules by hand before each restore (what
-        the second run did); compare only the rules that filter.
-      - Taken: a rule filters when its action is not `suggestion`. After a restore or a rollback,
-        every rule that was sent, filters and has no `lifetime` must come back unchanged apart
-        from its usage dates; a sent rule with a `lifetime` may be missing, never changed, and only
-        when it ended as Little Snitch ends one: a suggestion with origin `expiredTemporary` came
-        back that equals it apart from `action`, `lifetime`, `origin`, `approved`,
-        `factoryHelpText` and the usage dates (measured on fenrir's first restore: 8 of 8). A
-        temporary rule that is missing without one counts as lost. No rule that filters may come
-        back that was not sent. Other suggestions are not compared. The test
-        before a restore, the live rules against the named export, stays whole.
-      - On fenrir a temporary rule that ends, a deny included, is accepted: Little Snitch ends it
-        in every restore, the app's own included, Michael is at that Mac, and the success line
-        says how many ended.
-      - On hercules no rule with a `lifetime` is ever sent, by a restore or by a rollback, since
-        an ended allow can block and an ended deny lets through what it held. The additions-only
-        check refuses a set that holds one. A live temporary allow is sent as a permanent one,
-        which that check already accepts. A live temporary deny or ask can be neither dropped nor
-        changed there, so while one is live every restore is refused, with its count, until it
-        has ended.
-      - The old rules a restore on hercules saves for its rollback have every temporary allow made
-        permanent. A rollback there, the undo timer's included, so gives back rules that allow
-        exactly what the old ones did at that moment. It does not give back the expiry: Little
-        Snitch cannot restore a rule as temporary, so the choice is between an allow that stays
-        and one that is gone, and on a Mac nobody watches the first is the safe one. The
-        rollback's message says how many allows it made permanent.
+        the second run did); accept a sent temporary rule that does not come back, with or without
+        proof that it became a suggestion; never send one.
+      - Taken: never send one. A rules file that holds a rule with a `lifetime` is refused before
+        anything changes, on either Mac, with the count. The temporary rules that are live end
+        with the restore; that is known before it starts, so it is an effect of the command like
+        the settings put back, and its success line says how many ended. Nothing has to be
+        inferred from what came back.
+      - A rule filters when its action is not `suggestion`. After a restore or a rollback the
+        rules that filter must be exactly the ones sent, apart from their usage dates. Suggestions
+        are not compared. The test before a restore, the live rules against the named export,
+        stays whole.
+      - The old rules a restore saves for its rollback can hold no temporary rule either. On
+        fenrir they are saved without them: they ended with the restore, and an ended allow there
+        means a new alert, with Michael at that Mac. On hercules an ended allow can block and an
+        ended deny lets through what it held. So there a live temporary allow must be in the file
+        as a permanent one, which the additions-only check already accepts, and is saved as a
+        permanent one; and while a temporary deny or ask is live, which can be neither dropped nor
+        changed there, every restore is refused, with its count, until it has ended.
+      - A rollback on hercules, the undo timer's included, so gives back rules that allow exactly
+        what the old ones did at that moment. It does not give back the expiry of a temporary
+        allow. The rollback's message says how many allows it made permanent.
       - **Disagreement with the spec review, for Michael** (rounds 2 and 3). Codex: the mandate has
         an unconfirmed restore undone, the Summary allows a review to make a temporary allow
         permanent but not a rollback, so this exception needs Michael's word before it is built.
@@ -512,8 +510,9 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         restore on hercules while a temporary allow is live.
       - A restore or rollback that differs says how many sent rules are missing and how many came
         back that were not sent, never which. A failed rollback's message keeps the reason the
-        restore was rolled back. A restore that ended temporary rules says how many.
-      - To reverse: compare all rules again in `returned` of the command.
+        restore was rolled back.
+      - To reverse: compare all rules again in `returned` of the command, and accept a `lifetime`
+        in the rules file.
 
 ## Actions performed
 
