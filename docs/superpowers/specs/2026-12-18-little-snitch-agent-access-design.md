@@ -100,8 +100,8 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
    of its own. About 690 lines. It calls the helper, so it merges after 1.
 3. **What a restore loses**, `fix/little-snitch-restore`, from `main` after 1 and 2 merged
    (Decisions made without you, 10): the helper's user mapping and the command's comparison, with
-   their suites and a plan of its own. About 110 lines (70 before the spec review added the saved
-   old rules and the counts). `main` works with it alone: it changes two
+   their suites and a plan of its own. About 110 lines estimated (70 before the spec review added
+   what a rollback sends and the counts), 167 built (Decisions made without you, 11). `main` works with it alone: it changes two
    files that are already installed, and the helper takes effect at the next installer run.
 
 ## What was checked (2026-12-18)
@@ -530,6 +530,17 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         restore was rolled back.
       - To reverse: compare all rules again in `returned` of the command, and accept a `lifetime`
         in the rules file.
+
+11. **Increment 3 is not split at 167 lines** (2026-12-20, from the build). It came out at 167
+    lines of non-test code (added plus deleted: the helper 27, the command 140) against 110
+    estimated, 2 over the limit of 165 (110 and half again).
+    - Options: split it into the helper and the command; keep it whole.
+    - Taken: keep it whole. The two parts are one fix: the command's owner test repeats the
+      helper's so that a rollback is never the call that gets refused, and no restore runs on
+      hercules before both are installed, so two PRs would only add a merge and an installer
+      round for Michael. The total of the three increments stays under the ceiling of 2,000.
+    - To reverse: move `.scripts/little-snitch-root.sh` and section A8b of its suite into a PR
+      of their own, under this one.
 
 ## Actions performed
 
