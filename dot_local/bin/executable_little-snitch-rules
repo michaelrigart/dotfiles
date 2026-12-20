@@ -540,7 +540,8 @@ def do_rollback(root, n):
     the old rules but they could not be read back; it is recorded as rolled back and never sent
     again, since a second send would drop a rule made since.
     Nothing is sent while a helper of this restore still runs (stuck), with old
-    rules that cannot be read (Die, the state untouched), or before "rolling-back" is written
+    rules that cannot be read (Die, the state untouched), with saved temporary rules that this Mac
+    can neither send nor drop (rollback-failed, sendable), or before "rolling-back" is written
     (Unwritten): once a rollback may have happened, the timer must not repeat it over rules made
     since."""
     gate = helper_gate(root, n)
@@ -694,8 +695,9 @@ def cmd_restore(root, rules_path, export_path):
         raise Die("%s is not a list of rules, each with action allow, deny, ask or suggestion, and no number out of range" % rules_path)
     temporary = sum(1 for rule in new if "lifetime" in rule)
     if temporary:
-        raise Die("%d rule(s) in %s have a lifetime: a restore ends temporary rules, so leave them out or make "
-                  "them permanent; nothing was changed" % (temporary, rules_path))
+        raise Die("%d rule(s) in %s have a lifetime: a restore ends temporary rules, so %s; nothing was changed"
+                  % (temporary, rules_path, "leave them out or make them permanent" if full_replace()
+                     else "make each such allow permanent"))
     exported = read_file(export_path, EXPORT_LIMIT)
     if len(exported) > EXPORT_LIMIT:
         raise Die("%s is too large" % export_path)
@@ -714,10 +716,11 @@ def cmd_restore(root, rules_path, export_path):
     if len(live_raw) > LIMIT:
         raise Die("the live rules are over the size limit of %d bytes; nothing was changed" % LIMIT)
     mapped = mapped_users(before)
-    unmapped = sum(1 for rule in new + live if not owner_ok(rule, mapped))
-    if unmapped:
-        raise Die("%d rule(s), new or live, belong to a user the helper's user mapping lacks; nothing was changed" % unmapped)
-    _, ended, _, blocking = sendable(live)
+    unmapped = [sum(1 for rule in rules if not owner_ok(rule, mapped)) for rules in (new, live)]
+    if any(unmapped):
+        raise Die("%d new rule(s) and %d live rule(s) belong to a user the helper's user mapping lacks; "
+                  "nothing was changed" % tuple(unmapped))
+    _, ended, kept, blocking = sendable(live)
     if blocking:
         raise Die("%d temporary rule(s) that are not allow rules are live: this Mac takes no restore until they "
                   "have ended; nothing was changed" % blocking)
@@ -771,8 +774,9 @@ def cmd_restore(root, rules_path, export_path):
                   % (n, len(new), problem.message, time.strftime("%H:%M:%S", time.localtime(deadline))))
     print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
           % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
-    print("rules of the system user in place: %d; temporary rules ended: %d" % (sum(
-        1 for rule in after["rules"] if filters(rule) and of_system_user(rule) and rule.get("origin") != "factory"), ended))
+    print("rules of the system user in place: %d; temporary rules ended: %d; temporary allows now permanent: %d" % (sum(
+        1 for rule in after["rules"] if filters(rule) and of_system_user(rule) and rule.get("origin") != "factory"),
+        ended, kept))
     changed = changed_settings(before, after)
     if changed:
         print("settings changed: %s" % ", ".join(changed))

@@ -487,7 +487,8 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
       - Taken: never send one. A rules file that holds a rule with a `lifetime` is refused before
         anything changes, on either Mac, with the count. The temporary rules that are live end
         with the restore; that is known before it starts, so it is an effect of the command like
-        the settings put back, and its success line says how many ended. Nothing has to be
+        the settings put back, and its success line says how many ended and how many allows it made
+        permanent. Nothing has to be
         inferred from what came back.
       - A rule filters when its action is not `suggestion`. After a restore or a rollback the
         rules that filter must be exactly the ones sent, apart from their usage dates. Suggestions

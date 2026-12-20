@@ -103,8 +103,8 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     and the export after the rollback fails (the existing unchecked case's knob): `unchecked`,
     and the message has no "made permanent".
 - [ ] **Step 3, the code.**
-  - `owners_ok(rules, users)`: the mapped ids are 0 and every `uid` of the configuration's `users`
-    that is an integer number; a rule passes when it has no `owner` or it is `"system"`, and has no
+  - `owner_ok(rule, mapped)`, with `mapped_users(config)`: the mapped ids are 0 and every `uid` of
+    the configuration's `users` that is a number; a rule passes when it has no `owner` or it is `"system"`, and has no
     `uid` or it is a number among the mapped ids. `cmd_restore` counts the failing rules of the new
     list and of the live list, and refuses when either is not 0.
   - `cmd_restore` refuses a rules file in which any rule has a `lifetime` key, with the count.
@@ -133,7 +133,8 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     names only its own detail (the two comparison counts, the helper's exit, or the number of saved temporary
     rules that are not allow rules).
   - After the line `restore <n>: <count> rules in place, …`, which stays as it is, a second line:
-    `rules of the system user in place: <s>; temporary rules ended: <ended>`, where `<s>` counts
+    `rules of the system user in place: <s>; temporary rules ended: <ended>; temporary allows now
+    permanent: <kept>`, where `<s>` counts
     the rules that came back with `"owner": "system"` or `"uid": 0`, an action that is not
     `suggestion` and an `origin` that is not `factory`.
   - The module's docstring says what a restore does to temporary rules.

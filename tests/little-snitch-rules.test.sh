@@ -395,13 +395,14 @@ for copy in fen herc; do
   lsr "$copy" restore "$C/files/new.json" "$EXP"
   check "a rules file with a temporary rule ($copy): refused" rc_is 1
   check "a rules file with a temporary rule ($copy): the message has the count" grep -q '1 rule(s) in .* have a lifetime' "$C/err"
+  if [ "$copy" = herc ]; then check "a rules file with a temporary rule (herc): the advice is to make it permanent, not to leave it out" sh -c "grep -q 'make each such allow permanent' '$C/err' && ! grep -q 'leave them out' '$C/err'"; fi
   check "a rules file with a temporary rule ($copy): no helper restore" eq "$(inputs_n)" 0
   check "a rules file with a temporary rule ($copy): no restore folder" no_restores
 done
 
 newcase; addlive "$TEMP_ALLOW" "$TEMP_DENY"; restore_with long "$NOTEMP"
 check "live temporary rules: the restore is open" state_is 1 open
-check "live temporary rules: the output counts the system user's rules and the ended ones" grep -qx 'rules of the system user in place: 2; temporary rules ended: 2' "$C/out"
+check "live temporary rules: the output counts the system user's rules and the ended ones" grep -qx 'rules of the system user in place: 2; temporary rules ended: 2; temporary allows now permanent: 0' "$C/out"
 lsr long rollback 1
 check "live temporary rules: rollback exits 0" rc_is 0
 check "live temporary rules: the permanent rules are live again" filtering_is_old
@@ -414,7 +415,7 @@ check "live temporary rules, no confirm: the timer file has the count" until_tru
 check "live temporary rules, no confirm: the permanent rules are live again" filtering_is_old
 
 newcase; restore_with long "$ADD"
-check "no temporary rule: the second line counts none" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0' "$C/out"
+check "no temporary rule: the second line counts none" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0; temporary allows now permanent: 0' "$C/out"
 lsr long rollback 1
 check "no temporary rule: the rollback's message has no counts" grep -qx 'restore 1: rolled back' "$C/out"
 
@@ -439,11 +440,12 @@ for entry in 'a uid outside the user list|.uid = 502' 'a uid that is a string|.u
   newcase; doexport; newrules ".rules + [{\"process\":\"/usr/bin/added\",\"action\":\"allow\"} | ${entry#*|}]"
   lsr fen restore "$C/files/new.json" "$EXP"
   check "a new rule with ${entry%%|*}: refused" rc_is 1
-  check "a new rule with ${entry%%|*}: the message has the count" grep -q "1 rule(s), new or live, belong to a user" "$C/err"
+  check "a new rule with ${entry%%|*}: the message has the count" grep -q "1 new rule(s) and 0 live rule(s) belong to a user" "$C/err"
   check "a new rule with ${entry%%|*}: no helper restore, no restore folder" test "$(inputs_n)" = 0 -a -z "$(ls -A "$CST/restores" 2>/dev/null)"
   newcase; addlive "$($JQ -nc "{\"process\":\"/usr/bin/live\",\"action\":\"allow\"} | ${entry#*|}")"; doexport; newrules "$DROP | map(select(.process != \"/usr/bin/live\"))"
   lsr fen restore "$C/files/new.json" "$EXP"
   check "a live rule with ${entry%%|*}: refused, since a rollback could not send it" rc_is 1
+  check "a live rule with ${entry%%|*}: the message counts it once" grep -q "0 new rule(s) and 1 live rule(s) belong to a user" "$C/err"
   check "a live rule with ${entry%%|*}: no helper restore" eq "$(inputs_n)" 0
   check "a live rule with ${entry%%|*}: no restore folder" no_restores
 done
@@ -470,7 +472,7 @@ temp_allow_is_permanent() { [ "$($JQ -c '[.rules[] | select(.process == "/usr/bi
 newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$PERMANENT"
 lsr hercslow restore "$C/files/new.json" "$EXP"
 check "hercules, a live temporary allow sent as permanent: accepted" rc_is 0
-check "hercules, a live temporary allow sent as permanent: no allow was ended" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0' "$C/out"
+check "hercules, a live temporary allow sent as permanent: the output counts it" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0; temporary allows now permanent: 1' "$C/out"
 lsr hercslow rollback 1
 check "hercules rollback: exit 0" rc_is 0
 check "hercules rollback: no temporary rule was sent" no_lifetime_sent
