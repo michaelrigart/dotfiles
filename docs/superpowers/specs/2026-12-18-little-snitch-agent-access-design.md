@@ -324,6 +324,6 @@ checking for temporary rules before each restore, and change the command later.
      no root user, although rules of the system user exist, and Little Snitch does not restore the
      rules of a user outside the mapping. fenrir's list has root, so nothing was lost there.
    - Fix: the helper always maps user 0 as well. Until it is installed, no restore on hercules.
-   - State after it: the other 237 permanent rules are unchanged, and ssh, NetBird and GitHub answer.
+   - State after it: the other 244 active rules are unchanged, and ssh, NetBird and GitHub answer.
      The 7 rules have to be added again.
    - Not performed: hercules' reviewed rules, and the backups.
