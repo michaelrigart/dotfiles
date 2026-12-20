@@ -375,6 +375,35 @@ rc_is 0 "a live list over the input limit exports"
 ok "the large export is byte for byte" stdout_is_live
 set_live
 
+echo "A8b. the user mapping"
+# map_is <map>: the map argument of the last restore-model call
+map_is(){ local v; v=$(last_call_args); case "$v" in "restore-model|--map-users|$1|--preserve-terminal-access|"*) return 0 ;; *) return 1 ;; esac; }
+kn_clear; IN="$GOODIN"
+set_live '.users = [{"uid":501}]'
+hx "users without user 0" restore
+rc_is 0 "a live user list without user 0 restores"
+ok "a live user list without user 0 still maps 0 > 0" map_is '0 > 0, 501 > 501'
+set_live '.users = [{"uid":501},{"uid":0}]'
+hx "users 501 and 0" restore
+ok "user 0 in the list is mapped once" map_is '0 > 0, 501 > 501'
+set_live '.users = [{"uid":502},{"uid":501}]'
+hx "users 502 and 501" restore
+ok "two users and user 0 are each mapped to themselves" map_is '0 > 0, 501 > 501, 502 > 502'
+set_live '.users = [{"uid":501}]'
+for entry in 'a uid outside the user list|"uid":502' 'a uid that is a string|"uid":"501"' 'a uid that is null|"uid":null' \
+  'a uid with a fraction|"uid":501.5' 'a negative uid|"uid":-1' 'an owner that is another word|"owner":"other"' \
+  'an owner that is a number|"owner":0' 'an owner that is null|"owner":null' 'an unmapped uid beside the system owner|"owner":"system","uid":502'; do
+  set_in '[{"action":"allow","process":"/usr/bin/example"},{"action":"allow","process":"/usr/bin/example-two",'"${entry#*|}"'}]'
+  hx "owner: ${entry%%|*}" restore
+  rc_is 65 "a rule with ${entry%%|*} exits 65"
+  ok "a rule with ${entry%%|*} restores nothing" no_restore
+done
+set_in '[{"action":"allow","process":"/usr/bin/a","owner":"system"},{"action":"deny","process":"/usr/bin/b","uid":501},{"action":"allow","process":"/usr/bin/c","uid":0},{"action":"ask","process":"/usr/bin/d"}]'
+hx "owners in the mapping" restore
+rc_is 0 "rules of the system owner, of a listed uid, of uid 0 and of nobody are accepted"
+ok "those rules are what is restored" test "$(J -c .rules "$T/restored.json")" = "$(J -c . "$IN")"
+set_live; IN="$GOODIN"
+
 echo "A9. the tool fails"
 set_live; kn_clear; IN="$GOODIN"; : > "$K/restore-fail"
 hx "restore-model fails" restore
