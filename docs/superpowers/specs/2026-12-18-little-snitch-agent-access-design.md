@@ -291,3 +291,11 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      as before. Refusing every replacement would make each rule change a hand step.
    - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
      `configure.sh`; The installer's "removes it again" then holds as written.
+
+## Actions performed
+
+Both PRs (119 and 122) are merged and the installer has run on both Macs. Before any restore, each
+Mac's first export was read: the filter state, DNS and group settings sit outside the rules list,
+so expected decisions 1 and 3 did not arise.
+
+1. fenrir, its own unchanged rules (the rehearsal). Started 2026-12-20 01:56.
