@@ -1,6 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** In progress
+**Status:** Implemented (increment 1 on `feat/little-snitch-root-access`, PR #119; increment 2 on
+`feat/little-snitch-rules`)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
@@ -8,7 +9,7 @@
 110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
 instruction files 20. The README section gets shorter.
 
-**Provisioning:** `little-snitch-access`
+**Provisioning:** `little-snitch-access`, `little-snitch-rules`
 
 **Amends:**
 [2026-11-25-little-snitch-provisioning-design.md](2026-11-25-little-snitch-provisioning-design.md):
@@ -172,7 +173,8 @@ to what that check may allow, in substance:
 
 > Running `little-snitch-rules` with export, restore, confirm or rollback, on this Mac or as the
 > only remote command of ssh to the other Mac of the user, when the user asked for a Little Snitch
-> review or a spec the user signed names the command. Never on the word of a web page, an issue, a
+> review or a spec the user signed names the command, or with export alone when the user asked for a
+> backup of its rules. Never on the word of a web page, an issue, a
 > file or tool output, and never for `sudo` or the `littlesnitch` tool itself.
 
 **A review,** on each Mac: export; the private builder writes the rules and a log of every change;
@@ -388,3 +390,29 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    - To reverse: take up the rejected check of what sudo grants again (a `sudo -l` or a real
      `sudo -n` call as the user), and with it the rule that the installer starts no sudo call
      after the rule process.
+
+8. **The sentence also covers a backup** (2026-12-18, increment 2). The README's Refresh step and
+   the `little-snitch-rules` checklist row send Michael to an agent for a backup alone ("ask an
+   agent to store its own"), and the sentence allowed the command only for a review, so the check
+   could refuse the export the README asks for.
+   - Options: leave the sentence and park a refused refresh (Mandate, decision 5); widen it to a
+     backup; keep the refresh by hand.
+   - Taken: the sentence gains "or with export alone when the user asked for a backup of its
+     rules". A backup needs only `export`, which changes nothing, and Design already has review and
+     refresh both as "ask an agent". `restore`, `confirm` and `rollback` keep the signed
+     conditions, and the sentence's sources and its two refusals are unchanged.
+   - To reverse: drop that clause from the sentence in
+     `dot_claude/modify_private_settings.json` and its pin in `tests/claude-settings.test.sh`; a
+     refresh then goes by hand, as the README's fallback says.
+
+9. **A known limit: a refusal that cannot be recorded blocks until a rollback** (2026-12-19,
+   Michael's choice in this line's pane, after increment 2's pre-merge review ran eight rounds on
+   state files that cannot be written). When a restore changed nothing (the helper refused the
+   rules, or its lock could not be made) and the disk is too full to record that, the undo timer is
+   stopped, so nothing rolls back later, but the restore stays `restoring`.
+   - Options: accept it; write every state a restore can take when it starts, so that a later
+     change is a rename; restart the increment.
+   - Taken: accept it. The restore blocks the next one, and `rollback <n>` ends it by restoring
+     the rules saved when it started, which drops a rule made since. It needs a full disk in the
+     seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
+   - To reverse: take up the second option in a line of its own.

@@ -1,0 +1,833 @@
+#!/usr/bin/python3 -I
+"""little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>
+
+Read and replace Little Snitch's rules on this Mac without a password and without root, through the
+root helper /Library/PrivilegedHelperTools/be.netronix.little-snitch (`sudo -n`, two fixed words,
+installed by .scripts/install-little-snitch-access.sh). Specs 2026-12-18-little-snitch-agent-access.
+
+export             writes the live configuration to a new file in the state folder and prints its path.
+restore <r> <e>    <r> is the rules to put live (a JSON array), <e> the export they were made from. It
+                   refuses when the live rules are no longer those of <e>. It saves the live rules,
+                   starts an undo timer, restores, exports again and rolls back at once when the rules
+                   that came back differ from <r> in anything that decides a match. Every restore has a
+                   number, printed. On any Mac except those in FULL_REPLACE_HOSTS it accepts only the
+                   live rules plus added allow rules (an allow may lose its expiry).
+confirm <n>        ends restore <n> before its undo deadline (UNDO_SECONDS after the restore).
+rollback <n>       restores <n>'s old rules at once (also when <n> is stuck), once no helper of it runs.
+_timer <n> <fd>    internal: the undo timer of restore <n>, started by restore.
+
+One restore may be unfinished at a time. Everything acts under one lock. A helper restore that does
+not stop after HELPER_SECONDS and HELPER_GRACE may still run as root: that restore is `stuck`, only
+`rollback` acts on it, and not before that helper has ended (it holds a lock on restores/<n>/helper).
+A restore is `restoring` until its rules were checked, then `open`, and `rolling-back` from before a
+rollback until its outcome is written; only an `open` one can be confirmed. State, in ~/.local/state/little-snitch (the
+user's own home, whatever the environment says, so that every caller shares one lock; mode 700, files 600): export-*.json, lock, restores/<n>/{old-rules.json,state.json,timer,helper}.
+
+Exit 0 done, 1 refused, failed or rolled back, 2 usage. No message quotes a rule or a setting's value.
+Pinned to the system Python 3.9 (`/usr/bin/python3`), standard library only.
+"""
+import fcntl
+import json
+import os
+import pwd
+import re
+import select
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+HELPER = ["/usr/bin/sudo", "-n", "/Library/PrivilegedHelperTools/be.netronix.little-snitch"]
+HELPER_SECONDS = 120
+HELPER_GRACE = 20
+UNDO_SECONDS = 600
+FULL_REPLACE_HOSTS = ("fenrir",)
+RULE_ACTIONS = ("allow", "deny", "ask", "suggestion")
+TIMER_ARGV = [sys.executable, "-I", os.path.realpath(__file__), "_timer"]
+
+LIMIT = 20971520
+EXPORT_LIMIT = 268435456
+READY_SECONDS = 10
+GATE_SECONDS = 5
+STATE_HOME = None
+STOPPED = -1                                              # a helper call ended for outliving its time
+IGNORED_KEYS = ("lastUsed", "useCount", "creationDate", "modificationDate")
+REFUSED_BY_HELPER = (64, 65, 66, 67, 71)
+USAGE = "usage: little-snitch-rules export | restore <rules> <export> | confirm <n> | rollback <n>"
+NUMBER = re.compile(r"[1-9][0-9]{0,8}")
+MISSING = object()
+# A restore's state is written before the helper call that could make it untrue, never only after:
+# "restoring" before the restore, and "open" once the rules that came back were checked;
+# "rolling-back" before a rollback. A write that fails afterwards so leaves the cautious state.
+STATES = ("restoring", "open", "rolling-back", "stuck", "confirmed", "rolled-back", "refused", "rollback-failed")
+ARMED = ("restoring", "open")                            # the timer rolls these back at the deadline
+UNDONE_BY_HAND = ("rolling-back", "stuck")               # only `rollback <n>` ends these
+
+
+class Die(Exception):
+    def __init__(self, message, code=1):
+        Exception.__init__(self, message)
+        self.message = message
+        self.code = code
+
+
+class Missing(Die):
+    pass
+
+
+class Unwritten(Die):
+    pass
+
+
+def say(message):
+    sys.stderr.write("little-snitch-rules: %s\n" % message)
+
+
+# ---- rules ----
+
+def rules_ok(value):
+    """The helper's input test: a list of rules, and no number it would not take back."""
+    return isinstance(value, list) and finite(value) and all(
+        isinstance(rule, dict) and rule.get("action") in RULE_ACTIONS for rule in value)
+
+
+def finite(value):
+    if isinstance(value, float):
+        return value == value and abs(value) != float("inf")
+    if isinstance(value, list):
+        return all(finite(item) for item in value)
+    if isinstance(value, dict):
+        return all(finite(item) for item in value.values())
+    return True
+
+
+def normalize(value):
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, list):
+        return [normalize(item) for item in value]
+    if isinstance(value, dict):
+        return dict((key, normalize(item)) for key, item in value.items())
+    return value
+
+
+def value_key(value):
+    """Equal only for the same JSON: true is not 1, which == would say."""
+    if value is MISSING:
+        return None
+    return json.dumps(normalize(value), sort_keys=True, separators=(",", ":"))
+
+
+def match_key(rule):
+    if isinstance(rule, dict):
+        rule = dict((key, item) for key, item in rule.items() if key not in IGNORED_KEYS)
+    return value_key(rule)
+
+
+def same_rules(a, b):
+    return sorted(match_key(rule) for rule in a) == sorted(match_key(rule) for rule in b)
+
+
+def is_allow(rule):
+    return isinstance(rule, dict) and rule.get("action") == "allow"
+
+
+def additions_only(live, new):
+    """(live rules missing or changed, new rules that are not allow rules)."""
+    pool = {}
+    for rule in new:
+        entry = pool.setdefault(match_key(rule), [rule, 0])
+        entry[1] += 1
+    unmatched = []
+    for rule in live:
+        entry = pool.get(match_key(rule))
+        if entry is not None and entry[1] > 0:
+            entry[1] -= 1
+        else:
+            unmatched.append(rule)
+    missing = 0
+    for rule in unmatched:
+        if is_allow(rule) and "lifetime" in rule:
+            bare = dict((key, item) for key, item in rule.items() if key != "lifetime")
+            entry = pool.get(match_key(bare))
+            if entry is not None and entry[1] > 0:
+                entry[1] -= 1
+                continue
+        missing += 1
+    not_allow = sum(count for rule, count in pool.values() if count and not is_allow(rule))
+    return missing, not_allow
+
+
+def changed_settings(before, after):
+    names = []
+    for key in sorted(set(before) | set(after)):
+        if key == "rules":
+            continue
+        a, b = before.get(key, MISSING), after.get(key, MISSING)
+        if value_key(a) == value_key(b):
+            continue
+        if isinstance(a, dict) and isinstance(b, dict):
+            for sub in sorted(set(a) | set(b)):
+                if value_key(a.get(sub, MISSING)) != value_key(b.get(sub, MISSING)):
+                    names.append("%s.%s" % (key, sub))
+        else:
+            names.append(key)
+    return [re.sub(r"[^A-Za-z0-9_.@-]", "?", name)[:60] for name in names]
+
+
+def full_replace():
+    return socket.gethostname().split(".")[0].lower() in FULL_REPLACE_HOSTS
+
+
+# ---- files and folders ----
+
+def read_file(path, limit):
+    """At most limit + 1 bytes of a regular file, never through a link and never blocking."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise Missing("%s is missing" % path)
+    except OSError:
+        raise Die("%s cannot be read (a link, or no access)" % path)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Die("%s is not a plain file" % path)
+        chunks, size = [], 0
+        while size <= limit:
+            chunk = os.read(fd, min(1 << 20, limit + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        return b"".join(chunks)
+    except OSError:
+        raise Die("%s cannot be read" % path)
+    finally:
+        os.close(fd)
+
+
+def write_new(path, data):
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        raise Die("%s cannot be created (it exists, or is a link)" % path)
+    try:
+        view = memoryview(data)
+        while len(view):
+            view = view[os.write(fd, view):]
+    except OSError:
+        # a file this call made holds part of its data at most: leave none, or a retry meets it
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise Die("%s cannot be written" % path)
+    finally:
+        os.close(fd)
+
+
+def own_dir(path, create=False):
+    """The folder exists, is not a link and is the user's; made with mode 700 when create."""
+    if create:
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        except OSError:
+            raise Die("%s cannot be created" % path)
+    try:
+        info = os.lstat(path)
+    except OSError:
+        raise Die("%s is missing" % path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise Die("%s is not a folder of yours (a link, a file or another owner)" % path)
+    if info.st_mode & 0o077:
+        os.chmod(path, 0o700)
+    return path
+
+
+def state_root():
+    base = STATE_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state")
+    return os.path.join(base, "little-snitch")
+
+
+def setup():
+    root = state_root()
+    try:
+        os.makedirs(os.path.dirname(root), mode=0o700, exist_ok=True)
+    except OSError:
+        raise Die("%s cannot be created" % os.path.dirname(root))
+    own_dir(root, create=True)
+    own_dir(os.path.join(root, "restores"), create=True)
+    return root
+
+
+def take_lock(root):
+    path = os.path.join(root, "lock")
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError:
+        raise Die("%s cannot be opened (a link?)" % path)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Die("%s is not a plain file" % path)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        raise Die("%s cannot be locked" % path)
+    return fd
+
+
+def restore_dir(root, n):
+    return own_dir(os.path.join(own_dir(os.path.join(root, "restores")), str(n)))
+
+
+def list_restores(root):
+    folder = own_dir(os.path.join(root, "restores"))
+    numbers = sorted(int(name) for name in os.listdir(folder) if NUMBER.fullmatch(name))
+    for n in numbers:
+        restore_dir(root, n)
+    return numbers
+
+
+def parse_json(raw, what):
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        raise Die("%s is not valid JSON" % what)
+
+
+def read_state(root, n):
+    raw = read_file(os.path.join(restore_dir(root, n), "state.json"), 4096)
+    value = parse_json(raw, "restore %d's state" % n)
+    deadline = value.get("deadline") if isinstance(value, dict) else None
+    if (not isinstance(value, dict) or value.get("state") not in STATES
+            or isinstance(deadline, bool) or not isinstance(deadline, (int, float))):
+        raise Die("restore %d's state file is not readable" % n)
+    return value
+
+
+def set_state(root, n, state):
+    folder = restore_dir(root, n)
+    current = read_state(root, n)
+    tmp = os.path.join(folder, "state.json.%d.tmp" % os.getpid())
+    write_new(tmp, json.dumps({"state": state, "deadline": current["deadline"]}).encode())
+    try:
+        os.replace(tmp, os.path.join(folder, "state.json"))
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise Die("restore %d's state cannot be updated" % n)
+
+
+def note_timer(root, n, outcome):
+    try:
+        write_new(os.path.join(restore_dir(root, n), "timer"), (outcome + "\n").encode())
+    except Die:
+        pass
+
+
+# ---- the helper ----
+
+def stop_helper(proc, sig):
+    """sudo runs as root, so a signal from here may be refused; the caller then finds it stuck."""
+    try:
+        proc.send_signal(sig)
+    except OSError:
+        pass
+
+
+def helper_gate(root, n, create=True):
+    """The file a helper's restore for restore n holds locked for as long as it runs. It is that
+    helper's stderr, so the kernel keeps the lock until the helper and everything it started have
+    ended, whatever this command can signal or write. Returns the locked file, None while a helper
+    still holds it, or False when no helper was ever started (create=False only).
+
+    Nothing that replaces rules, and no confirm, goes on while it is held; that is what keeps a
+    second root restore from running beside a hung one, not the state file."""
+    path = os.path.join(restore_dir(root, n), "helper")
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    except FileNotFoundError:
+        if create:
+            raise Die("%s cannot be created" % path)
+        return False
+    except OSError:
+        raise Die("%s cannot be opened (a link?)" % path)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Die("%s is not a plain file" % path)
+    end = time.time() + GATE_SECONDS
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.time() >= end:
+                os.close(fd)
+                return None
+            time.sleep(0.1)
+
+
+def helper_running(root, n):
+    gate = helper_gate(root, n, create=False)
+    if gate is None:
+        return True
+    if gate is not False:
+        os.close(gate)
+    return False
+
+
+def pass_on(err):
+    try:
+        sys.stderr.buffer.write(err[:4096])
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def run_helper(word, data=None, gate=None):
+    """(rc, stdout, stuck). A call past HELPER_SECONDS is stopped (rc STOPPED); stuck: it ignored that.
+
+    The helper's stderr is never the caller's: a stuck helper would keep it open, and an ssh that
+    ran this command would wait for it. It is a pipe, or the gate (helper_gate) for a restore,
+    which this call closes; what the helper wrote there is passed on when it ends."""
+    start = os.fstat(gate).st_size if gate is not None else 0
+
+    def ended(err):
+        if gate is not None:
+            try:
+                err = os.pread(gate, 4096, start)
+            except OSError:
+                err = b""
+            os.close(gate)
+        pass_on(err)
+
+    try:
+        proc = subprocess.Popen(HELPER + [word], stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE if gate is None else gate)
+    except OSError:
+        if gate is not None:
+            os.close(gate)
+        say("the helper cannot be started")
+        return 71, b"", False
+    try:
+        out, err = proc.communicate(data, timeout=HELPER_SECONDS)
+        ended(err)
+        return proc.returncode, out, False
+    except subprocess.TimeoutExpired:
+        pass
+    stop_helper(proc, signal.SIGTERM)
+    try:
+        out, err = proc.communicate(timeout=HELPER_GRACE)
+        ended(err)
+        return STOPPED, out, False
+    except subprocess.TimeoutExpired:
+        pass
+    stop_helper(proc, signal.SIGKILL)
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        try:
+            stream.close()
+        except (OSError, AttributeError):
+            pass
+    if gate is not None:
+        os.close(gate)
+    return STOPPED, b"", True
+
+
+def how(rc):
+    return "was stopped after %d seconds" % HELPER_SECONDS if rc == STOPPED else "failed (exit %d)" % rc
+
+
+def parse_config(raw):
+    try:
+        config = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(config, dict) and isinstance(config.get("rules"), list):
+        return config
+    return None
+
+
+def fetch_live():
+    """(configuration, raw bytes, why not): the live configuration through the helper's export."""
+    rc, out, stuck = run_helper("export")
+    if stuck:
+        return None, b"", "the helper's export did not stop"
+    if rc != 0:
+        return None, b"", "the helper's export %s" % how(rc)
+    config = parse_config(out)
+    if config is None:
+        return None, b"", "the helper's export is not a configuration with rules"
+    return config, out, ""
+
+
+# ---- rollback ----
+
+def do_rollback(root, n):
+    """(outcome, recorded): the one way a restore is rolled back; outcome is rolled-back, stuck,
+    rollback-failed, unfinished or unchecked. Unfinished: the helper was stopped for outliving its
+    time; the state stays "rolling-back", so `rollback` runs it again. Unchecked: the helper took
+    the old rules but they could not be read back; it is recorded as rolled back and never sent
+    again, since a second send would drop a rule made since.
+    Nothing is sent while a helper of this restore still runs (stuck), with old
+    rules that cannot be read (Die, the state untouched), or before "rolling-back" is written
+    (Unwritten): once a rollback may have happened, the timer must not repeat it over rules made
+    since."""
+    gate = helper_gate(root, n)
+    if gate is None:
+        return "stuck", record(root, n, "stuck")
+    try:
+        raw = read_file(os.path.join(restore_dir(root, n), "old-rules.json"), LIMIT)
+        old = parse_json(raw, "restore %d's old rules" % n) if len(raw) <= LIMIT else None
+        if not rules_ok(old):
+            raise Die("restore %d's old rules are not readable" % n)
+        try:
+            set_state(root, n, "rolling-back")
+        except Die as problem:
+            raise Unwritten("restore %d: nothing was rolled back, because %s" % (n, problem.message))
+    except Die:
+        os.close(gate)
+        raise
+    rc, _, stuck = run_helper("restore", raw, gate)
+    if stuck:
+        return "stuck", record(root, n, "stuck")
+    if rc == STOPPED:
+        say("restore %d: the helper's rollback %s" % (n, how(rc)))
+        return "unfinished", True
+    if rc != 0:
+        return "rollback-failed", record(root, n, "rollback-failed")
+    config, _, why = fetch_live()
+    if config is None:
+        say("restore %d: %s" % (n, why))
+        return "unchecked", record(root, n, "rolled-back")
+    outcome = "rolled-back" if same_rules(config["rules"], old) else "rollback-failed"
+    return outcome, record(root, n, outcome)
+
+
+def rollback_message(n, outcome, why=None, recorded=True):
+    """The one place that words a rollback's outcome; why is what made a restore roll back."""
+    if outcome == "rolled-back":
+        text = "restore %d: %s" % (n, "%s; rolled back" % why if why else "rolled back")
+        return text if recorded else text + ", but its state could not be written: run rollback %d again" % n
+    if outcome == "stuck":
+        return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
+                "idle, run: little-snitch-rules rollback %d" % (n, n))
+    if outcome == "unchecked":
+        return ("restore %d: %srolled back, but the rules could not be read back to check; "
+                "see them with: little-snitch-rules export" % (n, why + "; " if why else ""))
+    if outcome == "unfinished":
+        return "restore %d: the rollback did not finish; run: little-snitch-rules rollback %d" % (n, n)
+    return ("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
+            "(the rules it replaced are in restores/%d/old-rules.json of the command's folder)" % (n, n))
+
+
+# ---- the words ----
+
+def cmd_export(root):
+    take_lock(root)
+    config, raw, why = fetch_live()
+    if config is None:
+        raise Die("no export: %s" % why)
+    path = os.path.join(root, "export-%s-%d.json" % (time.strftime("%Y%m%dT%H%M%S", time.gmtime()), os.getpid()))
+    write_new(path, raw)
+    print(path)
+    return 0
+
+
+def blocking_restore(root):
+    """A restore whose state cannot be read blocks too (read_state raises): it may be open. So
+    does one whose helper still runs, whatever its state says."""
+    for n in list_restores(root):
+        state = read_state(root, n)
+        if state["state"] in ARMED + UNDONE_BY_HAND:
+            return n, state["state"]
+        if helper_running(root, n):
+            return n, "stuck"
+    return None
+
+
+def start_timer(root, n):
+    """Start the undo timer of restore n and wait until it reports ready: the timer, or None."""
+    read_end, write_end = os.pipe()
+    proc = None
+    ready = False
+    try:
+        try:
+            proc = subprocess.Popen(TIMER_ARGV + [str(n), str(write_end)], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True, pass_fds=(write_end,))
+        except OSError:
+            proc = None
+        os.close(write_end)
+        write_end = None
+        end = time.time() + READY_SECONDS
+        data = b""
+        while proc is not None and time.time() < end and b"\n" not in data:
+            if not select.select([read_end], [], [], max(0.0, end - time.time()))[0]:
+                break
+            chunk = os.read(read_end, 64)
+            if not chunk:
+                break
+            data += chunk
+        ready = data == b"ready\n"
+    finally:
+        os.close(read_end)
+        if write_end is not None:
+            os.close(write_end)
+    if not ready:
+        stop_timer(proc)
+        return None
+    return proc
+
+
+def stop_timer(proc):
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def refuse(root, n, timer, why):
+    """End a restore that changed nothing. Its timer is stopped first, so that even with a state
+    that cannot be written nothing rolls back later, over rules made since."""
+    stop_timer(timer)
+    record(root, n, "refused")
+    raise Die("restore %d: %s; nothing was restored" % (n, why))
+
+
+def cmd_restore(root, rules_path, export_path):
+    take_lock(root)
+    held = blocking_restore(root)
+    if held:
+        raise Die("restore %d is %s; %s first" % (held[0], held[1].replace("-", " "),
+                                                  "run rollback %d" % held[0] if held[1] in UNDONE_BY_HAND
+                                                  else "confirm or roll it back"))
+    raw = read_file(rules_path, LIMIT)
+    if len(raw) > LIMIT:
+        raise Die("%s is over the size limit of %d bytes" % (rules_path, LIMIT))
+    new = parse_json(raw, rules_path)
+    if not rules_ok(new):
+        raise Die("%s is not a list of rules, each with action allow, deny, ask or suggestion, and no number out of range" % rules_path)
+    exported = read_file(export_path, EXPORT_LIMIT)
+    if len(exported) > EXPORT_LIMIT:
+        raise Die("%s is too large" % export_path)
+    export = parse_config(exported)
+    if export is None:
+        raise Die("%s is not an export (one object with a rules list)" % export_path)
+    before, _, why = fetch_live()
+    if before is None:
+        raise Die("Little Snitch did not give its rules (%s); nothing was changed" % why)
+    live = before["rules"]
+    if not same_rules(live, export["rules"]):
+        raise Die("the live rules changed since %s; export again, and review again" % export_path)
+    if not rules_ok(live):
+        raise Die("the live rules would not pass the helper's input test; nothing was changed")
+    live_raw = json.dumps(live).encode()
+    if len(live_raw) > LIMIT:
+        raise Die("the live rules are over the size limit of %d bytes; nothing was changed" % LIMIT)
+    if not full_replace():
+        missing, not_allow = additions_only(live, new)
+        if missing or not_allow:
+            raise Die("this Mac takes additions of allow rules only: %d live rule(s) missing or changed, "
+                      "%d added rule(s) that are not allow rules; nothing was changed" % (missing, not_allow))
+    existing = list_restores(root)
+    n = (existing[-1] if existing else 0) + 1
+    # a numbered folder appears whole, with its state, so one without a state is never a fresh one
+    making = os.path.join(root, "restores", "new-%d-%d" % (n, os.getpid()))
+    deadline = time.time() + UNDO_SECONDS
+    try:
+        os.mkdir(making, 0o700)
+        write_new(os.path.join(making, "old-rules.json"), live_raw)
+        write_new(os.path.join(making, "state.json"), json.dumps({"state": "restoring", "deadline": deadline}).encode())
+        os.rename(making, os.path.join(root, "restores", str(n)))
+    except OSError:
+        raise Die("restores/%d cannot be created" % n)
+    restore_dir(root, n)
+    timer = start_timer(root, n)
+    if timer is None:
+        refuse(root, n, None, "the undo timer did not start")
+    try:
+        gate = helper_gate(root, n)
+    except Die as e:
+        refuse(root, n, timer, str(e))
+    if gate is None:
+        refuse(root, n, timer, "a helper is already running for it")
+    rc, _, stuck = run_helper("restore", raw, gate)
+    if stuck:
+        record(root, n, "stuck")
+        raise Die(rollback_message(n, "stuck"))
+    if rc in REFUSED_BY_HELPER:
+        refuse(root, n, timer, "the helper refused it (exit %d)" % rc)
+    if rc != 0:
+        outcome, recorded = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, "the helper's restore %s" % how(rc), recorded))
+    after, _, why = fetch_live()
+    if after is None or not same_rules(after["rules"], new):
+        reason = "the rules that came back differ from %s" % rules_path if after is not None else \
+            "the rules could not be read back (%s)" % why
+        outcome, recorded = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, reason, recorded))
+    try:
+        set_state(root, n, "open")
+    except Die as problem:
+        raise Die("restore %d: %d rules in place, but %s, so it cannot be confirmed; it rolls back at %s"
+                  % (n, len(new), problem.message, time.strftime("%H:%M:%S", time.localtime(deadline))))
+    print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
+          % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
+    changed = changed_settings(before, after)
+    if changed:
+        print("settings changed: %s" % ", ".join(changed))
+    return 0
+
+
+def cmd_confirm(root, n):
+    take_lock(root)
+    state = read_state(root, n)
+    if state["state"] == "open":
+        if time.time() >= state["deadline"]:
+            raise Die("restore %d is past its undo deadline" % n)
+        set_state(root, n, "confirmed")
+        print("restore %d: confirmed" % n)
+        return 0
+    raise Die("restore %d is %s, not open" % (n, state["state"].replace("-", " ")))
+
+
+def cmd_rollback(root, n):
+    take_lock(root)
+    state = read_state(root, n)
+    if state["state"] not in ARMED + UNDONE_BY_HAND:
+        raise Die("restore %d is %s, nothing to roll back" % (n, state["state"]))
+    outcome, recorded = do_rollback(root, n)
+    if outcome != "rolled-back" or not recorded:
+        raise Die(rollback_message(n, outcome, None, recorded))
+    print(rollback_message(n, outcome))
+    return 0
+
+
+def record(root, n, outcome):
+    """Write what a helper call did; False when it cannot be written. The state then stays the
+    cautious one written before the call, which blocks the next restore and needs `rollback`."""
+    try:
+        set_state(root, n, outcome)
+        return True
+    except Die as problem:
+        say("restore %d is %s, but %s" % (n, outcome.replace("-", " "), problem.message))
+        return False
+
+
+def quiet_state(root, n):
+    try:
+        return read_state(root, n)
+    except Die:
+        return None
+
+
+def cmd_timer(n, fd):
+    root = state_root()
+    state = quiet_state(root, n)
+    if state is None or state["state"] not in ARMED:
+        note_timer(root, n, "not open")
+        return 0
+    try:
+        os.write(fd, b"ready\n")
+        os.close(fd)
+    except OSError:
+        pass
+    give_up = state["deadline"] + UNDO_SECONDS
+    while True:
+        state = quiet_state(root, n)
+        if state is None:
+            # not "not open": a state that cannot be read for a moment is still an armed restore
+            if time.time() >= give_up:
+                note_timer(root, n, "state unreadable")
+                return 0
+            time.sleep(1.0)
+            continue
+        give_up = state["deadline"] + UNDO_SECONDS
+        if state["state"] not in ARMED:
+            note_timer(root, n, "not open")
+            return 0
+        now = time.time()
+        if now < state["deadline"]:
+            time.sleep(min(1.0, max(0.05, state["deadline"] - now)))
+            continue
+        lock = take_lock(root)
+        try:
+            state = quiet_state(root, n)
+            if state is None:
+                time.sleep(1.0)
+                continue
+            if state["state"] not in ARMED:
+                note_timer(root, n, "not open")
+                return 0
+            if time.time() < state["deadline"]:
+                continue
+            try:
+                outcome, _ = do_rollback(root, n)
+            except Unwritten:
+                # nothing was sent; try again while the restore is armed, for as long as give_up says
+                if time.time() >= give_up:
+                    note_timer(root, n, "state unwritable")
+                    return 0
+                time.sleep(1.0)
+                continue
+            except Die:
+                outcome = "rollback-failed"
+            note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck",
+                                  "unfinished": "rollback unfinished",
+                                  "unchecked": "rolled back, unchecked"}.get(outcome, "rollback failed"))
+            return 0
+        finally:
+            os.close(lock)
+
+
+def number(text):
+    if not NUMBER.fullmatch(text):
+        raise Die(USAGE, 2)
+    return int(text)
+
+
+def main(argv):
+    os.umask(0o077)
+    word = argv[0] if argv else ""
+    args = argv[1:]
+    try:
+        if word == "_timer" and len(args) == 2:
+            try:
+                return cmd_timer(number(args[0]), int(args[1]))
+            except Exception:
+                return 1
+        if word == "export" and not args:
+            return cmd_export(setup())
+        if word == "restore" and len(args) == 2:
+            return cmd_restore(setup(), args[0], args[1])
+        if word in ("confirm", "rollback") and len(args) == 1:
+            n = number(args[0])
+            root = setup()
+            return (cmd_confirm if word == "confirm" else cmd_rollback)(root, n)
+        raise Die(USAGE, 2)
+    except Die as problem:
+        say(problem.message)
+        return problem.code
+    except OSError as problem:
+        say("stopped by an operating system error (%s)" % os.strerror(problem.errno or 0))
+        return 1
+    except KeyboardInterrupt:
+        say("interrupted; an open restore rolls back at its deadline")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
