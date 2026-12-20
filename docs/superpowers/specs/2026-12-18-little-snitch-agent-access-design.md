@@ -478,8 +478,12 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         the second run did); compare only the rules that filter.
       - Taken: a rule filters when its action is not `suggestion`. After a restore or a rollback,
         every rule that was sent, filters and has no `lifetime` must come back unchanged apart
-        from its usage dates; a sent rule with a `lifetime` may be missing, never changed; and no
-        rule that filters may come back that was not sent. Suggestions are not compared. The test
+        from its usage dates; a sent rule with a `lifetime` may be missing, never changed, and only
+        when it ended as Little Snitch ends one: a suggestion with origin `expiredTemporary` came
+        back that equals it apart from `action`, `lifetime`, `origin`, `approved`,
+        `factoryHelpText` and the usage dates (measured on fenrir's first restore: 8 of 8). A
+        temporary rule that is missing without one counts as lost. No rule that filters may come
+        back that was not sent. Other suggestions are not compared. The test
         before a restore, the live rules against the named export, stays whole.
       - On fenrir a temporary rule that ends, a deny included, is accepted: Little Snitch ends it
         in every restore, the app's own included, Michael is at that Mac, and the success line
@@ -494,9 +498,18 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         permanent. A rollback there, the undo timer's included, so gives back rules that allow
         exactly what the old ones did at that moment. It does not give back the expiry: Little
         Snitch cannot restore a rule as temporary, so the choice is between an allow that stays
-        and one that is gone, and on a Mac nobody watches the first is the safe one. It is also
-        what a review does there (Summary). The rollback's message says how many allows it made
-        permanent.
+        and one that is gone, and on a Mac nobody watches the first is the safe one. The
+        rollback's message says how many allows it made permanent.
+      - **Disagreement with the spec review, for Michael** (rounds 2 and 3). Codex: the mandate has
+        an unconfirmed restore undone, the Summary allows a review to make a temporary allow
+        permanent but not a rollback, so this exception needs Michael's word before it is built.
+        This line: an exact undo does not exist for a temporary allow; as built until now the
+        rollback sent it, Little Snitch ended it, and the rollback was reported as failed with the
+        allow gone, which is the outcome the Summary promises hercules never gets. Refusing every
+        restore there while a temporary allow is live would stop the review that is meant to make
+        them permanent. Taken as written above, under the mandate's rule for a decision; Michael
+        overrules it at the merge. To reverse only this: save the old rules unchanged and refuse a
+        restore on hercules while a temporary allow is live.
       - A restore or rollback that differs says how many sent rules are missing and how many came
         back that were not sent, never which. A failed rollback's message keeps the reason the
         restore was rolled back. A restore that ended temporary rules says how many.
