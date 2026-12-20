@@ -528,11 +528,15 @@ To try again, start the part again from its first step.
      up.
    - On hercules a review only adds allow rules and makes temporary ones permanent, so it cannot
      cut hercules off.
+   - Little Snitch ends every temporary rule in a restore, so the command sends none. On fenrir
+     the ones that were live are gone afterwards, also when the review is undone: answer those
+     alerts again. On hercules a temporary allow stays as a permanent one, also when the review
+     is undone, and a temporary deny that is live stops the review until it has ended.
    - At the end it stores both backups (step 4) and gives you the log of every change, kept in
      `~/Code/.metrics/little-snitch/`.
 
    To undo a confirmed review on fenrir, ask an agent to restore the rules it replaced,
-   `~/.local/state/little-snitch/restores/<n>/old-rules.json`. On hercules, where the command only
+   `~/.local/state/little-snitch/restores/<n>/old-rules.json`, without their temporary rules. On hercules, where the command only
    adds rules, or as the fallback: File › Restore from Backup… on that machine, with the automatic
    copy from before the restore if Little Snitch lists one.
 
