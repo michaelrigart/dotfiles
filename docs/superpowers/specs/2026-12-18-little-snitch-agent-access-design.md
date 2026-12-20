@@ -254,7 +254,9 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   and restore nothing. The command: temporary rules that end and suggestions that change leave a
   restore open and a rollback rolled back; a lost or changed rule that filters still rolls back; a
   failed rollback names why the restore was undone, with counts; a rule of an unmapped user is
-  refused before anything changes; on hercules a temporary allow is refused.
+  refused before anything changes; the success line counts the system user's rules; on hercules a
+  temporary allow is refused, and a rollback there sends each live temporary allow as a permanent
+  one.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -445,15 +447,28 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         has no entry for user 0. The vendor's help for version 7 does not say. It says "Rules and
         settings of users not in the mapping are not restored", and both its examples map `0 > 0`;
         on fenrir user 0 was mapped and nothing was lost.
-      - When that is wrong, one of two things happens on hercules' first restore. The tool refuses
+      - When that is wrong, one of two things happens on hercules' next restore. The tool refuses
         the mapping: the helper exits 70 and the command reports a failed rollback. Or the tool
         drops the system user's rules again: they are rules that filter, so the comparison sees it,
         the rollback loses them too, and the command reports a failed rollback with its counts.
-        Either way the rules are not gone for good: they are in that restore's `old-rules.json`,
-        and the export the restore was given is a whole backup that File › Restore from Backup…
-        takes on hercules' screen. That costs Michael one hand step. Refusing every restore there
-        would cost the review of hercules itself; adding a user to the file changes a setting,
-        which the mandate excludes.
+        What is then lost from the live rules is every rule of the system user that is live at that
+        moment and is not a factory rule. Their text is kept, in that restore's `old-rules.json`
+        and in the export the restore was given. No agent can put them back: the one way that does
+        not depend on the mapping is the app's rule editor, by hand, from that list. Whether File ›
+        Restore from Backup… keeps them is not known either. After such a failure nothing more is
+        restored on hercules (the mandate's expected decision 2), and the report names the count.
+      - So the cost of a wrong guess is hand work for the rules of that kind that are live, and it
+        is kept small by order, not by a refusal: hercules lost its seven on 2026-12-20, so while
+        none has been put back by hand, a restore there has nothing of that kind to lose. The
+        seven go back as additions (allow rules, taken from the failed restore's `old-rules.json`
+        on hercules), which the additions-only check accepts. That restore is the proof: when they
+        come back, the mapping works on hercules.
+      - A restore whose rules hold no rule of the system user that filters and is not a factory
+        rule proves nothing about the mapping. The command's success line therefore says how many
+        such rules are in place, so a pass without any is seen as one.
+      - Not taken: a refusal while the mapping is unproven on that Mac. It needs a record of the
+        proof that any program can write, and it would stop hercules when Michael has put rules
+        back by hand, which costs him more than the failure it guards against.
       - To reverse: build the mapping from the `users` list alone again and drop the owner test.
     - **The comparison.** Little Snitch 7 ends temporary rules when a configuration is restored
       and turns each into a suggestion, which may replace an older one. The command compared every
@@ -465,9 +480,14 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         from its usage dates; a sent rule with a `lifetime` may be missing, never changed; and no
         rule that filters may come back that was not sent. Suggestions are not compared. The test
         before a restore, the live rules against the named export, stays whole.
-      - On hercules the additions-only check also refuses a set that holds an allow with a
-        `lifetime`: the restore would end it, and an ended allow can block. A live temporary allow
-        is sent as a permanent one, which that check already accepts.
+      - On fenrir a temporary allow that ends means a new alert, with Michael at that Mac. On
+        hercules an ended allow can block, so there no allow with a `lifetime` is ever sent, by a
+        restore or by a rollback. The additions-only check refuses a set that holds one: a live
+        temporary allow is sent as a permanent one, which that check already accepts. And the old
+        rules a restore saves for its rollback have every temporary allow made permanent, so a
+        rollback there, the undo timer's included, gives back rules that allow at least what the
+        old ones did. A temporary deny or ask may still end there; that cannot block more than
+        the rule itself did.
       - A restore or rollback that differs says how many sent rules are missing and how many came
         back that were not sent, never which. A failed rollback's message keeps the reason the
         restore was rolled back. A restore that ended temporary rules says how many.
