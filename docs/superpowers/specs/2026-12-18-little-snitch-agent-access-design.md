@@ -258,8 +258,8 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   rolls back; a failed rollback names why the restore was undone, with counts; a rule of an
   unmapped user is refused before anything changes; on hercules a live temporary deny refuses every
   restore, and a rollback gives back each live temporary allow as a permanent one; every rollback
-  outcome, the timer's and a failed check's included, counts the temporary rules it did not give
-  back and the allows it made permanent.
+  the helper took, the timer's and a failed check's included, counts the temporary rules it did
+  not give back and the allows it made permanent.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -507,9 +507,9 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         what the old ones did at that moment. It does not give back the expiry of a temporary
         allow. A rollback on fenrir gives back every permanent rule and none of the temporary
         ones, a deny among them included: what such a deny held can pass until Michael answers
-        again. Every outcome of a rollback, by the command, the timer or a failed check, says how
-        many temporary rules it did not give back and how many allows it made permanent, when
-        either is more than none.
+        again. Every rollback that the helper took, by the command, the timer or a failed check,
+        says how many temporary rules it did not give back and how many allows it made permanent,
+        when either is more than none. One that did not take effect says neither.
       - **Two exceptions to "undone", for Michael's decision at the merge.** A rollback on fenrir
         does not bring back the temporary rules the restore ended. A rollback on hercules keeps a
         formerly temporary allow as a permanent one. Both follow from Little Snitch, which ends

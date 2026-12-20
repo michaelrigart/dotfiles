@@ -96,7 +96,10 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     not given back; on the hercules copy, with only the temporary allow saved, `rollback` sends
     it as permanent, ends `rolled-back` and counts 1 made permanent; with the temporary deny saved
     too, `rollback`, and in a second case the undo timer, call no helper restore, end
-    `rollback-failed`, never `rolled-back`, and the message has the count of 1.
+    `rollback-failed`, never `rolled-back`, and the message has the count of 1 and no "made
+    permanent".
+  - hercules, a live temporary allow carried as permanent, and the helper refuses the rollback
+    (knob `refuse`): `rollback-failed`, and the message has no "made permanent".
 - [ ] **Step 3, the code.**
   - `owners_ok(rules, users)`: the mapped ids are 0 and every `uid` of the configuration's `users`
     that is an integer number; a rule passes when it has no `owner` or it is `"system"`, and has no
@@ -120,9 +123,13 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
   - Messages. A restore whose rules differ: `the rules that came back differ from <path>: <a> sent
     rule(s) missing, <b> that were not sent`. `do_rollback` also returns what made a rollback
     fail: the same two counts for the old rules, or the helper's exit. `rollback_message` puts the
-    reason the restore was undone and that detail into the `rollback-failed` text too, and every
-    outcome's text ends with `temporary rules not given back: <ended>; allows made permanent:
-    <kept>` when either is not 0. The timer writes the same ending into its `timer` file.
+    reason the restore was undone and that detail into the `rollback-failed` text too. The text
+    of the two outcomes in which the helper took the old rules, `rolled-back` and `unchecked`,
+    ends with `temporary rules not given back: <ended>; allows made permanent: <kept>` when
+    either is not 0, and the timer writes the same ending into its `timer` file. No other outcome
+    carries those two counts: a rollback that failed, is stuck or did not finish names only its
+    own detail (the two comparison counts, the helper's exit, or the number of saved temporary
+    rules that are not allow rules).
   - After the line `restore <n>: <count> rules in place, …`, which stays as it is, a second line:
     `rules of the system user in place: <s>; temporary rules ended: <ended>`, where `<s>` counts
     the rules that came back with `"owner": "system"` or `"uid": 0`, an action that is not
