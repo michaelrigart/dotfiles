@@ -318,3 +318,12 @@ checking for temporary rules before each restore, and change the command later.
    Outcome: a first call was refused because the live rules had changed since the export (nothing was
    restored). Rebuilt from a new export: 560 rules in place, the check passed, confirmed.
 4. hercules, its own unchanged rules (the rehearsal). Started 2026-12-20 02:01.
+   Outcome, 02:01: failed, and the run stopped again (expected decision 2). 7 allow rules owned by
+   the system user did not come back, neither from the restore nor from the rollback.
+   - Cause: the helper maps the users it finds in the export's user list. On hercules that list has
+     no root user, although rules of the system user exist, and Little Snitch does not restore the
+     rules of a user outside the mapping. fenrir's list has root, so nothing was lost there.
+   - Fix: the helper always maps user 0 as well. Until it is installed, no restore on hercules.
+   - State after it: the other 237 permanent rules are unchanged, and ssh, NetBird and GitHub answer.
+     The 7 rules have to be added again.
+   - Not performed: hercules' reviewed rules, and the backups.
