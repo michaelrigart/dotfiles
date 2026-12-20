@@ -9,9 +9,13 @@ export             writes the live configuration to a new file in the state fold
 restore <r> <e>    <r> is the rules to put live (a JSON array), <e> the export they were made from. It
                    refuses when the live rules are no longer those of <e>. It saves the live rules,
                    starts an undo timer, restores, exports again and rolls back at once when the rules
-                   that came back differ from <r> in anything that decides a match. Every restore has a
+                   that filter (every action but suggestion) are not the ones sent. Every restore has a
                    number, printed. On any Mac except those in FULL_REPLACE_HOSTS it accepts only the
                    live rules plus added allow rules (an allow may lose its expiry).
+                   Little Snitch ends every temporary rule (one with a lifetime) in a restore and cannot
+                   restore one, so <r> may hold none, the live ones end, and a rollback sends the old
+                   rules without them; on the other Macs it sends a temporary allow as a permanent one,
+                   and a temporary rule of another action that is live refuses the restore.
 confirm <n>        ends restore <n> before its undo deadline (UNDO_SECONDS after the restore).
 rollback <n>       restores <n>'s old rules at once (also when <n> is stuck), once no helper of it runs.
 _timer <n> <fd>    internal: the undo timer of restore <n>, started by restore.
@@ -130,8 +134,63 @@ def same_rules(a, b):
     return sorted(match_key(rule) for rule in a) == sorted(match_key(rule) for rule in b)
 
 
+def filters(rule):
+    return not (isinstance(rule, dict) and rule.get("action") == "suggestion")
+
+
+def returned(sent, back):
+    """(sent rules that filter and did not come back, rules that filter and came back unsent)."""
+    pool = {}
+    for rule in back:
+        if filters(rule):
+            pool[match_key(rule)] = pool.get(match_key(rule), 0) + 1
+    missing = 0
+    for rule in sent:
+        if filters(rule):
+            if pool.get(match_key(rule), 0):
+                pool[match_key(rule)] -= 1
+            else:
+                missing += 1
+    return missing, sum(pool.values())
+
+
 def is_allow(rule):
     return isinstance(rule, dict) and rule.get("action") == "allow"
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def mapped_users(config):
+    """The users the helper maps: user 0, and every uid of the configuration's user list."""
+    users = config.get("users")
+    listed = [user.get("uid") for user in users if isinstance(user, dict)] if isinstance(users, list) else []
+    return set([0] + [uid for uid in listed if is_number(uid)])
+
+
+def owner_ok(rule, mapped):
+    """The helper's owner test: Little Snitch does not restore the rule of a user outside the mapping."""
+    uid = rule.get("uid", MISSING)
+    return rule.get("owner", "system") == "system" and (uid is MISSING or (is_number(uid) and uid in mapped))
+
+
+def of_system_user(rule):
+    return rule.get("owner") == "system" or (is_number(rule.get("uid")) and rule.get("uid") == 0)
+
+
+def sendable(old):
+    """(the rules a rollback sends, temporary rules it leaves out, allows it makes permanent,
+    temporary rules it must not drop). No rule with a lifetime is ever sent: Little Snitch would
+    end it. Where rules may be replaced freely the temporary ones are left out; elsewhere an
+    ended allow could block, so an allow loses its lifetime, and any other temporary rule,
+    which could be neither kept nor dropped, blocks the rollback."""
+    temporary = [rule for rule in old if "lifetime" in rule]
+    if full_replace():
+        return [rule for rule in old if "lifetime" not in rule], len(temporary), 0, 0
+    blocking = sum(1 for rule in temporary if not is_allow(rule))
+    rules = [dict((key, item) for key, item in rule.items() if key != "lifetime") for rule in old]
+    return rules, 0, len(temporary) - blocking, blocking
 
 
 def additions_only(live, new):
@@ -474,8 +533,9 @@ def fetch_live():
 # ---- rollback ----
 
 def do_rollback(root, n):
-    """(outcome, recorded): the one way a restore is rolled back; outcome is rolled-back, stuck,
-    rollback-failed, unfinished or unchecked. Unfinished: the helper was stopped for outliving its
+    """(outcome, recorded, detail): the one way a restore is rolled back; outcome is rolled-back,
+    stuck, rollback-failed, unfinished or unchecked. detail is why a rollback failed, or what a
+    checked one did to temporary rules (sendable); empty otherwise. Unfinished: the helper was stopped for outliving its
     time; the state stays "rolling-back", so `rollback` runs it again. Unchecked: the helper took
     the old rules but they could not be read back; it is recorded as rolled back and never sent
     again, since a second send would drop a rule made since.
@@ -485,12 +545,17 @@ def do_rollback(root, n):
     since."""
     gate = helper_gate(root, n)
     if gate is None:
-        return "stuck", record(root, n, "stuck")
+        return "stuck", record(root, n, "stuck"), ""
     try:
         raw = read_file(os.path.join(restore_dir(root, n), "old-rules.json"), LIMIT)
         old = parse_json(raw, "restore %d's old rules" % n) if len(raw) <= LIMIT else None
         if not rules_ok(old):
             raise Die("restore %d's old rules are not readable" % n)
+        send, ended, kept, blocking = sendable(old)
+        if blocking:
+            os.close(gate)
+            return "rollback-failed", record(root, n, "rollback-failed"), (
+                "%d saved temporary rule(s) that are not allow rules cannot be given back on this Mac" % blocking)
         try:
             set_state(root, n, "rolling-back")
         except Die as problem:
@@ -498,26 +563,32 @@ def do_rollback(root, n):
     except Die:
         os.close(gate)
         raise
-    rc, _, stuck = run_helper("restore", raw, gate)
+    rc, _, stuck = run_helper("restore", json.dumps(send).encode(), gate)
     if stuck:
-        return "stuck", record(root, n, "stuck")
+        return "stuck", record(root, n, "stuck"), ""
     if rc == STOPPED:
         say("restore %d: the helper's rollback %s" % (n, how(rc)))
-        return "unfinished", True
+        return "unfinished", True, ""
     if rc != 0:
-        return "rollback-failed", record(root, n, "rollback-failed")
+        return "rollback-failed", record(root, n, "rollback-failed"), "the helper's rollback %s" % how(rc)
     config, _, why = fetch_live()
     if config is None:
         say("restore %d: %s" % (n, why))
-        return "unchecked", record(root, n, "rolled-back")
-    outcome = "rolled-back" if same_rules(config["rules"], old) else "rollback-failed"
-    return outcome, record(root, n, outcome)
+        return "unchecked", record(root, n, "rolled-back"), ""
+    missing, unsent = returned(send, config["rules"])
+    if missing or unsent:
+        return "rollback-failed", record(root, n, "rollback-failed"), (
+            "%d of the old rules missing, %d that were not sent" % (missing, unsent))
+    detail = "temporary rules not given back: %d; allows made permanent: %d" % (ended, kept) if ended or kept else ""
+    return "rolled-back", record(root, n, "rolled-back"), detail
 
 
-def rollback_message(n, outcome, why=None, recorded=True):
-    """The one place that words a rollback's outcome; why is what made a restore roll back."""
+def rollback_message(n, outcome, why=None, recorded=True, detail=""):
+    """The one place that words a rollback's outcome; why is what made a restore roll back, and
+    detail what do_rollback returned."""
     if outcome == "rolled-back":
         text = "restore %d: %s" % (n, "%s; rolled back" % why if why else "rolled back")
+        text += "; " + detail if detail else ""
         return text if recorded else text + ", but its state could not be written: run rollback %d again" % n
     if outcome == "stuck":
         return ("restore %d: the helper did not stop and may still be running as root; when Little Snitch is "
@@ -527,8 +598,9 @@ def rollback_message(n, outcome, why=None, recorded=True):
                 "see them with: little-snitch-rules export" % (n, why + "; " if why else ""))
     if outcome == "unfinished":
         return "restore %d: the rollback did not finish; run: little-snitch-rules rollback %d" % (n, n)
-    return ("restore %d: the rollback failed; restore by hand with File \u203a Restore from Backup\u2026 "
-            "(the rules it replaced are in restores/%d/old-rules.json of the command's folder)" % (n, n))
+    return ("restore %d: %sthe rollback failed%s; restore by hand with File \u203a Restore from Backup\u2026 "
+            "(the rules it replaced are in restores/%d/old-rules.json of the command's folder)"
+            % (n, why + "; " if why else "", " (%s)" % detail if detail else "", n))
 
 
 # ---- the words ----
@@ -620,6 +692,10 @@ def cmd_restore(root, rules_path, export_path):
     new = parse_json(raw, rules_path)
     if not rules_ok(new):
         raise Die("%s is not a list of rules, each with action allow, deny, ask or suggestion, and no number out of range" % rules_path)
+    temporary = sum(1 for rule in new if "lifetime" in rule)
+    if temporary:
+        raise Die("%d rule(s) in %s have a lifetime: a restore ends temporary rules, so leave them out or make "
+                  "them permanent; nothing was changed" % (temporary, rules_path))
     exported = read_file(export_path, EXPORT_LIMIT)
     if len(exported) > EXPORT_LIMIT:
         raise Die("%s is too large" % export_path)
@@ -637,6 +713,14 @@ def cmd_restore(root, rules_path, export_path):
     live_raw = json.dumps(live).encode()
     if len(live_raw) > LIMIT:
         raise Die("the live rules are over the size limit of %d bytes; nothing was changed" % LIMIT)
+    mapped = mapped_users(before)
+    unmapped = sum(1 for rule in new + live if not owner_ok(rule, mapped))
+    if unmapped:
+        raise Die("%d rule(s), new or live, belong to a user the helper's user mapping lacks; nothing was changed" % unmapped)
+    _, ended, _, blocking = sendable(live)
+    if blocking:
+        raise Die("%d temporary rule(s) that are not allow rules are live: this Mac takes no restore until they "
+                  "have ended; nothing was changed" % blocking)
     if not full_replace():
         missing, not_allow = additions_only(live, new)
         if missing or not_allow:
@@ -671,14 +755,15 @@ def cmd_restore(root, rules_path, export_path):
     if rc in REFUSED_BY_HELPER:
         refuse(root, n, timer, "the helper refused it (exit %d)" % rc)
     if rc != 0:
-        outcome, recorded = do_rollback(root, n)
-        raise Die(rollback_message(n, outcome, "the helper's restore %s" % how(rc), recorded))
+        outcome, recorded, detail = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, "the helper's restore %s" % how(rc), recorded, detail))
     after, _, why = fetch_live()
-    if after is None or not same_rules(after["rules"], new):
-        reason = "the rules that came back differ from %s" % rules_path if after is not None else \
-            "the rules could not be read back (%s)" % why
-        outcome, recorded = do_rollback(root, n)
-        raise Die(rollback_message(n, outcome, reason, recorded))
+    missing, unsent = returned(new, after["rules"]) if after is not None else (0, 0)
+    if after is None or missing or unsent:
+        reason = ("the rules that came back differ from %s: %d sent rule(s) missing, %d that were not sent"
+                  % (rules_path, missing, unsent)) if after is not None else "the rules could not be read back (%s)" % why
+        outcome, recorded, detail = do_rollback(root, n)
+        raise Die(rollback_message(n, outcome, reason, recorded, detail))
     try:
         set_state(root, n, "open")
     except Die as problem:
@@ -686,6 +771,8 @@ def cmd_restore(root, rules_path, export_path):
                   % (n, len(new), problem.message, time.strftime("%H:%M:%S", time.localtime(deadline))))
     print("restore %d: %d rules in place, open until %s; confirm with: little-snitch-rules confirm %d"
           % (n, len(new), time.strftime("%H:%M:%S", time.localtime(deadline)), n))
+    print("rules of the system user in place: %d; temporary rules ended: %d" % (sum(
+        1 for rule in after["rules"] if filters(rule) and of_system_user(rule) and rule.get("origin") != "factory"), ended))
     changed = changed_settings(before, after)
     if changed:
         print("settings changed: %s" % ", ".join(changed))
@@ -709,10 +796,10 @@ def cmd_rollback(root, n):
     state = read_state(root, n)
     if state["state"] not in ARMED + UNDONE_BY_HAND:
         raise Die("restore %d is %s, nothing to roll back" % (n, state["state"]))
-    outcome, recorded = do_rollback(root, n)
+    outcome, recorded, detail = do_rollback(root, n)
     if outcome != "rolled-back" or not recorded:
-        raise Die(rollback_message(n, outcome, None, recorded))
-    print(rollback_message(n, outcome))
+        raise Die(rollback_message(n, outcome, None, recorded, detail))
+    print(rollback_message(n, outcome, detail=detail))
     return 0
 
 
@@ -774,8 +861,9 @@ def cmd_timer(n, fd):
                 return 0
             if time.time() < state["deadline"]:
                 continue
+            detail = ""
             try:
-                outcome, _ = do_rollback(root, n)
+                outcome, _, detail = do_rollback(root, n)
             except Unwritten:
                 # nothing was sent; try again while the restore is armed, for as long as give_up says
                 if time.time() >= give_up:
@@ -785,7 +873,7 @@ def cmd_timer(n, fd):
                 continue
             except Die:
                 outcome = "rollback-failed"
-            note_timer(root, n, {"rolled-back": "rolled back", "stuck": "rollback stuck",
+            note_timer(root, n, {"rolled-back": "rolled back; " + detail if detail else "rolled back", "stuck": "rollback stuck",
                                   "unfinished": "rollback unfinished",
                                   "unchecked": "rolled back, unchecked"}.get(outcome, "rollback failed"))
             return 0

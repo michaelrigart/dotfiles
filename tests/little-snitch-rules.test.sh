@@ -54,8 +54,16 @@ restore)
   "$JQ" -c . "$C/in.tmp" >> "$C/inputs" || exit 71
   if knob refuse; then exit 65; fi
   if knob fail; then exit 70; fi
-  "$JQ" --slurpfile r "$C/in.tmp" '.rules = $r[0]' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+  # as Little Snitch 7: a temporary rule, live or sent, ends in a restore and becomes a suggestion
+  "$JQ" --slurpfile r "$C/in.tmp" '(.rules + $r[0] | map(select(has("lifetime")) | del(.lifetime) | .action = "suggestion" | .origin = "expiredTemporary")) as $ended
+    | .rules = ($r[0] | map(select(has("lifetime") | not))) + $ended' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
   touch "$C/stub.restored"
+  if [ -e "$K/drop-system" ]; then   # the bug of 2026-12-20, on every restore while the knob is there
+    "$JQ" '.rules |= map(select(.owner != "system"))' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+  fi
+  if knob suggestion-change; then
+    "$JQ" '.rules |= map(if .action == "suggestion" then .factoryHelpText = "changed" else . end)' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+  fi
   if knob return-other; then
     "$JQ" '.rules[0]["remote-domains"] = "other.example.com"' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
   fi
@@ -89,6 +97,7 @@ mkcopy() {
 }
 mkcopy fen "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
 mkcopy herc "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=()"
+mkcopy hercslow "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=60" "FULL_REPLACE_HOSTS=()" "HELPER_SECONDS=2" "HELPER_GRACE=2"
 mkcopy slow "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "HELPER_SECONDS=2" "HELPER_GRACE=2"
 mkcopy notimer "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=2" "FULL_REPLACE_HOSTS=(\"$HOST\",)" "TIMER_ARGV=[\"/usr/bin/false\"]"
 mkcopy mid "HELPER=[\"$T/stubhelper\"]" "UNDO_SECONDS=4" "FULL_REPLACE_HOSTS=(\"$HOST\",)"
@@ -153,9 +162,12 @@ cat > "$T/fx/live.json" <<'EOF'
 {"globalDefaults":{"x":1,"mode":"alert"},"users":[{"uid":501}],"rules":[
 {"process":"/usr/bin/example","action":"allow","remote-domains":"example.com","notes":"SENTINEL-RULE-TEXT","lastUsed":1700000000,"useCount":3,"creationDate":1600000000,"modificationDate":1650000000},
 {"process":"/usr/bin/example","action":"deny","remote-domains":"blocked.example.com","notes":"SENTINEL-RULE-TEXT"},
-{"process":"/usr/bin/example-b","action":"allow","remote-hosts":"198.51.100.7","lifetime":"1h"},
-{"process":"/usr/bin/example-c","action":"deny","remote-domains":"timed.example.com","lifetime":"1d"},
-{"process":"/usr/bin/example-d","action":"ask","remote-domains":"ask.example.com"}
+{"process":"/usr/bin/example-b","action":"allow","remote-hosts":"198.51.100.7"},
+{"process":"/usr/bin/example-c","action":"deny","remote-domains":"timed.example.com"},
+{"process":"/usr/bin/example-d","action":"ask","remote-domains":"ask.example.com"},
+{"process":"/usr/bin/example-e","action":"allow","remote-domains":"system.example.com","owner":"system","origin":"frontend"},
+{"process":"/usr/bin/example-f","action":"allow","remote-domains":"root.example.com","uid":0},
+{"process":"/usr/bin/example-g","action":"allow","remote-domains":"user.example.com","uid":501}
 ]}
 EOF
 
@@ -245,7 +257,7 @@ check "export: the helper failing is refused" rc_is 1
 newcase
 restore_with fen "$DROP"
 check "fenrir confirm: restore exits 0" rc_is 0
-check "fenrir confirm: the output names the restore, its count and the confirm command" grep -q '^restore 1: 4 rules in place, open until [0-9:]*; confirm with: little-snitch-rules confirm 1$' "$C/out"
+check "fenrir confirm: the output names the restore, its count and the confirm command" grep -q '^restore 1: 7 rules in place, open until [0-9:]*; confirm with: little-snitch-rules confirm 1$' "$C/out"
 check "fenrir confirm: the state is open" state_is 1 open
 check "fenrir confirm: the new rules are live" live_is_file "$C/files/new.json"
 lsr fen confirm 1
@@ -348,6 +360,151 @@ check "return-other: exit 1" rc_is 1
 check "return-other: state rolled-back" state_is 1 rolled-back
 check "return-other: the old rules are live" live_is_old
 check "return-other: a rollback call was made" eq "$(inputs_n)" 2
+check "return-other: the message counts what differs" grep -q 'the rules that came back differ from .*: 1 sent rule(s) missing, 1 that were not sent; rolled back$' "$C/err"
+
+# ---- temporary rules: none is sent, the live ones end with the restore ----
+TEMP_ALLOW='{"process":"/usr/bin/temp-a","action":"allow","remote-domains":"temp-a.example.com","lifetime":"untilQuit"}'
+TEMP_DENY='{"process":"/usr/bin/temp-d","action":"deny","remote-domains":"temp-d.example.com","lifetime":"untilQuit"}'
+TEMP_ASK='{"process":"/usr/bin/temp-k","action":"ask","remote-domains":"temp-k.example.com","lifetime":"untilQuit"}'
+# addlive <rule>...: add rules to the case's live list
+addlive() { local r; for r in "$@"; do $JQ --argjson x "$r" '.rules += [$x]' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"; done; }
+NOTEMP='.rules | map(select(has("lifetime") | not))'
+PERMANENT='.rules | map(del(.lifetime))'
+filtering_is_old() { eq "$($JQ -cS ".rules | map(select(.action != \"suggestion\") | $STRIP) | sort" "$C/live.json")" "$($JQ -cS ".rules | map($STRIP) | sort" "$T/fx/live.json")"; }
+no_lifetime_sent() { ! grep -q '"lifetime"' "$C/inputs"; }
+for copy in fen herc; do
+  newcase; addlive "$TEMP_ALLOW"; doexport; newrules '.rules'
+  lsr "$copy" restore "$C/files/new.json" "$EXP"
+  check "a rules file with a temporary rule ($copy): refused" rc_is 1
+  check "a rules file with a temporary rule ($copy): the message has the count" grep -q '1 rule(s) in .* have a lifetime' "$C/err"
+  check "a rules file with a temporary rule ($copy): no helper restore" eq "$(inputs_n)" 0
+  check "a rules file with a temporary rule ($copy): no restore folder" no_restores
+done
+
+newcase; addlive "$TEMP_ALLOW" "$TEMP_DENY"; restore_with long "$NOTEMP"
+check "live temporary rules: the restore is open" state_is 1 open
+check "live temporary rules: the output counts the system user's rules and the ended ones" grep -qx 'rules of the system user in place: 2; temporary rules ended: 2' "$C/out"
+lsr long rollback 1
+check "live temporary rules: rollback exits 0" rc_is 0
+check "live temporary rules: the permanent rules are live again" filtering_is_old
+check "live temporary rules: the rollback sent no temporary rule" no_lifetime_sent
+check "live temporary rules: the rollback counts what it did not give back" grep -qx 'restore 1: rolled back; temporary rules not given back: 2; allows made permanent: 0' "$C/out"
+
+newcase; addlive "$TEMP_ALLOW" "$TEMP_DENY"; restore_with fen "$NOTEMP"
+check "live temporary rules, no confirm: the timer rolls it back" until_true 10 state_is 1 rolled-back
+check "live temporary rules, no confirm: the timer file has the count" until_true 10 timer_is 1 "rolled back; temporary rules not given back: 2; allows made permanent: 0"
+check "live temporary rules, no confirm: the permanent rules are live again" filtering_is_old
+
+newcase; restore_with long "$ADD"
+check "no temporary rule: the second line counts none" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0' "$C/out"
+lsr long rollback 1
+check "no temporary rule: the rollback's message has no counts" grep -qx 'restore 1: rolled back' "$C/out"
+
+newcase; addlive '{"process":"/usr/bin/sugg","action":"suggestion","origin":"osUpdate","factoryHelpText":"text"}'
+doexport; newrules '.rules'; touch "$C/knob/suggestion-change"
+lsr long restore "$C/files/new.json" "$EXP"
+check "a suggestion that changes in the restore: exit 0" rc_is 0
+check "a suggestion that changes in the restore: the restore is open" state_is 1 open
+lsr long rollback 1
+
+# ---- the system user's rules are dropped (2026-12-20): caught, and both reasons are named ----
+newcase; doexport; newrules "$ADD"; touch "$C/knob/drop-system"
+lsr fen restore "$C/files/new.json" "$EXP"
+check "dropped system rules: exit 1" rc_is 1
+check "dropped system rules: state rollback-failed" state_is 1 rollback-failed
+check "dropped system rules: the message keeps why the restore was undone, with counts" grep -q 'the rules that came back differ from .*: 1 sent rule(s) missing, 0 that were not sent; the rollback failed' "$C/err"
+check "dropped system rules: and the rollback's own counts" grep -q 'the rollback failed (1 of the old rules missing, 0 that were not sent)' "$C/err"
+check "dropped system rules: no counts of a rollback that did not hold" sh -c "! grep -q 'made permanent' '$C/err'"
+
+# ---- a rule of a user the mapping lacks ----
+for entry in 'a uid outside the user list|.uid = 502' 'a uid that is a string|.uid = "501"' 'an owner that is not the system user|.owner = "other"'; do
+  newcase; doexport; newrules ".rules + [{\"process\":\"/usr/bin/added\",\"action\":\"allow\"} | ${entry#*|}]"
+  lsr fen restore "$C/files/new.json" "$EXP"
+  check "a new rule with ${entry%%|*}: refused" rc_is 1
+  check "a new rule with ${entry%%|*}: the message has the count" grep -q "1 rule(s), new or live, belong to a user" "$C/err"
+  check "a new rule with ${entry%%|*}: no helper restore, no restore folder" test "$(inputs_n)" = 0 -a -z "$(ls -A "$CST/restores" 2>/dev/null)"
+  newcase; addlive "$($JQ -nc "{\"process\":\"/usr/bin/live\",\"action\":\"allow\"} | ${entry#*|}")"; doexport; newrules "$DROP | map(select(.process != \"/usr/bin/live\"))"
+  lsr fen restore "$C/files/new.json" "$EXP"
+  check "a live rule with ${entry%%|*}: refused, since a rollback could not send it" rc_is 1
+  check "a live rule with ${entry%%|*}: no helper restore" eq "$(inputs_n)" 0
+done
+OWNER_TEST='((has("owner") | not) or .owner == "system")'
+rc=0; C="$T"
+check "owners: the helper has the test the command's cases follow" grep -qF "$OWNER_TEST" "$ROOT_HELPER"
+check "owners: the helper maps user 0 and the listed users" grep -qF "def mapped: [0] + [.users[].uid] | unique;" "$ROOT_HELPER"
+
+# ---- hercules and temporary rules ----
+for entry in "deny|$TEMP_DENY" "ask|$TEMP_ASK"; do
+  newcase; addlive "${entry#*|}"; doexport; newrules "$NOTEMP + [{\"process\":\"/usr/bin/added\",\"action\":\"allow\"}]"
+  lsr herc restore "$C/files/new.json" "$EXP"
+  check "hercules, a live temporary ${entry%%|*}: every restore is refused" rc_is 1
+  check "hercules, a live temporary ${entry%%|*}: the message has the count" grep -q '1 temporary rule(s) that are not allow rules are live' "$C/err"
+  check "hercules, a live temporary ${entry%%|*}: no helper restore" eq "$(inputs_n)" 0
+done
+newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$NOTEMP"
+lsr herc restore "$C/files/new.json" "$EXP"
+check "hercules, a live temporary allow left out: refused (additions only)" rc_is 1
+check "hercules, a live temporary allow left out: no helper restore" eq "$(inputs_n)" 0
+temp_allow_is_permanent() { [ "$($JQ -c '[.rules[] | select(.process == "/usr/bin/temp-a") | {action, lifetime}]' "$C/live.json")" = '[{"action":"allow","lifetime":null}]' ]; }
+newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$PERMANENT"
+lsr hercslow restore "$C/files/new.json" "$EXP"
+check "hercules, a live temporary allow sent as permanent: accepted" rc_is 0
+check "hercules, a live temporary allow sent as permanent: no allow was ended" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0' "$C/out"
+lsr hercslow rollback 1
+check "hercules rollback: exit 0" rc_is 0
+check "hercules rollback: no temporary rule was sent" no_lifetime_sent
+check "hercules rollback: the allow is live as a permanent one" temp_allow_is_permanent
+check "hercules rollback: the message says one allow was made permanent" grep -qx 'restore 1: rolled back; temporary rules not given back: 0; allows made permanent: 1' "$C/out"
+newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$PERMANENT"
+lsr hercslow restore "$C/files/new.json" "$EXP"; touch "$C/knob/refuse"
+lsr hercslow rollback 1
+check "hercules rollback the helper refuses: rollback-failed" state_is 1 rollback-failed
+check "hercules rollback the helper refuses: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
+newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$PERMANENT"
+lsr hercslow restore "$C/files/new.json" "$EXP"; rm -f "$C/stub.restored"; touch "$C/knob/export-hang-after"
+runb 30 hercslow rollback 1
+check "hercules rollback that cannot be read back: it says so" grep -q 'rolled back, but the rules could not be read back to check' "$C/err"
+check "hercules rollback that cannot be read back: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
+
+# ---- a restore saved before temporary rules were kept out of the old rules ----
+# legacy <deadline-offset> <old rule>...: restore 1, open, whose old-rules.json is the fixture's rules and these
+legacy() {
+  local offset=$1 r; shift
+  mkdir -p "$CST/restores/1" && chmod 700 "$CST" "$CST/restores" "$CST/restores/1"
+  $JQ -c .rules "$T/fx/live.json" > "$CST/restores/1/old-rules.json"
+  for r in "$@"; do $JQ -c --argjson x "$r" '. + [$x]' "$CST/restores/1/old-rules.json" > "$C/old.new" && mv "$C/old.new" "$CST/restores/1/old-rules.json"; done
+  "$PY" -c "import json,sys,time; json.dump({'state':'open','deadline':time.time()+$offset}, open(sys.argv[1],'w'))" "$CST/restores/1/state.json"
+  chmod 600 "$CST/restores/1/"*
+  addlive '{"process":"/usr/bin/added","action":"allow"}'
+}
+newcase; legacy 60 "$TEMP_ALLOW" "$TEMP_DENY"
+lsr fen rollback 1
+check "saved temporary rules, fenrir: rollback exits 0" rc_is 0
+check "saved temporary rules, fenrir: neither was sent" no_lifetime_sent
+check "saved temporary rules, fenrir: the permanent rules are live" filtering_is_old
+check "saved temporary rules, fenrir: the message counts two" grep -qx 'restore 1: rolled back; temporary rules not given back: 2; allows made permanent: 0' "$C/out"
+newcase; legacy -1 "$TEMP_ALLOW" "$TEMP_DENY"
+runb 30 fen _timer 1 1
+check "saved temporary rules, fenrir timer: rolled back" state_is 1 rolled-back
+check "saved temporary rules, fenrir timer: the timer file counts two" timer_is 1 "rolled back; temporary rules not given back: 2; allows made permanent: 0"
+check "saved temporary rules, fenrir timer: neither was sent" no_lifetime_sent
+newcase; legacy 60 "$TEMP_ALLOW"
+lsr herc rollback 1
+check "a saved temporary allow, hercules: rollback exits 0" rc_is 0
+check "a saved temporary allow, hercules: it is live as a permanent one" temp_allow_is_permanent
+check "a saved temporary allow, hercules: the message counts it" grep -qx 'restore 1: rolled back; temporary rules not given back: 0; allows made permanent: 1' "$C/out"
+newcase; legacy 60 "$TEMP_ALLOW" "$TEMP_DENY"
+lsr herc rollback 1
+check "a saved temporary deny, hercules: rollback exits 1" rc_is 1
+check "a saved temporary deny, hercules: no helper restore" eq "$(inputs_n)" 0
+check "a saved temporary deny, hercules: rollback-failed, not rolled-back" state_is 1 rollback-failed
+check "a saved temporary deny, hercules: the message has the count" grep -q 'the rollback failed (1 saved temporary rule(s) that are not allow rules' "$C/err"
+check "a saved temporary deny, hercules: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
+newcase; legacy -1 "$TEMP_ALLOW" "$TEMP_DENY"
+runb 30 herc _timer 1 1
+check "a saved temporary deny, hercules timer: rollback-failed" state_is 1 rollback-failed
+check "a saved temporary deny, hercules timer: the timer file says so" timer_is 1 "rollback failed"
+check "a saved temporary deny, hercules timer: no helper restore" eq "$(inputs_n)" 0
 
 # ---- a hanging export ----
 newcase
@@ -821,11 +978,9 @@ REFUSED=(
   "a deny made allow|.rules | (.[1].action = \"allow\")"
   "an added deny|.rules + [{\"process\":\"/usr/bin/added\",\"action\":\"deny\"}]"
   "an added ask|.rules + [{\"process\":\"/usr/bin/added\",\"action\":\"ask\"}]"
-  "a deny whose lifetime was removed|.rules | (.[3] |= del(.lifetime))"
 )
 for entry in "${REFUSED[@]}"; do herc_case refuse "${entry%%|*}" "${entry#*|}"; done
 herc_case accept "an added allow" "$ADD"
-herc_case accept "an allow whose lifetime was removed" '.rules | (.[2] |= del(.lifetime))'
 herc_case accept "usage dates changed" '.rules | (.[0] += {"lastUsed":1,"useCount":1})'
 newcase; doexport; newrules '.rules[1:]'
 lsr herc restore "$C/files/new.json" "$EXP"
