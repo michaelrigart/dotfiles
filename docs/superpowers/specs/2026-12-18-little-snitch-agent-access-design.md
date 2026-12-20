@@ -315,3 +315,6 @@ checking for temporary rules before each restore, and change the command later.
 2. fenrir, its own unchanged rules again. Started 2026-12-20 01:59.
    Outcome: the same 637 rules came back, the check passed, confirmed.
 3. fenrir, the reviewed rules. Started 2026-12-20 02:00.
+   Outcome: a first call was refused because the live rules had changed since the export (nothing was
+   restored). Rebuilt from a new export: 560 rules in place, the check passed, confirmed.
+4. hercules, its own unchanged rules (the rehearsal). Started 2026-12-20 02:01.
