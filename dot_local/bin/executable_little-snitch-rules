@@ -564,7 +564,8 @@ def do_rollback(root, n):
     except Die:
         os.close(gate)
         raise
-    rc, _, stuck = run_helper("restore", json.dumps(send).encode(), gate)
+    # the saved bytes as they are, unless a temporary rule changes what is sent (never more bytes)
+    rc, _, stuck = run_helper("restore", json.dumps(send).encode() if ended or kept else raw, gate)
     if stuck:
         return "stuck", record(root, n, "stuck"), ""
     if rc == STOPPED:
@@ -879,7 +880,8 @@ def cmd_timer(n, fd):
                 outcome = "rollback-failed"
             note_timer(root, n, {"rolled-back": "rolled back; " + detail if detail else "rolled back", "stuck": "rollback stuck",
                                   "unfinished": "rollback unfinished",
-                                  "unchecked": "rolled back, unchecked"}.get(outcome, "rollback failed"))
+                                  "unchecked": "rolled back, unchecked"}.get(
+                                      outcome, "rollback failed: " + detail if detail else "rollback failed"))
             return 0
         finally:
             os.close(lock)

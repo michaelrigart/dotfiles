@@ -414,8 +414,10 @@ check "live temporary rules, no confirm: the timer rolls it back" until_true 10 
 check "live temporary rules, no confirm: the timer file has the count" until_true 10 timer_is 1 "rolled back; temporary rules not given back: 2; allows made permanent: 0"
 check "live temporary rules, no confirm: the permanent rules are live again" filtering_is_old
 
-newcase; restore_with long "$ADD"
-check "no temporary rule: the second line counts none" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0; temporary allows now permanent: 0' "$C/out"
+newcase
+addlive '{"process":"/usr/bin/factory","action":"allow","owner":"system","origin":"factory"}' '{"process":"/usr/bin/sugg","action":"suggestion","owner":"system","origin":"osUpdate"}'
+restore_with long "$ADD"
+check "no temporary rule: the second line counts none, and neither a factory rule nor a suggestion of the system user" grep -qx 'rules of the system user in place: 2; temporary rules ended: 0; temporary allows now permanent: 0' "$C/out"
 lsr long rollback 1
 check "no temporary rule: the rollback's message has no counts" grep -qx 'restore 1: rolled back' "$C/out"
 
@@ -506,6 +508,10 @@ check "saved temporary rules, fenrir: rollback exits 0" rc_is 0
 check "saved temporary rules, fenrir: neither was sent" no_lifetime_sent
 check "saved temporary rules, fenrir: the permanent rules are live" filtering_is_old
 check "saved temporary rules, fenrir: the message counts two" grep -qx 'restore 1: rolled back; temporary rules not given back: 2; allows made permanent: 0' "$C/out"
+newcase; legacy 60
+lsr fen rollback 1
+check "saved rules without a temporary one: rollback exits 0" rc_is 0
+check "saved rules without a temporary one: the saved bytes are sent as they are (compact here)" cmp -s "$C/in.tmp" "$CST/restores/1/old-rules.json"
 newcase; legacy -1 "$TEMP_ALLOW" "$TEMP_DENY"
 runb 30 fen _timer 1 1
 check "saved temporary rules, fenrir timer: rolled back" state_is 1 rolled-back
@@ -526,7 +532,7 @@ check "a saved temporary deny, hercules: no count of allows made permanent" sh -
 newcase; legacy -1 "$TEMP_ALLOW" "$TEMP_DENY"
 runb 30 herc _timer 1 1
 check "a saved temporary deny, hercules timer: rollback-failed" state_is 1 rollback-failed
-check "a saved temporary deny, hercules timer: the timer file says so" timer_is 1 "rollback failed"
+check "a saved temporary deny, hercules timer: the timer file has the count" timer_is 1 "rollback failed: 1 saved temporary rule(s) that are not allow rules cannot be given back on this Mac"
 check "a saved temporary deny, hercules timer: no helper restore" eq "$(inputs_n)" 0
 
 # ---- a hanging export ----
@@ -829,7 +835,7 @@ check "old timer: restore 2's timer says 'not open'" until_true 10 timer_is 2 "n
 newcase
 restore_with fen "$DROP"; touch "$C/knob/fail"
 check "failing rollback: the state becomes rollback-failed" until_true 10 state_is 1 rollback-failed
-check "failing rollback: the timer file says 'rollback failed'" until_true 10 timer_is 1 "rollback failed"
+check "failing rollback: the timer file says 'rollback failed', and why" until_true 10 timer_is 1 "rollback failed: the helper's rollback failed (exit 70)"
 lsr fen rollback 1
 check "failing rollback: rollback 1 is refused (not open or stuck)" rc_is 1
 restore_with fen "$ADD"
