@@ -179,6 +179,14 @@ def of_system_user(rule):
     return rule.get("owner") == "system" or (is_number(rule.get("uid")) and rule.get("uid") == 0)
 
 
+def smallest_json(rules):
+    """Compact, and UTF-8 unless a lone surrogate forbids it: no spacing or escape adds to the size."""
+    try:
+        return json.dumps(rules, separators=(",", ":"), ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return json.dumps(rules, separators=(",", ":")).encode()
+
+
 def sendable(old):
     """(the rules a rollback sends, temporary rules it leaves out, allows it makes permanent,
     temporary rules it must not drop). No rule with a lifetime is ever sent: Little Snitch would
@@ -554,7 +562,7 @@ def do_rollback(root, n):
             raise Die("restore %d's old rules are not readable" % n)
         send, ended, kept, blocking = sendable(old)
         # the saved bytes as they are, unless a temporary rule changes what is sent
-        data = json.dumps(send, separators=(",", ":")).encode() if ended or kept else raw
+        data = smallest_json(send) if ended or kept else raw
         if blocking or len(data) > LIMIT:
             os.close(gate)
             return "rollback-failed", record(root, n, "rollback-failed"), (
