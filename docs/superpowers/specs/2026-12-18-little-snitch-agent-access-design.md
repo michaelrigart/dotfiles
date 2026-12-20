@@ -101,7 +101,7 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
 3. **What a restore loses**, `fix/little-snitch-restore`, from `main` after 1 and 2 merged
    (Decisions made without you, 10): the helper's user mapping and the command's comparison, with
    their suites and a plan of its own. About 110 lines estimated (70 before the spec review added
-   what a rollback sends and the counts), about 175 built in its two code files (Decisions made
+   what a rollback sends and the counts), about 185 built in its two code files (Decisions made
    without you, 11). `main` works with it alone: it changes two files that are already installed, and the
    helper takes effect at the next installer run.
 
@@ -534,9 +534,9 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
 
 11. **Increment 3 is not split at its size** (2026-12-20, from the build). Its two code files
     changed by 163 lines, added plus deleted, when the build ended, against 110 estimated, and by
-    175 after the reviews' fixes (the helper 21, the command 154); `change-facts`, the measure
-    the limit is read with, reports 4 more each time, 179 at the end. The limit is 165 (110 and
-    half again), so the increment ends about 10 over it.
+    183 after the reviews' fixes (the helper 21, the command 162); `change-facts`, the measure
+    the limit is read with, reports 4 more each time, 187 at the end. The limit is 165 (110 and
+    half again), so the increment ends about 20 over it.
     - Options: split it into the helper and the command; keep it whole.
     - Taken: keep it whole. The two parts are one fix: the command's owner test repeats the
       helper's so that a rollback is never the call that gets refused, and no restore runs on
