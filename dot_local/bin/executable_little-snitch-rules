@@ -553,10 +553,13 @@ def do_rollback(root, n):
         if not rules_ok(old):
             raise Die("restore %d's old rules are not readable" % n)
         send, ended, kept, blocking = sendable(old)
-        if blocking:
+        # the saved bytes as they are, unless a temporary rule changes what is sent
+        data = json.dumps(send, separators=(",", ":")).encode() if ended or kept else raw
+        if blocking or len(data) > LIMIT:
             os.close(gate)
             return "rollback-failed", record(root, n, "rollback-failed"), (
-                "%d saved temporary rule(s) that are not allow rules cannot be given back on this Mac" % blocking)
+                "%d saved temporary rule(s) that are not allow rules cannot be given back on this Mac" % blocking
+                if blocking else "the rules to send are over the size limit of %d bytes" % LIMIT)
         try:
             set_state(root, n, "rolling-back")
         except Die as problem:
@@ -564,8 +567,7 @@ def do_rollback(root, n):
     except Die:
         os.close(gate)
         raise
-    # the saved bytes as they are, unless a temporary rule changes what is sent (never more bytes)
-    rc, _, stuck = run_helper("restore", json.dumps(send).encode() if ended or kept else raw, gate)
+    rc, _, stuck = run_helper("restore", data, gate)
     if stuck:
         return "stuck", record(root, n, "stuck"), ""
     if rc == STOPPED:

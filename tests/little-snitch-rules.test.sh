@@ -529,6 +529,36 @@ check "a saved temporary deny, hercules: no helper restore" eq "$(inputs_n)" 0
 check "a saved temporary deny, hercules: rollback-failed, not rolled-back" state_is 1 rollback-failed
 check "a saved temporary deny, hercules: the message has the count" grep -q 'the rollback failed (1 saved temporary rule(s) that are not allow rules' "$C/err"
 check "a saved temporary deny, hercules: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
+# biglegacy rules|text: restore 1, open, whose compact old-rules.json is 10 bytes under the size limit and holds
+# one temporary allow; the rest is many small rules (any spacing added would pass the limit) or one rule with a
+# long text that is not ASCII (escaped, it would pass the limit)
+biglegacy() {
+  legacy 60
+  "$PY" - "$CST/restores/1/old-rules.json" "$1" <<'PYEOF'
+import sys
+limit = 20971520 - 10
+head = b'[{"process":"/usr/bin/temp-a","action":"allow","lifetime":"untilQuit"}'
+if sys.argv[2] == "rules":
+    rule = b',{"process":"/usr/bin/p","action":"allow"}'
+    body = head + rule * ((limit - len(head) - 60) // len(rule))
+    body += b',{"process":"/usr/bin/p","action":"allow","notes":"' + b"x" * (limit - len(body) - 54) + b'"}]'
+else:
+    body = head + b',{"process":"/usr/bin/big","action":"allow","notes":"'
+    body += bytes([0xc3, 0xa9]) * ((limit - len(body) - 3) // 2)
+    body += b"x" * (limit - len(body) - 3) + b'"}]'
+assert len(body) == limit, len(body)
+open(sys.argv[1], "wb").write(body)
+PYEOF
+}
+newcase; biglegacy rules
+lsr herc rollback 1
+check "saved rules near the size limit, one temporary allow: rollback exits 0" rc_is 0
+check "saved rules near the size limit, one temporary allow: what is sent is within the limit" test "$(wc -c < "$C/in.tmp" | tr -d ' ')" -le 20971520
+newcase; biglegacy text
+lsr herc rollback 1
+check "saved rules that would pass the size limit when sent: rollback-failed" state_is 1 rollback-failed
+check "saved rules that would pass the size limit when sent: no helper restore" eq "$(inputs_n)" 0
+check "saved rules that would pass the size limit when sent: the message says so" grep -q 'the rollback failed (the rules to send are over the size limit' "$C/err"
 newcase; legacy -1 "$TEMP_ALLOW" "$TEMP_DENY"
 runb 30 herc _timer 1 1
 check "a saved temporary deny, hercules timer: rollback-failed" state_is 1 rollback-failed
