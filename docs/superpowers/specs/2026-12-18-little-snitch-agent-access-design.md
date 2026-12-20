@@ -256,8 +256,9 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   line counts the ended ones and the system user's rules; a lost or changed rule that filters still
   rolls back; a failed rollback names why the restore was undone, with counts; a rule of an
   unmapped user is refused before anything changes; on hercules a live temporary deny refuses every
-  restore, and a rollback gives back each live temporary allow as a permanent one and says how
-  many.
+  restore, and a rollback gives back each live temporary allow as a permanent one; every rollback
+  outcome, the timer's and a failed check's included, counts the temporary rules it did not give
+  back and the allows it made permanent.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -431,8 +432,8 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
    - To reverse: take up the second option in a line of its own.
 
-10. **Increment 3: the helper maps the system user, no temporary rule is sent, and the check after
-    a restore looks at rules that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
+10. **Increment 3: the helper maps the system user, no temporary rule is sent, and the check
+    after a restore looks at rules that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
     Opening this line was the review line's decision, after Michael was shown both bugs.
     - **The mapping.** The helper mapped the users in the live export's `users` list. hercules'
       list holds only user 501, yet rules with `"owner": "system"` exist, and Little Snitch does
@@ -497,8 +498,16 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         changed there, every restore is refused, with its count, until it has ended.
       - A rollback on hercules, the undo timer's included, so gives back rules that allow exactly
         what the old ones did at that moment. It does not give back the expiry of a temporary
-        allow. The rollback's message says how many allows it made permanent.
-      - **Disagreement with the spec review, for Michael** (rounds 2 and 3). Codex: the mandate has
+        allow. A rollback on fenrir gives back every permanent rule and none of the temporary
+        ones, a deny among them included: what such a deny held can pass until Michael answers
+        again. Every outcome of a rollback, by the command, the timer or a failed check, says how
+        many temporary rules it did not give back and how many allows it made permanent; the
+        restore keeps both numbers with its state.
+      - **Two exceptions to "undone", for Michael's decision at the merge.** A rollback on fenrir
+        does not bring back the temporary rules the restore ended. A rollback on hercules keeps a
+        formerly temporary allow as a permanent one. Both follow from Little Snitch, which ends
+        temporary rules in every restore and cannot restore one.
+      - **Disagreement with the spec review on the second exception** (rounds 2 and 3). Codex: the mandate has
         an unconfirmed restore undone, the Summary allows a review to make a temporary allow
         permanent but not a rollback, so this exception needs Michael's word before it is built.
         This line: an exact undo does not exist for a temporary allow; as built until now the
