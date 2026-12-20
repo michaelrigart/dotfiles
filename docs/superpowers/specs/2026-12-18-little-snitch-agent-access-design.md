@@ -255,8 +255,8 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   restore open and a rollback rolled back; a lost or changed rule that filters still rolls back; a
   failed rollback names why the restore was undone, with counts; a rule of an unmapped user is
   refused before anything changes; the success line counts the system user's rules; on hercules a
-  temporary allow is refused, and a rollback there sends each live temporary allow as a permanent
-  one.
+  set with a temporary rule is refused, a live temporary deny refuses every restore, and a rollback
+  sends each live temporary allow as a permanent one and says how many.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -457,12 +457,13 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         not depend on the mapping is the app's rule editor, by hand, from that list. Whether File ›
         Restore from Backup… keeps them is not known either. After such a failure nothing more is
         restored on hercules (the mandate's expected decision 2), and the report names the count.
-      - So the cost of a wrong guess is hand work for the rules of that kind that are live, and it
-        is kept small by order, not by a refusal: hercules lost its seven on 2026-12-20, so while
-        none has been put back by hand, a restore there has nothing of that kind to lose. The
-        seven go back as additions (allow rules, taken from the failed restore's `old-rules.json`
-        on hercules), which the additions-only check accepts. That restore is the proof: when they
-        come back, the mapping works on hercules.
+      - So the cost of a wrong guess is hand work for the rules of that kind that are live then.
+        hercules lost its seven on 2026-12-20; while none has been put back by hand, a restore
+        there has nothing of that kind to lose. Their text is in the failed restore's
+        `old-rules.json` on hercules, and as allow rules they pass the additions-only check, so a
+        restore could bring them back and would then be the proof of the mapping. This decision
+        authorises no restore: which ones run on hercules, and whether the seven go back through
+        one, is for the review line under the mandate's actions and for Michael.
       - A restore whose rules hold no rule of the system user that filters and is not a factory
         rule proves nothing about the mapping. The command's success line therefore says how many
         such rules are in place, so a pass without any is seen as one.
@@ -480,14 +481,22 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         from its usage dates; a sent rule with a `lifetime` may be missing, never changed; and no
         rule that filters may come back that was not sent. Suggestions are not compared. The test
         before a restore, the live rules against the named export, stays whole.
-      - On fenrir a temporary allow that ends means a new alert, with Michael at that Mac. On
-        hercules an ended allow can block, so there no allow with a `lifetime` is ever sent, by a
-        restore or by a rollback. The additions-only check refuses a set that holds one: a live
-        temporary allow is sent as a permanent one, which that check already accepts. And the old
-        rules a restore saves for its rollback have every temporary allow made permanent, so a
-        rollback there, the undo timer's included, gives back rules that allow at least what the
-        old ones did. A temporary deny or ask may still end there; that cannot block more than
-        the rule itself did.
+      - On fenrir a temporary rule that ends, a deny included, is accepted: Little Snitch ends it
+        in every restore, the app's own included, Michael is at that Mac, and the success line
+        says how many ended.
+      - On hercules no rule with a `lifetime` is ever sent, by a restore or by a rollback, since
+        an ended allow can block and an ended deny lets through what it held. The additions-only
+        check refuses a set that holds one. A live temporary allow is sent as a permanent one,
+        which that check already accepts. A live temporary deny or ask can be neither dropped nor
+        changed there, so while one is live every restore is refused, with its count, until it
+        has ended.
+      - The old rules a restore on hercules saves for its rollback have every temporary allow made
+        permanent. A rollback there, the undo timer's included, so gives back rules that allow
+        exactly what the old ones did at that moment. It does not give back the expiry: Little
+        Snitch cannot restore a rule as temporary, so the choice is between an allow that stays
+        and one that is gone, and on a Mac nobody watches the first is the safe one. It is also
+        what a review does there (Summary). The rollback's message says how many allows it made
+        permanent.
       - A restore or rollback that differs says how many sent rules are missing and how many came
         back that were not sent, never which. A failed rollback's message keeps the reason the
         restore was rolled back. A restore that ended temporary rules says how many.
