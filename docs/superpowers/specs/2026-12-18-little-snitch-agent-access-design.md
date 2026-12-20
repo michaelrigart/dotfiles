@@ -100,7 +100,8 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
    of its own. About 690 lines. It calls the helper, so it merges after 1.
 3. **What a restore loses**, `fix/little-snitch-restore`, from `main` after 1 and 2 merged
    (Decisions made without you, 10): the helper's user mapping and the command's comparison, with
-   their suites and a plan of its own. About 70 lines. `main` works with it alone: it changes two
+   their suites and a plan of its own. About 110 lines (70 before the spec review added the saved
+   old rules and the counts). `main` works with it alone: it changes two
    files that are already installed, and the helper takes effect at the next installer run.
 
 ## What was checked (2026-12-18)
@@ -433,7 +434,8 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
    - To reverse: take up the second option in a line of its own.
 
 10. **Increment 3: the helper maps the system user, no temporary rule is sent, and the check
-    after a restore looks at rules that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
+    after a restore looks at rules that filter** (2026-12-20, from the review run's first
+    restores: Actions performed 1 and 4).
     Opening this line was the review line's decision, after Michael was shown both bugs.
     - **The mapping.** The helper mapped the users in the live export's `users` list. hercules'
       list holds only user 501, yet rules with `"owner": "system"` exist, and Little Snitch does
@@ -501,13 +503,14 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         allow. A rollback on fenrir gives back every permanent rule and none of the temporary
         ones, a deny among them included: what such a deny held can pass until Michael answers
         again. Every outcome of a rollback, by the command, the timer or a failed check, says how
-        many temporary rules it did not give back and how many allows it made permanent; the
-        restore keeps both numbers with its state.
+        many temporary rules it did not give back and how many allows it made permanent, when
+        either is more than none; the restore keeps both numbers with its state.
       - **Two exceptions to "undone", for Michael's decision at the merge.** A rollback on fenrir
         does not bring back the temporary rules the restore ended. A rollback on hercules keeps a
         formerly temporary allow as a permanent one. Both follow from Little Snitch, which ends
         temporary rules in every restore and cannot restore one.
-      - **Disagreement with the spec review on the second exception** (rounds 2 and 3). Codex: the mandate has
+      - **Disagreement with the spec review on the second exception** (rounds 2 and 3). Codex:
+        the mandate has
         an unconfirmed restore undone, the Summary allows a review to make a temporary allow
         permanent but not a rollback, so this exception needs Michael's word before it is built.
         This line: an exact undo does not exist for a temporary allow; as built until now the
