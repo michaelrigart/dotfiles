@@ -59,10 +59,11 @@ input). **Who:** the controller. **Review:** task review (a safety boundary).
 Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rules.test.sh`.
 
 - [ ] **Step 1, the suite's fixture and stub.** The base live fixture gets no rule with a
-  `lifetime` (its two temporary rules become permanent ones, so every existing count holds), and a
-  `users` list of 501 with one rule of `"owner": "system"` and `"origin": "frontend"`, one with
-  `"uid": 0` and one with `"uid": 501`. The stub helper does what Little Snitch 7 does: on a restore, every rule with a
-  `lifetime` that was live or is in the input is not kept as a rule, and is appended as an entry
+  `lifetime` (its two temporary rules become permanent ones), and a `users` list of 501 with one
+  rule of `"owner": "system"` and `"origin": "frontend"`, one with `"uid": 0` and one with `"uid":
+  501`; an existing assertion that names the number of fixture rules follows the new number. The
+  stub helper does what Little Snitch 7 does: on a restore, every rule with a `lifetime` that was
+  live or is in the input is not kept as a rule, and is appended as an entry
   with action `suggestion` and origin `expiredTemporary`. A knob `drop-system` makes it drop the
   input's rules with `"owner": "system"` (the bug of 2026-12-20). The hercules cases that depended
   on the fixture's temporary rules move to the cases below. No assertion of an existing case is
@@ -92,8 +93,10 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
   - A restore saved before this change, built by hand in the state folder as `open` with an
     `old-rules.json` that holds a temporary allow and a temporary deny: on the fenrir copy
     `rollback`, and in a second case the undo timer, send neither, end `rolled-back` and count 2
-    not given back; on the hercules copy `rollback` sends the allow as permanent and not the deny,
-    ends `rolled-back`, and counts 1 not given back and 1 made permanent.
+    not given back; on the hercules copy, with only the temporary allow saved, `rollback` sends
+    it as permanent, ends `rolled-back` and counts 1 made permanent; with the temporary deny saved
+    too, `rollback`, and in a second case the undo timer, call no helper restore, end
+    `rollback-failed`, never `rolled-back`, and the message has the count of 1.
 - [ ] **Step 3, the code.**
   - `owners_ok(rules, users)`: the mapped ids are 0 and every `uid` of the configuration's `users`
     that is an integer number; a rule passes when it has no `owner` or it is `"system"`, and has no
@@ -106,8 +109,9 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     `sendable(old)` gives what a rollback sends, with two counts, and `do_rollback`, the one place
     a rollback is sent from, applies it to the rules it read: where `full_replace()` is true, the
     rules without those that have a `lifetime` (`ended` is their number); elsewhere, each allow
-    with a `lifetime` loses that key (`kept` is their number) and every other rule with a
-    `lifetime` is left out (`ended`). The check after the rollback compares with what was sent.
+    with a `lifetime` loses that key (`kept` is their number), and when any other rule has a
+    `lifetime`, `do_rollback` sends nothing, records `rollback-failed` and returns it with their
+    count as the detail. The check after the rollback compares with what was sent.
     `cmd_restore` uses the same function for the number its second output line gives.
   - `returned(sent, back)` replaces `same_rules` for the two checks after a helper restore (the
     restore's and the rollback's): over the rules whose action is not `suggestion`, compared with

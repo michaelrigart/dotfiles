@@ -495,11 +495,14 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
       - A rollback can send no temporary rule either, so it sends the saved old rules changed, by
         one rule per Mac, applied when it runs (so a restore saved before this change is covered
         too). On fenrir it sends them without the temporary ones: they ended with the restore, and
-        an ended allow there means a new alert, with Michael at that Mac. On hercules an ended allow can block and an
-        ended deny lets through what it held. So there a live temporary allow must be in the file
-        as a permanent one, which the additions-only check already accepts, and a rollback sends it
-        as a permanent one; and while a temporary deny or ask is live, which can be neither dropped nor
-        changed there, every restore is refused, with its count, until it has ended.
+        an ended allow there means a new alert, with Michael at that Mac. On hercules an ended
+        allow can block and an ended deny lets through what it held. So there a live temporary
+        allow must be in the file as a permanent one, which the additions-only check already
+        accepts, and a rollback sends it as a permanent one; and while a temporary deny or ask is
+        live, which can be neither dropped nor changed there, every restore is refused, with its
+        count, until it has ended. Saved old rules that hold one all the same, which only a
+        restore from before this change can, make a rollback there fail before anything is sent:
+        `rollback-failed`, with the count.
       - A rollback on hercules, the undo timer's included, so gives back rules that allow exactly
         what the old ones did at that moment. It does not give back the expiry of a temporary
         allow. A rollback on fenrir gives back every permanent rule and none of the temporary
