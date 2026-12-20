@@ -61,6 +61,9 @@ restore)
   if [ -e "$K/drop-system" ]; then   # the bug of 2026-12-20, on every restore while the knob is there
     "$JQ" '.rules |= map(select(.owner != "system"))' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
   fi
+  if knob return-extra; then   # a rule that filters and that nobody sent
+    "$JQ" '.rules += [{"process":"/usr/bin/unsent","action":"deny"}]' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
+  fi
   if knob suggestion-change; then
     "$JQ" '.rules |= map(if .action == "suggestion" then .factoryHelpText = "changed" else . end)' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"
   fi
@@ -362,6 +365,21 @@ check "return-other: the old rules are live" live_is_old
 check "return-other: a rollback call was made" eq "$(inputs_n)" 2
 check "return-other: the message counts what differs" grep -q 'the rules that came back differ from .*: 1 sent rule(s) missing, 1 that were not sent; rolled back$' "$C/err"
 
+# ---- a rule that filters comes back although nobody sent it ----
+newcase
+doexport; newrules "$DROP"; touch "$C/knob/return-extra"
+lsr fen restore "$C/files/new.json" "$EXP"
+check "an unsent rule after a restore: exit 1" rc_is 1
+check "an unsent rule after a restore: rolled back" state_is 1 rolled-back
+check "an unsent rule after a restore: the message counts it" grep -q 'the rules that came back differ from .*: 0 sent rule(s) missing, 1 that were not sent; rolled back$' "$C/err"
+check "an unsent rule after a restore: the old rules are live" live_is_old
+newcase
+restore_with long "$DROP"; touch "$C/knob/return-extra"
+lsr long rollback 1
+check "an unsent rule after a rollback: exit 1" rc_is 1
+check "an unsent rule after a rollback: rollback-failed" state_is 1 rollback-failed
+check "an unsent rule after a rollback: the message counts it" grep -q 'the rollback failed (0 of the old rules missing, 1 that were not sent)' "$C/err"
+
 # ---- temporary rules: none is sent, the live ones end with the restore ----
 TEMP_ALLOW='{"process":"/usr/bin/temp-a","action":"allow","remote-domains":"temp-a.example.com","lifetime":"untilQuit"}'
 TEMP_DENY='{"process":"/usr/bin/temp-d","action":"deny","remote-domains":"temp-d.example.com","lifetime":"untilQuit"}'
@@ -427,6 +445,7 @@ for entry in 'a uid outside the user list|.uid = 502' 'a uid that is a string|.u
   lsr fen restore "$C/files/new.json" "$EXP"
   check "a live rule with ${entry%%|*}: refused, since a rollback could not send it" rc_is 1
   check "a live rule with ${entry%%|*}: no helper restore" eq "$(inputs_n)" 0
+  check "a live rule with ${entry%%|*}: no restore folder" no_restores
 done
 OWNER_TEST='((has("owner") | not) or .owner == "system")'
 rc=0; C="$T"
@@ -440,11 +459,13 @@ for entry in "deny|$TEMP_DENY" "ask|$TEMP_ASK"; do
   check "hercules, a live temporary ${entry%%|*}: every restore is refused" rc_is 1
   check "hercules, a live temporary ${entry%%|*}: the message has the count" grep -q '1 temporary rule(s) that are not allow rules are live' "$C/err"
   check "hercules, a live temporary ${entry%%|*}: no helper restore" eq "$(inputs_n)" 0
+  check "hercules, a live temporary ${entry%%|*}: no restore folder" no_restores
 done
 newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$NOTEMP"
 lsr herc restore "$C/files/new.json" "$EXP"
 check "hercules, a live temporary allow left out: refused (additions only)" rc_is 1
 check "hercules, a live temporary allow left out: no helper restore" eq "$(inputs_n)" 0
+check "hercules, a live temporary allow left out: no restore folder" no_restores
 temp_allow_is_permanent() { [ "$($JQ -c '[.rules[] | select(.process == "/usr/bin/temp-a") | {action, lifetime}]' "$C/live.json")" = '[{"action":"allow","lifetime":null}]' ]; }
 newcase; addlive "$TEMP_ALLOW"; doexport; newrules "$PERMANENT"
 lsr hercslow restore "$C/files/new.json" "$EXP"
@@ -966,6 +987,7 @@ herc_case() { # <expect: refuse|accept> <label> <filter>
   if [ "$expect" = refuse ]; then
     check "hercules refuses: $label" rc_is 1
     check "hercules refuses: $label: nothing restored" eq "$(inputs_n)" 0
+    check "hercules refuses: $label: no restore folder" no_restores
   else
     check "hercules accepts: $label" rc_is 0
     lsr herc rollback 1
