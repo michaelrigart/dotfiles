@@ -1,7 +1,10 @@
 # Little Snitch: what a restore loses, Implementation Plan (increment 3)
 
-> **For agentic workers:** run it with the `plan-run` skill. Steps use checkbox (`- [ ]`)
-> syntax for tracking.
+> **For agentic workers:** run it with the `plan-run` skill. Steps use checkbox syntax for
+> tracking.
+
+> **Executed 2026-12-20.** Tasks 1 and 2 and Task 3 Steps 1 and 2 are done; do not run them again.
+> Task 3 Step 3 is the finish, which the line that ran this plan carries out.
 
 **Goal:** Increment 3 of the Little Snitch agent access: the root helper maps the system user and
 refuses a rule of a user outside the mapping; the command sends no temporary rule, checks the rules
@@ -32,7 +35,7 @@ without Michael.
 
 Files: `.scripts/little-snitch-root.sh`, `tests/little-snitch-access.test.sh`.
 
-- [ ] **Step 1, the cases** (in section A, beside A6 and A7):
+- [x] **Step 1, the cases** (in section A, beside A6 and A7):
   - A live `users` list of only uid 501 with a good input: exit 0, and the restore call's map
     argument is exactly `0 > 0, 501 > 501`.
   - A live list of 0 and 501 still gives `0 > 0, 501 > 501` (no double entry); a list of 501 and
@@ -42,14 +45,14 @@ Files: `.scripts/little-snitch-root.sh`, `tests/little-snitch-access.test.sh`.
     is another string, a number or `null`.
   - Exit 0 for input rules with `"owner": "system"` and no `uid`, with `"uid": 501`, with `"uid":
     0` when the list has no user 0, and with neither key.
-- [ ] **Step 2, the code.**
+- [x] **Step 2, the code.**
   - `MAP` is built from `[0] + [.users[].uid] | unique`, each as `"\(.) > \(.)"`, joined by `, `.
   - After `export_live` and the live-format test, and before `new.json` is built: every input
     rule must satisfy `(has("owner") | not) or .owner == "system"` and `(has("uid") | not) or`
     its `uid` is a number equal to one of those mapped ids. Otherwise `fail 65 "a rule belongs to
     a user that is not in the user mapping"`.
   - The header comment's exit list names the new refusal under 65.
-- [ ] **Step 3.** `./tests/little-snitch-access.test.sh`, then commit.
+- [x] **Step 3.** `./tests/little-snitch-access.test.sh`, then commit.
 
 ### Task 2: The command sends no temporary rule, checks rules that filter, and counts
 
@@ -58,7 +61,7 @@ input). **Who:** the controller. **Review:** task review (a safety boundary).
 
 Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rules.test.sh`.
 
-- [ ] **Step 1, the suite's fixture and stub.** The base live fixture gets no rule with a
+- [x] **Step 1, the suite's fixture and stub.** The base live fixture gets no rule with a
   `lifetime` (its two temporary rules become permanent ones), and a `users` list of 501 with one
   rule of `"owner": "system"` and `"origin": "frontend"`, one with `"uid": 0` and one with `"uid":
   501`; an existing assertion that names the number of fixture rules follows the new number. The
@@ -68,7 +71,7 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
   input's rules with `"owner": "system"` (the bug of 2026-12-20). The hercules cases that depended
   on the fixture's temporary rules move to the cases below. No assertion of an existing case is
   removed or weakened otherwise.
-- [ ] **Step 2, the cases.**
+- [x] **Step 2, the cases.**
   - A rules file with a rule that has a `lifetime`, on the fenrir and on the hercules copy:
     refused, no helper restore, no restore folder, the message has the count.
   - fenrir, two temporary rules live (an allow and a deny), the file without them: the restore is
@@ -102,10 +105,10 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     (knob `refuse`): `rollback-failed`, and the message has no "made permanent". The same state,
     and the export after the rollback fails (the existing unchecked case's knob): `unchecked`,
     and the message has no "made permanent".
-- [ ] **Step 3, the code.**
+- [x] **Step 3, the code.**
   - `owner_ok(rule, mapped)`, with `mapped_users(config)`: the mapped ids are 0 and every `uid` of
-    the configuration's `users` that is a number; a rule passes when it has no `owner` or it is `"system"`, and has no
-    `uid` or it is a number among the mapped ids. `cmd_restore` counts the failing rules of the new
+    the configuration's `users` that is a number; a rule passes when it has no `owner` or it is
+    `"system"`, and has no `uid` or it is a number among the mapped ids. `cmd_restore` counts the failing rules of the new
     list and of the live list, and refuses when either is not 0.
   - `cmd_restore` refuses a rules file in which any rule has a `lifetime` key, with the count.
   - Where `full_replace()` is false: before the additions-only check, live rules with a `lifetime`
@@ -130,25 +133,25 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     rules not given back: <ended>; allows made permanent: <kept>` when either is not 0, and the
     timer writes the same ending into its `timer` file. No other outcome carries those two
     counts: `unchecked` keeps its text, and a rollback that failed, is stuck or did not finish
-    names only its own detail (the two comparison counts, the helper's exit, or the number of saved temporary
-    rules that are not allow rules).
+    names only its own detail (the two comparison counts, the helper's exit, or the number of
+    saved temporary rules that are not allow rules).
   - After the line `restore <n>: <count> rules in place, …`, which stays as it is, a second line:
     `rules of the system user in place: <s>; temporary rules ended: <ended>; temporary allows now
     permanent: <kept>`, where `<s>` counts
     the rules that came back with `"owner": "system"` or `"uid": 0`, an action that is not
     `suggestion` and an `origin` that is not `factory`.
   - The module's docstring says what a restore does to temporary rules.
-- [ ] **Step 4.** `./tests/little-snitch-rules.test.sh`, then commit.
+- [x] **Step 4.** `./tests/little-snitch-rules.test.sh`, then commit.
 
 ### Task 3: The finish
 
 **Depends on:** Tasks 1 and 2. **Who:** the controller.
 
-- [ ] **Step 1.** Read the README's Little Snitch section and the two checklist rows against the
+- [x] **Step 1.** Read the README's Little Snitch section and the two checklist rows against the
   new behaviour; change a sentence only if it became untrue, with `tests/readme-little-snitch`.
-- [ ] **Step 2.** Run the command once as its user would, sandboxed: the suite's fenrir copy in a
+- [x] **Step 2.** Run the command once as its user would, sandboxed: the suite's fenrir copy in a
   scratch home with the stub helper (export, restore, confirm). Record what it printed.
-- [ ] **Step 3.** `change-facts`, `./tests/run.sh --changed`, the final whole-branch review, the
+- [x] **Step 3.** `change-facts`, `./tests/run.sh --changed`, the final whole-branch review, the
   spec's Status and this plan's banner, Codex's pre-merge review, the PR with `--boundary`.
 
 ## Review focus
