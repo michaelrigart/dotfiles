@@ -299,3 +299,12 @@ Mac's first export was read: the filter state, DNS and group settings sit outsid
 so expected decisions 1 and 3 did not arise.
 
 1. fenrir, its own unchanged rules (the rehearsal). Started 2026-12-20 01:56.
+   Outcome, 01:56: failed, and the run stopped (expected decision 2). The rules that came back were
+   not the same, so the command rolled back, and reported that the rollback failed as well.
+   - Cause: Little Snitch 7 ends the rules that last "until quit" when a configuration is restored,
+     and turns each into an expired suggestion. fenrir had 8 of them. The command compares every
+     rule, so neither the restore nor the rollback can match while such a rule is live.
+   - State after it: all 503 permanent rules are identical to the ones before, the filter is on, and
+     ssh to hercules, NetBird and GitHub answer. The 8 temporary allows are gone. No restore is
+     open and no undo timer runs.
+   - Not performed: actions 2 to 5. hercules was only exported, never restored.
