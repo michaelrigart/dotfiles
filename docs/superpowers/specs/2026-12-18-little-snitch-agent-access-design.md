@@ -308,3 +308,8 @@ so expected decisions 1 and 3 did not arise.
      ssh to hercules, NetBird and GitHub answer. The 8 temporary allows are gone. No restore is
      open and no undo timer runs.
    - Not performed: actions 2 to 5. hercules was only exported, never restored.
+
+Michael's go for a second run of actions 1 to 5, in this line's pane, 2026-12-20: run it again now,
+checking for temporary rules before each restore, and change the command later.
+
+2. fenrir, its own unchanged rules again. Started 2026-12-20 01:59.
