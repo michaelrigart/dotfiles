@@ -470,7 +470,8 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         one, is for the review line under the mandate's actions and for Michael.
       - A restore whose rules hold no rule of the system user that filters and is not a factory
         rule proves nothing about the mapping. The command's success line therefore says how many
-        such rules are in place, so a pass without any is seen as one.
+        such rules are in place (`"owner": "system"` or `"uid": 0`), so a pass without any is seen
+        as one.
       - Not taken: a refusal while the mapping is unproven on that Mac. It needs a record of the
         proof that any program can write, and it would stop hercules when Michael has put rules
         back by hand, which costs him more than the failure it guards against.
@@ -491,12 +492,13 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         rules that filter must be exactly the ones sent, apart from their usage dates. Suggestions
         are not compared. The test before a restore, the live rules against the named export,
         stays whole.
-      - The old rules a restore saves for its rollback can hold no temporary rule either. On
-        fenrir they are saved without them: they ended with the restore, and an ended allow there
-        means a new alert, with Michael at that Mac. On hercules an ended allow can block and an
+      - A rollback can send no temporary rule either, so it sends the saved old rules changed, by
+        one rule per Mac, applied when it runs (so a restore saved before this change is covered
+        too). On fenrir it sends them without the temporary ones: they ended with the restore, and
+        an ended allow there means a new alert, with Michael at that Mac. On hercules an ended allow can block and an
         ended deny lets through what it held. So there a live temporary allow must be in the file
-        as a permanent one, which the additions-only check already accepts, and is saved as a
-        permanent one; and while a temporary deny or ask is live, which can be neither dropped nor
+        as a permanent one, which the additions-only check already accepts, and a rollback sends it
+        as a permanent one; and while a temporary deny or ask is live, which can be neither dropped nor
         changed there, every restore is refused, with its count, until it has ended.
       - A rollback on hercules, the undo timer's included, so gives back rules that allow exactly
         what the old ones did at that moment. It does not give back the expiry of a temporary
@@ -504,7 +506,7 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
         ones, a deny among them included: what such a deny held can pass until Michael answers
         again. Every outcome of a rollback, by the command, the timer or a failed check, says how
         many temporary rules it did not give back and how many allows it made permanent, when
-        either is more than none; the restore keeps both numbers with its state.
+        either is more than none.
       - **Two exceptions to "undone", for Michael's decision at the merge.** A rollback on fenrir
         does not bring back the temporary rules the restore ended. A rollback on hercules keeps a
         formerly temporary allow as a permanent one. Both follow from Little Snitch, which ends

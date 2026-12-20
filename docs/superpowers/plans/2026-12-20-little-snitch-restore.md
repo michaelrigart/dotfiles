@@ -60,8 +60,8 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
 
 - [ ] **Step 1, the suite's fixture and stub.** The base live fixture gets no rule with a
   `lifetime` (its two temporary rules become permanent ones, so every existing count holds), and a
-  `users` list of 501 with one rule of `"owner": "system"` and `"origin": "frontend"` and one with
-  `"uid": 501`. The stub helper does what Little Snitch 7 does: on a restore, every rule with a
+  `users` list of 501 with one rule of `"owner": "system"` and `"origin": "frontend"`, one with
+  `"uid": 0` and one with `"uid": 501`. The stub helper does what Little Snitch 7 does: on a restore, every rule with a
   `lifetime` that was live or is in the input is not kept as a rule, and is appended as an entry
   with action `suggestion` and origin `expiredTemporary`. A knob `drop-system` makes it drop the
   input's rules with `"owner": "system"` (the bug of 2026-12-20). The hercules cases that depended
@@ -85,12 +85,15 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     and one with `"uid": 0` are accepted.
   - hercules: a live temporary deny (and an ask) refuses every restore, with the count, also a set
     that only adds an allow; a live temporary allow that the file carries as permanent is accepted,
-    `old-rules.json` holds it as permanent, and `rollback` puts it live as permanent and says 1
-    allow was made permanent; the file leaving that allow out is refused (additions only).
+    and `rollback` puts it live as permanent and says 1 allow was made permanent; the file leaving
+    that allow out is refused (additions only).
   - The helper and the command accept the same owners: the suite runs the command's owner test and
     reads the helper's two conditions, as it already does for the rule actions.
-  - A state file written before this change (no counts) is still read: `confirm` and `rollback` of
-    such a restore work, with counts of 0.
+  - A restore saved before this change, built by hand in the state folder as `open` with an
+    `old-rules.json` that holds a temporary allow and a temporary deny: on the fenrir copy
+    `rollback`, and in a second case the undo timer, send neither, end `rolled-back` and count 2
+    not given back; on the hercules copy `rollback` sends the allow as permanent and not the deny,
+    ends `rolled-back`, and counts 1 not given back and 1 made permanent.
 - [ ] **Step 3, the code.**
   - `owners_ok(rules, users)`: the mapped ids are 0 and every `uid` of the configuration's `users`
     that is an integer number; a rule passes when it has no `owner` or it is `"system"`, and has no
@@ -99,11 +102,13 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
   - `cmd_restore` refuses a rules file in which any rule has a `lifetime` key, with the count.
   - Where `full_replace()` is false: before the additions-only check, live rules with a `lifetime`
     that are not allow rules refuse the restore, with the count.
-  - The saved old rules: where `full_replace()` is true, the live rules without those that have a
-    `lifetime` (`ended` is their number); elsewhere, the live rules with `lifetime` removed from
-    each allow (`kept` is their number). The size limit applies to what is saved. `state.json`
-    gains `"ended"` and `"kept"`; `read_state` takes a file without them as 0 and refuses values
-    that are not whole numbers from 0 up; `set_state` carries them over.
+  - `old-rules.json` and `state.json` keep their content and format: the live rules as they were.
+    `sendable(old)` gives what a rollback sends, with two counts, and `do_rollback`, the one place
+    a rollback is sent from, applies it to the rules it read: where `full_replace()` is true, the
+    rules without those that have a `lifetime` (`ended` is their number); elsewhere, each allow
+    with a `lifetime` loses that key (`kept` is their number) and every other rule with a
+    `lifetime` is left out (`ended`). The check after the rollback compares with what was sent.
+    `cmd_restore` uses the same function for the number its second output line gives.
   - `returned(sent, back)` replaces `same_rules` for the two checks after a helper restore (the
     restore's and the rollback's): over the rules whose action is not `suggestion`, compared with
     `match_key` as multisets, it gives (sent and not back, back and not sent). Both 0 is a pass.
@@ -116,8 +121,8 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
     <kept>` when either is not 0. The timer writes the same ending into its `timer` file.
   - After the line `restore <n>: <count> rules in place, …`, which stays as it is, a second line:
     `rules of the system user in place: <s>; temporary rules ended: <ended>`, where `<s>` counts
-    the rules that came back with `"owner": "system"`, an action that is not `suggestion` and an
-    `origin` that is not `factory`.
+    the rules that came back with `"owner": "system"` or `"uid": 0`, an action that is not
+    `suggestion` and an `origin` that is not `factory`.
   - The module's docstring says what a restore does to temporary rules.
 - [ ] **Step 4.** `./tests/little-snitch-rules.test.sh`, then commit.
 
