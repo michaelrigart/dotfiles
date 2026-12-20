@@ -313,3 +313,5 @@ Michael's go for a second run of actions 1 to 5, in this line's pane, 2026-12-20
 checking for temporary rules before each restore, and change the command later.
 
 2. fenrir, its own unchanged rules again. Started 2026-12-20 01:59.
+   Outcome: the same 637 rules came back, the check passed, confirmed.
+3. fenrir, the reviewed rules. Started 2026-12-20 02:00.
