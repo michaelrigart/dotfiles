@@ -1,7 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** Implemented (increment 1 on `feat/little-snitch-root-access`, PR #119; increment 2 on
-`feat/little-snitch-rules`)
+**Status:** In progress (increments 1 and 2 merged, PRs #119 and #122; increment 3 on
+`fix/little-snitch-restore`)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
@@ -98,6 +98,10 @@ Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a 
 2. **The command**, `feat/little-snitch-rules`, stacked on 1: `little-snitch-rules`, the Claude Code
    settings and `claude-code.md`, the README section and the `little-snitch-rules` row, with a plan
    of its own. About 690 lines. It calls the helper, so it merges after 1.
+3. **What a restore loses**, `fix/little-snitch-restore`, from `main` after 1 and 2 merged
+   (Decisions made without you, 10): the helper's user mapping and the command's comparison, with
+   their suites and a plan of its own. About 70 lines. `main` works with it alone: it changes two
+   files that are already installed, and the helper takes effect at the next installer run.
 
 ## What was checked (2026-12-18)
 
@@ -126,9 +130,9 @@ no path. It sets its own environment, and works in a folder only root can open, 
 - `export` writes the backup to stdout.
 - `restore` reads an array of rules from stdin, at most 20 MB. It exports the live configuration,
   replaces `.rules` in it with that array, and at once restores the result, with each user mapped to
-  itself and Terminal access preserved. A setting changed by hand between that export and the
-  restore is put back: Little Snitch has no command that replaces the rules alone (accepted,
-  Summary).
+  itself, the system user always among them (decision 10), and Terminal access preserved. A setting
+  changed by hand between that export and the restore is put back: Little Snitch has no command
+  that replaces the rules alone (accepted, Summary).
 - **Only rules get through.** Each entry of the array must be an object with one of Little Snitch's
   rule actions. The live list must pass the same test, or the format is not the one this was built
   for and the helper restores nothing. The size limit is for the input only. Any failed test stops
@@ -153,8 +157,9 @@ in `~/.local/state/little-snitch/` (700, files 600).
   seconds of the restore itself excepted), and when they would not pass the helper's input test
   themselves, so a rollback can always restore them. It saves the live rules, starts the undo timer,
   restores, and exports once more. When the rules that came back differ from the file in anything
-  that decides a match, it rolls back at once. It compares rules without their usage dates, and
-  names any setting that changed. A message never quotes a file's content.
+  that decides a match (decision 10 says which rules count), it rolls back at once. It compares
+  rules without their usage dates, and names any setting that changed. A message never quotes a
+  file's content.
 - **Each restore has its own number,** which `restore` prints, with its own copy of the old rules.
   `confirm <number>` ends that restore and no other; `rollback <number>` restores its old rules at
   once. All of them, and the timer, act under one lock. A second `restore` is refused while one is
@@ -244,6 +249,12 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   pass as input; a rollback after the live list grew past the input size. On hercules, refused: a
   missing or changed rule, an allow and a deny or ask alike, and an added deny or ask rule;
   accepted: an added allow and an allow made permanent.
+- Increment 3, in the same two suites. The helper: a live user list without user 0 still maps
+  `0 > 0`; a rule of a user outside the mapping, and an owner that is not the system user, exit 65
+  and restore nothing. The command: temporary rules that end and suggestions that change leave a
+  restore open and a rollback rolled back; a lost or changed rule that filters still rolls back; a
+  failed rollback names why the restore was undone, with counts; a rule of an unmapped user is
+  refused before anything changes; on hercules a temporary allow is refused.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -416,3 +427,84 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      the rules saved when it started, which drops a rule made since. It needs a full disk in the
      seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
    - To reverse: take up the second option in a line of its own.
+
+10. **Increment 3: the helper maps the system user, and the check after a restore looks at rules
+    that filter** (2026-12-20, from the review run's first restores: Actions performed 1 and 4).
+    Opening this line was the review line's decision, after Michael was shown both bugs.
+    - **The mapping.** The helper mapped the users in the live export's `users` list. hercules'
+      list holds only user 501, yet rules with `"owner": "system"` exist, and Little Snitch does
+      not restore the rules of a user outside the mapping.
+      - Options: always map user 0; refuse every restore on a Mac whose list lacks user 0; add
+        user 0 to the list in the file that is restored.
+      - Taken: the mapping is user 0 and every user of the list, each to itself. A rule names its
+        user as `"owner": "system"` or as a numeric `uid`. An input rule with a `uid` that is not
+        in the mapping, or an `owner` that is not `system`, is refused (exit 65) before anything
+        changes. The command makes the same test first, on the new rules and on the live ones, so
+        that a rollback is never the call that gets refused.
+      - Assumed, not tested (it needs root): Little Snitch takes `0 > 0` when the file's `users`
+        has no entry for user 0. The vendor's help for version 7 does not say. It says "Rules and
+        settings of users not in the mapping are not restored", and both its examples map `0 > 0`;
+        on fenrir user 0 was mapped and nothing was lost.
+      - When that is wrong, one of two things happens on hercules' first restore. The tool refuses
+        the mapping: the helper exits 70 and the command reports a failed rollback. Or the tool
+        drops the system user's rules again: they are rules that filter, so the comparison sees it,
+        the rollback loses them too, and the command reports a failed rollback with its counts.
+        Either way the rules are not gone for good: they are in that restore's `old-rules.json`,
+        and the export the restore was given is a whole backup that File › Restore from Backup…
+        takes on hercules' screen. That costs Michael one hand step. Refusing every restore there
+        would cost the review of hercules itself; adding a user to the file changes a setting,
+        which the mandate excludes.
+      - To reverse: build the mapping from the `users` list alone again and drop the owner test.
+    - **The comparison.** Little Snitch 7 ends temporary rules when a configuration is restored
+      and turns each into a suggestion, which may replace an older one. The command compared every
+      rule, so with a temporary rule live neither a restore nor its rollback could match.
+      - Options: keep the comparison and remove temporary rules by hand before each restore (what
+        the second run did); compare only the rules that filter.
+      - Taken: a rule filters when its action is not `suggestion`. After a restore or a rollback,
+        every rule that was sent, filters and has no `lifetime` must come back unchanged apart
+        from its usage dates; a sent rule with a `lifetime` may be missing, never changed; and no
+        rule that filters may come back that was not sent. Suggestions are not compared. The test
+        before a restore, the live rules against the named export, stays whole.
+      - On hercules the additions-only check also refuses a set that holds an allow with a
+        `lifetime`: the restore would end it, and an ended allow can block. A live temporary allow
+        is sent as a permanent one, which that check already accepts.
+      - A restore or rollback that differs says how many sent rules are missing and how many came
+        back that were not sent, never which. A failed rollback's message keeps the reason the
+        restore was rolled back. A restore that ended temporary rules says how many.
+      - To reverse: compare all rules again in `returned` of the command.
+
+## Actions performed
+
+Both PRs (119 and 122) are merged and the installer has run on both Macs. Before any restore, each
+Mac's first export was read: the filter state, DNS and group settings sit outside the rules list,
+so expected decisions 1 and 3 did not arise.
+
+1. fenrir, its own unchanged rules (the rehearsal). Started 2026-12-20 01:56.
+   Outcome, 01:56: failed, and the run stopped (expected decision 2). The rules that came back were
+   not the same, so the command rolled back, and reported that the rollback failed as well.
+   - Cause: Little Snitch 7 ends the rules that last "until quit" when a configuration is restored,
+     and turns each into an expired suggestion. fenrir had 8 of them. The command compares every
+     rule, so neither the restore nor the rollback can match while such a rule is live.
+   - State after it: all 503 permanent rules are identical to the ones before, the filter is on, and
+     ssh to hercules, NetBird and GitHub answer. The 8 temporary allows are gone. No restore is
+     open and no undo timer runs.
+   - Not performed: actions 2 to 5. hercules was only exported, never restored.
+
+Michael's go for a second run of actions 1 to 5, in this line's pane, 2026-12-20: run it again now,
+checking for temporary rules before each restore, and change the command later.
+
+2. fenrir, its own unchanged rules again. Started 2026-12-20 01:59.
+   Outcome: the same 637 rules came back, the check passed, confirmed.
+3. fenrir, the reviewed rules. Started 2026-12-20 02:00.
+   Outcome: a first call was refused because the live rules had changed since the export (nothing was
+   restored). Rebuilt from a new export: 560 rules in place, the check passed, confirmed.
+4. hercules, its own unchanged rules (the rehearsal). Started 2026-12-20 02:01.
+   Outcome, 02:01: failed, and the run stopped again (expected decision 2). 7 allow rules owned by
+   the system user did not come back, neither from the restore nor from the rollback.
+   - Cause: the helper maps the users it finds in the export's user list. On hercules that list has
+     no root user, although rules of the system user exist, and Little Snitch does not restore the
+     rules of a user outside the mapping. fenrir's list has root, so nothing was lost there.
+   - Fix: the helper always maps user 0 as well. Until it is installed, no restore on hercules.
+   - State after it: the other 244 active rules are unchanged, and ssh, NetBird and GitHub answer.
+     The 7 rules have to be added again.
+   - Not performed: hercules' reviewed rules, and the backups.
