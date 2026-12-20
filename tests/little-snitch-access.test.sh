@@ -390,7 +390,7 @@ set_live '.users = [{"uid":502},{"uid":501}]'
 hx "users 502 and 501" restore
 ok "two users and user 0 are each mapped to themselves" map_is '0 > 0, 501 > 501, 502 > 502'
 set_live '.users = [{"uid":501}]'
-for entry in 'a uid outside the user list|"uid":502' 'a uid that is a string|"uid":"501"' 'a uid that is null|"uid":null' \
+for entry in 'a uid outside the user list|"uid":502' 'a uid that is a string|"uid":"501"' 'a uid that is null|"uid":null' 'a uid that is an array|"uid":[501]' \
   'a uid with a fraction|"uid":501.5' 'a negative uid|"uid":-1' 'an owner that is another word|"owner":"other"' \
   'an owner that is a number|"owner":0' 'an owner that is null|"owner":null' 'an unmapped uid beside the system owner|"owner":"system","uid":502'; do
   set_in '[{"action":"allow","process":"/usr/bin/example"},{"action":"allow","process":"/usr/bin/example-two",'"${entry#*|}"'}]'
