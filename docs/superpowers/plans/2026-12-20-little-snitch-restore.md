@@ -108,8 +108,8 @@ Files: `dot_local/bin/executable_little-snitch-rules`, `tests/little-snitch-rule
 - [x] **Step 3, the code.**
   - `owner_ok(rule, mapped)`, with `mapped_users(config)`: the mapped ids are 0 and every `uid` of
     the configuration's `users` that is a number; a rule passes when it has no `owner` or it is
-    `"system"`, and has no `uid` or it is a number among the mapped ids. `cmd_restore` counts the failing rules of the new
-    list and of the live list, and refuses when either is not 0.
+    `"system"`, and has no `uid` or it is a number among the mapped ids. `cmd_restore` counts the
+    failing rules of the new list and of the live list, and refuses when either is not 0.
   - `cmd_restore` refuses a rules file in which any rule has a `lifetime` key, with the count.
   - Where `full_replace()` is false: before the additions-only check, live rules with a `lifetime`
     that are not allow rules refuse the restore, with the count.
