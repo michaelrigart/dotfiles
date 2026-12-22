@@ -590,16 +590,20 @@ filter and are not factory rules: those Michael had put back by hand, and some n
    2026-12-22 01:36.
    Outcome, 01:36: the same 253 rules came back, the check passed, confirmed. All 6 rules of the
    system user are in place, so Little Snitch takes the mapping `0 > 0` on a Mac whose user list
-   lacks user 0. The one setting that changed is a temporary editing permission for one process
-   in the user's defaults, which Little Snitch drops on a restore. ssh, NetBird and GitHub answer.
+   lacks user 0. The command reported one setting changed: a temporary editing permission for one
+   process in the user's defaults, which the configuration after the restore no longer held. A
+   new ssh connection, NetBird and GitHub answer.
 6. hercules, the reviewed rules. Started 2026-12-22 01:38.
    Built as additions only (expected decision 4): the 253 live rules unchanged, 101 allow rules the
-   review adds, and the 7 rules of the system user lost in action 4, 361 in all. Left out and
-   logged: 59 deny rules and 118 changes to live rules (approvals, narrowing), because hercules
-   takes nothing but added allows. The builder's check that no broad deny of one tracking domain
-   is left was made to hold on fenrir only, since on hercules a deny is never removed.
-   Outcome, 01:38: 361 rules in place, the check passed, confirmed; 14 rules of the system user
-   that filter are in place. ssh, NetBird and GitHub answer.
+   review adds, and the 7 rules of the system user lost in action 4, none of them live in the same
+   form, 361 in all. Two of the 7 name the same program and server as rules Michael added back by
+   hand, with other fields; all are allows, so they allow nothing the old rules did not. Left out
+   and logged: 59 deny rules and 118 changes to live rules (approvals, narrowing), because
+   hercules takes nothing but added allows. This line made the builder's check that no broad deny
+   of one tracking domain is left hold on fenrir only, since on hercules a deny is never removed.
+   Outcome, 01:38: 361 rules in place, the check passed, confirmed. 14 rules of the system user
+   that filter are in place: the 6 from before, the 7 put back, and NetBird's incoming WireGuard
+   rule, which the review adds. A new ssh connection, NetBird and GitHub answer.
 7. Both 1Password backups, from exports made after each Mac's last restore (fenrir 561 rules,
    hercules 361): "Little Snitch backup fenrir" edited, "Little Snitch backup hercules" created,
    since none existed. Started 2026-12-22 01:39.
