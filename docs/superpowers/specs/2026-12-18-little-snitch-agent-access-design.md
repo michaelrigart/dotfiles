@@ -598,3 +598,5 @@ filter and are not factory rules: those Michael had put back by hand, and some n
    logged: 59 deny rules and 118 changes to live rules (approvals, narrowing), because hercules
    takes nothing but added allows. The builder's check that no broad deny of one tracking domain
    is left was made to hold on fenrir only, since on hercules a deny is never removed.
+   Outcome, 01:38: 361 rules in place, the check passed, confirmed; 14 rules of the system user
+   that filter are in place. ssh, NetBird and GitHub answer.
