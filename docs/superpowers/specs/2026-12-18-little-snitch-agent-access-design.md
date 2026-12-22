@@ -592,3 +592,9 @@ filter and are not factory rules: those Michael had put back by hand, and some n
    system user are in place, so Little Snitch takes the mapping `0 > 0` on a Mac whose user list
    lacks user 0. The one setting that changed is a temporary editing permission for one process
    in the user's defaults, which Little Snitch drops on a restore. ssh, NetBird and GitHub answer.
+6. hercules, the reviewed rules. Started 2026-12-22 01:38.
+   Built as additions only (expected decision 4): the 253 live rules unchanged, 101 allow rules the
+   review adds, and the 7 rules of the system user lost in action 4, 361 in all. Left out and
+   logged: 59 deny rules and 118 changes to live rules (approvals, narrowing), because hercules
+   takes nothing but added allows. The builder's check that no broad deny of one tracking domain
+   is left was made to hold on fenrir only, since on hercules a deny is never removed.
