@@ -134,7 +134,7 @@ Each is a case in Task 1, Step 1.
   | `wl-watch-failed` | `**A check that fails**` | cause, one notification, no further step, fixes nothing until he answers, the question in the queue, no notification without a problem |
   | `wl-watch-authority` | `**No new authority.**` | nothing more than on hearing "merged"; a stop stays parked; merging, `wt-rm` and `chezmoi apply` are his; no PR text |
   | `wl-watch-ends` | `**At \`closed\`**` | the pass returns a `closing` note; a held note gets the drop-or-redo question as `Next`; at `expired` he is asked to say when it merged |
-  | `wl-watch-none` | `**No line at all.**` | exit 2 tried once more, Azure outside the sandbox; if that fails too, or a running watch is stopped, treated as `expired`, with the reason; not started again |
+  | `wl-watch-none` | `**A watch that does not run.**` | exit 2 tried once more, Azure outside the sandbox; if that fails too, or a running watch is stopped, treated as `expired`, with the reason; not started again |
   | `wl-watch-gone` | `**A closed session**` | closing the session or restarting the Mac ends the watch; a resumed line whose PR is still open starts a new one; the leftover items are in the queue |
   | `wl-watch-he-says` | `**He says it first.**` | the same steps, stops the watch |
   | `wl-next-increment` | `**The next increment.**` | who opens it, which one, from the fetched commit id, the branch name, only `wt: branching` briefs, what the others report |

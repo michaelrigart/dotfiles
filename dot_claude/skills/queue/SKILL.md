@@ -82,13 +82,16 @@ One list of work items, independent of any client, plus whatever waits on Michae
   item note. Dropped too: `done`. Finished apart from PRs that are merged or open: `queue-merge
   finish`, which waits for the open ones. More work to do: `doing`, and its last line closes it.
   Only a `closing` note closes by itself. A note left `waiting-on-michael` by a `hold` or an owed
-  review does not: once its own PR has merged, run `queue-merge set` on it with `**Merge:** check
-  first`, and `--last` when it is the item's last open line.
+  review does not: once its own PR has merged, which the line's watch tells it (the `wt-line` skill,
+  Watching a merge), run `queue-merge set` on it with `**Merge:** check first`, and `--last` when it
+  is the item's last open line.
 - **Leftover work is an item of its own.** Before the PR opens, or before `queue-merge finish`, each
   thing someone must still do after it (a deploy, a hand check, a decision, a parked step due after
   the merge) gets an item note with an empty `Item`, no `Card`, and in its body a link to where it
-  came from. `wt-rm` and `chezmoi apply` stay in the final report only. The next increment of work
-  that shares a card gets its note then too, with the `Card`, unless the item note already names it.
+  came from. `wt-rm` and `chezmoi apply` stay in the line's reports only. A step the line does
+  itself after the merge gets its item too, and once it is done the line runs `queue-merge finish`
+  on that item. The next increment of work that shares a card gets its note then too, with the
+  `Card`, unless the item note already names it.
 - **The merge row.** After `merge-state`, with the PR open, a line runs `queue-merge set <note>
   <pr-url> <head> "<the Merge line>"` on its own note, with the note's full path, the head it gave
   `merge-state` and the `**Merge:**` line as printed, and again after every later `merge-state`: it
