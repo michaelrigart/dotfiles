@@ -594,13 +594,14 @@ filter and are not factory rules: those Michael had put back by hand, and some n
    process in the user's defaults, which the configuration after the restore no longer held. A
    new ssh connection, NetBird and GitHub answer.
 6. hercules, the reviewed rules. Started 2026-12-22 01:38.
-   Built as additions only (expected decision 4): the 253 live rules unchanged, 101 allow rules the
-   review adds, and the 7 rules of the system user lost in action 4, none of them live in the same
-   form, 361 in all. Two of the 7 name the same program and server as rules Michael added back by
-   hand, with other fields; all are allows, so they allow nothing the old rules did not. Left out
-   and logged: 59 deny rules and 118 changes to live rules (approvals, narrowing), because
-   hercules takes nothing but added allows. This line made the builder's check that no broad deny
-   of one tracking domain is left hold on fenrir only, since on hercules a deny is never removed.
+   Built as additions only (expected decision 4), 361 rules in all: the 253 live rules unchanged,
+   101 allow rules the review adds, and the 7 rules of the system user lost in action 4, each as
+   it was before that action; none of them was live in the same form. Two of the 7 name the same
+   program and server as rules Michael added back by hand, with other fields; both versions are
+   kept. Left out and logged: 59 deny rules and 118 changes to live rules (approvals, narrowing),
+   because hercules takes nothing but added allows. This line made the builder's check that no
+   broad deny of one tracking domain is left hold on fenrir only, since on hercules a deny is
+   never removed.
    Outcome, 01:38: 361 rules in place, the check passed, confirmed. 14 rules of the system user
    that filter are in place: the 6 from before, the 7 put back, and NetBird's incoming WireGuard
    rule, which the review adds. A new ssh connection, NetBird and GitHub answer.
