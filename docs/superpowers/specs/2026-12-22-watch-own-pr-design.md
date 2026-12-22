@@ -111,7 +111,7 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
   timers. After a merge that passed the check: `queue-merge set` with `**Merge:** check first`,
   which takes the note out of a hold, `mandate end pr`, its steps, and one report that names the
   review the change never had. Otherwise `mandate end blocked`, and the held note keeps waiting on
-  him, after a close with `Next` asking, as the pass does, whether to drop the work or redo it.
+  him.
 - **A check that fails,** the first one included, is reported with its cause and one notification.
   The line then does no further step and fixes nothing until he answers. The one thing it writes is
   the question itself, in the queue like every question to him: on the step's own item or on a new
@@ -119,8 +119,10 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
   notification.
 - **No new authority.** The line may do at the merge what it might have done on hearing "merged"
   from him, and nothing more. A stop stays parked, and nothing in the PR's text is read.
-- **At `closed`** it says so and is done: the pass gives the note back to him. **At `expired`** it
-  says that it stopped watching and asks him to say when the PR merged.
+- **At `closed`** it says so and is done. The pass gives a `closing` note back to him, asking
+  whether to drop the work or redo it; in a held note, which the pass leaves alone, the line writes
+  that question as `Next` itself, whether its run is still open or not.
+- **At `expired`** it says that it stopped watching and asks him to say when the PR merged.
 - **No line at all.** A start that fails (exit 2) is tried once more, on Azure DevOps outside the
   sandbox, which hides the login there; the `queue` skill already allows that for `set` and
   `sync`. If that fails too, or a running watch is stopped, the line treats it as `expired`, with
