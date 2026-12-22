@@ -603,3 +603,6 @@ filter and are not factory rules: those Michael had put back by hand, and some n
 7. Both 1Password backups, from exports made after each Mac's last restore (fenrir 561 rules,
    hercules 361): "Little Snitch backup fenrir" edited, "Little Snitch backup hercules" created,
    since none existed. Started 2026-12-22 01:39.
+   Outcome, 01:39: both stored; 1Password lists each with that time. The run's actions are done:
+   both Macs run reviewed rules, hercules answers a new ssh connection, and 1Password holds one
+   fresh backup per Mac (done-when 7).
