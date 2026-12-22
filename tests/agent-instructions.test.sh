@@ -311,6 +311,12 @@ for pair in \
   "$WL|once that increment has reported|wt-line no longer waits for an increment's report" \
   "$WL|or to its driver|wt-line no longer counts a report to the driver as a final report" \
   "$WL|pasting its three fields|wt-line no longer pastes merge-state's three fields" \
+  "$WL|Michael has said so in one message|wt-line no longer waits for his message that the lower PR merged" \
+  "$WL|needs one message from Michael|wt-line no longer says a stacked increment costs a message" \
+  "$WL|waits for his message|wt-line no longer has a line without a mandate wait for his message" \
+  "$WL|for at most 24 hours|wt-line no longer stops watching the lower PR after 24 hours" \
+  "$WL|Whoever opened the first line opens the next one|wt-line no longer leaves the next increment to whoever opened the first" \
+  "$AR|the 24-hour watch expires|autonomous-run no longer ends a stacked run after 24 hours" \
   "$CR|pasting its three fields|the cross-review skill no longer pastes merge-state's three fields" \
   "$CR|starts with \`[no Codex review]\`|the cross-review skill no longer asks for the title marker" \
   "$CR|under \"Rulings\"|the cross-review skill no longer records rulings in the MR" \

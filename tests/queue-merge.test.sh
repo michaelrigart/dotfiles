@@ -1287,6 +1287,151 @@ QUEUE_DIR="$T/nofolder" qm close; check "close with no queue folder: exit 2" rc_
 fresh; clear_stubs; reset_calls
 check "every command of a close ran from /" eq "$(sort -u "$STUB/cwd.log")" /
 
+# 13g. watch: it waits for a PR to merge or close, on a clock the case moves
+cat > "$T/watch.py" <<'EOF'
+import importlib.machinery, importlib.util, json, os, sys, time
+sys.dont_write_bytecode = True
+path, url, answers, costs, jumps, out = sys.argv[1:7]
+answers = answers.split(",")
+costs = [float(n) for n in costs.split(",") if n]
+jumps = [float(n) for n in jumps.split(",") if n]
+stub = os.environ["STUB"]
+loader = importlib.machinery.SourceFileLoader("queue_merge", path)
+tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("queue_merge", loader))
+loader.exec_module(tool)
+START = 1800000000.0
+reads, sleeps, seen = [], [], {}
+
+
+class Clock:
+    now = START
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def time(self):
+        return self.now
+
+    def sleep(self, n):
+        if n < 0:
+            raise ValueError("a negative sleep")
+        sleeps.append(n)
+        self.now += n + (jumps[len(sleeps) - 1] if len(sleeps) <= len(jumps) else 0)
+
+
+clock = tool.time = Clock()
+call = tool.call
+GITHUB = {"open": "OPEN", "merged": "MERGED", "closed": "CLOSED"}
+GITLAB = {"open": "opened"}
+AZURE = {"open": "active", "merged": "completed", "closed": "abandoned"}
+
+
+def answer(name, word):
+    """What the stub of this forge prints and exits with."""
+    word, _, head = word.partition(":")
+    head = head or "a" * 40
+    if word == "fail":
+        return "", 1
+    if word == "junk":
+        return "not json", 0
+    if name == "gh":
+        return json.dumps({"state": GITHUB[word], "headRefOid": head}), 0
+    if name == "glab":
+        return json.dumps({"state": GITLAB.get(word, word), "sha": head}), 0
+    return json.dumps({"status": AZURE[word], "lastMergeSourceCommit": {"commitId": head}}), 0
+
+
+def read(cmd):
+    """The tool's own call, answered by the stub; a read repeated as it was is replayed, and logged."""
+    n = len(reads)
+    reads.append(clock.now - START)
+    word = answers[min(n, len(answers) - 1)]
+    clock.now += costs[n] if n < len(costs) else 0
+    key = (tuple(cmd), word)
+    if key in seen:
+        with open(os.path.join(stub, "calls.log"), "a") as log:
+            log.write(" ".join(cmd) + "\n")
+    else:
+        text, code = answer(cmd[0], word)
+        base = os.path.join(stub, ".".join(cmd[:3]))
+        for end, value in ((".out", text), (".rc", str(code))):
+            with open(base + end, "w") as target:
+                target.write(value)
+        try:
+            seen[key] = call(cmd)
+        except tool.ForgeError as err:
+            seen[key] = err
+    if isinstance(seen[key], Exception):
+        raise seen[key]
+    return seen[key]
+
+
+tool.call = read
+code = tool.main(["watch", url])
+for name, values in (("reads", reads), ("sleeps", sleeps)):
+    with open(os.path.join(out, name), "w") as target:
+        target.write(" ".join("%g" % n if n < 1e5 else "%d" % n for n in values))
+sys.exit(code)
+EOF
+# watching <url> <answers> [<costs>] [<jumps>]: watch with read n answered by word n (the last one
+# repeats) and taking cost n, and sleep n lasting jump n longer; $T/reads holds when each read
+# started, $T/sleeps the sleeps asked for
+watching() {
+  clear_stubs; drop_calls; : > "$T/reads"; : > "$T/sleeps"
+  TZ=CET-1 HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -I "$T/watch.py" "$QM" "$1" "$2" "${3-}" "${4-}" "$T" >"$T/out" 2>"$T/err"; rc=$?
+  cp "$STUB/calls.log" "$T/calls"; reset_calls
+}
+GLC=https://gitlab.com/grp/sub/repo/-/merge_requests/34
+only() { # only <url>: every call was the one read of its forge, once per read
+  local read
+  case $1 in "$GH") read="gh pr view $GH --json state,headRefOid" ;; "$GLC") read="glab mr view 34 -R gitlab.com/grp/sub/repo --output json" ;; *) read="az repos pr show --id 56 --org https://dev.azure.com/org --output json" ;; esac
+  [ "$(grep -cxF -- "$read" "$T/calls")|$(grep -c '' "$T/calls")" = "$(wc -w < "$T/reads" | tr -d ' ')|$(wc -w < "$T/reads" | tr -d ' ')" ]
+}
+# watched <label> <url> <rc> <stdout> [<reads>]: how the last watch ended, by its forge's read alone
+watched() {
+  local label=$1 url=$2 want=$3 said=$4
+  if [ "$rc" = "$want" ] && [ "$(cat "$T/out")" = "$said" ] && only "$url" && [ "${5-$(cat "$T/reads")}" = "$(cat "$T/reads")" ]; then _pass "watch: $label"
+  else _fail "watch: $label" "rc=$rc out: $(head -c 300 "$T/out") err: $(head -c 300 "$T/err") reads: $(head -c 120 "$T/reads") calls: $(head -3 "$T/calls")"; fi
+}
+last_read() { [ "$(awk '{ print $NF }' "$T/reads")" = "$1" ]; }
+refused() { [ "$rc" = 2 ] && [ ! -s "$T/out" ] && grep -qF -- "$1" "$T/err"; }
+for url in "$GH" "$GLC" "$AZ"; do
+  host=${url#https://}; host=${host%%/*}
+  watching "$url" merged; watched "$host: merged at the first read" "$url" 0 "merged $url at $H" 0
+  watching "$url" "open,open,merged:$H2"; watched "$host: open twice, then merged, with the head of the merge" "$url" 0 "merged $url at $H2" "0 60 120"
+  watching "$url" open,closed; watched "$host: closed without merging" "$url" 0 "closed $url" "0 60"
+done
+for word in fail junk; do
+  watching "$GH" "$word,merged"
+  check "watch: a first read that gives $word ends it at once, with the reason" refused "the PR cannot be read: gh"
+  check "watch: and it asked once ($word)" eq "$(cat "$T/reads")" 0
+done
+watching "$GLC" open,fail,junk,locked,merged 0,5,5,5; watched "a failed read, a nonsense one and an unknown state are tried again a minute later" "$GLC" 0 "merged $GLC at $H" "0 60 120 180 240"
+watching "$GH" open,open,merged 25,25,25; watched "a slow read does not stretch the minute" "$GH" 0 "merged $GH at $H" "0 60 120"
+watching "$GH" open,merged 70; watched "a read longer than the minute is followed at once" "$GH" 0 "merged $GH at $H" "0 70"
+watching "$GH" open,merged -3600; watched "a clock set back does not stop it" "$GH" 0 "merged $GH at $H"
+check "watch: and the next read is a minute away" eq "$(cat "$T/sleeps")" 60
+watching "$GH" open 70; watched "still open after 72 hours" "$GH" 1 "expired $GH: still open after 72 hours"
+check "watch: its last read is at 72 hours" last_read 259200
+watching "$GH" open,fail; watched "unreadable to the end: since when" "$GH" 1 "expired $GH: not readable since $(TZ=CET-1 date -r 1800000060 '+%Y-%m-%d %H:%M')"
+check "watch: unreadable, it still looked for 72 hours" last_read 259200
+watching "$GH" open,fail,open "" 0,259080; watched "readable again at the limit: still open" "$GH" 1 "expired $GH: still open after 72 hours" "0 60 259200"
+watching "$GH" open,merged "" 288000; watched "a Mac that slept past the limit looks once more: merged" "$GH" 0 "merged $GH at $H" "0 288060"
+watching "$GH" open,fail,merged 0,288000; watched "a Mac that slept past the limit during a read looks once more" "$GH" 0 "merged $GH at $H" "0 60 288060"
+watching "$GH" open "" 288000; watched "a Mac that slept past the limit looks once more: still open" "$GH" 1 "expired $GH: still open after 72 hours" "0 288060"
+watching "$GH" "merged:$(printf %s "$H" | tr a A)"; watched "the head is printed in lower case" "$GH" 0 "merged $GH at $H"
+for url in "$GL" https://example.com/x "$GH/" "$GH?x=1"; do
+  drop_calls; qm watch "$url"
+  check "watch refuses $url without a call" test -n "$(refused "not a pull request the watch asks about" && no_calls && echo y)"
+done
+drop_calls; qm watch; check "watch with no URL: usage" refused "usage: "
+qm watch "$GH" "$GH"; check "watch with two URLs: usage" refused "usage: "
+check "watch: usage makes no call" no_calls
+fresh; withrow "$Q/a.md"; work b closing "PR=$GH"; rm -rf "$T/before"; mkdir "$T/before"; cp -p "$Q"/*.md "$T/before/"
+watching "$GH" open,merged; check "watch leaves the queue folder byte for byte" diff -r "$T/before" "$Q"
+QUEUE_DIR="$T/nofolder" watching "$GH" merged; watched "it needs no queue folder" "$GH" 0 "merged $GH at $H"
+fresh; clear_stubs; reset_calls
+
 # 14. the tool only reads from the forges, and of Basecamp it knows two calls
 check "across the whole suite the tool made forge calls" test -s "$STUB/all.log"
 check "across the whole suite the tool made only the three reads and the two Basecamp calls" eq "$(grep -cvE "$READS" "$STUB/all.log")" 0
