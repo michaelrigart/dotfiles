@@ -815,11 +815,11 @@ def cmd_watch(url):
             print("merged %s at %s" % (url, head) if state == "merged" else "closed %s" % url)
             return 0
         begun = start if begun is None else begun
-        now = time.time()
-        if now - begun >= WATCH_LIMIT:
+        if start - begun >= WATCH_LIMIT:
             since = unread and time.strftime("%Y-%m-%d %H:%M", time.localtime(unread))
             print("expired %s: %s" % (url, "not readable since " + since if since else "still open after 72 hours"))
             return 1
+        now = time.time()
         time.sleep(max(0, min(WATCH_EVERY, start + WATCH_EVERY - now, begun + WATCH_LIMIT - now)))
 
 

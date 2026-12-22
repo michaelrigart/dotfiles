@@ -1378,7 +1378,7 @@ EOF
 # started, $T/sleeps the sleeps asked for
 watching() {
   clear_stubs; drop_calls; : > "$T/reads"; : > "$T/sleeps"
-  TZ=UTC0 HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -I "$T/watch.py" "$QM" "$1" "$2" "${3-}" "${4-}" "$T" >"$T/out" 2>"$T/err"; rc=$?
+  TZ=CET-1 HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -I "$T/watch.py" "$QM" "$1" "$2" "${3-}" "${4-}" "$T" >"$T/out" 2>"$T/err"; rc=$?
   cp "$STUB/calls.log" "$T/calls"; reset_calls
 }
 GLC=https://gitlab.com/grp/sub/repo/-/merge_requests/34
@@ -1413,10 +1413,11 @@ watching "$GH" open,merged -3600; watched "a clock set back does not stop it" "$
 check "watch: and the next read is a minute away" eq "$(cat "$T/sleeps")" 60
 watching "$GH" open 70; watched "still open after 72 hours" "$GH" 1 "expired $GH: still open after 72 hours"
 check "watch: its last read is at 72 hours" last_read 259200
-watching "$GH" open,fail; watched "unreadable to the end: since when" "$GH" 1 "expired $GH: not readable since $(date -u -r 1800000060 '+%Y-%m-%d %H:%M')"
+watching "$GH" open,fail; watched "unreadable to the end: since when" "$GH" 1 "expired $GH: not readable since $(TZ=CET-1 date -r 1800000060 '+%Y-%m-%d %H:%M')"
 check "watch: unreadable, it still looked for 72 hours" last_read 259200
 watching "$GH" open,fail,open "" 0,259080; watched "readable again at the limit: still open" "$GH" 1 "expired $GH: still open after 72 hours" "0 60 259200"
 watching "$GH" open,merged "" 288000; watched "a Mac that slept past the limit looks once more: merged" "$GH" 0 "merged $GH at $H" "0 288060"
+watching "$GH" open,fail,merged 0,288000; watched "a Mac that slept past the limit during a read looks once more" "$GH" 0 "merged $GH at $H" "0 60 288060"
 watching "$GH" open "" 288000; watched "a Mac that slept past the limit looks once more: still open" "$GH" 1 "expired $GH: still open after 72 hours" "0 288060"
 watching "$GH" "merged:$(printf %s "$H" | tr a A)"; watched "the head is printed in lower case" "$GH" 0 "merged $GH at $H"
 for url in "$GL" https://example.com/x "$GH/" "$GH?x=1"; do
