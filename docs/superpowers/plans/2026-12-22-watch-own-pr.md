@@ -60,7 +60,9 @@ Each is a case in Task 1, Step 1.
   after it moves the clock by the read's cost. `sleep(n)` records `n`, fails on a negative one and
   moves the clock by `n` plus the scenario's jump for that sleep. It calls `main(["watch", url])`,
   leaves the tool's stdout and stderr in `$T/out` and `$T/err`, exits with its code, and writes the
-  start time of every read, relative to the first, to `$T/reads`.
+  start time of every read, relative to the first, to `$T/reads` and every sleep to `$T/sleeps`.
+  The helper then compares the stubs' whole call log of that case with the one read command of its
+  forge, repeated once per read, so any other call (a second forge, `basecamp`) fails the case.
 
   Cases (`GLC=https://gitlab.com/grp/sub/repo/-/merge_requests/34`):
 
@@ -70,25 +72,27 @@ Each is a case in Task 1, Step 1.
   | each: open, open, merged | exit 0, the same line, reads at `0 60 120` |
   | each: open, closed | exit 0, stdout exactly `closed <url>` |
   | first read exits 1; first read prints nonsense | exit 2, no stdout, one call, stderr names the failure |
-  | open, exit 1, nonsense, state `locked`, merged (GitLab) | exit 0, `merged …`, five reads |
+  | open, exit 1, nonsense, state `locked`, merged (GitLab) | exit 0, `merged …`, reads at `0 60 120 180 240`, the failed ones costing 5 s |
   | reads that cost 25 s | reads at `0 60 120` |
   | a read that costs 70 s | the next read starts at `70` |
-  | the clock set back an hour after the first read | the next sleep is at most 60 |
+  | the clock set back an hour during the first read (a cost of -3600) | the next sleep is 60 |
   | open for ever | exit 1, `expired <url>: still open after 72 hours`, the last read at `259200` |
   | open, then failing for ever | exit 1, `expired <url>: not readable since ` and the time of the first failed read |
-  | failing, then open again at the limit | exit 1, `still open after 72 hours` |
+  | open, then failing, then open again at the limit | exit 1, `still open after 72 hours` |
   | a jump of 80 hours in the first sleep, then merged | exit 0, `merged …`, two reads |
   | the same jump, then open | exit 1, `still open …`, two reads |
   | head answered in upper case | printed in lower case |
-  | `$GL` (another GitLab host), `https://example.com/x`, `$GH/`, `$GH?x=1` | exit 2, no call |
+  | `$GL` (another GitLab host), `https://example.com/x`, `$GH/`, `$GH?x=1` | exit 2, no call, stderr says that it is not a pull request the watch asks about |
   | `watch` with no URL, with two | exit 2, usage |
   | a queue folder holding `withrow` notes | byte for byte the same afterwards |
   | `QUEUE_DIR` naming no folder | the merged case still exits 0 |
 
 - [ ] **Step 2: Run them and see them fail.** `./tests/queue-merge.test.sh`: every new case fails
-  on the usage error, every old one passes.
+  except the two usage cases and the unchanged queue folder, which hold before the command exists;
+  every old one passes.
 
-- [ ] **Step 3: Implement `cmd_watch(url)`.** Refuse when `asked(url)` is `None`. Loop: note the
+- [ ] **Step 3: Implement `cmd_watch(url)`.** Refuse when `asked(url)` is `None`, with "the URL is
+  not a pull request the watch asks about (github.com, gitlab.com, dev.azure.com)". Loop: note the
   read's start; read; a `ForgeError` on the first read is a `Refuse("the PR cannot be read: …")`, a
   later one keeps the start time of the first failure since the last good read; a state other than
   `open` prints and returns 0; at or past the limit print and return 1; else sleep the smallest of
@@ -130,7 +134,8 @@ Each is a case in Task 1, Step 1.
   | `wl-watch-failed` | `**A check that fails**` | cause, one notification, no further step, fixes nothing until he answers, the question in the queue, no notification without a problem |
   | `wl-watch-authority` | `**No new authority.**` | nothing more than on hearing "merged"; a stop stays parked; merging, `wt-rm` and `chezmoi apply` are his; no PR text |
   | `wl-watch-ends` | `**At \`closed\`**` | the pass returns a `closing` note; a held note gets the drop-or-redo question as `Next`; at `expired` he is asked to say when it merged |
-  | `wl-watch-none` | `**No line at all.**` | exit 2 tried once more, Azure outside the sandbox, then as `expired`, never started again |
+  | `wl-watch-none` | `**No line at all.**` | exit 2 tried once more, Azure outside the sandbox; if that fails too, or a running watch is stopped, treated as `expired`, with the reason; not started again |
+  | `wl-watch-gone` | `**A closed session**` | closing the session or restarting the Mac ends the watch; a resumed line whose PR is still open starts a new one; the leftover items are in the queue |
   | `wl-watch-he-says` | `**He says it first.**` | the same steps, stops the watch |
   | `wl-next-increment` | `**The next increment.**` | who opens it, which one, from the fetched commit id, the branch name, only `wt: branching` briefs, what the others report |
 
