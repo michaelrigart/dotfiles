@@ -587,4 +587,8 @@ next action. hercules' export then held no temporary rule, and 6 rules of the sy
 filter and are not factory rules: those Michael had put back by hand, and some new ones.
 
 5. hercules, its own unchanged rules again (the rehearsal, with the new mapping). Started
-   2026-12-22 01:37.
+   2026-12-22 01:36.
+   Outcome, 01:36: the same 253 rules came back, the check passed, confirmed. All 6 rules of the
+   system user are in place, so Little Snitch takes the mapping `0 > 0` on a Mac whose user list
+   lacks user 0. The one setting that changed is a temporary editing permission for one process
+   in the user's defaults, which Little Snitch drops on a restore. ssh, NetBird and GitHub answer.
