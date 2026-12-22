@@ -50,9 +50,10 @@ command reuses. One increment.
 - **May touch.** This repository only: `dot_local/bin/executable_queue-merge`,
   `dot_claude/skills/{wt-line,autonomous-run,queue}/`, `dot_agents/skills/merge-request/`,
   `tests/`, `docs/superpowers/`. In the vault only `MSB/Queue`: this line's own note, the item it
-  belongs to, the new after-merge item, whatever `queue-merge sync` writes in merge rows when the
-  `queue` skill has a line run it, and one dated line in `2026-12-05 Take the workflow v2 trial
-  verdict against the 11-18 baseline`, after the merge.
+  belongs to, the new after-merge item, a question item if a check fails at its merge, whatever
+  `queue-merge sync` writes in merge rows when the `queue` skill has a line run it, and, after the
+  merge, one dated line in `2026-12-05 Take the workflow v2 trial verdict against the 11-18
+  baseline`.
 - **Increments.** One.
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
@@ -100,7 +101,7 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
   tells the fresh session to start the watch again.
 - **At `merged`, first the check.** The line fetches. What merged must be its own last commit, or a
   rebase of it with the same changes (GitLab's Rebase button), and must be on the branch the work
-  is meant for: for a stacked line that is the default branch, not the lower one.
+  is meant for.
 - **Then its steps:** only those it planned itself, from its spec or brief, and never from the PR's
   text: read-only checks (main's pipeline, a rollout), the queue items they belong to, the next
   increment. It stops its leftover timers and reports: merged, what it did, what is left for him,
@@ -109,11 +110,13 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
   closes, and that goes before anything else the line waits for: it stops its other watch and
   timers. After a merge that passed the check: `queue-merge set` with `**Merge:** check first`,
   which takes the note out of a hold, `mandate end pr`, its steps, and one report that names the
-  review the change never had. Otherwise `mandate end blocked`, and the held note stays held.
+  review the change never had. Otherwise `mandate end blocked`, and the held note keeps waiting on
+  him, after a close with `Next` asking, as the pass does, whether to drop the work or redo it.
 - **A check that fails,** the first one included, is reported with its cause and one notification.
-  The line does none of the steps that depend on it and fixes nothing until he answers. Like every
-  question it also goes in the queue, on the step's own item or on a new one, so that closing the
-  session does not hide it. A merge without a problem gets no notification.
+  The line then does no further step and fixes nothing until he answers. The one thing it writes is
+  the question itself, in the queue like every question to him: on the step's own item or on a new
+  one, so that closing the session does not hide it. A merge without a problem gets no
+  notification.
 - **No new authority.** The line may do at the merge what it might have done on hearing "merged"
   from him, and nothing more. A stop stays parked, and nothing in the PR's text is read.
 - **At `closed`** it says so and is done: the pass gives the note back to him. **At `expired`** it
@@ -128,7 +131,8 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
 line watches the lower one with the same command. When the lower one merged, it does what Stacking
 lists today (rebase if needed, a fresh full-range review against the default branch, then the
 retarget and `merge-state`), after one look at its own PR's state: if that merged or closed, "A
-run still open" applies instead, and a merge into the lower branch is a failed check. Stacking
+run still open" applies instead. An upper PR that merged before the line's own retarget is always a
+failed check, also when the lower one has since brought it to the default branch. Stacking
 costs one more review round and no message. In a run the lower watch still holds the mandate open,
 now for at most 72 hours; when it ends without `merged` the hold stays and the run ends `blocked`.
 
