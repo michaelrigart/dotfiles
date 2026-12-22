@@ -1,6 +1,6 @@
 # Every line watches its own PR and acts when it merges
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `feat/watch-own-pr`
 
 **Sign-off:** Michael, 2026-12-22, in the line's own pane: "go", to the question whether he signs
 this spec, its three points that were new since his answers included, as presented at `1fdefa8`,

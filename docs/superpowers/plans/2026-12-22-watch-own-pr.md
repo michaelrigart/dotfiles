@@ -52,7 +52,7 @@ Each is a case in Task 1, Step 1.
 - Produces: `cmd_watch(url) -> int`, constants `WATCH_EVERY = 60` and `WATCH_LIMIT = 72 * 3600`,
   and on stdout one of the four lines of the spec's table, which Task 2 quotes.
 
-- [ ] **Step 1: Write the failing tests.** A helper `watching <url> <scenario-json>` runs a small
+- [x] **Step 1: Write the failing tests.** A helper `watching <url> <scenario-json>` runs a small
   Python driver (written once to `$T/watch.py`) under `HOME`, `PATH` and `STUB` as `qm` does. The
   driver loads the tool with `importlib` from its path, replaces the module's `time` with a fake
   that has `time()`, `sleep(n)` and `strftime`, and wraps the module's `call` so that before read
@@ -87,11 +87,11 @@ Each is a case in Task 1, Step 1.
   | a queue folder holding `withrow` notes | byte for byte the same afterwards |
   | `QUEUE_DIR` naming no folder | the merged case still exits 0 |
 
-- [ ] **Step 2: Run them and see them fail.** `./tests/queue-merge.test.sh`: every new case fails
+- [x] **Step 2: Run them and see them fail.** `./tests/queue-merge.test.sh`: every new case fails
   except the two usage cases and the unchanged queue folder, which hold before the command exists;
   every old one passes.
 
-- [ ] **Step 3: Implement `cmd_watch(url)`.** Refuse when `asked(url)` is `None`, with "the URL is
+- [x] **Step 3: Implement `cmd_watch(url)`.** Refuse when `asked(url)` is `None`, with "the URL is
   not a pull request the watch asks about (github.com, gitlab.com, dev.azure.com)". Loop: note the
   read's start; read; a `ForgeError` on the first read is a `Refuse("the PR cannot be read: …")`, a
   later one keeps the start time of the first failure since the last good read; a state other than
@@ -100,14 +100,14 @@ Each is a case in Task 1, Step 1.
   since` prints local time as `%Y-%m-%d %H:%M`. Docstring: the synopsis line, a `watch` entry in the
   list of commands (what it prints, that it writes nothing), and the exit codes.
 
-- [ ] **Step 4: Run the suite and see it pass;** then the revert check: drop the first-read rule,
+- [x] **Step 4: Run the suite and see it pass;** then the revert check: drop the first-read rule,
   the cap at `WATCH_EVERY` and the read after the limit, one at a time, and see a case fail each time.
 
-- [ ] **Step 5: Read real PRs (done-when 7, first half).** From the checkout, sandboxed:
+- [x] **Step 5: Read real PRs (done-when 7, first half).** From the checkout, sandboxed:
   `dot_local/bin/executable_queue-merge watch https://github.com/michaelrigart/dotfiles/pull/125`
   and the same for one merged MR on gitlab.com. Each prints `merged … at <head>` at once.
 
-- [ ] **Step 6: Commit:** `queue-merge: watch waits for a PR to merge or close`.
+- [x] **Step 6: Commit:** `queue-merge: watch waits for a PR to merge or close`.
 
 ### Task 2: the rule in the skills
 
@@ -121,7 +121,7 @@ Each is a case in Task 1, Step 1.
 
 **Interfaces:** Consumes: `queue-merge watch <pr-url>` and its four output lines.
 
-- [ ] **Step 1: Change the pins first.** New rows, all `safety: yes`, on `wt-line`'s new section
+- [x] **Step 1: Change the pins first.** New rows, all `safety: yes`, on `wt-line`'s new section
   "Watching a merge", one per bullet, each term a clause of the spec's rule:
 
   | id | anchor | terms name |
@@ -155,24 +155,24 @@ Each is a case in Task 1, Step 1.
   "needs one message from Michael", "waits for his message", "for at most 24 hours";
   `autonomous-run` "the 24-hour watch expires".
 
-- [ ] **Step 2: Run `./tests/agent-instructions.test.sh`** and see exactly the new and changed rows
+- [x] **Step 2: Run `./tests/agent-instructions.test.sh`** and see exactly the new and changed rows
   and the superseded phrases fail.
 
-- [ ] **Step 3: Write the skill text.** `wt-line`: the section "Watching a merge" between "Scout
+- [x] **Step 3: Write the skill text.** `wt-line`: the section "Watching a merge" between "Scout
   lines" and "Finishing", the spec's rule in the skill's voice, "Michael" where the spec says "he"
   first; then the Stacking bullets, "Each increment is a line", "The driver outlives the stack",
   Finishing and Fresh sessions as the pins say. "Stacking" loses the sentence that a stacked
   increment costs a message. `autonomous-run` and `queue`: only the sentences the pins name, each
   pointing to `wt-line`, Watching a merge, and repeating none of it.
 
-- [ ] **Step 4: Run** `./tests/run.sh agent-instructions agent-skills provisioning queue-merge` and
+- [x] **Step 4: Run** `./tests/run.sh agent-instructions agent-skills provisioning queue-merge` and
   see it pass. Then `rg -n "said so|his message|24 hours|poll"` over the three skills: what is left
   is about CI, Codex's outage or a scout, not about a merge.
 
-- [ ] **Step 5: Render the three skills** with `command chezmoi --source <checkout> cat
+- [x] **Step 5: Render the three skills** with `command chezmoi --source <checkout> cat
   ~/.claude/skills/<name>/SKILL.md` and read each once as a line would.
 
-- [ ] **Step 6: Commit:** `Skills: every line watches its own PR and acts when it merges`.
+- [x] **Step 6: Commit:** `Skills: every line watches its own PR and acts when it merges`.
 
 ## Finish
 
