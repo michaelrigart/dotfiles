@@ -1,7 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** Implemented (increments 1 and 2: PRs #119 and #122; increment 3 on
-`fix/little-snitch-restore`)
+**Status:** Implemented (increments 1 to 3: PRs #119, #122 and #123; the review run's record:
+Actions performed)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
