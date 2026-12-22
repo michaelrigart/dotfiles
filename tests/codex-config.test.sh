@@ -109,14 +109,14 @@ model_reasoning_effort = "xhigh"
 service_tier = "flex"
 plan_mode_reasoning_effort = "low"
 '
-tq 'd["model"]' "'gpt-6.2-sol'"                "model forced over a runtime value"
-tq 'd["model_reasoning_effort"]' "'low'"       "effort forced over a runtime value"
+tq 'd["model"]' "'gpt-6.3-astra'"              "model forced over a runtime value"
+tq 'd["model_reasoning_effort"]' "'medium'"    "effort forced over a runtime value"
 tq 'd["service_tier"]' "'flex'"                "runtime service_tier kept"
 tq 'd["plan_mode_reasoning_effort"]' "'low'"   "runtime plan-mode effort kept"
 
 emit ''
-tq 'd["model"]' "'gpt-6.2-sol'"                "model set when absent"
-tq 'd["model_reasoning_effort"]' "'low'"       "effort set when absent"
+tq 'd["model"]' "'gpt-6.3-astra'"              "model set when absent"
+tq 'd["model_reasoning_effort"]' "'medium'"    "effort set when absent"
 tq 'd["service_tier"]' "'default'"             "service_tier seeded when absent"
 tq 'd["plan_mode_reasoning_effort"]' "'high'"  "plan-mode effort seeded when absent"
 

@@ -18,8 +18,8 @@
        setting holds on every machine and a /model or /effort change is undone at the next
        apply: seeded only when absent, the setting drifted outside chezmoi and review
        approval fell with it. Change the reviewer here, never in a pane.               */ -}}
-{{- $config = setValueAtPath "model" "gpt-6.2-sol" $config -}}
-{{- $config = setValueAtPath "model_reasoning_effort" "low" $config -}}
+{{- $config = setValueAtPath "model" "gpt-6.3-astra" $config -}}
+{{- $config = setValueAtPath "model_reasoning_effort" "medium" $config -}}
 
 {{- /* Seed the remaining model preferences only when absent */ -}}
 {{- if not (hasKey $config "service_tier") -}}
