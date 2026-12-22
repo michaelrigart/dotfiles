@@ -231,12 +231,20 @@ LROOT="$(mkd)"
 [[ -n "$LROOT" && -d "$LROOT" ]] || { print -ru2 -- "INCONCLUSIVE: mktemp -d made no scratch folder"; exit 2 }
 LROOT="${LROOT:A}"
 LHOME="$LROOT/home"; RH="$LROOT/rhome"
-export CLOG="$LROOT/hc.log" ALOG="$LROOT/herdr-app.log" MOCK_REMOTE_HOME="$RH"
+export CLOG="$LROOT/hc.log" GLOG="$LROOT/hc-get.log" ALOG="$LROOT/herdr-app.log" MOCK_REMOTE_HOME="$RH"
 trap 'rm -rf "$STUBS" "${ROOTTMP:-}" "$LROOT"' EXIT
 mkdir -p "$LHOME/.local/bin" "$LHOME/.config/code" "$RH/.config/zsh" "$RH/.config/code"
 cat > "$LHOME/.local/bin/hc" <<'S'
 #!/bin/bash
-{ for a in "$@"; do printf '%s\n' "$a"; done; echo; } >> "$CLOG"
+{ for a in "$@"; do printf '%s\n' "$a"; done; echo .; } >> "$CLOG"
+if [ "${1:-}" = get ]; then
+  echo "get $2 id=${HC_TERMINAL_ID-unset} scope=${HC_SCOPE-unset}" >> "$GLOG"
+  v='{}'; [ -z "${MOCK_HC_GET:-}" ] || v="$(jq -c --arg a "$2" '.[$a] // {}' "$MOCK_HC_GET")"
+  if [ "$v" = '"gone"' ]; then
+    echo "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal $2\"}}" >&2; exit 3
+  fi
+  printf '%s\n' "$v"; exit 0
+fi
 if [ "${1:-}" = machine ] && [ "${2:-}" = ls ]; then
   listing='{"machines":[{"name":"otherbox","state":"connected"}]}'
   [ -n "${MOCK_HC_LS_ERR:-}" ] && printf '%s\n' "$MOCK_HC_LS_ERR" >&2
@@ -277,7 +285,7 @@ export SLOG="$LROOT/sleep.log"
 ln -s "$FUNCS" "$RH/.config/zsh/functions"
 print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$RH/.config/code/config.json"
 export OS_ARG="$LROOT/os.arg" FZFLOG="$LROOT/fzf.log"
-: > "$CLOG"; : > "$ALOG"; : > "$OS_ARG"; : > "$FZFLOG"
+: > "$CLOG"; : > "$GLOG"; : > "$ALOG"; : > "$OS_ARG"; : > "$FZFLOG"
 
 LR1=$(mkrepo "$LHOME/Code/Org/repo")
 LR2=$(mkrepo "$LHOME/Code/Org/other")
@@ -285,16 +293,16 @@ RR1=$(mkrepo "$RH/Code/Org/repo")
 
 # run_l <dev args...> — dev as the app would run it, HOME the local home
 run_l() {
-  : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$ALOG"; : > "$SLOG"
+  : > "$OS_ARG"; : > "$FZFLOG"; : > "$CLOG"; : > "$GLOG"; : > "$ALOG"; : > "$SLOG"
   OUT="$(HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" zsh -c 'source "$1"; _code_pause() { print -r -- 1 >> "$SLOG" }; shift; dev "$@"' _ "$FUNCS" "$@" 2>&1)"; RC=$?
 }
 lhomes() { print -r -- "$1" > "$LHOME/.config/code/config.json" }
 l_entry() { lhomes "{\"default_machine\":\"$HERE\",\"projects\":{\"Org/repo\":\"otherbox\"}}" }
 l_sent() { [[ "$(<$CLOG)" == *$'\nexec\n'* ]] && _pass "$1" || { OUT="$(<$CLOG)"; _fail "$1" } }
 AADEV="$(zsh -fc 'source "$1" && _code_script dev' _ "$FUNCS" 2>/dev/null)"
-l_expect() {   # <script> <arg>... — the two call records a hand-over leaves in $CLOG
+l_expect() {   # <script> <arg>... — the two call records a hand-over leaves in $CLOG, each ending in a . line
   local script="$1"; shift
-  print -rl -- machine ls --json "" exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" ""
+  print -rl -- machine ls --json . exec --on otherbox --cwd "$LHOME/Code" --timeout 600 --env WT_DELEGATED=1 -- /bin/zsh -ic "$script" "$@" .
 }
 l_app() {   # <rel> — a local space and an otherbox space at <rel>
   export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/$1\",\"active\":false,\"tabs\":[]}]}"
@@ -317,7 +325,7 @@ l_entry
 l_app Org/repo
 run_l Org/repo
 rc_is 0 "L2 entry elsewhere: dev hands over"
-eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary)" "L2 hc gets the path relative to ~/Code, and the kind"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary "")" "L2 hc gets the path relative to ~/Code, the kind and an empty branch"
 eq "$(<$OS_ARG)" "--no-focus
 $RR1" "L2 only the remote open-space runs, with --no-focus"
 [[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L2 the remote space is selected on this screen" || _fail "L2 the remote space is selected on this screen"
@@ -422,19 +430,19 @@ hasnt "machine ls failed" "L13 ... and hc did not fail"
 
 # the new space may reach this machine's app a moment late
 l_app Org/repo
-MOCK_APP_LS_FROM=3 run_l Org/repo
-rc_is 0 "L14 a space listed from the third listing: dev hands over"
+MOCK_APP_LS_FROM=4 run_l Org/repo
+rc_is 0 "L14 a space listed from the fourth listing: dev hands over"
 [[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L14 ... and selects it" || _fail "L14 ... and selects it"
-eq "$(grep -cx ls "$ALOG")" "3" "L14 ... after exactly three listings"
+eq "$(grep -cx ls "$ALOG")" "4" "L14 ... after exactly four listings (one before the hand-over, three waiting)"
 eq "$(<$SLOG)" "1
 1" "L14 ... with a one-second wait between them"
 run_l Org/repo
-eq "$(grep -cx ls "$ALOG")" "1" "L14 a space that is already listed is read once"
+eq "$(grep -cx ls "$ALOG")" "2" "L14 a space that is already listed: the preflight and one listing"
 eq "$(<$SLOG)" "" "L14 ... without waiting"
 unset MOCK_APP_LS
 run_l Org/repo
 rc_is 0 "L14 a space that never appears: dev still succeeds"
-eq "$(grep -cx ls "$ALOG")" "10" "L14 ... after exactly ten listings"
+eq "$(grep -cx ls "$ALOG")" "11" "L14 ... after exactly eleven listings"
 eq "$(wc -l < "$SLOG" | tr -d ' ')" "9" "L14 ... with nine waits between them"
 [[ "$(<$ALOG)" == *space.select* ]] && _fail "L14 ... and nothing is selected" || _pass "L14 ... and nothing is selected"
 has "dev: opened Org/repo on otherbox; its space is not in herdr-app ls, so it was not selected here." "L14 ... and says where it opened"
@@ -442,6 +450,11 @@ l_app Org/repo
 run_l --no-focus Org/repo
 eq "$(grep -cx ls "$ALOG")" "0" "L14 --no-focus never looks for the space"
 eq "$(<$SLOG)" "" "L14 --no-focus never waits"
+run_l --bare Org/repo
+eq "$(grep -cx ls "$ALOG")" "1" "L14 --bare alone has no preflight: the one listing of the wait"
+eq "$(<$SLOG)" "" "L14 ... and no waiting for a space that is listed"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L14 ... the space is selected" || _fail "L14 ... the space is selected"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L14 ... and no tab is" || _pass "L14 ... and no tab is"
 
 # a path that is a linked checkout of another repository there never opens, even on the same branch
 # (dev's own wt-managed check already refuses it, so this pins the outcome, not the key check)
@@ -508,6 +521,173 @@ OUT="$(cd "$LR1" && HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"ma
 rc_is 1 "L18 dev . with a hostile git and env first on PATH, the home not listed: refused"
 has "does not list otherbox" "L18 ... by the hand-over, so the checkout and its home were found"
 [[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and neither hostile tool ran" || _pass "L18 ... and neither hostile tool ran"
+# The same, with the remote space already listed and a terminal to read: the preflight's label read
+# runs before the hand-over is refused, and it too never reaches the hostile env.
+OUT="$(cd "$LR1" && HOME="$LHOME" DEV_OPEN_SPACE="$OSTUB" MOCK_HC_MACHINES='{"machines":[]}' \
+  MOCK_APP_LS="{\"spaces\":[{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/Org/repo\",\"active\":false,\"tabs\":[{\"id\":\"otherbox/tb1\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"otherbox/t1\"}]}]}]}" \
+  zsh -c 'source "$1"; PATH="$2:$PATH"; dev .' _ "$FUNCS" "$LROOT/evil" 2>&1)"; RC=$?
+rc_is 1 "L18 the same with the remote space listed and a terminal to read: refused"
+[[ -e "$LROOT/evil-ran" ]] && _fail "L18 ... and the label read ran no hostile env" || _pass "L18 ... and the label read ran no hostile env"
+
+# --bare, in both orders, here and on the home machine
+run_l --bare Org/repo
+rc_is 0 "L19 --bare: dev hands over"
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary "" --bare)" "L19 ... with --bare last, after the empty branch"
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$RR1" "L19 ... the remote open-space gets --no-focus, then --bare"
+run_l --no-focus --bare Org/repo
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary "" --bare)" "L19 --no-focus --bare hands over the same way"
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$RR1" "L19 ... and the remote open-space too"
+run_l --bare --no-focus Org/repo
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo Org/repo primary "" --bare)" "L19 --bare --no-focus hands over the same way"
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$RR1" "L19 ... and the remote open-space too"
+run_l --bare Org/repo-feature-b
+eq "$(<$CLOG)" "$(l_expect "$AADEV" dev Org/repo-feature-b Org/repo branch refs/heads/feature-b --bare)" "L19 a linked checkout: --bare follows its branch"
+
+lhomes "{\"default_machine\":\"$HERE\",\"projects\":{}}"
+run_l --bare Org/repo
+eq "$(<$OS_ARG)" "--bare
+$LR1" "L20 locally, --bare reaches open-space before the repository"
+run_l --no-focus --bare Org/repo
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$LR1" "L20 --no-focus --bare reaches open-space in that order"
+run_l --bare --no-focus Org/repo
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$LR1" "L20 --bare --no-focus too"
+l_entry
+
+# the remote script on its own: a fifth argument is empty or --bare
+l_script Org/repo-feature-b Org/repo branch refs/heads/feature-b --x
+rc_is 1 "L21 the remote script refuses a fifth argument that is not --bare"
+has "dev: unknown option --x from the hand-over" "L21 ... naming it"
+eq "$(<$OS_ARG)" "" "L21 ... and opens nothing"
+l_script Org/repo-feature-b Org/repo branch refs/heads/feature-b --bare
+rc_is 0 "L21 --bare: the remote script passes it on"
+eq "$(<$OS_ARG)" "--no-focus
+--bare
+$RH/Code/Org/repo-feature-b" "L21 ... after --no-focus"
+l_script Org/repo Org/repo primary ""
+rc_is 0 "L21 an empty fifth argument is no option"
+eq "$(<$OS_ARG)" "--no-focus
+$RR1" "L21 ... and the remote open-space gets no --bare"
+
+# a home whose functions predate this change (no _code_space_waiting) would take --bare for the repository
+OH="$LROOT/oldhome"; mkdir -p "$OH/.config/zsh" "$OH/.config/code"
+awk '/^_code_space_waiting\(\) \{/ { skip = 1 } !skip { print } skip && /^\}/ { skip = 0 }' "$FUNCS" > "$OH/.config/zsh/functions"
+print -r -- "{\"default_machine\":\"$HERE\",\"projects\":{}}" > "$OH/.config/code/config.json"
+OR1=$(mkrepo "$OH/Code/Org/repo")
+l_old() {   # <arg>... — the remote script on the old home
+  : > "$OS_ARG"
+  OUT="$(cd "$OH/Code" && HOME="$OH" DEV_OPEN_SPACE="$OSTUB" /bin/zsh -ic "$AADEV" dev "$@" 2>&1)"; RC=$?
+}
+( source "$OH/.config/zsh/functions"; (( $+functions[_code_space_waiting] )) ) && _fail "L21 the old home's functions lack _code_space_waiting" || _pass "L21 the old home's functions lack _code_space_waiting"
+l_old Org/repo Org/repo primary "" --bare
+rc_is 1 "L21 a home that predates --bare refuses it"
+has "dev: dev on this computer predates --bare; run chezmoi apply here." "L21 ... saying to apply there"
+eq "$(<$OS_ARG)" "" "L21 ... and opens nothing"
+l_old Org/repo Org/repo primary ""
+rc_is 0 "L21 the same home without --bare still opens"
+eq "$(<$OS_ARG)" "--no-focus
+$OR1" "L21 ... as before"
+
+# a space that had a start or park label before the hand-over gets its agents tab selected here
+cat > "$LROOT/get.json" <<'J'
+{"otherbox/t5": {"labels": {"michael.agent": "{\"start\":\"claude\",\"cwd\":\"/r\"}"}},
+ "otherbox/t6": {"labels": {}}, "otherbox/t8": {"labels": {"herdr.space": "sp1"}}}
+J
+l_tabs() {   # <runtime-terminal> <agents-terminal>... — the otherbox space with a runtime tab and an agents tab
+  local t terms=""
+  for t in "${@:2}"; do terms+="${terms:+,}{\"terminal\":\"$t\"}"; done
+  export MOCK_APP_LS="{\"spaces\":[{\"id\":\"sp9\",\"name\":\"local\",\"machine\":null,\"folder\":\"$LHOME/Code/Org/repo\",\"active\":false,\"tabs\":[{\"id\":\"tb9\",\"name\":\"agents\",\"terminals\":[{\"terminal\":\"t5\"}]}]},{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/Org/repo\",\"active\":false,\"tabs\":[{\"id\":\"otherbox/tb0\",\"name\":\"runtime\",\"terminals\":[{\"terminal\":\"$1\"}]},{\"id\":\"otherbox/tb1\",\"name\":\"agents\",\"terminals\":[$terms]}]}]}"
+}
+export MOCK_HC_GET="$LROOT/get.json"
+l_tabs otherbox/t8 otherbox/t5 otherbox/t6
+HC_TERMINAL_ID=t9 HC_SCOPE=space run_l Org/repo
+rc_is 0 "L22 a labeled terminal: dev hands over"
+eq "$(<$ALOG)" "ls
+ls
+do space.select {\"id\":\"otherbox/sp1\"}
+do tab.select {\"id\":\"otherbox/tb1\"}" "L22 ... the space, then its agents tab, are selected here after one listing before and one after"
+eq "$(grep -vc ' id=unset scope=unset$' "$GLOG")" "0" "L22 ... and every terminal read dropped the caller's identity"
+[[ -s "$GLOG" ]] && _pass "L22 ... the terminals were read" || _fail "L22 ... the terminals were read"
+l_tabs otherbox/t8 otherbox/t6
+run_l Org/repo
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 no label on the agents tab or elsewhere: no tab is selected" || _pass "L22 no label on the agents tab or elsewhere: no tab is selected"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L22 ... the space still is" || _fail "L22 ... the space still is"
+l_tabs otherbox/t5 otherbox/t6
+run_l Org/repo
+[[ "$(<$ALOG)" == *'do tab.select {"id":"otherbox/tb1"}'* ]] && _pass "L22 a label on the runtime tab's terminal still selects the agents tab" || _fail "L22 a label on the runtime tab's terminal still selects the agents tab"
+# a terminal hc cannot read has no label, and what hc says about it is not dev's output
+printf '%s\n' '{"otherbox/t5": "gone", "otherbox/t6": {"labels": {"michael.agent": "x"}}, "otherbox/t8": "gone"}' > "$LROOT/get.json"
+l_tabs otherbox/t8 otherbox/t5 otherbox/t6
+run_l Org/repo
+rc_is 0 "L22 a terminal that is gone: dev still hands over"
+hasnt "not_found" "L22 ... and prints nothing of hc's error"
+[[ "$(<$ALOG)" == *'do tab.select {"id":"otherbox/tb1"}'* ]] && _pass "L22 ... the others are still read" || _fail "L22 ... the others are still read"
+printf '%s\n' '{"otherbox/t5": "gone", "otherbox/t6": "gone", "otherbox/t8": "gone"}' > "$LROOT/get.json"
+run_l Org/repo
+rc_is 0 "L22 every terminal gone: dev still hands over"
+hasnt "not_found" "L22 ... printing nothing of hc's error"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 ... and selects no tab" || _pass "L22 ... and selects no tab"
+printf '%s\n' '{"otherbox/t5": {"labels": {"michael.agent": "x"}}}' > "$LROOT/get.json"
+export MOCK_APP_LS="{\"spaces\":[{\"id\":\"otherbox/sp1\",\"name\":\"remote\",\"machine\":\"otherbox\",\"folder\":\"$LHOME/Code/Org/repo\",\"active\":false,\"tabs\":[{\"id\":\"otherbox/tb0\",\"name\":\"runtime\",\"terminals\":[{\"terminal\":\"otherbox/t5\"}]}]}]}"
+run_l Org/repo
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 a labeled space with no agents tab: no tab is selected" || _pass "L22 a labeled space with no agents tab: no tab is selected"
+l_tabs otherbox/t8 otherbox/t5 otherbox/t6
+printf '%s\n' '{"otherbox/t5": {"labels": {"michael.agent": "x"}}}' > "$LROOT/get.json"
+: > "$GLOG"
+run_l --bare Org/repo
+eq "$(<$GLOG)" "" "L22 --bare reads no terminal"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 ... and selects no tab" || _pass "L22 ... and selects no tab"
+run_l --no-focus Org/repo
+eq "$(<$GLOG)" "" "L22 --no-focus reads no terminal"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L22 ... and selects no tab" || _pass "L22 ... and selects no tab"
+unset MOCK_HC_GET MOCK_APP_LS
+
+# a hand-over that failed after it was sent (the home's open-space exits 1: a start that partly
+# failed) still selects the space when it is listed, as a local open-space does; one listing, no wait
+l_app Org/repo
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 the hand-over exits 1, the space listed: dev exits 1"
+has "dev: the hand-over to otherbox failed (hc exec exit 1); see the output above." "L23 ... with the failure line"
+[[ "$(<$ALOG)" == *'do space.select {"id":"otherbox/sp1"}'* ]] && _pass "L23 ... and the space is selected here" || _fail "L23 ... and the space is selected here"
+[[ "$(<$ALOG)" == *tab.select* ]] && _fail "L23 ... no agents tab when none held a label" || _pass "L23 ... no agents tab when none held a label"
+eq "$(grep -cx ls "$ALOG")" "2" "L23 ... after the preflight listing and one more"
+eq "$(<$SLOG)" "" "L23 ... without waiting"
+printf '%s\n' '{"otherbox/t5": {"labels": {"michael.agent": "x"}}}' > "$LROOT/get.json"
+export MOCK_HC_GET="$LROOT/get.json"
+l_tabs otherbox/t8 otherbox/t5 otherbox/t6
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 a label before the hand-over: dev exits 1"
+eq "$(<$ALOG)" "ls
+ls
+do space.select {\"id\":\"otherbox/sp1\"}
+do tab.select {\"id\":\"otherbox/tb1\"}" "L23 ... the space, then its agents tab, are selected"
+has "the hand-over to otherbox failed" "L23 ... with the failure line"
+unset MOCK_HC_GET
+unset MOCK_APP_LS
+MOCK_OS_RC=1 run_l Org/repo
+rc_is 1 "L23 the space not listed: dev exits 1"
+has "the hand-over to otherbox failed" "L23 ... with the failure line"
+[[ "$(<$ALOG)" == *select* ]] && _fail "L23 ... and nothing is selected" || _pass "L23 ... and nothing is selected"
+eq "$(grep -cx ls "$ALOG")" "2" "L23 ... after the preflight listing and exactly one more"
+eq "$(<$SLOG)" "" "L23 ... and no wait"
+l_app Org/repo
+MOCK_OS_RC=1 run_l --no-focus Org/repo
+rc_is 1 "L23 --no-focus: dev exits 1"
+eq "$(<$ALOG)" "" "L23 ... and never looks at the app"
+MOCK_HC_MACHINES='{"machines":[]}' run_l Org/repo
+rc_is 1 "L23 a refused hand-over (nothing sent): dev exits 1"
+eq "$(grep -cx ls "$ALOG")" "1" "L23 ... with the preflight listing alone"
+[[ "$(<$ALOG)" == *select* ]] && _fail "L23 ... and nothing is selected" || _pass "L23 ... and nothing is selected"
+unset MOCK_APP_LS
 
 rm -rf "$LROOT"
 

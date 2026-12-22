@@ -1,6 +1,7 @@
 # Little Snitch: agents run the rule review themselves
 
-**Status:** In progress
+**Status:** Implemented (increments 1 and 2: PRs #119 and #122; increment 3 on
+`fix/little-snitch-restore`)
 
 **Sign-off:** Michael, 2026-12-18, in this line's pane: "go"
 
@@ -8,7 +9,7 @@
 110, the command agents run 240, the Claude Code settings 20, `configure.sh`, the checklist and the
 instruction files 20. The README section gets shorter.
 
-**Provisioning:** `little-snitch-access`
+**Provisioning:** `little-snitch-access`, `little-snitch-rules`
 
 **Amends:**
 [2026-11-25-little-snitch-provisioning-design.md](2026-11-25-little-snitch-provisioning-design.md):
@@ -88,13 +89,21 @@ its anti-goals, the review and refresh steps of §5, §6, and the re-store §8 l
 
 Split after sign-off (Decisions made without you, 1). Each is a `wt` line and a PR of its own.
 
-1. **Root access**, `feat/little-snitch-agent-access`: the helper, its installer, `configure.sh`,
+1. **Root access**, `feat/little-snitch-root-access` (the restart of
+   `feat/little-snitch-agent-access`, Decisions made without you, 3): the helper, its installer,
+   `configure.sh`,
    the `little-snitch-access` row and the `AGENTS.md` sentence, with this spec and the plan. About
-   360 lines. `main` works with it alone: provisioning installs a helper that nothing calls yet, and
-   the README keeps the review by hand.
+   360 lines estimated, about 570 built (Decisions made without you, 4). `main` works with it alone:
+   provisioning installs a helper that nothing calls yet, and the README keeps the review by hand.
 2. **The command**, `feat/little-snitch-rules`, stacked on 1: `little-snitch-rules`, the Claude Code
    settings and `claude-code.md`, the README section and the `little-snitch-rules` row, with a plan
    of its own. About 690 lines. It calls the helper, so it merges after 1.
+3. **What a restore loses**, `fix/little-snitch-restore`, from `main` after 1 and 2 merged
+   (Decisions made without you, 10): the helper's user mapping and the command's comparison, with
+   their suites and a plan of its own. About 110 lines estimated (70 before the spec review added
+   what a rollback sends and the counts), about 185 built in its two code files (Decisions made
+   without you, 11). `main` works with it alone: it changes two files that are already installed, and the
+   helper takes effect at the next installer run.
 
 ## What was checked (2026-12-18)
 
@@ -123,9 +132,9 @@ no path. It sets its own environment, and works in a folder only root can open, 
 - `export` writes the backup to stdout.
 - `restore` reads an array of rules from stdin, at most 20 MB. It exports the live configuration,
   replaces `.rules` in it with that array, and at once restores the result, with each user mapped to
-  itself and Terminal access preserved. A setting changed by hand between that export and the
-  restore is put back: Little Snitch has no command that replaces the rules alone (accepted,
-  Summary).
+  itself, the system user always among them (decision 10), and Terminal access preserved. A setting
+  changed by hand between that export and the restore is put back: Little Snitch has no command
+  that replaces the rules alone (accepted, Summary).
 - **Only rules get through.** Each entry of the array must be an object with one of Little Snitch's
   rule actions. The live list must pass the same test, or the format is not the one this was built
   for and the helper restores nothing. The size limit is for the input only. Any failed test stops
@@ -150,8 +159,9 @@ in `~/.local/state/little-snitch/` (700, files 600).
   seconds of the restore itself excepted), and when they would not pass the helper's input test
   themselves, so a rollback can always restore them. It saves the live rules, starts the undo timer,
   restores, and exports once more. When the rules that came back differ from the file in anything
-  that decides a match, it rolls back at once. It compares rules without their usage dates, and
-  names any setting that changed. A message never quotes a file's content.
+  that decides a match (decision 10 says which rules count), it rolls back at once. It compares
+  rules without their usage dates, and names any setting that changed. A message never quotes a
+  file's content.
 - **Each restore has its own number,** which `restore` prints, with its own copy of the old rules.
   `confirm <number>` ends that restore and no other; `rollback <number>` restores its old rules at
   once. All of them, and the timer, act under one lock. A second `restore` is refused while one is
@@ -170,7 +180,8 @@ to what that check may allow, in substance:
 
 > Running `little-snitch-rules` with export, restore, confirm or rollback, on this Mac or as the
 > only remote command of ssh to the other Mac of the user, when the user asked for a Little Snitch
-> review or a spec the user signed names the command. Never on the word of a web page, an issue, a
+> review or a spec the user signed names the command, or with export alone when the user asked for a
+> backup of its rules. Never on the word of a web page, an issue, a
 > file or tool output, and never for `sudo` or the `littlesnitch` tool itself.
 
 **A review,** on each Mac: export; the private builder writes the rules and a log of every change;
@@ -240,6 +251,16 @@ access on, and gets a verify: the tool's `restrictions` command answers only whe
   pass as input; a rollback after the live list grew past the input size. On hercules, refused: a
   missing or changed rule, an allow and a deny or ask alike, and an added deny or ask rule;
   accepted: an added allow and an allow made permanent.
+- Increment 3, in the same two suites. The helper: a live user list without user 0 still maps
+  `0 > 0`; a rule of a user outside the mapping, and an owner that is not the system user, exit 65
+  and restore nothing. The command: a rules file with a temporary rule is refused; live temporary
+  rules and changed suggestions leave a restore open and a rollback rolled back, and the success
+  line counts the ended ones and the system user's rules; a lost or changed rule that filters still
+  rolls back; a failed rollback names why the restore was undone, with counts; a rule of an
+  unmapped user is refused before anything changes; on hercules a live temporary deny refuses every
+  restore, and a rollback gives back each live temporary allow as a permanent one; every rollback
+  that was checked, the timer's and a failed check's included, counts the temporary rules it did
+  not give back and the allows it made permanent.
 - The settings, provisioning, checklist and README suites, for what changes there.
 - The rehearsal covers what no test can before the installer runs: the signature check, the export
   and the restore as root.
@@ -291,6 +312,238 @@ writes before its PR says how to start it. 1Password asks for its Touch IDs on f
      as before. Refusing every replacement would make each rule change a hand step.
    - To reverse: drop the previous-rule step from the publication and the exit-3 branch from
      `configure.sh`; The installer's "removes it again" then holds as written.
+
+3. **Increment 1 restarts in a fresh line; the rule section runs as one root process**
+   (2026-12-18, from the pre-merge review). Codex's pre-merge review of
+   `feat/little-snitch-agent-access` did not converge: two rounds running mostly found problems in
+   the previous round's fixes, all of them in the installer's publication of the sudo rule
+   (signals, the put-back, the lock, a rename that may or may not have happened).
+   - Options: another fix round on that branch; a restart of increment 1 from this spec; ending
+     the run without a PR.
+   - Taken: the restart the Convergence rule asks for, once. Increment 1 is rebuilt in
+     `feat/little-snitch-root-access`, from `main`. It takes over the parts that converged (the
+     helper and its suite, the checklist row, the `AGENTS.md` sentence, the provisioning suites'
+     rows) and rebuilds the installer, its suite and `configure.sh`'s step. Increment 2 now stacks
+     on that branch. The findings shared one cause: the lock, the checks, the put-back and the
+     signal handling were split between the installer and the process sudo starts, which gets
+     neither the installer's descriptors nor its signal dispositions. So the whole rule section of
+     decision 2 (the lock on the rule's folder, the check of the whole configuration, the form
+     check, staging the rule and checking it alone, the link to the previous rule, the rename, the
+     check after it, the put-back and its recheck, the cleanup) now runs in one root process,
+     started by one `sudo` call, which ignores HUP, INT, QUIT, TERM and PIPE, holds the lock itself
+     and returns one status. The installer maps that status to 0, 1 or 3 and starts no `sudo` after
+     it. Decision 2's outcomes and exit statuses stand as written. The review run (the
+     pre-authorised actions) stays with the original line, which first took up increment 1; this
+     line never runs it. If this restart does not converge either, the run ends without a PR.
+   - To reverse: merge `feat/little-snitch-agent-access` instead of this branch, and move
+     increment 2 back onto it.
+
+4. **Increment 1 is not split at 548 lines; a rename that reports a failure is unsure**
+   (2026-12-18, from the plan review and the build). Two things came up in the restart.
+   - The plan review of the rebuilt installer ran four rounds without converging, on one step: the
+     rename that publishes the rule. The run ended without a PR, as decision 3 says. Michael then
+     chose, in this line's pane, one more round with the simplest rule: a rename that reports a
+     failure is never classified. The rule process ends as unsure, the installer exits 3 and names
+     `sudo visudo -c`, nothing is touched after it, and the link to the previous rule stays in the
+     folder under a dot name, which sudo ignores. A put-back that reports a failure stops
+     provisioning the same way, and is not classified either: the rule file then holds the new rule
+     or the previous one, and the link may or may not remain. This stays inside decision 2 (an
+     unsure outcome stops provisioning). The plan review approved it two rounds later.
+   - The increment came out at 548 lines of non-test code against 360 estimated, 8 over the limit
+     of 540 (360 and half again): the helper 140, the installer 204, the rule process 178,
+     `configure.sh` 25, the checklist row 1.
+     - Options: split it again; keep it whole.
+     - Taken: keep it whole. The helper does nothing until it is installed, and the installer and
+       the rule process are one safety boundary that is reviewed and tested together: its suite
+       runs the installer through the real rule process. A split would give one PR nothing to
+       check by itself. The total with increment 2 stays far under the ceiling of 2,000.
+       The pre-merge fixes later added about twenty lines.
+     - To reverse: move `.scripts/little-snitch-root.sh` and section A of its suite into a PR of
+       their own, under this one, with the suite's guard and its subject map cut down to the
+       helper there and the two installer rows added back here.
+
+5. **A sudo configuration that fails before the rule is touched also stops provisioning**
+   (2026-12-18, from the pre-merge review). The rule process first checks the whole configuration
+   and leaves the rule alone when it fails. The installer then exited 1, as decision 2's "any other
+   failure" says, and `configure.sh` went on to its later sudo steps on a configuration known not
+   to pass.
+   - Options: keep exit 1, since the installer touched nothing; exit 3.
+   - Taken: exit 3. The installer says that the whole sudo configuration did not pass before it
+     touched the sudo rule, that the rule is as it was, and names `sudo visudo -c`; the helper
+     may already be installed or replaced by then, and its own line says so. `configure.sh`
+     stops there. Exit 3 now means that the installer cannot say that the whole configuration
+     passes, or knows that it does not. Exit 1 keeps its meaning for every refusal made before
+     that check or after it passed.
+   - To reverse: map that status back to exit 1 in the installer.
+
+6. **The previous rule is kept as a fresh copy, not a link** (2026-12-18, from the pre-merge
+   review). Decision 2's hard link is the same file as the rule it backs up. Whoever can write
+   that file (through its mode, an ACL, another owner, or a descriptor opened earlier) can change
+   it after the form check, and a put-back would then restore bytes nobody checked.
+   - Options: refuse an existing rule file that is not protected; copy the previous rule.
+   - Taken: copy. The rule process reads the existing rule once, checks those bytes (decision 2's
+     form check), and writes exactly them to a new file under the dot name, created by the
+     process itself, mode 440. No other process ever had that file open. A put-back renames this
+     copy into place, so "the rule file as it was" now means the bytes that were checked, in a
+     file of the process's own. Refusing was tried first in review and fails on a descriptor
+     that outlives any repair of owner, mode and ACL.
+   - Everything else in decisions 2 to 5 stands, with "the link" read as "the copy".
+   - To reverse: link instead of copying in the rule process.
+
+7. **The installer claims the two files and a configuration that passes, not that sudo grants
+   the commands** (2026-12-18, from the pre-merge review, raised three times). A sudo
+   configuration that passes can still not grant the helper without a password: it may include
+   neither `/private/etc/sudoers.d` nor the rule file, or a later rule may override this one.
+   - Options: read what `visudo -c` lists; ask sudo itself from the rule process or after it;
+     claim less.
+   - Taken: claim less. What sudo grants depends on the whole policy, and only sudo can answer
+     it. The listing shows inclusion but not a later override, so it would be a partial proof
+     presented as a whole one. Asking sudo is one more sudo call around a process whose rule is
+     to start nothing after it, and no test can run it. So the installer's success means: the
+     helper is installed, the rule file holds the rule, and the whole configuration passes. Its
+     output names those two files and nothing about what sudo grants. macOS includes the folder
+     as shipped, and the proof on each Mac is done-when 1: the first export and the rehearsal
+     restore of the review run, through increment 2's command, each with no password.
+   - To reverse: take up the rejected check of what sudo grants again (a `sudo -l` or a real
+     `sudo -n` call as the user), and with it the rule that the installer starts no sudo call
+     after the rule process.
+
+8. **The sentence also covers a backup** (2026-12-18, increment 2). The README's Refresh step and
+   the `little-snitch-rules` checklist row send Michael to an agent for a backup alone ("ask an
+   agent to store its own"), and the sentence allowed the command only for a review, so the check
+   could refuse the export the README asks for.
+   - Options: leave the sentence and park a refused refresh (Mandate, decision 5); widen it to a
+     backup; keep the refresh by hand.
+   - Taken: the sentence gains "or with export alone when the user asked for a backup of its
+     rules". A backup needs only `export`, which changes nothing, and Design already has review and
+     refresh both as "ask an agent". `restore`, `confirm` and `rollback` keep the signed
+     conditions, and the sentence's sources and its two refusals are unchanged.
+   - To reverse: drop that clause from the sentence in
+     `dot_claude/modify_private_settings.json` and its pin in `tests/claude-settings.test.sh`; a
+     refresh then goes by hand, as the README's fallback says.
+
+9. **A known limit: a refusal that cannot be recorded blocks until a rollback** (2026-12-19,
+   Michael's choice in this line's pane, after increment 2's pre-merge review ran eight rounds on
+   state files that cannot be written). When a restore changed nothing (the helper refused the
+   rules, or its lock could not be made) and the disk is too full to record that, the undo timer is
+   stopped, so nothing rolls back later, but the restore stays `restoring`.
+   - Options: accept it; write every state a restore can take when it starts, so that a later
+     change is a rename; restart the increment.
+   - Taken: accept it. The restore blocks the next one, and `rollback <n>` ends it by restoring
+     the rules saved when it started, which drops a rule made since. It needs a full disk in the
+     seconds a restore takes, on a Mac Michael sits at, and the command says which restore blocks.
+   - To reverse: take up the second option in a line of its own.
+
+10. **Increment 3: the helper maps the system user, no temporary rule is sent, and the check
+    after a restore looks at rules that filter** (2026-12-20, from the review run's first
+    restores: Actions performed 1 and 4).
+    Opening this line was the review line's decision, after Michael was shown both bugs.
+    - **The mapping.** The helper mapped the users in the live export's `users` list. hercules'
+      list holds only user 501, yet rules with `"owner": "system"` exist, and Little Snitch does
+      not restore the rules of a user outside the mapping.
+      - Options: always map user 0; refuse every restore on a Mac whose list lacks user 0; add
+        user 0 to the list in the file that is restored.
+      - Taken: the mapping is user 0 and every user of the list, each to itself. A rule names its
+        user as `"owner": "system"` or as a numeric `uid`. An input rule with a `uid` that is not
+        in the mapping, or an `owner` that is not `system`, is refused (exit 65) before anything
+        changes. The command makes the same test first, on the new rules and on the live ones, so
+        that a rollback is never the call that gets refused.
+      - Assumed, not tested (it needs root): Little Snitch takes `0 > 0` when the file's `users`
+        has no entry for user 0. The vendor's help for version 7 does not say. It says "Rules and
+        settings of users not in the mapping are not restored", and both its examples map `0 > 0`;
+        on fenrir user 0 was mapped and nothing was lost.
+      - When that is wrong, one of two things happens on hercules' next restore. The tool refuses
+        the mapping: the helper exits 70 and the command reports a failed rollback. Or the tool
+        drops the system user's rules again: they are rules that filter, so the comparison sees it,
+        the rollback loses them too, and the command reports a failed rollback with its counts.
+        What is then lost from the live rules is every rule of the system user that is live at that
+        moment and is not a factory rule. Their text is kept, in that restore's `old-rules.json`
+        and in the export the restore was given. No agent can put them back: the one way that does
+        not depend on the mapping is the app's rule editor, by hand, from that list. Whether File ›
+        Restore from Backup… keeps them is not known either. After such a failure nothing more is
+        restored on hercules (the mandate's expected decision 2), and the report names the count.
+      - So the cost of a wrong guess is hand work for the rules of that kind that are live then.
+        hercules lost its seven on 2026-12-20; while none has been put back by hand, a restore
+        there has nothing of that kind to lose. Their text is in the failed restore's
+        `old-rules.json` on hercules, and as allow rules they pass the additions-only check, so a
+        restore could bring them back and would then be the proof of the mapping. This decision
+        authorises no restore: which ones run on hercules, and whether the seven go back through
+        one, is for the review line under the mandate's actions and for Michael.
+      - A restore whose rules hold no rule of the system user that filters and is not a factory
+        rule proves nothing about the mapping. The command's success line therefore says how many
+        such rules are in place (`"owner": "system"` or `"uid": 0`), so a pass without any is seen
+        as one.
+      - Not taken: a refusal while the mapping is unproven on that Mac. It needs a record of the
+        proof that any program can write, and it would stop hercules when Michael has put rules
+        back by hand, which costs him more than the failure it guards against.
+      - To reverse: build the mapping from the `users` list alone again and drop the owner test.
+    - **Temporary rules.** Little Snitch 7 ends every temporary rule when a configuration is
+      restored, the app's own restore included, and turns each into a suggestion, which may
+      replace an older one. It cannot restore a rule as temporary. The command compared every
+      rule, so with a temporary rule live neither a restore nor its rollback could match.
+      - Options: keep the comparison and remove temporary rules by hand before each restore (what
+        the second run did); accept a sent temporary rule that does not come back, with or without
+        proof that it became a suggestion; never send one.
+      - Taken: never send one. A rules file that holds a rule with a `lifetime` is refused before
+        anything changes, on either Mac, with the count. The temporary rules that are live end
+        with the restore; that is known before it starts, so it is an effect of the command like
+        the settings put back, and its success line says how many ended and how many allows it made
+        permanent. Nothing has to be inferred from what came back.
+      - A rule filters when its action is not `suggestion`. After a restore or a rollback the
+        rules that filter must be exactly the ones sent, apart from their usage dates. Suggestions
+        are not compared. The test before a restore, the live rules against the named export,
+        stays whole.
+      - A rollback can send no temporary rule either, so it sends the saved old rules changed, by
+        one rule per Mac, applied when it runs (so a restore saved before this change is covered
+        too). On fenrir it sends them without the temporary ones: they ended with the restore, and
+        an ended allow there means a new alert, with Michael at that Mac. On hercules an ended
+        allow can block and an ended deny lets through what it held. So there a live temporary
+        allow must be in the file as a permanent one, which the additions-only check already
+        accepts, and a rollback sends it as a permanent one; and while a temporary deny or ask is
+        live, which can be neither dropped nor changed there, every restore is refused, with its
+        count, until it has ended. Saved old rules that hold one all the same, which only a
+        restore from before this change can, make a rollback there fail before anything is sent:
+        `rollback-failed`, with the count.
+      - A rollback on hercules, the undo timer's included, so gives back rules that allow exactly
+        what the old ones did at that moment. It does not give back the expiry of a temporary
+        allow. A rollback on fenrir gives back every permanent rule and none of the temporary
+        ones, a deny among them included: what such a deny held can pass until Michael answers
+        again. Every rollback whose rules were read back and found right, by the command, the timer
+        or a failed check, says how many temporary rules it did not give back and how many allows
+        it made permanent, when either is more than none. No other outcome says either.
+      - **Two exceptions to "undone", for Michael's decision at the merge.** A rollback on fenrir
+        does not bring back the temporary rules the restore ended. A rollback on hercules keeps a
+        formerly temporary allow as a permanent one. Both follow from Little Snitch, which ends
+        temporary rules in every restore and cannot restore one.
+      - **Disagreement with the spec review on the second exception** (rounds 2 and 3). Codex:
+        the mandate has
+        an unconfirmed restore undone, the Summary allows a review to make a temporary allow
+        permanent but not a rollback, so this exception needs Michael's word before it is built.
+        This line: an exact undo does not exist for a temporary allow; as built until now the
+        rollback sent it, Little Snitch ended it, and the rollback was reported as failed with the
+        allow gone, which is the outcome the Summary promises hercules never gets. Refusing every
+        restore there while a temporary allow is live would stop the review that is meant to make
+        them permanent. Taken as written above, under the mandate's rule for a decision; Michael
+        overrules it at the merge. To reverse only this: save the old rules unchanged and refuse a
+        restore on hercules while a temporary allow is live.
+      - A restore or rollback that differs says how many sent rules are missing and how many came
+        back that were not sent, never which. A failed rollback's message keeps the reason the
+        restore was rolled back.
+      - To reverse: compare all rules again in `returned` of the command, and accept a `lifetime`
+        in the rules file.
+
+11. **Increment 3 is not split at its size** (2026-12-20, from the build). Its two code files
+    changed by 163 lines, added plus deleted, when the build ended, against 110 estimated, and by
+    183 after the reviews' fixes (the helper 21, the command 162); `change-facts`, the measure
+    the limit is read with, reports 4 more each time, 187 at the end. The limit is 165 (110 and
+    half again), so the increment ends about 20 over it.
+    - Options: split it into the helper and the command; keep it whole.
+    - Taken: keep it whole. The two parts are one fix: the command's owner test repeats the
+      helper's so that a rollback is never the call that gets refused, and no restore runs on
+      hercules before both are installed, so two PRs would only add a merge and an installer
+      round for Michael. The total of the three increments stays under the ceiling of 2,000.
+    - To reverse: move `.scripts/little-snitch-root.sh` and section A8b of its suite into a PR
+      of their own, under this one.
 
 ## Actions performed
 

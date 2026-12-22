@@ -4,18 +4,40 @@
 // A terminal is lost when its root process (the pid `hc get` reports) is not the one its record
 // was made under. herdr-core restarting keeps every terminal and its pid, so a restart loses none.
 //   Rec  = { app, id, cwd, cmd, fresh, pid?, quit?, sent? }   what is saved per terminal address
-//   Seen = { address, pid, shell, other, now }   what a scan saw: the root pid (null when unknown),
-//          whether a shell is in front, whether some other program is (neither a shell nor claude or
-//          codex; false when unknown), and the agent running now ({app, id, cwd, cmd, fresh}) or null
+//   Seen = { address, pid, shell, other, parked, now }   what a scan saw: the root pid (null when
+//          unknown), whether a shell is in front, whether some other program is (neither a shell nor
+//          claude or codex; false when unknown), whether bin/space-agents parked the terminal (its
+//          michael.agent label holds a park record: see isParked), and the agent running now
+//          ({app, id, cwd, cmd, fresh}) or null
 
 // Shells the core has just recovered may not read typed input yet.
 export const SETTLE = 3000;
 // How long a lost terminal whose session runs elsewhere waits before it falls to the button.
 export const PATIENCE = 120000;
 
+// Whether bin/space-agents parked a terminal: its `michael.agent` label is a JSON object whose
+// `park` is an object. A parked terminal is left alone here; `space-agents up` wakes it.
+export function isParked(labels) {
+  const raw = labels?.["michael.agent"];
+  if (typeof raw !== "string") return false;
+  let label;
+  try { label = JSON.parse(raw); } catch { return false; }
+  const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  return obj(label) && obj(label.park);
+}
+
+// Whether a resume command may be typed into the terminal `hc get` answered as `t`: a shell of
+// `shells` in front, the record's pid when it has one, and not parked.
+export function mayType(t, rec, shells) {
+  if (!shells.includes((t?.foreground?.name ?? "").replace(/^-/, ""))) return false;
+  if (rec.pid != null && t.pid !== rec.pid) return false;
+  return !isParked(t.labels);
+}
+
 // Records after this scan, and what to do about each terminal. A record under the same pid with
 // another program in front is marked quit without the button: the agent is gone from the front,
-// and the next program may have hidden its quit from every scan.
+// and the next program may have hidden its quit from every scan. A parked terminal at a shell is
+// marked quit but never goes to the button or the lost path, whatever its pid.
 //   button  terminals at a shell that were not lost (an agent quit on purpose, or a failed resume)
 //   lost    terminals whose new shell has held its pid for SETTLE
 //   again   a new shell has not settled yet: look again soon
@@ -27,7 +49,7 @@ export function classify(saved, seen, firstSeen, now) {
   const lost = [];
   let changed = false;
   let again = false;
-  for (const { address, pid, shell, other, now: agent } of seen) {
+  for (const { address, pid, shell, other, parked, now: agent } of seen) {
     const rec = out[address];
     if (agent) {
       if (!rec || rec.cmd !== agent.cmd || rec.pid !== pid || rec.quit || rec.sent) {
@@ -42,6 +64,13 @@ export function classify(saved, seen, firstSeen, now) {
       continue;
     }
     if (!shell || !rec) continue;
+    if (parked) {
+      if (!rec.quit) {
+        out[address] = { ...rec, quit: true };
+        changed = true;
+      }
+      continue;
+    }
     if (rec.quit || rec.pid == null || rec.pid === pid) {
       if (!rec.quit) {
         out[address] = { ...rec, quit: true };

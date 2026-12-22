@@ -177,14 +177,24 @@ pane_root() {
 # screen: dispatch frees it before the turn starts, then best-effort resumes it onto the
 # review thread once the turn is running.
 
-find_pane() {
-  local root snap ids n
-  root="$(pane_root)"
+# codex_pane_ids <root>: the ids of the Codex panes of the root, one a line, nothing when there are
+# none. Exit 1 when the app's panes cannot be listed, 2 when the list cannot be read.
+codex_pane_ids() {
+  local snap
   snap="$(xreview-app-pane pane list 2>/dev/null || true)"
-  [ -n "$snap" ] || die "cannot list the Herdr app's panes - is its window open?"
-  ids="$(printf '%s' "$snap" | jq -r --arg cwd "$root" \
-    '.result.panes[]? | select(.agent == "codex" and ((.cwd | type) == "string") and (.cwd == $cwd or (.cwd | startswith($cwd + "/.claude/worktrees/")))) | .pane_id' 2>/dev/null)" \
-    || die "cannot read the Herdr app's pane list"
+  [ -n "$snap" ] || return 1
+  printf '%s' "$snap" | jq -r --arg cwd "$1" \
+    '.result.panes[]? | select(.agent == "codex" and ((.cwd | type) == "string") and (.cwd == $cwd or (.cwd | startswith($cwd + "/.claude/worktrees/")))) | .pane_id' 2>/dev/null \
+    || return 2
+}
+
+find_pane() {
+  local root ids n
+  root="$(pane_root)"
+  ids="$(codex_pane_ids "$root")" || case "$?" in
+    1) die "cannot list the Herdr app's panes - is its window open?" ;;
+    *) die "cannot read the Herdr app's pane list" ;;
+  esac
   # XREVIEW_PANE picks AMONG the valid Codex panes for this root; it does not replace
   # validation. A typo or a stale id pointing at some other pane (the idle Claude Code
   # pane, say) would otherwise get up to three ctrl+c pairs and a `codex …` command typed into it.
@@ -200,6 +210,42 @@ find_pane() {
     0) die "no Codex pane for $root (open the checkout's space with dev or wt from an app terminal, or set XREVIEW_PANE). Michael's call: report this and stop." ;;
     *) die "several Codex panes for $root: $(printf '%s' "$ids" | tr '\n' ' ' | sed 's/ $//'); Michael can set XREVIEW_PANE to one of them. Michael's call: report this and stop." ;;
   esac
+}
+
+# start_agents <root>: start the agents of the local space(s) whose folder is the root, when the
+# space is bare (space-agents up does nothing for a space with no label), and wait for the app to
+# list a Codex pane. Runs inside the checkout's lock. A space-agents that fails (it reports a
+# problem in any slot, a busy Claude one included) is a warning on stderr, and the dispatch goes
+# on: find_pane's refusal covers a Codex slot that did not start. No space, or no space-agents
+# script, changes nothing: find_pane then refuses as it always did. The wait runs whether or not
+# this run started anything: another caller may have started Codex a moment before, and the app
+# lists it a moment after the core.
+start_agents() {
+  local root="$1" script ids id out rc found wait="${XREVIEW_AGENTS_WAIT:-30}" i=0
+  script="${XREVIEW_SPACE_AGENTS:-$HOME/.config/herdr-app/bin/space-agents}"
+  [ -x "$script" ] || return 0
+  ids="$(xreview-app-pane space ids "$root" 2>/dev/null)" || return 0
+  [ -n "$ids" ] || return 0
+  case "$wait" in
+    ''|*[!0-9]*) wait=30 ;;
+  esac
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    rc=0
+    out="$("$script" up "$id" 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      printf 'xreview: space-agents up %s exited %s: %s\n' "$id" "$rc" "$out" >&2
+    elif [ -n "$out" ]; then
+      printf '%s\n' "$out" >&2
+    fi
+  done <<<"$ids"
+  # A pane list that fails is no reason to wait: find_pane says so.
+  while [ "$i" -lt "$wait" ]; do
+    found="$(codex_pane_ids "$root")" || break
+    [ -z "$found" ] || break
+    sleep 1
+    i=$((i + 1))
+  done
 }
 
 pane_field() { # pane_field <pane> <jq-path>
@@ -623,7 +669,8 @@ lock_key() { # lock_key <root>: the lowercase SHA-256 hex of the root's bytes - 
   /usr/bin/python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$1"
 }
 
-lock_pane() { # lock_pane <pane> <root>: wait, bounded, for the checkout's lock; dies at the bound
+lock_pane() { # lock_pane <name> <root>: wait, bounded, for the checkout's lock; dies at the bound.
+  # <name> only reads in its messages, after "the Codex pane": a pane id, or "of <root>" before the pane is known.
   local dir f key rc=0 wait="${XREVIEW_LOCK_WAIT:-60}" re='^([0-9]+(\.[0-9]*)?|\.[0-9]+)$'
   [[ $wait =~ $re ]] || wait=60
   dir="${XDG_STATE_HOME:-$HOME/.local/state}/xreview/locks"
@@ -1319,8 +1366,25 @@ cmd_dispatch() {
       die "the pinned review thread $thread cannot hold this packet; no review was started. The pin is Michael's: never drop it with xreview round --reset. Michael's call: report this and stop."
     fi
   fi
+  # The checkout's lock is taken before the pane is looked for: starting the agents of a bare
+  # space (start_agents) is a step of the dispatch, and two dispatches must not run it together.
+  local root round
+  root="$(pane_root)"
+  lock_pane "of $root" "$root"
+  # With XREVIEW_MAX_ROUNDS set, the cap binds before any terminal or pane is touched at all: a
+  # round over it is refused without starting an agent or so much as a ctrl+c, and the counter
+  # still advances so a retry stays refused. Unset, a review stops when it converges or on a real
+  # disagreement, never on a count.
+  round=$(( $(current_round "$branch") + 1 ))
+  if [ -n "$max" ] && [ "$round" -gt "$max" ]; then
+    bump_round "$branch" >/dev/null
+    die "round $round exceeds the cap of $max for this branch (XREVIEW_MAX_ROUNDS).
+Two models circling the same point is Michael's call, not another turn.
+Report the remaining disagreement; lifting the cap (xreview round --reset) is his.
+Michael's call: report this and stop."
+  fi
+  start_agents "$root"
   pane="$(find_pane)"
-  lock_pane "$pane" "$(pane_root)"
   # Every pane check runs inside the lock, so it sees the state the previous holder left.
   # The process is read once, here: the guard and pane_free's fast path judge this same
   # observation, and a dispatch that cannot read it refuses before any keystroke.
@@ -1330,18 +1394,6 @@ cmd_dispatch() {
   # title's thread id prefix, and a TUI on a pre-session screen is about to open the thread
   # its argv resumes. The guard refuses on either, or when it cannot tell.
   pane_guard "$pane" "$proc"
-  # With XREVIEW_MAX_ROUNDS set, the cap binds before the pane is touched at all: a round over
-  # it is refused without so much as a ctrl+c, and the counter still advances so a retry stays
-  # refused. Unset, a review stops when it converges or on a real disagreement, never on a count.
-  local round
-  round=$(( $(current_round "$branch") + 1 ))
-  if [ -n "$max" ] && [ "$round" -gt "$max" ]; then
-    bump_round "$branch" >/dev/null
-    die "round $round exceeds the cap of $max for this branch (XREVIEW_MAX_ROUNDS).
-Two models circling the same point is Michael's call, not another turn.
-Report the remaining disagreement; lifting the cap (xreview round --reset) is his.
-Michael's call: report this and stop."
-  fi
 
   # Thread: XREVIEW_THREAD, then the pin, then the recorded checkpoint thread. The chosen
   # thread itself may already be running a turn - a stale pin, or a checkpoint thread another

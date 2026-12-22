@@ -135,6 +135,8 @@ functions-reload() {
 #   dev Netronix/curato    path relative to ~/Code
 #   dev .                  the git repo containing the current directory
 #   dev --no-focus curato  the same, without moving Herdr's focus (open-space's --no-focus)
+#   dev --bare curato      a new space with plain shells where the agents go (open-space's --bare);
+#                          --bare and --no-focus go before the argument, in either order
 #
 # The retired `dev` also accepted a session name (`dev netronix--curato`). There are no
 # session names any more, so such an argument matches no repo by basename or substring
@@ -146,8 +148,14 @@ dev() {
   (( $+functions[_wt_git] )) || { functions-reload _wt_git && dev "$@"; return }
   setopt local_options null_glob extended_glob
 
-  local -a focus=()
-  [[ "${1-}" == --no-focus ]] && { focus=( --no-focus ); shift }
+  local -a focus=() bare=()
+  while [[ "${1-}" == --no-focus || "${1-}" == --bare ]]; do
+    case "$1" in
+      --no-focus) focus=( --no-focus ) ;;
+      --bare) bare=( --bare ) ;;
+    esac
+    shift
+  done
   local code="$HOME/Code" repo arg="${1-}"
   local -a repos=( "$code"/*/.git(N:h) "$code"/*/*/.git(N:h) )
 
@@ -180,7 +188,7 @@ dev() {
 
   _code_home "$repo" || return 1
   if [[ -n "$_CODE_HOME" && "$_CODE_HOME" != "$_CODE_THIS" ]]; then
-    _code_dev_handover "${#focus}" "$repo"
+    _code_dev_handover "${#focus}" "$repo" "${#bare}"
     return $?
   fi
 
@@ -192,7 +200,7 @@ dev() {
     _wt_prepare_for_herdr "$main" "$repo" || return 1
   fi
 
-  "${DEV_OPEN_SPACE:-$HOME/.config/herdr-app/bin/open-space}" "${focus[@]}" "$repo"
+  "${DEV_OPEN_SPACE:-$HOME/.config/herdr-app/bin/open-space}" "${focus[@]}" "${bare[@]}" "$repo"
 }
 
 # Library functions use `builtin cd`, never bare `cd`: they must not depend on whatever an
@@ -280,7 +288,7 @@ _code_home() {
 # another project is refused. wt: "$1" is the project key, and the working directory must be the
 # primary checkout git resolves there (an empty .git folder inside an enclosing repository is not
 # one). dev: "$1" is the path under ~/Code, "$2" the
-# project key, "$3" the kind of checkout (primary, branch or detached) and "$4" its branch as a full ref (a short name's spelling depends on the copy's other refs); the path
+# project key, "$3" the kind of checkout (primary, branch or detached), "$4" its branch as a full ref (a short name's spelling depends on the copy's other refs; empty for a primary checkout) and "$5" empty or --bare, which dev passes on; the path
 # must be a checkout of its own, of the repository <key> names (its primary checkout is
 # ~/Code/<key>), on that branch or detached as here, or dev's own name matching and picker would run.
 # on (_code_on): "$1" is wt or dev, "$2" its branch or path, and the working directory is a checkout
@@ -290,7 +298,7 @@ _code_script() {
   emulate -L zsh
   case "$1" in
     wt) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$(_code_trusted _wt_primary)" || exit 1; [[ "${p:A}" == "${c:A}/$1" ]] || { print -ru2 -- "wt: $c/$1 is not the primary checkout git resolves here (${p:A})."; exit 1 }; shift; wt --no-focus "$@" || exit 1' ;;
-    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus "$p"' ;;
+    dev) print -r -- 'source "$HOME/.config/zsh/functions" || exit 1; [[ -z "$5" || "$5" == --bare ]] || { print -ru2 -- "dev: unknown option $5 from the hand-over."; exit 1 }; [[ -z "$5" ]] || (( $+functions[_code_space_waiting] )) || { print -ru2 -- "dev: dev on this computer predates --bare; run chezmoi apply here."; exit 1 }; c="$HOME/Code"; p="$c/$1"; t="$(_code_trusted _wt_git -C "$p" rev-parse --show-toplevel 2>/dev/null)"; [[ -n "$t" && "${t:A}" == "${c:A}/$1" ]] || { print -ru2 -- "dev: $p is not a checkout of its own on this computer."; exit 1 }; k="$c/$2"; m="$(builtin cd "$p" && _code_trusted _wt_primary 2>/dev/null)"; [[ -n "$m" && "${m:A}" == "${c:A}/$2" ]] || { print -ru2 -- "dev: $p belongs to ${m:-no repository} on this computer, not to $k."; exit 1 }; b="$(_code_trusted _wt_git -C "$p" symbolic-ref --quiet HEAD 2>/dev/null)"; if [[ "$3" == branch && "$b" != "$4" ]]; then print -ru2 -- "dev: $p is on ${${b#refs/heads/}:-a detached HEAD} on this computer, not ${4#refs/heads/}."; exit 1; fi; if [[ "$3" == detached && -n "$b" ]]; then print -ru2 -- "dev: $p is on ${b#refs/heads/} on this computer, not detached."; exit 1; fi; dev --no-focus ${5:+--bare} "$p"' ;;
     on) print -r -- '{ source "$HOME/.config/zsh/functions" && _code_home "$PWD" && { [[ -z "$_CODE_HOME" || "$_CODE_HOME" == "$_CODE_THIS" ]] || { print -ru2 -- "$1: $_CODE_KEY lives on $_CODE_HOME, not on $_CODE_THIS; nothing was created."; false } } && "$1" --no-focus "$2" >&2 } || { print -rl -- "" failed; exit 1 }; f="${_WT_DEST:-$2}"; print -rl -- "" "${_WT_NOTICE:+notice}:${f:A}"' ;;
     *) return 1 ;;
   esac
@@ -421,15 +429,50 @@ _code_wt_handover() {
   print -r -- "wt: opened $key-$slug on $home at ${sp[2]}; ${term:-no Claude terminal in it}"
 }
 
-# _code_dev_handover <nofocus 0|1> <repo> — dev for a checkout whose project is homed on another
-# machine (_code_home has answered): the path under ~/Code, the project key, its kind and branch go
-# to the home machine, which checks them before it runs dev; then the new space is awaited (up to ten seconds)
-# and selected here unless nofocus is 1. Runs before dev takes any lock of its own on this
-# computer's copy.
+# _code_space_waiting <listing> <machine> <folder> — from one herdr-app ls answer already read, the id
+# of the first tab named agents of the space on <machine> at <folder>, when any terminal of that space,
+# in any tab, carries a michael.agent label (hc get, the caller's identity dropped); nothing otherwise,
+# and nothing when the space has no tab named agents. A terminal hc cannot read has no label.
+_code_space_waiting() {
+  emulate -L zsh
+  local t out
+  local -a rows
+  rows=( "${(@f)$(print -r -- "$1" | /usr/bin/jq -r --arg m "$2" --arg f "$3" '
+    first(.spaces[]? | select(.machine == $m and .folder == $f))
+    | (first(.tabs[]? | select(.name == "agents") | .id) // ""), (.tabs[]?.terminals[]?.terminal)
+  ' 2>/dev/null)}" )
+  [[ -n "${rows[1]-}" ]] || return 0
+  for t in "${(@)rows[2,-1]}"; do
+    out="$(/usr/bin/env -u HC_TERMINAL_ID -u HC_SCOPE "$HOME/.local/bin/hc" get "$t" --json 2>/dev/null)" || continue
+    print -r -- "$out" | /usr/bin/jq -e '.labels["michael.agent"] != null' >/dev/null 2>&1 \
+      && { print -r -- "${rows[1]}"; return 0 }
+  done
+  return 0
+}
+
+# _code_select_space <space-id> [agents-tab-id] — select the space here, then the agents tab when given.
+_code_select_space() {
+  emulate -L zsh
+  _code_focus "$1"
+  [[ -n "${2-}" ]] && "$HOME/.local/bin/herdr-app" do tab.select "$(/usr/bin/jq -cn --arg id "$2" '{id: $id}')" >/dev/null 2>&1
+  return 0
+}
+
+# _code_dev_handover <nofocus 0|1> <repo> <bare 0|1> — dev for a checkout whose project is homed on
+# another machine (_code_home has answered): the path under ~/Code, the project key, its kind and
+# branch (empty for a primary checkout), and --bare when bare is 1, go to the home machine, which
+# checks them before it runs dev; then the new space is awaited (up to ten seconds) and selected here
+# unless nofocus is 1. Unless nofocus or bare is 1, the listing is read once before the hand-over, and
+# a space that held a start or park label then has its agents tab selected after the space
+# (_code_space_waiting), since the hand-over starts those agents and removes the labels. A hand-over
+# that fails after it was sent (the home's start partly failed) still selects the space, and the tab,
+# as they were found in one listing with no wait, unless nofocus is 1: the space is there or is not.
+# Runs before dev takes any lock of its own on this computer's copy.
 _code_dev_handover() {
   emulate -L zsh
-  local nofocus="$1" repo="$2" home="$_CODE_HOME" code="$HOME/Code" rel kind=primary branch rc
-  local -a sp
+  local nofocus="$1" repo="$2" bare="${3:-0}" home="$_CODE_HOME" code="$HOME/Code" rel kind=primary branch rc
+  local listing="" waiting=""
+  local -a sp extra=()
   code="${code:A}"
   [[ "$repo" == "$code"/* ]] || {
     print -ru2 -- "dev: $repo is outside ~/Code, so it cannot be opened on $home; nothing was created."; return 1 }
@@ -437,14 +480,25 @@ _code_dev_handover() {
   if [[ -f "$repo/.git" ]]; then
     branch="$(_code_trusted _wt_git -C "$repo" symbolic-ref --quiet HEAD 2>/dev/null)" && kind=branch || kind=detached
   fi
-  _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" ${branch:+"$branch"}; rc=$?
+  (( bare )) && extra=( --bare )
+  if (( ! nofocus && ! bare )); then
+    listing="$("$HOME/.local/bin/herdr-app" ls 2>/dev/null)"
+    waiting="$(_code_space_waiting "$listing" "$home" "$HOME/Code/$rel")"
+  fi
+  _code_handover "$home" "" "$(_code_script dev)" dev "$rel" "$_CODE_KEY" "$kind" "${branch-}" "${extra[@]}"; rc=$?
   if (( rc )); then
-    [[ -n "$_CODE_SENT" ]] && print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
+    [[ -n "$_CODE_SENT" ]] && {
+      print -ru2 -- "dev: the hand-over to $home failed (hc exec exit $rc); see the output above."
+      (( nofocus )) || {
+        sp=( "${(@f)$(_code_space "$home" "$HOME/Code/$rel")}" )
+        [[ -n "${sp[1]-}" ]] && _code_select_space "${sp[1]}" "$waiting"
+      }
+    }
     return 1
   fi
   (( nofocus )) && return 0
   sp=( "${(@f)$(_code_space_wait "$home" "$HOME/Code/$rel" 0)}" )
-  [[ -n "${sp[1]-}" ]] && { _code_focus "${sp[1]}"; return 0 }
+  [[ -n "${sp[1]-}" ]] && { _code_select_space "${sp[1]}" "$waiting"; return 0 }
   print -r -- "dev: opened $rel on $home; its space is not in herdr-app ls, so it was not selected here."
 }
 

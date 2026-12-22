@@ -382,6 +382,26 @@ check "the suite itself is an app terminal" test "$HC_TERMINAL_ID,$HC_SCOPE" = t
 check "no hc call carries the caller's terminal or scope" test "$(grep '^hc ' $LOG | grep -vc ' id=unset scope=unset$')" -eq 0
 check "...a send in particular" did '^hc send t1 codex id=unset scope=unset$'
 
+# --- space ids: the local spaces of a folder ----------------------------------------------
+# sp-main and sp-remote (machine "box") share $main; only the local one is a local space.
+newworld spaceids
+runshim space ids $main
+check "space ids names the local space of the folder" same "$(<$world/out)" sp-main
+check "...and nothing is wrong" test $rc -eq 0
+jq '.spaces += [{id: "sp-twin", name: "twin", folder: "/work/repo", machine: null, active: false, tabs: []}]' $STUB_LS > $STUB_LS.new && mv $STUB_LS.new $STUB_LS
+runshim space ids $main
+check "a second local space of the folder is named too, one id a line" same "$(tr '\n' , < $world/out)" "sp-main,sp-twin,"
+runshim space ids /work/repo-fe
+check "a folder that is not exactly a space's names none, exit 0" test $rc -eq 0 -a ! -s $world/out
+runshim space ids /work/nowhere
+check "an unknown folder names none, exit 0" test $rc -eq 0 -a ! -s $world/out
+runshim space ids $wt
+check "a folder with a worktree's space names that space only" same "$(<$world/out)" sp-wt
+export STUB_LS_DOWN=1
+runshim space ids $main
+check "an app that cannot answer is a failed read" test $rc -eq 1 -a -s $world/err -a ! -s $world/out
+unset STUB_LS_DOWN
+
 # --- the session report is no longer answered ----------------------------------------------
 check "report-agent-session is refused" refuses pane report-agent-session app:t1 --source herdr:codex --agent codex --agent-session-id 0123 --seq 1700000000000000000
 check "...as unsupported, exit 2" test $rc -eq 2
@@ -416,6 +436,11 @@ refusal pane read app:t1 --format text --lines 12 --source visible
 refusal pane split app:t1
 refusal pane close app:t1
 refusal pane focus app:t1
+refusal space
+refusal space ids
+refusal space ids /work/repo extra
+refusal space list /work/repo
+refusal space ids ""
 refusal workspace list
 refusal tab list
 refusal server stop

@@ -8,6 +8,7 @@
 // quit on purpose: that only gets the button in the status bar (or "resume.all" from keys.json).
 // One under the same process with some other program in front (neither a shell nor an agent)
 // is marked quit too, without the button: a quit that the next program hid from every scan.
+// A terminal bin/space-agents parked (its michael.agent label) is left alone: no button, no resume.
 // What is decided lives in decide.js.
 //
 // No agent hooks. The session id comes from what each agent already publishes:
@@ -18,7 +19,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, machines, hc, exec, readTextFile, home, appHome, shared, setShared, theme, notify, nextCommand } from "herdr";
-import { PATIENCE, classify, reserve, claim } from "./decide.js";
+import { PATIENCE, classify, reserve, claim, isParked, mayType } from "./decide.js";
 
 const TICK = 1500; // how often it looks whether any pane changed (no process is run)
 const EVERY = 10000; // how often it asks the core anyway
@@ -176,10 +177,11 @@ export default class Resume extends View {
           const t = await get(p.terminal);
           const pid = Number.isInteger(t?.pid) ? t.pid : null;
           const name = t?.foreground?.name ?? "";
-          if (SHELLS.includes(name.replace(/^-/, ""))) return { address: p.terminal, pid, shell: true, other: false, now: null };
+          const parked = isParked(t?.labels);
+          if (SHELLS.includes(name.replace(/^-/, ""))) return { address: p.terminal, pid, shell: true, other: false, parked, now: null };
           // Another program in front (a failed `hc get` has no name, so it is not one).
           const other = name !== "" && name !== "claude" && name !== "codex";
-          return { address: p.terminal, pid, shell: false, other, now: await record(t) };
+          return { address: p.terminal, pid, shell: false, other, parked, now: await record(t) };
         }));
         // Which sessions run elsewhere is asked for the terminals a first look calls lost.
         const first = { ...known };
@@ -249,7 +251,7 @@ export default class Resume extends View {
 
   // Sends each terminal its resume command; `auto`: they were lost, not clicked. Right before
   // its send, each terminal is asked again: it must still be at a shell under the pid its record
-  // holds (claimed), or the command would be typed into whatever runs there now. A record
+  // holds (claimed) and not parked, or the command would be typed into whatever runs there now. A record
   // without a pid (written before pids were kept) has nothing to compare.
   async send(cx, addresses, saved, auto) {
     this.resuming++;
@@ -260,7 +262,7 @@ export default class Resume extends View {
       try {
         const cmd = (await written(rec)) ? rec.cmd : rec.fresh;
         const t = await get(address);
-        if (!SHELLS.includes((t?.foreground?.name ?? "").replace(/^-/, "")) || (rec.pid != null && t.pid !== rec.pid)) return false;
+        if (!mayType(t, rec, SHELLS)) return false;
         return (await hc(["send", address, `cd ${quote(rec.cwd)} && ${cmd}`])).code === 0;
       } catch {
         return false;
