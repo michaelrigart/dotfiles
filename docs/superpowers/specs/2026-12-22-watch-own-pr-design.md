@@ -212,3 +212,17 @@ for his message or name 24 hours for the lower PR are replaced.
 - One watcher for all lines: it needs a way to wake a session, which a background command has.
 - `ScheduleWakeup`, `Monitor` and session crons: a model turn per look, or a 30-minute limit.
 - Closing the note at the merge: PR #116 settled that his closing the session is what closes work.
+
+## Decisions made without you
+
+1. **The check at `merged` also accepts a squash.** "The rule" wants what merged to be the line's
+   last commit, or a rebase of it, on the branch the work is meant for. After a squash the forge
+   still names the line's own head, but that commit never reaches the branch, so the check would
+   fail at every such merge: 285 of the last 303 merged GitLab MRs were squashed. Options: (a) keep
+   the text, with a false alarm, no after-merge steps and no next increment at nearly every one;
+   (b) check only the head, and not that the work reached the branch; (c) check both, and let the
+   branch hold the changes as that commit or as the forge's squash or rebase of it. Taken: (c),
+   because it keeps both halves of the check and compares changes, not commit ids. Everything else
+   in that clause stays: a head that is not the line's own work, or changes that are not on the
+   intended branch, is still a failed check. To reverse: drop the words about the squash from "At
+   `merged`, first the check" in `wt-line`, and from its pin.
