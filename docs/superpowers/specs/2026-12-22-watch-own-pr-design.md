@@ -219,10 +219,16 @@ for his message or name 24 hours for the lower PR are replaced.
    last commit, or a rebase of it, on the branch the work is meant for. After a squash the forge
    still names the line's own head, but that commit never reaches the branch, so the check would
    fail at every such merge: 285 of the last 303 merged GitLab MRs were squashed. Options: (a) keep
-   the text, with a false alarm, no after-merge steps and no next increment at nearly every one;
-   (b) check only the head, and not that the work reached the branch; (c) check both, and let the
-   branch hold the changes as that commit or as the forge's squash or rebase of it. Taken: (c),
-   because it keeps both halves of the check and compares changes, not commit ids. Everything else
-   in that clause stays: a head that is not the line's own work, or changes that are not on the
-   intended branch, is still a failed check. To reverse: drop the words about the squash from "At
-   `merged`, first the check" in `wt-line`, and from its pin.
+   the text, with a false alarm, no after-merge steps and no next increment at nearly every one; (b)
+   check only the head, and not that the work reached the branch; (c) check both, and let the branch
+   hold the changes as that commit or as the forge's squash or rebase of it; (d) also read the PR's
+   target branch from the forge. Taken: (c), because it keeps both halves of the check and compares
+   changes, not commit ids. Everything else in that clause stays: a head that is not the line's own
+   work, or changes that are not on the intended branch, is still a failed check. Its limit, as in
+   the signed text: it says that the line's work is on the branch, not which PR brought it there. A
+   PR sent to another branch while the same changes reach the intended one by another way passes,
+   and may, because every step that follows depends only on the work being there. The one such case
+   that is known to happen, a stacked PR merged before its retarget, stays a failed check by its own
+   rule (Stacking). (d) is declined as the mandate's fourth decision says: the watch reads state and
+   head only. To reverse: drop the words about the squash from "At `merged`, first the check" in
+   `wt-line`, and from its pin.
