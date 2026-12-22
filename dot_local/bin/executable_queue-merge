@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | clear <note> | sync |
-close [--dry-run]
+close [--dry-run] | watch <pr-url>
 
 Keep the state of the queue notes whose work is finished (`closing`: nothing is left but the merge or the
 session's close) and the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) that the
@@ -33,6 +33,11 @@ close  the pass session-close.sh starts outside the sandbox when a session close
        notes become `done` and their cards move to Done (`basecamp cards show` and `cards done`, its
        only Basecamp calls). Its rules: the spec 2026-12-16-close-finished-work. What fails is left
        for the next pass (exit 1). --dry-run makes the same reads and says what it would do.
+watch  waits for a PR on github.com, gitlab.com or dev.azure.com to merge or close: it reads it at once
+       and then every 60 seconds, for 72 hours, and prints one line. `merged <url> at <head>` and
+       `closed <url>` exit 0; `expired <url>: ` with `still open after 72 hours` or `not readable since
+       <time>` exits 1. A first read that fails exits 2 with the reason, a later one is tried again. It
+       touches no note, no card and no queue folder.
 
 The note is read again after the forge is asked and written only if it is unchanged (for `sync`: if
 its row is). Clearing never adds a key. Every value in a generated command is checked: a
@@ -60,8 +65,10 @@ SAFE = ("safe to merge", "safe to merge once CI is green")
 PREFIX = "**Merge:** "
 HEAD = re.compile(r"[0-9A-Fa-f]{40}")
 USAGE = ("usage: queue-merge set [--last] <note> <pr-url> <head> <merge-line> | finish [--last] <note> | "
-         "clear <note> | sync | close [--dry-run]")
+         "clear <note> | sync | close [--dry-run] | watch <pr-url>")
 STATE = "~/.local/state/queue-merge"
+WATCH_EVERY = 60
+WATCH_LIMIT = 72 * 3600
 OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 NAME = r"(?!\.{1,2}/)[A-Za-z0-9._-]{1,100}"
 SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
@@ -599,7 +606,7 @@ def standing(root, work, gone):
 
 
 def asked(url):
-    """The forge of a URL `close` may ask about: glab sends its token to the host it is given."""
+    """The forge of a URL `close` and `watch` may ask about: glab sends its token to the host it is given."""
     forge = forge_for(url)
     return None if isinstance(forge, GitLab) and not forge.repo.lower().startswith("gitlab.com/") else forge
 
@@ -790,6 +797,32 @@ def cmd_sync(qdir):
     return status
 
 
+def cmd_watch(url):
+    forge = asked(url)
+    if forge is None:
+        raise Refuse("the URL is not a pull request the watch asks about (github.com, gitlab.com, dev.azure.com)")
+    begun, unread = None, None
+    while True:
+        start = time.time()
+        try:
+            state, head = forge.read()
+            unread = None
+        except ForgeError as err:
+            if begun is None:
+                raise Refuse("the PR cannot be read: %s" % err)
+            state, unread = "open", unread or start
+        if state != "open":
+            print("merged %s at %s" % (url, head) if state == "merged" else "closed %s" % url)
+            return 0
+        begun = start if begun is None else begun
+        now = time.time()
+        if now - begun >= WATCH_LIMIT:
+            since = unread and time.strftime("%Y-%m-%d %H:%M", time.localtime(unread))
+            print("expired %s: %s" % (url, "not readable since " + since if since else "still open after 72 hours"))
+            return 1
+        time.sleep(max(0, min(WATCH_EVERY, start + WATCH_EVERY - now, begun + WATCH_LIMIT - now)))
+
+
 def main(argv):
     qdir = os.environ.get("QUEUE_DIR") or os.path.expanduser(DEFAULT)
     try:
@@ -805,6 +838,8 @@ def main(argv):
             return cmd_sync(qdir)
         if argv in (["close"], ["close", "--dry-run"]):
             return cmd_close(qdir, len(argv) == 2)
+        if argv[:1] == ["watch"] and len(argv) == 2:
+            return cmd_watch(argv[1])
         raise Refuse(USAGE)
     except (Refuse, OSError) as err:
         say(str(err))
