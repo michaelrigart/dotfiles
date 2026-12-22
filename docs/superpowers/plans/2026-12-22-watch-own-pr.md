@@ -69,7 +69,7 @@ Each is a case in Task 1, Step 1.
   | Case | Expect |
   |---|---|
   | each of `$GH`, `$GLC`, `$AZ`: merged at the first read | exit 0, stdout exactly `merged <url> at $H`, one call |
-  | each: open, open, merged | exit 0, the same line, reads at `0 60 120` |
+  | each: open at `$H` twice, then merged at `$H2` (a rebase before the merge) | exit 0, `merged <url> at $H2`, reads at `0 60 120` |
   | each: open, closed | exit 0, stdout exactly `closed <url>` |
   | first read exits 1; first read prints nonsense | exit 2, no stdout, one call, stderr names the failure |
   | open, exit 1, nonsense, state `locked`, merged (GitLab) | exit 0, `merged …`, reads at `0 60 120 180 240`, the failed ones costing 5 s |
@@ -77,7 +77,7 @@ Each is a case in Task 1, Step 1.
   | a read that costs 70 s | the next read starts at `70` |
   | the clock set back an hour during the first read (a cost of -3600) | the next sleep is 60 |
   | open for ever | exit 1, `expired <url>: still open after 72 hours`, the last read at `259200` |
-  | open, then failing for ever | exit 1, `expired <url>: not readable since ` and the time of the first failed read |
+  | open, then failing for ever | exit 1, `expired <url>: not readable since ` and the time of the first failed read, the last read at `259200` |
   | open, then failing, then open again at the limit | exit 1, `still open after 72 hours` |
   | a jump of 80 hours in the first sleep, then merged | exit 0, `merged …`, two reads |
   | the same jump, then open | exit 1, `still open …`, two reads |
