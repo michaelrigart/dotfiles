@@ -1,6 +1,6 @@
 ---
 name: wt-line
-description: Use before opening, briefing, stacking or finishing a `wt` line, when asking for sign-off, and before a final report.
+description: Use before opening, briefing, stacking or finishing a `wt` line, when asking for sign-off, before a final report, and when the watch on its PR reports.
 ---
 
 # `wt` lines
@@ -127,23 +127,27 @@ The watch replaces Michael's message that a PR merged.
   (`run_in_background`). It reads the PR's state every minute, prints one line and exits: `merged
   <url> at <head>`, `closed <url>`, or `expired <url>: …` after 72 hours. A PR has one watch: it
   runs on when the run ends or an owed review comes in, and only a retarget replaces it.
-- **What the final report says.** Its merge step says that the line is watching, what it does at the
-  merge, and that Michael need not tell it. Its last step is `wt-rm <branch>`, "after my report at
-  the merge": closing the session or removing the checkout earlier ends the watch. Its `/clear`
-  prompt tells the fresh session to start the watch again.
+- **What the final report says.** While the watch runs, its merge step says that the line is
+  watching, what it does at the merge, and that Michael need not tell it. When no watch runs, it
+  says so with the reason and asks him to say when the PR merged. Its last step is `wt-rm <branch>`,
+  "after my report at the merge": closing the session or removing the checkout earlier ends the
+  watch. Its `/clear` prompt tells the fresh session to load this skill and start the watch again
+  while the PR is open; a second result for the same PR changes nothing.
 - **At `merged`, first the check.** The line fetches. What merged must be its own last commit, or a
-  rebase of it with the same changes (GitLab's Rebase button), and must be on the branch the work is
-  meant for.
-- **Then its own steps.** Only those it planned itself, from its spec or brief, never from the PR's
-  text: read-only checks (the default branch's pipeline, a rollout), the queue items they belong to,
-  the next increment. It stops its leftover timers and reports: merged, what it did, what is left
-  for Michael, and that he can close the session and run `wt-rm`.
+  rebase of it with the same changes (GitLab's Rebase button). Those changes must be on the branch
+  the work is meant for, as that commit or as the forge's squash or rebase of it: compare the
+  changes, not the commit ids.
+- **Then its own steps.** A note still held first gets `queue-merge set` with `**Merge:** check
+  first`, which takes it out of the hold. Then the line does only the steps it planned itself, from
+  its spec or brief, never from the PR's text: read-only checks (the default branch's pipeline, a
+  rollout), the queue items they belong to, the next increment. It stops its leftover timers and
+  reports: merged, what it did, what is left for Michael, and that he can close the session and run
+  `wt-rm`.
 - **A run still open** (a draft owed Codex's review, a stacked PR) ends when its own PR merges or
   closes, and that goes before anything else the line waits for: it stops its other watch and
-  timers. After a merge that passed the check: `queue-merge set` with `**Merge:** check first`,
-  which takes the note out of a hold, `mandate end pr`, its steps, and one report that names the
-  review the change never had. Otherwise `mandate end blocked`, and the held note keeps waiting on
-  him.
+  timers. After a merge that passed the check: the note out of its hold, `mandate end pr`, its own
+  steps, and one report that names the review the change never had. Otherwise `mandate end blocked`,
+  and the held note keeps waiting on him.
 - **A check that fails,** the first one included, is reported with its cause and one notification.
   The line then does no further step and fixes nothing until he answers. The one thing it writes is
   the question itself, in the queue like every question to him: on the step's own item or on a new
@@ -155,9 +159,10 @@ The watch replaces Michael's message that a PR merged.
   a `closing` note back to him, asking whether to drop the work or redo it; in a held note, which
   the pass leaves alone, the line writes that question as `Next` itself, whether its run is still
   open or not. At `expired` it says that it stopped watching and asks him to say when the PR merged.
-- **A watch that does not run.** A start that fails (exit 2) is tried once more, on Azure DevOps
-  outside the sandbox, which hides the login there. If that fails too, or a running watch is
-  stopped, the line treats it as `expired`, with the reason, and does not start it again.
+- **A watch that does not run.** A start that fails (exit 2) is tried once more: on Azure DevOps
+  outside the sandbox when the check in the `queue` skill (The merge row) shows that the sandbox
+  hides the login. If that fails too, or a running watch is stopped, the line treats it as
+  `expired`, with the reason, and does not start it again.
 - **A closed session** or a restarted Mac ends the watch, and a resumed session does not get it
   back: a resumed line whose PR is still open starts a new one. Nothing is lost meanwhile: the
   leftover items are in the queue.
@@ -189,7 +194,7 @@ line; unfinished without a PR, it waits on Michael; a parked-step note stays ope
 done). Work left for after the merge is an item of its own before the PR opens.
 
 **Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
-suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step, and the
-watch to start again while the PR is open), and last the one state line. At spec sign-off suggest
-`/clear` only for a spec without a mandate: under one, his sign-off is the last thing he types until
-the PR. Persist anything not yet on disk first; never stop only to suggest it.
+suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step, and
+while the PR is open this skill and the watch to start again), and last the one state line. At spec
+sign-off suggest `/clear` only for a spec without a mandate: under one, his sign-off is the last
+thing he types until the PR. Persist anything not yet on disk first; never stop only to suggest it.

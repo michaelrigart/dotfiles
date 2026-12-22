@@ -120,14 +120,14 @@ report.
 - **`mandate end`.** End the mandate this run started or took over, from the same checkout, when the
   run ends (The end of a run), before the final report; a run whose `mandate start` was refused has
   none and runs no `mandate end`, which would end another run's mandate there: `mandate end pr
-  <url>` with the PR open, its CI wait over and its watch started, for a stacked line only after the
-  retarget, and with a draft PR owed Codex's review only once a retried round has approved or its 24
-  hours are up, unless its own PR merged or closed first (the `wt-line` skill, A run still open);
-  `mandate end no-pr <reason>` when the run ends without a PR (it moves to a restart line, a restart
-  did not converge, Codex cannot review); `mandate end blocked <reason>` when everything left is
-  parked, a review owed on an open PR included, or when the lower PR's watch ends without `merged`;
-  `mandate end paused` when Michael says to halt, and `mandate start` on the same spec resumes it.
-  `mandate status` prints the state.
+  <url>` with the PR open, its CI wait over and its watch started (or given up as the `wt-line`
+  skill says), for a stacked line only after the retarget, and with a draft PR owed Codex's review
+  only once a retried round has approved or its 24 hours are up, unless its own PR merged or closed
+  first (the `wt-line` skill, A run still open); `mandate end no-pr <reason>` when the run ends
+  without a PR (it moves to a restart line, a restart did not converge, Codex cannot review);
+  `mandate end blocked <reason>` when everything left is parked, a review owed on an open PR
+  included, or when the lower PR's watch ends without `merged`; `mandate end paused` when Michael
+  says to halt, and `mandate start` on the same spec resumes it. `mandate status` prints the state.
 
 ## Child lines
 

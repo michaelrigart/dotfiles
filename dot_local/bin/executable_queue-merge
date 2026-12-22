@@ -6,7 +6,8 @@ Keep the state of the queue notes whose work is finished (`closing`: nothing is 
 session's close) and the four merge properties (`Merge`, `PR`, `Head`, `MergeCommand`) that the
 Ready to merge tab lists. It merges nothing: its only forge calls are three reads of a PR's state
 and head (`gh pr view`, `glab mr view`, `az repos pr show`), each with a 30-second timeout, run
-without a shell, and it never reads a PR's title, body or comments. It changes only those four keys
+without a shell, and it uses nothing else of the answer: no PR's title, body or comments are
+printed, stored or acted on. It changes only those four keys
 and `State`, `Owner`, `Next` and `Pane`
 of a note's first frontmatter block, only in a note directly inside the queue folder (QUEUE_DIR,
 default the vault's MSB/Queue), through a temporary file beside the note and os.replace.
