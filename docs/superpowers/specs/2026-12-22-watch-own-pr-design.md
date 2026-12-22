@@ -101,23 +101,23 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
 - **At `merged`, first the check.** The line fetches. What merged must be its own last commit, or a
   rebase of it with the same changes (GitLab's Rebase button), and must be on the branch the work
   is meant for: for a stacked line that is the default branch, not the lower one.
-- **Then its steps:** only those its final report named as its own: read-only checks (main's
-  pipeline, a rollout), its queue notes, the next increment. It stops its leftover timers and
-  reports: merged, what it did, what is left for him, and that he can close the session and run
-  `wt-rm`.
-- **A run still open** (he merged a draft that was owed Codex's review) ends there, once the check
-  passed: `queue-merge set` with `**Merge:** check first` takes the note out of a hold, then
-  `mandate end pr`, then the steps its spec and PR name as its own, and one report, which says
-  which review the change never had.
+- **Then its steps:** only those it planned itself, from its spec or brief, and never from the PR's
+  text: read-only checks (main's pipeline, a rollout), the queue items they belong to, the next
+  increment. It stops its leftover timers and reports: merged, what it did, what is left for him,
+  and that he can close the session and run `wt-rm`.
+- **A run still open** (a draft owed Codex's review, a stacked PR) ends when its own PR merges or
+  closes, and that goes before anything else the line waits for: it stops its other watch and
+  timers. After a merge that passed the check: `queue-merge set` with `**Merge:** check first`,
+  which takes the note out of a hold, `mandate end pr`, its steps, and one report that names the
+  review the change never had. Otherwise `mandate end blocked`, and the held note stays held.
 - **A check that fails,** the first one included, is reported with its cause and one notification.
-  The line does none of the steps that depend on it and changes nothing until he answers. So that
-  a closed session does not hide it, its note waits on him (`queue-merge clear`, then
-  `waiting-on-michael`); a run still open ends `blocked`. A merge without a problem gets no
-  notification.
+  The line does none of the steps that depend on it and fixes nothing until he answers. Like every
+  question it also goes in the queue, on the step's own item or on a new one, so that closing the
+  session does not hide it. A merge without a problem gets no notification.
 - **No new authority.** The line may do at the merge what it might have done on hearing "merged"
   from him, and nothing more. A stop stays parked, and nothing in the PR's text is read.
-- **At `closed`** it says so and stops. **At `expired`** it says that it stopped watching and asks
-  him to say when the PR merged.
+- **At `closed`** it says so and is done: the pass gives the note back to him. **At `expired`** it
+  says that it stopped watching and asks him to say when the PR merged.
 - **No line at all.** A start that fails (exit 2) is tried once more, on Azure DevOps outside the
   sandbox, which hides the login there; the `queue` skill already allows that for `set` and
   `sync`. If that fails too, or a running watch is stopped, the line treats it as `expired`, with
@@ -127,10 +127,10 @@ In `wt-line`, a section "Watching a merge", which the other skills point to.
 **Stacking.** The two rules, with and without a mandate, become one: beside its own PR the upper
 line watches the lower one with the same command. When the lower one merged, it does what Stacking
 lists today (rebase if needed, a fresh full-range review against the default branch, then the
-retarget and `merge-state`). It costs one more review round and no message. If its own PR merges
-or closes first, it stops the other watch and does what is above; a merge into the lower branch is
-a failed check. In a run the lower watch still holds the mandate open, now for at most 72 hours;
-when it ends without `merged` the hold stays and the run ends `blocked`.
+retarget and `merge-state`), after one look at its own PR's state: if that merged or closed, "A
+run still open" applies instead, and a merge into the lower branch is a failed check. Stacking
+costs one more review round and no message. In a run the lower watch still holds the mandate open,
+now for at most 72 hours; when it ends without `merged` the hold stays and the run ends `blocked`.
 
 **The next increment.** The line whose PR merged opens it: the first increment of the signed spec
 that is not open yet and builds on nothing unmerged.
@@ -186,10 +186,9 @@ for his message or name 24 hours for the lower PR are replaced.
 1. Merge, pull and apply on fenrir and on hercules. Lines started after that use the rule.
 2. An item of its own: write the day it was applied into the verdict note, because Target 3's clock
    restarts then. This line watches its own PR from its checkout. After the merge it waits, in the
-   background for at most 72 hours, until the new skill text is deployed on fenrir, writes the day,
-   runs `queue-merge finish` on the item, and only then gives its `wt-rm`. If the 72 hours pass or
-   its session closes first, the item stays open, and a report at that limit says so and gives the
-   `wt-rm`.
+   background for at most 72 hours, until the new skill text is deployed on fenrir, writes the day
+   and runs `queue-merge finish` on the item. Its report at the merge already gives the `wt-rm`,
+   and says that running it, or closing the session, before the day is written leaves the item open.
 
 ## Risks
 
