@@ -132,7 +132,7 @@ The watch replaces Michael's message that a PR merged.
   says so with the reason and asks him to say when the PR merged. Its last step is `wt-rm <branch>`,
   "after my report at the merge": closing the session or removing the checkout earlier ends the
   watch. Its `/clear` prompt tells the fresh session to load this skill and start the watch again
-  while the PR is open; a second result for the same PR changes nothing.
+  while the PR is open; a second `merged` or `closed` for the same PR changes nothing.
 - **At `merged`, first the check.** The line fetches. What merged must be its own last commit, or a
   rebase of it with the same changes (GitLab's Rebase button). Those changes must be on the branch
   the work is meant for, as that commit or as the forge's squash or rebase of it: compare the

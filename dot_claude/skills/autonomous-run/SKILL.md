@@ -203,15 +203,16 @@ the new head, and the run ends when that CI has finished or its hour is up. A ru
 draft owed Codex's review does not end on its CI either: it ends when a retried round has approved
 (on GitHub once `gh pr ready` has run; a GitLab MR stays a draft and on Azure the command is
 Michael's), or after 24 hours with the review still owed, its queue note then `waiting-on-michael`
-and `Next` naming the review. An offer (a second-brain note, a follow-up) never ends a turn mid-run:
-it goes in the final report. The line starts its own PR's watch before `mandate end` (the `wt-line`
-skill, Watching a merge). A run still open when its own PR merges or closes ends there, as that
-section says. The final report follows `wt-line`. Before `mandate end`, close the queue notes as the
-`queue` skill says: with a PR, `queue-merge set` is the own note's end state, with `--last` when
-this is the item's last open line; a review still owed is a `--hold` for `merge-state`, which `set`
-writes as `waiting-on-michael` with the reason. Without a PR, finished work gets `queue-merge
-finish`, with `--last` as above. Anything else first gets `queue-merge clear` when the note has a
-merge row, and then `waiting-on-michael` (a parked step, an owed review, a restart that did not
-converge) or `done` (the work moves to a restart line). Work left for after the merge got its own
-item before the PR opened. `mandate end` refuses while the note says `doing` or `todo`. Then end the
-mandate (The stop-guard).
+and `Next` naming the review. A run that is both stacked and owed a review ends only when both waits
+are over. An offer (a second-brain note, a follow-up) never ends a turn mid-run: it goes in the
+final report. The line starts its own PR's watch before `mandate end` (the `wt-line` skill, Watching
+a merge). A run still open when its own PR merges or closes ends there, as that section says. The
+final report follows `wt-line`. Before `mandate end`, close the queue notes as the `queue` skill
+says: with a PR, `queue-merge set` is the own note's end state, with `--last` when this is the
+item's last open line; a review still owed is a `--hold` for `merge-state`, which `set` writes as
+`waiting-on-michael` with the reason. Without a PR, finished work gets `queue-merge finish`, with
+`--last` as above. Anything else first gets `queue-merge clear` when the note has a merge row, and
+then `waiting-on-michael` (a parked step, an owed review, a restart that did not converge) or `done`
+(the work moves to a restart line). Work left for after the merge got its own item before the PR
+opened. `mandate end` refuses while the note says `doing` or `todo`. Then end the mandate (The
+stop-guard).
