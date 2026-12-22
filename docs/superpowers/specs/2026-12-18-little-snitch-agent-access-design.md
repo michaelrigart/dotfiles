@@ -580,3 +580,11 @@ checking for temporary rules before each restore, and change the command later.
    - State after it: the other 244 active rules are unchanged, and ssh, NetBird and GitHub answer.
      The 7 rules have to be added again.
    - Not performed: hercules' reviewed rules, and the backups.
+
+Increment 3 (PR 123) fixed both causes. Michael, 2026-12-22, in this line's pane, once it was merged
+and installed on both Macs: continue. Both Macs' helper and command matched `main` before the
+next action. hercules' export then held no temporary rule, and 6 rules of the system user that
+filter and are not factory rules: those Michael had put back by hand, and some new ones.
+
+5. hercules, its own unchanged rules again (the rehearsal, with the new mapping). Started
+   2026-12-22 01:37.
