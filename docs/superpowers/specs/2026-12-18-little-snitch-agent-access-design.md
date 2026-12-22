@@ -600,3 +600,6 @@ filter and are not factory rules: those Michael had put back by hand, and some n
    is left was made to hold on fenrir only, since on hercules a deny is never removed.
    Outcome, 01:38: 361 rules in place, the check passed, confirmed; 14 rules of the system user
    that filter are in place. ssh, NetBird and GitHub answer.
+7. Both 1Password backups, from exports made after each Mac's last restore (fenrir 561 rules,
+   hercules 361): "Little Snitch backup fenrir" edited, "Little Snitch backup hercules" created,
+   since none existed. Started 2026-12-22 01:39.
