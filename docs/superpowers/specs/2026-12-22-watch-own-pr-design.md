@@ -32,16 +32,16 @@ command reuses. One increment.
   1. `queue-merge watch` ends by itself within about a minute of the merge, or of a close without
      merging, on each of the three forges, and reads only the state and the head
      (`tests/queue-merge.test.sh`).
-  2. It looks every 60 seconds. A failed read after the first does not end it; a PR it cannot read
-     at the start ends it at once, with the reason; it ends after 72 hours of wall-clock time, a
-     sleeping Mac included (same suite, on a controlled clock).
+  2. A look starts every 60 seconds. A failed read after the first does not end it; a PR it cannot
+     read at the start ends it at once, with the reason; it stops looking after 72 hours of
+     wall-clock time, a sleeping Mac included (same suite, on a controlled clock).
   3. The skills have every line start it when its PR is open and its CI wait is over, with or
      without a mandate, and a stacked line for the PR below it, without Michael's message
      (`tests/agent-instructions.test.sh`).
   4. The final report says that the line is watching, what it does at the merge, that he need not
      tell it, and that `wt-rm` waits for its report at the merge (same suite).
-  5. At the merge the line does its own steps only when its own last commit, or a rebase of it, is
-     what merged, and reports; merging, `wt-rm`, `chezmoi apply` and every stop stay Michael's
+  5. At the merge the line does its own steps only when its own change is what merged, into the
+     intended branch, and reports; merging, `wt-rm`, `chezmoi apply` and every stop stay Michael's
      (same suite).
   6. The watch writes no queue note and moves no card (`tests/queue-merge.test.sh`).
   7. The command has read a real merged PR on GitHub and on GitLab, and this line's own open PR.
@@ -50,8 +50,8 @@ command reuses. One increment.
 - **May touch.** This repository only: `dot_local/bin/executable_queue-merge`,
   `dot_claude/skills/{wt-line,autonomous-run,queue}/`, `dot_agents/skills/merge-request/`,
   `tests/`, `docs/superpowers/`. In the vault only `MSB/Queue`: this line's own note, the item it
-  belongs to, the new after-merge item, the stale merge rows `queue-merge sync` clears when the PR
-  opens (as the `queue` skill has it), and one dated line in `2026-12-05 Take the workflow v2 trial
+  belongs to, the new after-merge item, whatever `queue-merge sync` writes in merge rows when the
+  `queue` skill has a line run it, and one dated line in `2026-12-05 Take the workflow v2 trial
   verdict against the 11-18 baseline`, after the merge.
 - **Increments.** One.
 - **Dependencies.** None.
@@ -71,8 +71,9 @@ and head from `gh`, `glab` and `az` with strict URL patterns, no shell and a 30-
 
 - It asks only `github.com`, `gitlab.com` and `dev.azure.com`, as `close` does, because `glab`
   sends its token to the host it is given. Any other URL is refused (exit 2).
-- It reads at once, then every 60 seconds. The limit is 72 hours of wall-clock time, checked after
-  each read: sleep does not stretch it, and a Mac that wakes after it still reports a merge.
+- It reads at once, then starts a read every 60 seconds, however long the last one took.
+- It stops looking after 72 hours of wall-clock time, checked after a read. The limit bounds how
+  long it looks, not which merges count: a Mac that slept past it looks once more when it wakes.
 - The first read must succeed: a wrong URL, no login or the sandbox on Azure ends it at once with
   the reason (exit 2). A later failed read is ignored and tried again.
 - It prints one line and exits:
@@ -91,52 +92,56 @@ and head from `gh`, `glab` and `az` with strict URL patterns, no shell and a 30-
 In `wt-line`, a section "Watching a merge", which the other skills point to.
 
 - **Start.** A line starts the watch as a background Bash command of its own once its PR is open
-  and its CI wait is over, right before the final report; in a run after `mandate end`, because a
-  background command lets every turn end. If the first read already says `merged`, the final report
-  and the report at the merge are one.
+  and its CI wait is over, before `mandate end` and the final report. A PR has one watch: it runs
+  on when the run ends or an owed review comes in, and only a retarget replaces it.
 - **The final report** says in its merge step that the line is watching, what it does at the
   merge, and that he need not tell it. Its last step is `wt-rm <branch>`, "after my report at the
   merge": closing the session or removing the checkout earlier ends the watch. Its `/clear` prompt
   tells the fresh session to start the watch again.
-- **At `merged`** the line fetches and compares the head with its own last commit. The same commit,
-  or a rebase of it with the same changes (GitLab's Rebase button), goes on; anything else is a
-  failed check. It then does only the steps its final report named as its own: read-only checks
-  (main's pipeline, a rollout), its queue notes, the next increment. It stops its leftover timers
-  and reports: merged, what it did, what is left for him, and that he can close the session and
-  run `wt-rm`.
+- **At `merged`, first the check.** The line fetches. What merged must be its own last commit, or a
+  rebase of it with the same changes (GitLab's Rebase button), and must be on the branch the work
+  is meant for: for a stacked line that is the default branch, not the lower one.
+- **Then its steps:** only those its final report named as its own: read-only checks (main's
+  pipeline, a rollout), its queue notes, the next increment. It stops its leftover timers and
+  reports: merged, what it did, what is left for him, and that he can close the session and run
+  `wt-rm`.
+- **A run still open** (he merged a draft that was owed Codex's review) ends there, once the check
+  passed: `queue-merge set` with `**Merge:** check first` takes the note out of a hold, then
+  `mandate end pr`, then the steps its spec and PR name as its own, and one report, which says
+  which review the change never had.
+- **A check that fails,** the first one included, is reported with its cause and one notification.
+  The line does none of the steps that depend on it and changes nothing until he answers. So that
+  a closed session does not hide it, its note waits on him (`queue-merge clear`, then
+  `waiting-on-michael`); a run still open ends `blocked`. A merge without a problem gets no
+  notification.
 - **No new authority.** The line may do at the merge what it might have done on hearing "merged"
   from him, and nothing more. A stop stays parked, and nothing in the PR's text is read.
-- **A check that fails** is reported with its cause and one notification; the line does none of the
-  steps that depend on it, and changes nothing until he answers. A merge without a problem gets no
-  notification.
 - **At `closed`** it says so and stops. **At `expired`** it says that it stopped watching and asks
   him to say when the PR merged.
 - **No line at all.** A start that fails (exit 2) is tried once more, on Azure DevOps outside the
   sandbox, which hides the login there; the `queue` skill already allows that for `set` and
   `sync`. If that fails too, or a running watch is stopped, the line treats it as `expired`, with
-  the reason. It never restarts a watch that ran, so 72 hours stays the limit.
-- **He says it first.** The line does the same steps and stops the watch.
-- **A draft still owed Codex's review** is watched beside the hourly retries, while the run is still
-  open. If he merges it anyway, the line stops the retries, takes its note out of the hold
-  (`queue-merge set` with `**Merge:** check first`), ends the mandate with `mandate end pr`, does
-  the steps above, and writes one final report, which says that Codex never approved the change.
+  the reason, and does not start it again.
+- **He says it first.** The line does the same and stops the watch.
 
-**Stacking.** The two rules, with and without a mandate, become one: the upper line watches the
-lower PR with the same command, and at `merged` does what Stacking lists today (rebase if needed, a
-fresh full-range review against the default branch, then the retarget and `merge-state`). It costs
-one more review round and no message. In a run this watch still holds the mandate open, now for at
-most 72 hours; when it ends without `merged` the hold stays and the run ends `blocked`.
+**Stacking.** The two rules, with and without a mandate, become one: beside its own PR the upper
+line watches the lower one with the same command. When the lower one merged, it does what Stacking
+lists today (rebase if needed, a fresh full-range review against the default branch, then the
+retarget and `merge-state`). It costs one more review round and no message. If its own PR merges
+or closes first, it stops the other watch and does what is above; a merge into the lower branch is
+a failed check. In a run the lower watch still holds the mandate open, now for at most 72 hours;
+when it ends without `merged` the hold stays and the run ends `blocked`.
 
 **The next increment.** The line whose PR merged opens it: the first increment of the signed spec
 that is not open yet and builds on nothing unmerged.
-- **From the merged code.** It starts from the commit id of `origin/<default>` fetched after the
-  merge, once it has seen the signed spec and its own change there, never from a local branch that
-  may be behind.
+- **From the merged code.** It starts from the commit id of `origin/<default>` that the check
+  fetched, never from a local branch that may be behind.
 - **One opener.** The branch is `feat/<spec topic>-<n>`, `n` the increment's number, unless the
   spec names one; a driver that opens a stacked increment uses the same name. `wt` creates a
   checkout under a lock and says which happened: only the session that reads `wt: branching …`
   briefs it. One that reads `wt: reopening …`, or a refusal because the branch exists, sends
-  nothing and says in its report that the increment was already open.
+  nothing. It says in its report that the increment was already open or, when no queue note names
+  that checkout as its `Line`, that it may never have been briefed, which is then his to decide.
 - The brief ends the line's part in it, so its `wt-rm` is in the same report. Today "whoever opened
   the first line opens the next", but a driver does not learn of a merge unless he tells it.
 
@@ -146,12 +151,10 @@ it. An after-merge step the line will do itself still gets its item before the P
 closed session loses nothing; once the step is done the line runs `queue-merge finish` on that
 item, and the pass closes it with the session.
 
-## When nothing watches
-
-- **The session is closed, or the Mac restarted:** Claude Code stops the watch, and a resumed
-  session does not get it back. The leftover items are in the queue, the pass closes the note, and
-  a resumed line whose PR is still open starts a new watch. Very low memory can also stop it.
-- **Lines already running** at the apply keep the text they loaded.
+**When nothing watches.** Closing the session or restarting the Mac stops the watch, and a resumed
+session does not get it back. The leftover items are in the queue, the pass closes the note, and a
+resumed line whose PR is still open starts a new watch. Very low memory can also stop it. Lines
+already running at the apply keep the text they loaded.
 
 ## What was measured
 
@@ -159,9 +162,8 @@ item, and the pass closes it with the session.
   seconds and 80% within a minute, at least five to lines that had said they were watching. No
   poll is that fast, so the saving depends on the report telling him not to. On fenrir 79 of 148
   led to nothing, a confirmation or a note update; the rest to checks, rebases or messages.
-- **391 waits for his merge:** 1.8% over 24 hours, 0.3% over 72.
-- **Polls lines wrote themselves:** limits of 1, 2, 4 and 24 hours or none, every 3 to 15 minutes.
-  One ran 25.3 hours in the background and woke its line.
+- **391 waits for his merge:** 1.8% over 24 hours, 0.3% over 72. Lines' own polls had limits of 1
+  to 24 hours or none, every 3 to 15 minutes; one ran 25.3 hours and woke its line.
 
 ## Tests
 
@@ -170,9 +172,9 @@ item, and the pass closes it with the session.
 - on each forge: merged at the first read; open, then merged; open, then closed; the printed line
   and the exit code; only the read calls in the stubs' log;
 - a first read that fails (exit 2, one call); a failed and a nonsense answer between two good ones;
-- the sleeps between reads are 60 seconds each; the limit passes at 72 hours of the clock while
-  open, and while unreadable, with slow and failed reads counted in; a clock that jumps past the
-  limit during one sleep gives one more read, which reports a merge, and else `expired`;
+- reads start 60 seconds apart, with fast, slow and failed reads; the limit passes at 72 hours of
+  the clock while open, and while unreadable; a clock that jumps past the limit during one sleep
+  gives one more read, which reports a merge, and else `expired`;
 - a URL of no known forge and a GitLab host other than `gitlab.com`: refused without a call;
 - the queue folder byte for byte the same, and a missing one no obstacle.
 
@@ -185,17 +187,17 @@ for his message or name 24 hours for the lower PR are replaced.
 2. An item of its own: write the day it was applied into the verdict note, because Target 3's clock
    restarts then. This line watches its own PR from its checkout. After the merge it waits, in the
    background for at most 72 hours, until the new skill text is deployed on fenrir, writes the day,
-   runs `queue-merge finish` on the item, and only then gives its `wt-rm`. If its session is closed
-   by then, the item stays.
+   runs `queue-merge finish` on the item, and only then gives its `wt-rm`. If the 72 hours pass or
+   its session closes first, the item stays open, and a report at that limit says so and gives the
+   `wt-rm`.
 
 ## Risks
 
 - **He keeps typing "merged".** Then nothing is lost and nothing is saved. Target 3's next reading
   counts it: 258 product messages in 15 days is the number to beat.
-- **Load:** one CLI call a minute per open PR, about 3,700 an hour at the trial's peak of 61 open
-  product lines, nearly all on GitLab, whose limit is far above it. GitHub allows 5,000 an hour.
-- **He runs `wt-rm` right after merging,** out of habit: the watch ends with the session, and the
-  after-merge steps stay in their queue items.
+- **He runs `wt-rm` right after merging:** the watch ends; its steps stay in their queue items.
+- **Load:** a CLI call a minute per open PR, 3,700 an hour at the trial's peak of 61 open product
+  lines, nearly all on GitLab, whose limit is far above it. GitHub allows 5,000 an hour.
 
 ## Rejected
 
