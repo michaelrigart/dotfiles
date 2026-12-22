@@ -2,7 +2,9 @@
 
 **Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-22, in the line's own pane: "go", to the question whether he signs
+this spec, its three points that were new since his answers included, as presented at `1fdefa8`,
+after the spec review approved it in its sixth round (xr-1797943735-970bd6a8).
 
 **Size:** about 120 lines of non-test code: `queue-merge` 45, the `wt-line`, `autonomous-run` and
 `queue` skills 65, `rules.tsv` 10. It rests on `queue-merge`'s existing forge reads, which the new
