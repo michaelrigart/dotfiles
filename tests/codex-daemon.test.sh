@@ -610,6 +610,9 @@ is "nor does one that cannot record what its restart finds" "$rc/$(wc -l < "$CAL
 clean_home; rows imp-1; updating --yes </dev/null
 is "an update from a clean home clears what Codex has on record, as a restart does" \
    "$rc/$(kicks)/$(cat "$CODEX_DAEMON_STATE/imports-cleared" 2>/dev/null)/$(seen)" 0/1/imp-1/no
+clean_home; STOP_IGNORED=1 updating --yes </dev/null
+is "an update whose stop fails keeps the refusal: the CLI may have restarted the daemon" \
+   "$rc/$(grep -c 'codex update' "$CALLS")/$(kicks)/$(seen)" 1/1/0/seen
 mkdir -p "$T/ro"; chmod 555 "$T/ro"
 is "real-bin writes nothing, so it answers from a folder it cannot write" "$(cd "$T/ro" && TMPDIR="$T/ro" run real-bin)" "$real_path"
 

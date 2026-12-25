@@ -437,6 +437,9 @@ cmd_update() {
 update_locked() {
   trap : HUP INT PIPE
   reserve "cannot write in $STATE_DIR; nothing was updated"
+  # From here the CLI may have restarted the daemon in the caller's environment: only the
+  # restart below, from a home found clean, takes the reservation away again.
+  settled=1
   updated=1
   "$REAL" app-server daemon update --from-cli --yes </dev/null || {
     updated=0
