@@ -5,7 +5,7 @@
 **Sign-off:** pending
 
 **Size:** about 250 lines of non-test code: `modify_private_config.toml` 55, `codex-daemon` 105,
-the allowlist data, its rendered copy and the run script 25, `.chezmoiremove` and `.chezmoiignore` 30, the
+the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignore` 30, the
 `dot_agents` rename 0, `AGENTS.md` and `README.md` 35. One increment.
 
 **Provisioning:** none — `chezmoi apply` does all of it on a new machine as on an old one
@@ -47,9 +47,8 @@ the allowlist data, its rendered copy and the run script 25, `.chezmoiremove` an
   6. `codex-daemon check` exits non-zero, naming each cause, while any sign of an import is present
      (the list under Detection, one row per sign alone), and exits as before when none is
      (`tests/codex-daemon.test.sh`).
-  7. After an import, `check` fails until a full apply has recorded the cleanup and the daemon has
-     started strictly later than that; apply, restart, check passes with no check in between
-     (same suite, and the run script's own rows; equal seconds fail).
+  7. After an import, `check` fails until `codex-daemon restart` has run with the home clean;
+     apply, restart, check passes; a restart with the home still dirty clears nothing (same suite).
   8. The allowlists have one source, `.chezmoidata`; a row fails when its skill names differ from
      the managed skills and externals in the source tree.
   9. `./tests/run.sh --changed` passes on the final commit and the PR is open against `main`.
@@ -57,7 +56,7 @@ the allowlist data, its rendered copy and the run script 25, `.chezmoiremove` an
      and the quarantine folder is untouched (one look, his).
 - **May touch.** This repository only: `dot_codex/`, `dot_agents/`, `.chezmoidata/`,
   `.chezmoiremove`, `.chezmoiignore`, `dot_local/bin/executable_codex-daemon`,
-  `dot_config/codex-daemon/`, `run_after_codex-import-cleaned.sh`, `tests/`, `docs/superpowers/`,
+  `dot_config/codex-daemon/`, `tests/`, `docs/superpowers/`,
   `AGENTS.md`, `README.md`. The other machine is read, never changed. In the vault only this
   line's queue note and the after-merge item.
 - **Increments.** One.
@@ -166,35 +165,29 @@ After its process checks, `check` reads the Codex home and fails, one line per c
 5. `shell_environment_policy.set` holds a key outside the allowlist, `inherit` is set,
    `sandbox_mode` is set, or an MCP server outside the allowlist is named;
 6. `config.toml` or the allowlist file cannot be read;
-7. the daemon is older than the cleanup (below).
+7. an import on record has not been cleared by a restart (below).
 
 Each line ends with the remedy: `chezmoi apply`, then `codex-daemon restart` when no review runs.
 It prints key names, never a value. `xreview` already runs `check` before every dispatch and every
 slice and refuses when it fails.
 
 **The daemon is older than the cleanup.** Apply cleans the files, but a running daemon keeps the
-environment it loaded. Codex records every import in `external_agent_config_imports`
-(`state_5.sqlite`), which this change never edits. `check` only reads; the cleanup is recorded at
-apply, by `run_after_codex-import-cleaned.sh`, in the stamp
-`~/.local/state/codex-daemon/import-cleaned`, a time in whole seconds. One rule orders everything,
-and every tie counts as not yet clean: the stamp covers an import row only when the row's time is
-strictly earlier than the stamp's second, and the daemon is clean only when its start is strictly
-later than the stamp. When a row is not covered, or there are rows and no stamp, the script notes
-the time, runs the
-same read-only detection as `check` (causes 1 to 6, one function in `codex-daemon`), and only if
-that finds nothing writes the stamp with the time it noted before looking. An import that lands
-during or after the look, the stamp's own second included, is therefore not covered by it. It
-runs after the files are in place, on every full apply, and does nothing on a machine without an
-import row. `check` then fails when:
+environment it loaded. Codex records every import as a row in `external_agent_config_imports`
+(`state_5.sqlite`), which this change never edits. No time is compared anywhere; the rule is by
+row id:
 
-- an import row is not covered by the stamp, or there is a row and no stamp (the import was never
-  cleaned by a full apply: the remedy names `chezmoi apply`, not a partial one);
-- the daemon's start (`startSeconds` in `daemon.pid`) is not strictly later than the stamp, so a
-  start in the stamp's own second fails (the remedy names the restart);
-- the database cannot be read, or a stamp exists and the daemon's start cannot be read.
+- `codex-daemon restart`, after the old daemon has stopped and before the new one starts, reads
+  the row ids, then runs the same read-only detection as `check` (causes 1 to 6, one function).
+  Only if that finds nothing does it write the ids it read to
+  `~/.local/state/codex-daemon/imports-cleared`. It restarts the daemon either way.
+- `check` only reads. It fails while the table holds a row id that is not in that file, and names
+  the remedy: `chezmoi apply`, then `codex-daemon restart`.
 
-A missing database or table means no import. So the documented order (apply, restart, check)
-passes with no check in between, and a check before the restart fails.
+So a daemon passes only if it was started by a restart that found the home clean after every
+import on record. An import that lands during or after that look has an id the file does not hold.
+A daemon restarted any other way after an import (a reboot, launchd) fails until one
+`codex-daemon restart`: one restart too many, never one too few. A missing database or table means
+no import; a database that cannot be read fails.
 
 **Reading.** The system Python is 3.9 and has no `tomllib`. `check` converts the config with
 `chezmoi execute-template` (`fromToml | toJson`, an empty config and a throwaway state file, so
@@ -221,6 +214,9 @@ script's pinned `PATH`.
 - **The app writes the switch back.** Then `check` fails within one dispatch and names it; the
   next apply turns it off again. If that recurs, the app's own setting is the place to turn it
   off, which the After merge list already asks for once.
+- **An import under an allowlisted MCP server's name** (a Claude Code server called `node_repl`)
+  keeps its table: the allowlist compares names. All three names are pinned `enabled = false`, so
+  such a server never starts, and its fields stay in a mode-600 file. Not closed, like the next.
 - **An import under a managed skill's name** is not detected between applies: `check` compares
   names, not contents. The importer left the three same-named skills alone on 2026-12-25 (their
   dates did not change), and the next apply restores a managed skill's files whatever happened.
@@ -234,13 +230,10 @@ script's pinned `PATH`.
   all six rules, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
   hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
-  each config sign), a clean home, an import row without a stamp, a row in the stamp's own second, a stamp in the daemon's own
-  second, apply then restart then check, an unreadable database, no
+  each config sign), a clean home, a row no restart has cleared, a restart with the home dirty, a
+  restart with it clean, a row that lands after the restart's look, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
-- The run script: writes the stamp only for a row newer than it, nothing without a row, nothing
-  while any cause 1 to 6 is present, and a row that lands after its look, in the stamp's own
-  second too, stays uncovered.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
   and an extra file inside a managed skill, rendered with `apply --dry-run`; it asserts what is
   removed and that `clarity` and the managed skills' own files are not.
