@@ -1,7 +1,9 @@
 # Ten principles Implementation Plan
 
+**Status:** completed 2026-12-25 on branch `chore/rethink`; do not run again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: the `plan-run` skill (it overrides
-> superpowers:subagent-driven-development). Steps use checkbox (`- [ ]`) syntax for tracking.
+> superpowers:subagent-driven-development). Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A fragment of ten ranked principles opens all three global instruction targets and is
 the only ranking they carry.
@@ -51,7 +53,7 @@ pins the render, the limits, the order and the wording.
 - Modify: `tests/agent-instructions.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`,
   `tests/subjects/agent-instructions.tsv` (row `.chezmoitemplates/agents/principles.md prose own`)
 
-- [ ] **Step 1: Extend the suite, failing first.**
+- [x] **Step 1: Extend the suite, failing first.**
   - `principles.md` joins the guard list (missing file exits 2).
   - "carries the shared fragment": each target opens with `principles.md`, one blank line,
     `global.md`, verbatim. The marker-position checks count from that combined length.
@@ -66,13 +68,13 @@ pins the render, the limits, the order and the wording.
     so a missing or a doubled check fails.
   - `rules.tsv`: ten rows `p-01` … `p-10`, anchor `<n>. **<Name>.**`, terms the identifying
     phrases of the statement plus `*Check:*`; `p-01` is a safety row with every clause.
-- [ ] **Step 2:** Run the suite: exit 2, "missing file under test".
-- [ ] **Step 3:** Add the fragment (the spec's block, verbatim) and the three includes.
-- [ ] **Step 4:** Run the suite: all pass. Revert check: drop one include, see that target's
+- [x] **Step 2:** Run the suite: exit 2, "missing file under test".
+- [x] **Step 3:** Add the fragment (the spec's block, verbatim) and the three includes.
+- [x] **Step 4:** Run the suite: all pass. Revert check: drop one include, see that target's
   render assertion fail; swap two principles, see the order assertion fail; append an
   unbolded item 11, see the order assertion fail; double one check, see the count fail;
   restore.
-- [ ] **Step 5:** Commit: `Agents: ten principles open every instruction target`.
+- [x] **Step 5:** Commit: `Agents: ten principles open every instruction target`.
 
 ### Task 2: One ranking
 
@@ -82,14 +84,14 @@ pins the render, the limits, the order and the wording.
 - Modify: `.chezmoitemplates/agents/global.md:72-73`
 - Modify: `tests/agent-instructions.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`
 
-- [ ] **Step 1: Test first.** Remove the `g-goal-order` row. Add an assertion that the block
+- [x] **Step 1: Test first.** Remove the `g-goal-order` row. Add an assertion that the block
   holding "When goals conflict" is, whitespace collapsed, exactly
   `- When goals conflict, the order of the Principles decides: the earlier one wins.`
-- [ ] **Step 2:** Run the suite: that assertion fails.
-- [ ] **Step 3:** Replace the two-line bullet with that one line.
-- [ ] **Step 4:** Run the suite: passes. Revert check: append " except that speed comes first"
+- [x] **Step 2:** Run the suite: that assertion fails.
+- [x] **Step 3:** Replace the two-line bullet with that one line.
+- [x] **Step 4:** Run the suite: passes. Revert check: append " except that speed comes first"
   to the bullet, see the assertion fail; restore.
-- [ ] **Step 5:** Commit: `Agents: the principles' order is the only ranking`.
+- [x] **Step 5:** Commit: `Agents: the principles' order is the only ranking`.
 
 ### Task 3: No feature flags
 
@@ -99,17 +101,17 @@ pins the render, the limits, the order and the wording.
 - Modify: `dot_agents/skills/design-records/SKILL.md:28`
 - Modify: `tests/agent-instructions.test.sh`, `tests/fixtures/agent-instructions/rules.tsv`
 
-- [ ] **Step 1: Test first.** The `dr-increments-flag` row's terms become `still split;merge
+- [x] **Step 1: Test first.** The `dr-increments-flag` row's terms become `still split;merge
   unreferenced, never behind a feature flag;released after the last one has merged;names the
   increment that turns it on`. Add to the superseded-wording list, for that skill: `behind a
   flag, or unreferenced` and `The spec says which`.
-- [ ] **Step 2:** Run the suite: the row and both checks fail.
-- [ ] **Step 3:** The paragraph becomes: "Work that needs several pieces before anything works
+- [x] **Step 2:** Run the suite: the row and both checks fail.
+- [x] **Step 3:** The paragraph becomes: "Work that needs several pieces before anything works
   is still split: the early increments merge unreferenced, never behind a feature flag, and the
   feature is released after the last one has merged. The spec names the increment that turns it
   on."
-- [ ] **Step 4:** Run the suite: passes.
-- [ ] **Step 5:** Commit: `Skills: early increments merge unreferenced, never behind a flag`.
+- [x] **Step 4:** Run the suite: passes.
+- [x] **Step 5:** Commit: `Skills: early increments merge unreferenced, never behind a flag`.
 
 ### Task 4: `AGENTS.md`
 
@@ -120,28 +122,28 @@ pins the render, the limits, the order and the wording.
   fragments")
 - Modify: `tests/fixtures/agent-instructions/rules.tsv`
 
-- [ ] **Step 1: Test first.** Add the row `agents-md-principles`: file `AGENTS.md`, anchor
+- [x] **Step 1: Test first.** Add the row `agents-md-principles`: file `AGENTS.md`, anchor
   `The global agent instructions are tracked fragments`, terms `principles.md;renders first
   in all three targets;within 60 lines`.
-- [ ] **Step 2:** Run the suite: that row fails.
-- [ ] **Step 3:** Rewrite the paragraph in place: `principles.md` (the ten ranked principles,
+- [x] **Step 2:** Run the suite: that row fails.
+- [x] **Step 3:** Rewrite the paragraph in place: `principles.md` (the ten ranked principles,
   within 60 lines) renders first in all three targets, then `global.md`; the rest as it is,
   shortened where needed to add no line and stay within 17,200 bytes.
-- [ ] **Step 4:** Run the suite: the row and the line and byte pins pass, and `wc -c AGENTS.md`
+- [x] **Step 4:** Run the suite: the row and the line and byte pins pass, and `wc -c AGENTS.md`
   reads 17,193 or less. Revert check: restore
   the old paragraph, see the row fail; put the new one back.
-- [ ] **Step 5:** Commit: `AGENTS.md: the principles fragment and its limit`.
+- [x] **Step 5:** Commit: `AGENTS.md: the principles fragment and its limit`.
 
 ### Finish
 
 In this order, so the checks and the review are of the final commit:
 
-- [ ] Final whole-branch review (`sp-architect`); its fixes are committed.
-- [ ] Set the spec's `**Status:** Implemented` and commit. This is the last planned commit.
-- [ ] `./tests/run.sh --changed` on that commit; quote its `needs:` lines.
-- [ ] `command chezmoi --source <checkout> cat ~/.claude/CLAUDE.md` (and the Codex and shared
+- [x] Final whole-branch review (`sp-architect`); its fixes are committed.
+- [x] Set the spec's `**Status:** Implemented` and commit. This is the last planned commit.
+- [x] `./tests/run.sh --changed` on that commit; quote its `needs:` lines.
+- [x] `command chezmoi --source <checkout> cat ~/.claude/CLAUDE.md` (and the Codex and shared
   targets): each opens with the page, then `global.md`.
-- [ ] `change-facts origin/main...HEAD`; `git diff --stat origin/main...HEAD` names only May
+- [x] `change-facts origin/main...HEAD`; `git diff --stat origin/main...HEAD` names only May
   touch paths.
-- [ ] Codex pre-merge review of that commit, then the PR. Any commit after this point repeats
+- [x] Codex pre-merge review of that commit, then the PR. Any commit after this point repeats
   the `--changed` run and the pre-merge review.

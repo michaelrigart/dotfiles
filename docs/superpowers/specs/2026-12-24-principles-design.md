@@ -1,6 +1,6 @@
 # Ten principles as the foundation of all work
 
-**Status:** In progress — branch `chore/rethink`
+**Status:** Implemented — the pull request from branch `chore/rethink`
 
 **Sign-off:** Michael, 2026-12-25, in the line's own pane: "as far as I see, it is good", to the
 question whether he signs this spec as presented, after the spec review approved it in its ninth
