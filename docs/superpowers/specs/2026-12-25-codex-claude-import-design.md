@@ -150,10 +150,10 @@ the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
   those folders stays ignored. The note there that a later
   hooks file is not chezmoi's to delete is replaced: Codex runs no hooks and no subagents in this
   setup, so both are chezmoi's to delete.
-- `dot_agents/skills` becomes `dot_agents/exact_skills`, and each managed skill folder under it
-  `exact_` too: apply removes every entry of `~/.agents/skills` that is neither a managed skill
-  nor the `clarity` external, and every file inside a managed skill that is not its own (tried in a
-  scratch tree with chezmoi 2: the external stays, a stray folder goes).
+- `.chezmoiremove` also gains `.agents/skills/*`, followed by one `!.agents/skills/<name>`
+  exclusion per name on the skills allowlist, rendered from `.chezmoidata`: apply removes every
+  entry of `~/.agents/skills` that is neither a managed skill nor the `clarity` external (tried in
+  a scratch tree: the unlisted folder goes, the listed ones stay). See decision 4.
 - `~/.codex/external_agent_session_imports.json` is not removed: it is the app's ledger of
   imported sessions, and without it a sync that did run would import them all again.
 
@@ -241,7 +241,7 @@ script's pinned `PATH`.
   names, not contents. The importer left the three same-named skills alone on 2026-12-25 (their
   dates did not change), and the next apply restores a managed skill's files whatever happened.
   Hashing the pinned external's files at check time is the cost of closing it; not taken.
-- **`exact_` deletes a skill placed by hand** in `~/.agents/skills`. None exists on either machine
+- **Apply deletes a skill placed by hand** in `~/.agents/skills`. None exists on either machine
   today beyond the imported eight.
 
 ## Tests
@@ -291,3 +291,11 @@ Michael's, in this order, on the affected machine unless said otherwise:
    lock's test as the property it must have (a revert of either acquisition fails a row) and let
    the plan review, which reads this spec with the plan, judge the result. Taken: the second. To
    reverse: run `xreview dispatch --checkpoint spec` on this branch again.
+4. **No `exact_` rename; a removal pattern instead.** The plan review found that renaming
+   `dot_agents/skills` moves a path pinned in `.scripts/test-audit/pinned-rules.tsv`, outside May
+   touch, and about a hundred pins inside it. Options: park the rename as a scope question, or
+   reach the same removal without moving a file. Taken: `.chezmoiremove` removes
+   `.agents/skills/*` except the allowlisted names. What it gives up: an extra file inside a
+   managed skill's folder is no longer removed (the Files section said it would be); the importer
+   skips a skill folder that exists. To reverse: rename the folders and update the pins, with
+   `.scripts/test-audit/` added to the mandate.
