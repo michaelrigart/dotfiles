@@ -600,6 +600,19 @@ kill -9 "$HOLD" "$(cat "$T/holder.pid")" 2>/dev/null; wait "$HOLD" 2>/dev/null
 out="$(CODEX_DAEMON_LOCK_WAIT=1 run check 2>&1)"; rc=$?
 is "a lock whose holder was killed blocks nothing" "$rc" 0
 
+echo "F3b. update takes the lock and the record before the CLI runs"
+clean_home; hold 4
+CODEX_DAEMON_LOCK_WAIT=1 updating --yes </dev/null; wait "$HOLD" 2>/dev/null
+is "an update that cannot take the lock runs nothing, the CLI included" "$rc/$(wc -l < "$CALLS" | tr -d ' ')/$(says 'holds the lock')" 1/0/1
+clean_home; mkdir -p "$CODEX_DAEMON_STATE"; : > "$CODEX_DAEMON_STATE/lock"; chmod 555 "$CODEX_DAEMON_STATE"
+updating --yes </dev/null; chmod 755 "$CODEX_DAEMON_STATE"
+is "nor does one that cannot record what its restart finds" "$rc/$(wc -l < "$CALLS" | tr -d ' ')/$(says 'cannot write')" 1/0/1
+clean_home; rows imp-1; updating --yes </dev/null
+is "an update from a clean home clears what Codex has on record, as a restart does" \
+   "$rc/$(kicks)/$(cat "$CODEX_DAEMON_STATE/imports-cleared" 2>/dev/null)/$(seen)" 0/1/imp-1/no
+mkdir -p "$T/ro"; chmod 555 "$T/ro"
+is "real-bin writes nothing, so it answers from a folder it cannot write" "$(cd "$T/ro" && TMPDIR="$T/ro" run real-bin)" "$real_path"
+
 echo "F4. the allowlist the check reads is the one the data file holds"
 jq_list() { /usr/bin/python3 -I -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))[sys.argv[2]])))' "$CODEX_DAEMON_ALLOWLIST" "$1"; }
 is "its first-party skills are the folders under dot_agents/skills" "$(jq_list skills)" "$(cd "$ROOT/dot_agents/skills" && ls -d */ | tr -d / | sort | tr '\n' ' ' | sed 's/ $//')"
