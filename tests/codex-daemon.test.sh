@@ -473,14 +473,21 @@ is "and the next check refuses it" "$rc/$(printf '%s' "$out" | grep -c 'imp-late
 clean_home; rows imp-1
 is "the fixture is a WAL database closed cleanly, without its side files" \
    "$(/usr/bin/xxd -s 18 -l 2 -p "$DB")/$(find "$DB-wal" "$DB-shm" 2>/dev/null | wc -l | tr -d ' ')" 0202/0
-( exec /usr/bin/sqlite3 "$DB" <<'Q' >/dev/null 2>&1
+# The writer keeps the database open, its row in the WAL alone, until the check has ended.
+rm -f "$T/wal-in" "$T/wal-done"
+( WAL_T="$T" exec /usr/bin/sqlite3 "$DB" <<'Q' >/dev/null 2>&1
 insert into external_agent_config_imports values ('imp-wal', 1, '[]', '[]', 'claude-code');
-.shell sleep 4
+.shell : > "$WAL_T/wal-in"; i=0; until [ -e "$WAL_T/wal-done" ] || [ "$i" -ge 300 ]; do sleep 0.1; i=$((i + 1)); done
 Q
 ) & WALPID=$!
-sleep 1; checking
-is "rows still in the WAL of a database Codex has open are read too" "$(printf '%s' "$out" | grep -c 'imp-wal')" 1
-wait "$WALPID" 2>/dev/null
+i=0; until [ -e "$T/wal-in" ] || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
+checking
+is "rows still in the WAL of a database Codex has open are read too" \
+   "$([ -e "$T/wal-in" ] && [ -s "$DB-wal" ] && echo held || echo "not held")/$(printf '%s' "$out" | grep -c 'imp-wal')" held/1
+: > "$T/wal-done"; wait "$WALPID" 2>/dev/null
+
+clean_home; ln -s "$T/nowhere/state.sqlite" "$CODEX_HOME/state_7.sqlite"; checking; rm "$CODEX_HOME/state_7.sqlite"
+is "a database that is a link to nowhere reachable fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
 
 clean_home; mkdir "$CODEX_HOME/state_9.sqlite"; running; next_server; : > "$CALLS"
 NEW_SERVER_PID="$G_PID" run restart 2>&1 | true

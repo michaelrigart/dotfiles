@@ -15,7 +15,7 @@ pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/codex-import-removal.XXXXXX")"
+T="$(mktemp -d "${TMPDIR:-/tmp}/codex-import-removal.XXXXXX")" || { echo "cannot make a scratch folder" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 S="$T/src"; H="$T/home"
 mkdir -p "$S/.chezmoidata" "$S/dot_agents" "$T/arch/clarity-1/references"
