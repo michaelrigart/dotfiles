@@ -2,6 +2,7 @@
 .chezmoitemplates/agents/claude-code.md	prose	own
 .chezmoitemplates/agents/codex.md	prose	own
 .chezmoitemplates/agents/global.md	prose	own
+.chezmoitemplates/agents/principles.md	prose	own
 .scripts/install-claude-managed-settings.sh	bash	-
 AGENTS.md	prose	own,guard
 dot_agents/skills/design-records/SKILL.md	prose	own

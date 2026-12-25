@@ -2,11 +2,11 @@
 # Renders the three agent-instruction targets from the chezmoi source and checks what each
 # one carries (spec 2026-09-30, section 3).
 #
-#   dot_config/agents/GLOBAL.md.tmpl  -> the shared fragment
-#   dot_codex/AGENTS.md.tmpl          -> the shared fragment, then the Codex addendum
-#   dot_claude/CLAUDE.md.tmpl         -> the shared fragment, then the Claude addendum
+#   dot_config/agents/GLOBAL.md.tmpl  -> the principles, then the shared fragment
+#   dot_codex/AGENTS.md.tmpl          -> the same, then the Codex addendum
+#   dot_claude/CLAUDE.md.tmpl         -> the same, then the Claude addendum
 #
-# All three fragments live in .chezmoitemplates/agents/, which chezmoi never deploys. This repo
+# All four fragments live in .chezmoitemplates/agents/, which chezmoi never deploys. This repo
 # is PUBLIC and the fragments are plain tracked text: no template actions, no 1Password.
 #
 #   ./tests/agent-instructions.test.sh   (sandboxed is fine; needs no op)
@@ -17,7 +17,7 @@ RULES="$SRC/tests/fixtures/agent-instructions/rules.tsv"
 GLOBAL_T=dot_config/agents/GLOBAL.md.tmpl
 CODEX_T=dot_codex/AGENTS.md.tmpl
 CLAUDE_T=dot_claude/CLAUDE.md.tmpl
-for f in "$FRAG/global.md" "$FRAG/claude-code.md" "$FRAG/codex.md" "$SRC/AGENTS.md" "$SRC/tests/AGENTS.md" "$SRC/$GLOBAL_T" "$SRC/$CODEX_T" "$SRC/$CLAUDE_T" "$RULES"; do
+for f in "$FRAG/principles.md" "$FRAG/global.md" "$FRAG/claude-code.md" "$FRAG/codex.md" "$SRC/AGENTS.md" "$SRC/tests/AGENTS.md" "$SRC/$GLOBAL_T" "$SRC/$CODEX_T" "$SRC/$CLAUDE_T" "$RULES"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi not on PATH" >&2; exit 2; }
@@ -38,8 +38,11 @@ render() { # render <template, relative to the source> <out-file>
     execute-template --file "$SRC/$1" > "$2" 2>"$T/err"
 }
 
-first_line=$(head -1 "$FRAG/global.md")
-frag_lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
+# What every target opens with: the principles, one blank line, the shared fragment.
+SHARED="$T/shared"
+{ cat "$FRAG/principles.md"; printf '\n'; cat "$FRAG/global.md"; } > "$SHARED"
+first_line=$(head -1 "$SHARED")
+frag_lines=$(wc -l < "$SHARED" | tr -d ' ')
 for t in "$GLOBAL_T" "$CODEX_T" "$CLAUDE_T"; do
   out="$T/$(basename "$t")"
   if render "$t" "$out" && [ -s "$out" ]; then
@@ -47,11 +50,12 @@ for t in "$GLOBAL_T" "$CODEX_T" "$CLAUDE_T"; do
   else
     _fail "$t renders" "$(cat "$T/err")"
   fi
-  # The whole fragment, not a line of it: the target must open with global.md verbatim.
-  if [ "$(head -n "$frag_lines" "$out")" = "$(cat "$FRAG/global.md")" ]; then
-    _pass "$t carries the shared fragment"
+  # Whole, not a line of each: the target must open with principles.md, one blank line and
+  # global.md, verbatim.
+  if [ "$(head -n "$frag_lines" "$out")" = "$(cat "$SHARED")" ]; then
+    _pass "$t opens with the principles, then the shared fragment"
   else
-    _fail "$t carries the shared fragment" "$(diff <(head -n "$frag_lines" "$out") "$FRAG/global.md" | head -3)"
+    _fail "$t opens with the principles, then the shared fragment" "$(diff <(head -n "$frag_lines" "$out") "$SHARED" | head -3)"
   fi
   if grep -q 'onepasswordRead' "$SRC/$t"; then
     _fail "$t no longer reads 1Password" "$(grep -n onepasswordRead "$SRC/$t")"
@@ -102,11 +106,12 @@ renders_exactly() {  # <label> <rendered file> <fragment>...: the fragments join
     _fail "$label" "$(diff "$want" "$out" | head -3)"
   fi
 }
-renders_exactly "the GLOBAL target is global.md exactly" "$T/$(basename "$GLOBAL_T")" global.md
-renders_exactly "the Claude target is global.md, one blank line, claude-code.md exactly" "$claude_out" \
-  global.md claude-code.md
-renders_exactly "the Codex target is global.md, one blank line, codex.md exactly" "$codex_out" \
-  global.md codex.md
+renders_exactly "the GLOBAL target is principles.md, one blank line, global.md exactly" \
+  "$T/$(basename "$GLOBAL_T")" principles.md global.md
+renders_exactly "the Claude target is principles.md, global.md and claude-code.md, one blank line between, exactly" \
+  "$claude_out" principles.md global.md claude-code.md
+renders_exactly "the Codex target is principles.md, global.md and codex.md, one blank line between, exactly" \
+  "$codex_out" principles.md global.md codex.md
 
 for t in "$GLOBAL_T" "$CLAUDE_T"; do
   if grep -qxF -- "$CODEX_MARKER" "$T/$(basename "$t")"; then
@@ -128,6 +133,28 @@ grep -qF -- "$CODEX_MARKER" "$FRAG/global.md" && _fail "global.md holds no Codex
 grep -qF -- "$CODEX_MARKER" "$FRAG/claude-code.md" && _fail "claude-code.md holds no Codex-only heading" "found it" \
   || _pass "claude-code.md holds no Codex-only heading"
 
+for m in "$MARKER" "$CODEX_MARKER"; do
+  grep -qF -- "$m" "$FRAG/principles.md" && _fail "principles.md holds no '$m' heading" "found it" \
+    || _pass "principles.md holds no '$m' heading"
+done
+lines=$(wc -l < "$FRAG/principles.md" | tr -d ' ')
+[ "$lines" -le 60 ] && _pass "principles.md is at most 60 lines ($lines)" || _fail "principles.md is at most 60 lines" "$lines"
+too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/principles.md" | head -3)
+[ -z "$too_wide" ] && _pass "principles.md has no line wider than 100 columns" || _fail "principles.md has no line wider than 100 columns" "$too_wide"
+# Every line that opens a numbered item, cut after its bold name: the ten, in conflict order, and
+# no eleventh, bold or not.
+want_order="1. **Security.**|2. **Quality.**|3. **Truth.**|4. **Michael's attention.**|5. **The right thing.**|6. **Economy.**|7. **Autonomy.**|8. **Simplicity.**|9. **Recoverability.**|10. **Evidence.**|"
+got_order=$(grep -E '^[0-9]+\. ' "$FRAG/principles.md" | sed -E 's/^([0-9]+\. \*\*[^*]+\*\*).*/\1/' | tr '\n' '|')
+[ "$got_order" = "$want_order" ] && _pass "principles.md holds the ten principles in conflict order, and no other item" \
+  || _fail "principles.md holds the ten principles in conflict order, and no other item" "$got_order"
+bad_checks=$(awk '
+  function done() { if (id != "" && n != 1) printf "item %s has %d; ", id, n }
+  /^[0-9]+\. / { done(); id = $1; n = 0 }
+  /^[[:space:]]*$/ { done(); id = "" }
+  id != "" { n += gsub(/\*Check:\*/, "&") }
+  END { done() }' "$FRAG/principles.md")
+[ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
+  || _fail "each principle carries exactly one *Check:*" "$bad_checks"
 lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
 [ "$lines" -le 150 ] && _pass "global.md is at most 150 lines ($lines)" || _fail "global.md is at most 150 lines" "$lines"
 too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/global.md" | head -3)
@@ -148,7 +175,7 @@ lines=$(wc -l < "$FRAG/codex.md" 2>/dev/null | tr -d ' ')
 [ "${lines:-99}" -le 30 ] && _pass "codex.md is at most 30 lines ($lines)" || _fail "codex.md is at most 30 lines" "$lines"
 
 # A reflow once cut the last line of global.md; each fragment must end on a finished sentence.
-for f in global.md claude-code.md codex.md; do
+for f in principles.md global.md claude-code.md codex.md; do
   last=$(grep -v '^[[:space:]]*$' "$FRAG/$f" | tail -1)
   case "$last" in
     *.) _pass "$f ends on a finished sentence" ;;
@@ -164,7 +191,7 @@ nested=$(find "$SRC/.chezmoitemplates" -iname 'claude.md' 2>/dev/null)
 
 # A template action inside a fragment would run at apply time, with this machine's data,
 # in a file the repo publishes. The fragments are plain text.
-for f in global.md claude-code.md codex.md; do
+for f in principles.md global.md claude-code.md codex.md; do
   if grep -q '{{' "$FRAG/$f"; then _fail "$f contains no template action" "$(grep -n '{{' "$FRAG/$f" | head -3)"
   else _pass "$f contains no template action"; fi
 done
