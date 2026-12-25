@@ -252,9 +252,9 @@ script's pinned `PATH`.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
   each config sign), a clean home, a row no restart has cleared, a sign seen by `check` then
   cleaned by apply, a dirty restart after a clean one with the same rows, a clean restart, a row
-  that lands after the restart's look, with the daemon answering and the lock held by the suite: a `check` neither
-  looks nor writes until release and then does both, and a second case fails past its wait; a
-  lock whose holder was killed, an unreadable database, no
+  that lands after the restart's look, the lock (with the daemon answering and the lock held by the suite, `check`
+  and `restart` each neither look nor write until release and then do both; `check` fails past
+  its wait; removing either one's acquisition fails a row), a lock whose holder was killed, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
@@ -285,3 +285,9 @@ Michael's, in this order, on the affected machine unless said otherwise:
 2. **The sign-off line keeps the review's id.** The same review asked to drop it from a public
    file. Declined: signed specs here carry it (`2026-12-22-watch-own-pr-design.md`), and the id
    names nothing private.
+3. **The spec review ended without an approving round.** Ten rounds: six, three, two, one, two,
+   one, one, three, one, one findings; from round eight on only P2s, all on the lock and its test
+   wording, each on the previous round's fix. Options: keep iterating on wording, or state the
+   lock's test as the property it must have (a revert of either acquisition fails a row) and let
+   the plan review, which reads this spec with the plan, judge the result. Taken: the second. To
+   reverse: run `xreview dispatch --checkpoint spec` on this branch again.
