@@ -191,9 +191,9 @@ from a clean home; no time is compared anywhere:
   writes `import-seen` and removes `imports-cleared`. It starts the daemon either way.
 
 `check`'s look and write, and `restart` from its look to the daemon's start, hold one lock
-(`~/.local/state/codex-daemon/lock`, a directory made with `mkdir`), so a `check` cannot write the
-flag between a restart's look and its clearing. A `check` that cannot take the lock within its
-wait fails.
+(`~/.local/state/codex-daemon/lock`, held with `/usr/bin/lockf`, which the kernel releases when
+its holder dies), so a `check` cannot write the flag between a restart's look and its clearing. A
+`check` that cannot take the lock within its wait fails.
 
 The remedy `check` names is always `chezmoi apply`, then `codex-daemon restart`. An import that
 lands during or after the restart's look has an id the file does not hold, or is seen by the next
@@ -252,7 +252,8 @@ script's pinned `PATH`.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
   each config sign), a clean home, a row no restart has cleared, a sign seen by `check` then
   cleaned by apply, a dirty restart after a clean one with the same rows, a clean restart, a row
-  that lands after the restart's look, an unreadable database, no
+  that lands after the restart's look, a `check` started while a restart holds the lock (it neither looks nor
+  writes until release, and fails past its wait), a lock whose holder was killed, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
@@ -272,3 +273,14 @@ Michael's, in this order, on the affected machine unless said otherwise:
 5. Decide whether to rotate the two forge tokens: they were in every Codex shell's environment
    there from the import until step 3.
 6. The quarantine folder under `~/.local/state` stays until he removes it himself.
+
+## Decisions made without you
+
+1. **The lock is `lockf`, not a `mkdir` directory.** The spec review of the signed spec found that
+   a directory lock survives a killed holder and a reboot, after which every `check` and the
+   restart itself would wait forever. Options: stale-owner recovery by pid, or a kernel lock.
+   Taken: `/usr/bin/lockf`, released by the kernel when the holder dies, with no recovery code.
+   To reverse: change the one wrapper in `codex-daemon`.
+2. **The sign-off line keeps the review's id.** The same review asked to drop it from a public
+   file. Declined: signed specs here carry it (`2026-12-22-watch-own-pr-design.md`), and the id
+   names nothing private.
