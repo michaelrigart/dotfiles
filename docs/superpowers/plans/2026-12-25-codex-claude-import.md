@@ -80,7 +80,8 @@ rules; this plan holds where each goes and what proves it).
   marketplaces = ["openai-bundled", "openai-primary-runtime", "agent-skills"]
   mcp_servers = ["node_repl", "cua_repl", "computer-use"]
   shell_env = ["NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S"]
-  skills = ["clarity", "design-records", "merge-request", "second-brain"]
+  skills = ["design-records", "merge-request", "second-brain"]
+  skills_external = ["clarity"]
   ```
 
 - [ ] **Step 4: the rules**, before the final `toToml`, each with a comment in the file's voice
@@ -111,12 +112,14 @@ rules; this plan holds where each goes and what proves it).
   `.codex/memories/MEMORY.md`, `.codex/memories/extensions/otherbox/keep`,
   `.codex/memories_v2/memory_summary.md`, `.codex/auth.json`) and what must go
   (`.codex/hooks.json`, `.codex/hooks/a.sh`, `.codex/agents/a.toml`, both
-  `extensions/external_agent_import` trees, `.agents/skills/imported-one/SKILL.md`). Run a real
+  `extensions/external_agent_import` trees, `.agents/skills/imported-one/SKILL.md`,
+  `.agents/skills/merge-request/extra.md`, `.agents/skills/merge-request/scripts/x.sh`). Run a real
   `chezmoi apply --force` hermetically (own config, state, cache, scratch destination) for
   `.codex` and `.agents`. Assert each path that must go is gone and each that must survive is
   there with its content.
 - [ ] **Step 3:** run both suites; the new and changed rows fail.
-- [ ] **Step 4:** the tombstones and the skills pattern in `.chezmoiremove` (with the replaced
+- [ ] **Step 4:** the tombstones and the skills patterns (top level, and inside each first-party
+  skill) in `.chezmoiremove` (with the replaced
   hooks note), the level-by-level re-includes in `.chezmoiignore`.
 - [ ] **Step 5:** run both suites and `./tests/run.sh agent-skills`; all pass. Revert checks: each
   tombstone, each re-include level, the skills pattern, one exclusion.
@@ -150,8 +153,9 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   closing check passes without waiting on the lock it holds; an unreadable database fails; with the
   daemon answering and the lock held by the suite, `check` and `restart` each neither look nor
   write until release and then do both, and `check` fails past `CODEX_DAEMON_LOCK_WAIT`; a lock file left
-  by a killed holder does not block; the rendered allowlist's skill names equal the folders under
-  `dot_agents/skills` plus the externals under `.agents/skills`.
+  by a killed holder does not block; the rendered allowlist's `skills` equal the folders under
+  `dot_agents/skills`, each holding only `SKILL.md`, and its `skills_external` the externals under
+  `.agents/skills` in `.chezmoiexternal.toml`; `check` accepts both lists' names.
 - [ ] **Step 2:** run the suite; the new rows fail.
 - [ ] **Step 3:** `allowlist.json.tmpl`: `{{ .codex | toJson }}`.
 - [ ] **Step 4:** in `codex-daemon`: `look` (prints one line per cause, exit 1 if any): the path

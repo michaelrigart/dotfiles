@@ -152,8 +152,11 @@ the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
   setup, so both are chezmoi's to delete.
 - `.chezmoiremove` also gains `.agents/skills/*`, followed by one `!.agents/skills/<name>`
   exclusion per name on the skills allowlist, rendered from `.chezmoidata`: apply removes every
-  entry of `~/.agents/skills` that is neither a managed skill nor the `clarity` external (tried in
-  a scratch tree: the unlisted folder goes, the listed ones stay). See decision 4.
+  entry of `~/.agents/skills` that is neither a managed skill nor the `clarity` external. For
+  each first-party skill it adds `.agents/skills/<name>/*` with `!.agents/skills/<name>/SKILL.md`,
+  so anything else inside such a folder goes too; the external is exact already (tried in a
+  scratch tree: an unlisted folder and an extra file and folder inside a managed skill go, the
+  listed files stay). See decision 4.
 - `~/.codex/external_agent_session_imports.json` is not removed: it is the app's ledger of
   imported sessions, and without it a sync that did run would import them all again.
 
@@ -295,7 +298,7 @@ Michael's, in this order, on the affected machine unless said otherwise:
    `dot_agents/skills` moves a path pinned in `.scripts/test-audit/pinned-rules.tsv`, outside May
    touch, and about a hundred pins inside it. Options: park the rename as a scope question, or
    reach the same removal without moving a file. Taken: `.chezmoiremove` removes
-   `.agents/skills/*` except the allowlisted names. What it gives up: an extra file inside a
-   managed skill's folder is no longer removed (the Files section said it would be); the importer
-   skips a skill folder that exists. To reverse: rename the folders and update the pins, with
+   `.agents/skills/*` except the allowlisted names, and everything inside a first-party skill's
+   folder except its `SKILL.md`. Nothing is given up; a first-party skill that gains a second file
+   needs its exclusion added. To reverse: rename the folders and update the pins, with
    `.scripts/test-audit/` added to the mandate.
