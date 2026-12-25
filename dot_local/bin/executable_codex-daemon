@@ -12,12 +12,22 @@
 #   codex-daemon real-bin   the real Codex binary: the first `codex` on PATH outside
 #                           $XDG_BIN_HOME (~/.local/bin), symlinks followed
 #   codex-daemon ensure     start the daemon through launchd unless it already answers
-#   codex-daemon check      exit 0 only if it answers and its pid is a Codex app-server process
+#   codex-daemon check      exit 0 only if it answers, its pid is a Codex app-server process,
+#                           and Codex holds no import of the Claude Code setup (below)
 #   codex-daemon restart    restart it; disconnects every open Codex TUI
 #   codex-daemon update     pin its package to the installed CLI's, then restart it; asks first,
 #                           unless given --yes
 # The daemon would update itself outside Homebrew, so `update` pins it to the CLI's package,
 # and leaves launchd's daemon running.
+#
+# The desktop app can import the Claude Code setup into Codex: hooks, subagents, skills,
+# plugins, memory and Claude Code's `env` block, forge tokens included (spec
+# 2026-12-25-codex-claude-import). The reviewer must hold none of it. `chezmoi apply` removes it;
+# `check` refuses while any of it is there (`look`), and after that until a `restart` has found
+# the home clean, because a running daemon keeps what it loaded. Two records in $STATE_DIR say
+# so, and no time is compared: `import-seen`, written by any look that finds something, and
+# `imports-cleared`, the ids of Codex's own import rows that a clean restart has seen. Only a
+# restart clears either. One lock keeps a check's look out of a restart's.
 set -eu
 # Runs outside the sandbox (called by xreview and by Michael), so it resolves no mise shim,
 # which would load a repository's mise.toml (spec 2026-10-16, sandbox write boundary).
@@ -28,6 +38,10 @@ PATH=${PINNED_PATH:-$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew
 CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
 LABEL="${CODEX_DAEMON_LABEL:-be.netronix.codex-app-server}"
 PIDS="$CODEX_HOME_DIR/app-server-daemon"
+STATE_DIR="${CODEX_DAEMON_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/codex-daemon}"
+ALLOWLIST="${CODEX_DAEMON_ALLOWLIST:-${XDG_CONFIG_HOME:-$HOME/.config}/codex-daemon/allowlist.json}"
+SKILLS_DIR="${AGENTS_SKILLS:-$HOME/.agents/skills}"
+REMEDY="run: chezmoi apply, then codex-daemon restart (when no review is active)"
 
 die() { printf 'codex-daemon: %s\n' "$1" >&2; exit 1; }
 usage() { die "usage: codex-daemon real-bin | ensure | check | restart | update [--yes]"; }
@@ -85,7 +99,157 @@ cmd_ensure() {
   Or deliberately without the daemon:  codex --no-daemon"
 }
 
+# look: print one line per sign of an import in the Codex home, the skills folder and
+# config.toml; exit 1 if there is any. It reads only, and prints key names, never a value.
+# config.toml is converted by chezmoi, with a config, state and source of its own: the system
+# Python (3.9) reads no TOML.
+look() {
+  work="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")" || { echo "cannot make a scratch folder"; return 1; }
+  : > "$work/chezmoi.toml"; mkdir "$work/source"
+  chezmoi --config "$work/chezmoi.toml" --config-format toml --persistent-state "$work/state" \
+    --cache "$work/cache" --source "$work/source" execute-template --with-stdin \
+    '{{ .chezmoi.stdin | fromToml | toJson }}' < "$CODEX_HOME_DIR/config.toml" > "$work/config.json" 2>/dev/null \
+    || rm -f "$work/config.json"
+  found="$(/usr/bin/python3 -I - "$CODEX_HOME_DIR" "$SKILLS_DIR" "$ALLOWLIST" "$work/config.json" <<'PY'
+import json, os, sys
+home, skills_dir, allowlist, config = sys.argv[1:5]
+def say(text):
+    print(text)
+try:
+    with open(allowlist) as f:
+        allow = json.load(f)
+    marketplaces, servers, env = allow["marketplaces"], allow["mcp_servers"], allow["shell_env"]
+    own, external = allow["skills"], allow["skills_external"]
+except Exception:
+    say("the allowlist %s cannot be read" % allowlist)
+    sys.exit(0)
+for path in ("hooks.json", "hooks", "agents", "memories/extensions/external_agent_import",
+             "memories_v2/extensions/external_agent_import"):
+    if os.path.lexists(os.path.join(home, path)):
+        say("~/.codex/%s exists" % path)
+if os.path.isdir(skills_dir):
+    for name in sorted(os.listdir(skills_dir)):
+        if name == ".DS_Store":
+            continue
+        if name not in own and name not in external:
+            say("~/.agents/skills holds the skill %s" % name)
+        elif name in own:
+            inside = os.path.join(skills_dir, name)
+            for entry in sorted(os.listdir(inside)) if os.path.isdir(inside) else []:
+                if entry != "SKILL.md":
+                    say("~/.agents/skills holds %s/%s" % (name, entry))
+def table(value):
+    return value if isinstance(value, dict) else {}
+def market(plugin):
+    return plugin.rsplit("@", 1)[-1]
+try:
+    with open(config) as f:
+        c = json.load(f)
+    if not isinstance(c, dict):
+        raise ValueError
+except Exception:
+    say("config.toml cannot be read")
+    sys.exit(0)
+if table(c.get("desktop")).get("external-agent-import-sync-enabled") is True:
+    say("config.toml: desktop.external-agent-import-sync-enabled is on")
+for name in sorted(table(c.get("marketplaces"))):
+    if name not in marketplaces:
+        say("config.toml: marketplace %s" % name)
+for plugin in sorted(table(c.get("plugins"))):
+    if market(plugin) not in marketplaces:
+        say("config.toml: plugin %s" % plugin)
+for key in sorted(table(table(c.get("hooks")).get("state"))):
+    owner = key.split(":", 1)[0]
+    if owner.startswith("/") or "@" not in owner or market(owner) not in marketplaces:
+        say("config.toml: hook trust %s" % key)
+for name in sorted(table(c.get("mcp_servers"))):
+    if name not in servers:
+        say("config.toml: MCP server %s" % name)
+policy = table(c.get("shell_environment_policy"))
+if "inherit" in policy:
+    say("config.toml: shell_environment_policy.inherit")
+for key in sorted(table(policy.get("set"))):
+    if key not in env:
+        say("config.toml: shell_environment_policy.set.%s" % key)
+if "sandbox_mode" in c:
+    say("config.toml: sandbox_mode")
+PY
+)" || found="the look itself failed"
+  rm -rf "$work"
+  [ -z "$found" ] && return 0
+  printf '%s\n' "$found"
+  return 1
+}
+
+# row_ids: the ids of the imports Codex has on record, one per line; exit 1 if a database
+# cannot be read. No database, or none with the table, means no import.
+row_ids() {
+  for db in "$CODEX_HOME_DIR"/state_*.sqlite; do
+    [ -f "$db" ] || continue
+    has="$(/usr/bin/sqlite3 -readonly "$db" \
+      "select count(*) from sqlite_master where type = 'table' and name = 'external_agent_config_imports'" 2>/dev/null)" || return 1
+    [ "$has" = 1 ] || continue
+    /usr/bin/sqlite3 -readonly "$db" "select import_id from external_agent_config_imports order by 1" 2>/dev/null || return 1
+  done
+}
+
+# locked <internal command>: run it under the lock, which the kernel drops when its holder dies.
+locked() {
+  mkdir -p "$STATE_DIR" || die "cannot make $STATE_DIR"
+  rc=0
+  /usr/bin/lockf -s -t "${CODEX_DAEMON_LOCK_WAIT:-30}" "$STATE_DIR/lock" /bin/sh "$0" "$1" || rc=$?
+  [ "$rc" != 75 ] || die "another codex-daemon check or restart holds the lock; nothing was looked at"
+  return "$rc"
+}
+
+# The part of `check` about an import. Under the lock.
+import_gate() {
+  bad=0
+  if ! found="$(look)"; then
+    : > "$STATE_DIR/import-seen"
+    printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2
+    bad=1
+  elif [ -e "$STATE_DIR/import-seen" ]; then
+    echo "codex-daemon: an earlier check or restart found an import of the Claude Code setup, and the daemon has not been restarted from a clean home since" >&2
+    bad=1
+  fi
+  if ids="$(row_ids)"; then
+    for id in $ids; do
+      grep -qxF -- "$id" "$STATE_DIR/imports-cleared" 2>/dev/null && continue
+      echo "codex-daemon: the import $id on Codex's record has not been cleared by a restart from a clean home" >&2
+      bad=1
+    done
+  else
+    echo "codex-daemon: Codex's record of imports cannot be read" >&2
+    bad=1
+  fi
+  [ "$bad" = 0 ] || die "no review while Codex may hold an import of the Claude Code setup - $REMEDY"
+}
+
+# What a restart records, between the old daemon's stop and the new one's start. The ids are
+# read before the look, so an import that lands during it is not cleared. Exit 1 if the home
+# is not clean; the daemon is started either way.
+import_clear() {
+  ids="$(row_ids)" || ids=unreadable
+  if [ "$ids" != unreadable ] && found="$(look)"; then
+    rm -f "$STATE_DIR/import-seen"
+    printf '%s' "${ids:+$ids
+}" > "$STATE_DIR/imports-cleared.new" && mv "$STATE_DIR/imports-cleared.new" "$STATE_DIR/imports-cleared"
+    return 0
+  fi
+  : > "$STATE_DIR/import-seen"
+  rm -f "$STATE_DIR/imports-cleared"
+  if [ "$ids" = unreadable ]; then echo "codex-daemon: Codex's record of imports cannot be read" >&2
+  else printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2; fi
+  return 1
+}
+
 cmd_check() {
+  check_processes
+  locked __import_gate
+}
+
+check_processes() {
   answering || die "the Codex daemon is not answering - run: codex-daemon ensure"
   server="$(pid_of "$PIDS/daemon.pid" || true)"
   [ -n "$server" ] || die "cannot find the daemon's pid in $PIDS/daemon.pid; it cannot be verified"
@@ -141,7 +305,13 @@ still_running() {
 }
 
 cmd_restart() {
-  # Stopped halfway, this would leave every session without a daemon.
+  # Stopped halfway, this would leave every session without a daemon. Ignored signals stay
+  # ignored in the lock's holder and in what it runs.
+  trap '' HUP INT
+  locked __restart
+}
+
+restart_locked() {
   trap '' HUP INT
   # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
   old=""
@@ -162,8 +332,12 @@ cmd_restart() {
     sleep 1
     i=$((i + 1))
   done
+  clean=1
+  import_clear || clean=0
   cmd_ensure
-  cmd_check
+  # The lock is held here: the process checks alone, never `check`, which would wait on it.
+  check_processes
+  [ "$clean" = 1 ] || die "the daemon was restarted, but Codex holds an import of the Claude Code setup - $REMEDY"
 }
 
 cmd_update() {
@@ -195,5 +369,9 @@ case "${1:-}" in
     cmd="cmd_$1"
     shift
     "$cmd" "$@" ;;
+  __import_gate) import_gate ;;
+  __restart)
+    REAL="$(real_bin)" || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}"
+    restart_locked ;;
   *) usage ;;
 esac

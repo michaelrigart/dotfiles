@@ -90,7 +90,36 @@ cat > "$T/stub/sed" <<'S'
 [ ! -e "$NEXT_RECORD" ] || mv "$NEXT_RECORD" "$CODEX_HOME/app-server-daemon/daemon.pid"
 exit $rc
 S
-chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps" "$T/stub/sed"
+# The real chezmoi, which `check` reads config.toml with. NO_CHEZMOI makes it unusable, and
+# CHEZMOI_HOOK runs first: a moment inside the look.
+REAL_CHEZMOI="$(command -v chezmoi)" || { echo "chezmoi not on PATH" >&2; exit 2; }
+export REAL_CHEZMOI
+cat > "$T/stub/chezmoi" <<'Z'
+#!/bin/sh
+[ -z "${NO_CHEZMOI:-}" ] || exit 127
+[ -z "${CHEZMOI_HOOK:-}" ] || /bin/sh -c "$CHEZMOI_HOOK"
+exec "$REAL_CHEZMOI" "$@"
+Z
+chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps" "$T/stub/sed" "$T/stub/chezmoi"
+
+# The ground every `check` and `restart` below stands on: a clean Codex home, the rendered
+# allowlist, and state and skills folders of the suite's own, so none reaches $HOME.
+export CODEX_DAEMON_STATE="$T/daemon-state" CODEX_DAEMON_ALLOWLIST="$T/allowlist.json" AGENTS_SKILLS="$T/skills"
+export CODEX_DAEMON_LOCK_WAIT=5
+ALLOW_TPL="$ROOT/dot_config/codex-daemon/allowlist.json.tmpl"
+[ -f "$ALLOW_TPL" ] || { echo "missing file under test: $ALLOW_TPL" >&2; exit 2; }
+: > "$T/chezmoi.toml"
+"$REAL_CHEZMOI" --config "$T/chezmoi.toml" --config-format toml --persistent-state "$T/chezmoi.state" \
+  --cache "$T/chezmoi.cache" --source "$ROOT" execute-template --file "$ALLOW_TPL" > "$CODEX_DAEMON_ALLOWLIST" \
+  || { echo "cannot render the allowlist" >&2; exit 2; }
+clean_home() {
+  rm -rf "$CODEX_HOME/hooks.json" "$CODEX_HOME/hooks" "$CODEX_HOME/agents" "$CODEX_HOME/memories" \
+    "$CODEX_HOME/memories_v2" "$CODEX_HOME"/state_*.sqlite "$AGENTS_SKILLS" "$CODEX_DAEMON_STATE"
+  mkdir -p "$AGENTS_SKILLS/merge-request" "$AGENTS_SKILLS/clarity/references" "$CODEX_HOME/memories/extensions/otherbox"
+  : > "$AGENTS_SKILLS/merge-request/SKILL.md"; : > "$AGENTS_SKILLS/clarity/references/a.md"
+  printf 'model = "m"\n[desktop]\nexternal-agent-import-sync-enabled = false\n[plugins."visualize@openai-bundled"]\nenabled = true\n[shell_environment_policy.set]\nNODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S = "x"\n' > "$CODEX_HOME/config.toml"
+}
+clean_home
 
 # Neither the time zone nor the language of the caller may change what it makes of a start time.
 run() { TZ=Europe/Brussels LC_ALL=nl_BE.UTF-8 PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" PINNED_PATH="$T/stub:$T/localbin:$T/brew:/usr/bin:/bin" XDG_BIN_HOME="$T/localbin" sh "$CD" "$@"; }
@@ -327,6 +356,142 @@ echo notRunning > "$STATE"; : > "$CALLS"
 rm -f "$PIDDIR/daemon.pid"
 NEW_SERVER_PID="$N_PID" HOME="$T/home" run update --yes >/dev/null 2>&1; rc=$?
 is "with no daemon running it updates and starts one" "$rc/$(grep -c 'codex update' "$CALLS")/$(kicks)" 0/1/1
+
+echo "F. an import of the Claude Code setup holds reviews (spec 2026-12-25-codex-claude-import)"
+sleep 600 & F_PID=$!
+# next_server: a restart signals the old server, so each one gets a new process as $G_PID.
+next_server() { sleep 600 & G_PID=$!; }
+DB="$CODEX_HOME/state_5.sqlite"
+# running: a daemon that passes the process checks.
+running() { rm -f "$PIDDIR/daemon-updater.pid" "$RECYCLED"; recorded "$F_PID" > "$PIDDIR/daemon.pid"; echo running > "$STATE"; }
+rows() { # rows <id>...: Codex's record of imports holds exactly these
+  rm -f "$DB"
+  /usr/bin/sqlite3 "$DB" "create table external_agent_config_imports (import_id text primary key, completed_at_ms integer not null, successes text not null, failures text not null, provider_id text)"
+  for id in "$@"; do /usr/bin/sqlite3 "$DB" "insert into external_agent_config_imports values ('$id', 1, '[]', '[]', 'claude-code')"; done
+}
+checking() { running; out="$(run check 2>&1)"; rc=$?; }
+clean_restart() { running; next_server; : > "$CALLS"; out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"; }
+seen() { [ -e "$CODEX_DAEMON_STATE/import-seen" ] && echo seen || echo no; }
+cfg() { printf '%s\n' "$1" >> "$CODEX_HOME/config.toml"; }
+
+clean_home; checking
+is "a clean home with no import on record passes" "$rc/$(seen)" 0/no
+is "and says nothing" "$out" ""
+
+# sign <label> <words in the cause> <setup>: one sign of an import, alone
+sign() {
+  clean_home; eval "$3"; checking
+  is "$1 fails the check" "$rc" 1
+  is "and it names it" "$(printf '%s' "$out" | grep -c -- "$2")" 1
+  is "and the look is remembered" "$(seen)" seen
+  is "and the remedy is named" "$(printf '%s' "$out" | grep -c 'chezmoi apply, then codex-daemon restart')" 1
+}
+sign "a hooks.json" 'hooks.json exists' ': > "$CODEX_HOME/hooks.json"'
+sign "a hooks folder" 'hooks exists' 'mkdir "$CODEX_HOME/hooks"'
+sign "an agents folder" 'agents exists' 'mkdir "$CODEX_HOME/agents"'
+sign "imported memory" 'memories/extensions/external_agent_import exists' 'mkdir -p "$CODEX_HOME/memories/extensions/external_agent_import"'
+sign "imported memory under v2" 'memories_v2/extensions/external_agent_import exists' 'mkdir -p "$CODEX_HOME/memories_v2/extensions/external_agent_import"'
+sign "an unlisted skill" 'skill imported-one' 'mkdir "$AGENTS_SKILLS/imported-one"'
+sign "an extra file in a first-party skill" 'merge-request/extra.md' ': > "$AGENTS_SKILLS/merge-request/extra.md"'
+sign "the sync switch" 'external-agent-import-sync-enabled is on' 'printf "external-agent-import-sync-enabled = true\n" > "$T/sw"; sed -i "" "s/external-agent-import-sync-enabled = false/external-agent-import-sync-enabled = true/" "$CODEX_HOME/config.toml"'
+sign "a marketplace" 'marketplace otherplace' 'cfg "[marketplaces.otherplace]"; cfg "source_type = \"git\""'
+sign "a plugin" 'plugin x.y@otherplace' 'cfg "[plugins.\"x.y@otherplace\"]"; cfg "enabled = true"'
+sign "a plugin by its last @" 'plugin a@agent-skills@otherplace' 'cfg "[plugins.\"a@agent-skills@otherplace\"]"; cfg "enabled = true"'
+sign "trust for a hooks file" 'hook trust /h/.codex/hooks.json:stop:0:0' 'cfg "[hooks.state.\"/h/.codex/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
+sign "an MCP server" 'MCP server imported' 'cfg "[mcp_servers.imported]"; cfg "command = \"x\""'
+sign "an environment key" 'shell_environment_policy.set.FAKE_TOKEN' 'cfg "FAKE_TOKEN = \"invented-value\""'
+is "and never its value" "$(printf '%s' "$out" | grep -c 'invented-value')" 0
+sign "inherit" 'shell_environment_policy.inherit' 'cfg "[shell_environment_policy]"; cfg "inherit = \"core\""'
+sign "a sandbox mode" 'sandbox_mode' 'printf "sandbox_mode = \"workspace-write\"\n%s\n" "$(cat "$CODEX_HOME/config.toml")" > "$CODEX_HOME/config.toml"'
+sign "a config that does not parse" 'config.toml cannot be read' 'echo "= = =" >> "$CODEX_HOME/config.toml"'
+sign "a missing config" 'config.toml cannot be read' 'rm "$CODEX_HOME/config.toml"'
+sign "a missing allowlist" 'allowlist' 'mv "$CODEX_DAEMON_ALLOWLIST" "$T/allow.off"'
+mv "$T/allow.off" "$CODEX_DAEMON_ALLOWLIST"
+clean_home; running; out="$(NO_CHEZMOI=1 run check 2>&1)"; rc=$?
+is "a reader that cannot run fails the check" "$rc/$(printf '%s' "$out" | grep -c 'config.toml cannot be read')" 1/1
+clean_home; mkdir "$AGENTS_SKILLS/.DS_Store.d"; : > "$AGENTS_SKILLS/.DS_Store"; rmdir "$AGENTS_SKILLS/.DS_Store.d"; checking
+is "Finder's .DS_Store in the skills folder is not a skill" "$rc" 0
+clean_home; cfg '[marketplaces.agent-skills]'; cfg 'source_type = "git"'; cfg '[plugins."agent-skills@agent-skills"]'; cfg 'enabled = true'
+cfg '[hooks.state."agent-skills@agent-skills:hooks/hooks.json:session_start:0:0"]'; cfg 'trusted_hash = "x"'
+cfg '[mcp_servers.node_repl]'; cfg 'command = "x"'; cfg 'enabled = false'; checking
+is "everything on the allowlist passes" "$rc" 0
+
+echo "F2. what a look saw stays until a clean restart"
+clean_home; : > "$CODEX_HOME/hooks.json"; checking
+rm "$CODEX_HOME/hooks.json"; checking
+is "a sign that apply cleaned still fails the next check" "$rc/$(printf '%s' "$out" | grep -c 'an earlier check or restart found an import')" 1/1
+clean_restart
+is "a restart from a clean home ends well" "$rc" 0
+is "and clears what was seen" "$(seen)" no
+checking
+is "and the check passes after it" "$rc" 0
+
+clean_home; rows imp-1; checking
+is "an import on record that no restart cleared fails the check" "$rc/$(printf '%s' "$out" | grep -c 'imp-1')" 1/1
+is "though no look found anything" "$(seen)" no
+clean_restart; checking
+is "apply, restart, check passes" "$rc" 0
+is "the cleared ids are kept" "$(cat "$CODEX_DAEMON_STATE/imports-cleared")" imp-1
+rows imp-1 imp-2; checking
+is "a later import fails it again, by its id alone" "$rc/$(printf '%s' "$out" | grep -c 'imp-2')/$(printf '%s' "$out" | grep -c 'imp-1')" 1/1/0
+
+clean_home; rows imp-1; clean_restart
+: > "$CODEX_HOME/hooks.json"; clean_restart
+is "a restart with the home dirty still starts the daemon" "$(grep -c 'launchctl kickstart' "$CALLS")" 1
+is "but fails, naming what it found" "$rc/$(printf '%s' "$out" | grep -c 'hooks.json exists')" 1/1
+is "and revokes what an earlier one cleared" "$(seen)/$([ -e "$CODEX_DAEMON_STATE/imports-cleared" ] && echo kept || echo revoked)" seen/revoked
+rm "$CODEX_HOME/hooks.json"; checking
+is "so the same rows fail the check once apply has cleaned" "$rc" 1
+clean_restart; checking
+is "until a clean restart" "$rc" 0
+
+clean_home; rows imp-1
+running; next_server; : > "$CALLS"
+CHEZMOI_HOOK="/usr/bin/sqlite3 '$DB' \"insert or ignore into external_agent_config_imports values ('imp-late', 1, '[]', '[]', 'claude-code')\"" \
+  NEW_SERVER_PID="$G_PID" run restart >/dev/null 2>&1
+F_PID="$G_PID"
+is "a row that lands during the restart's look is not cleared" "$(grep -c imp-late "$CODEX_DAEMON_STATE/imports-cleared")" 0
+checking
+is "and the next check refuses it" "$rc/$(printf '%s' "$out" | grep -c 'imp-late')" 1/1
+
+clean_home; printf 'not a database' > "$DB"; checking
+is "a record of imports that cannot be read fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
+clean_home; /usr/bin/sqlite3 "$DB" "create table other (x)"; checking
+is "a database without the table means no import" "$rc" 0
+
+echo "F3. check and restart share one lock"
+hold() { mkdir -p "$CODEX_DAEMON_STATE"; /usr/bin/lockf "$CODEX_DAEMON_STATE/lock" sleep "$1" & HOLD=$!; sleep 0.5; }
+clean_home; : > "$CODEX_HOME/hooks.json"; running; hold 3
+(run check >"$T/held.out" 2>&1; echo $? > "$T/held.rc") & W=$!
+sleep 1
+is "a check that waits on the lock has not looked" "$(seen)" no
+wait "$W"; wait "$HOLD" 2>/dev/null
+is "and looks once it is released" "$(cat "$T/held.rc")/$(seen)" 1/seen
+clean_home; : > "$CODEX_HOME/hooks.json"; running; hold 4
+out="$(CODEX_DAEMON_LOCK_WAIT=1 run check 2>&1)"; rc=$?
+is "a check that cannot take the lock in time fails, without looking" "$rc/$(printf '%s' "$out" | grep -c 'lock')/$(seen)" 1/1/no
+wait "$HOLD" 2>/dev/null
+clean_home; rows imp-1; running; next_server; : > "$CALLS"; hold 3
+(NEW_SERVER_PID="$G_PID" run restart >/dev/null 2>&1; echo $? > "$T/held.rc") & W=$!
+sleep 1
+is "a restart that waits on the lock has stopped nothing" "$(grep -c 'codex stop' "$CALLS")" 0
+wait "$W"; wait "$HOLD" 2>/dev/null
+F_PID="$G_PID"
+is "and restarts and clears once it is released" "$(cat "$T/held.rc")/$(cat "$CODEX_DAEMON_STATE/imports-cleared" 2>/dev/null)" 0/imp-1
+clean_home; running; mkdir -p "$CODEX_DAEMON_STATE"
+# pgrep is denied in the sandbox, so the holder's child names itself.
+/usr/bin/lockf "$CODEX_DAEMON_STATE/lock" /bin/sh -c 'echo $$ > "$1"; exec sleep 600' sh "$T/holder.pid" & HOLD=$!; sleep 0.5
+kill -9 "$HOLD" "$(cat "$T/holder.pid")" 2>/dev/null; wait "$HOLD" 2>/dev/null
+out="$(CODEX_DAEMON_LOCK_WAIT=1 run check 2>&1)"; rc=$?
+is "a lock whose holder was killed blocks nothing" "$rc" 0
+
+echo "F4. the allowlist the check reads is the one the data file holds"
+jq_list() { /usr/bin/python3 -I -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))[sys.argv[2]])))' "$CODEX_DAEMON_ALLOWLIST" "$1"; }
+is "its first-party skills are the folders under dot_agents/skills" "$(jq_list skills)" "$(cd "$ROOT/dot_agents/skills" && ls -d */ | tr -d / | sort | tr '\n' ' ' | sed 's/ $//')"
+is "each of which holds only SKILL.md" "$(cd "$ROOT/dot_agents/skills" && find . -type f ! -name SKILL.md | head -1)" ""
+is "its external skills are the externals under .agents/skills" "$(jq_list skills_external)" \
+   "$(sed -n 's|^\["\.agents/skills/\([^"]*\)"\]$|\1|p' "$ROOT/.chezmoiexternal.toml" | sort | tr '\n' ' ' | sed 's/ $//')"
+clean_home
 
 echo "E. the LaunchAgent"
 rendered="$T/agent.plist"
