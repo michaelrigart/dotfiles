@@ -1,6 +1,6 @@
 # Codex never keeps an import of the Claude Code setup
 
-**Status:** In progress
+**Status:** Implemented — the pull request from branch `fix/codex-claude-import`
 
 **Sign-off:** Michael, 2026-12-25, in the line's own pane: "I follow your recommendations, but we
 need to get this fixed asap", to the question whether he signs this spec with option A (keep the
@@ -313,3 +313,8 @@ Michael's, in this order, on the affected machine unless said otherwise:
    level-by-level opening. Tried in the removal suite: the leaf re-include alone removes the
    imported folder and leaves its siblings, and each parent line passed no revert check. Taken:
    the two leaf lines only. To reverse: add the parent lines back.
+7. **`AGENTS.md` does not change.** The Size line counted a sentence in its launcher bullet. The
+   file is at its pinned 220 lines, and that bullet is pinned whole and already sends a reader to
+   `codex-daemon`'s header, which now holds the rule. Options: rewrite another pinned bullet to
+   free a line, or leave the file. Taken: leave it; the README gets the section. To reverse: add
+   the sentence and its pin once a line is free.

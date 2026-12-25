@@ -2,7 +2,9 @@
 
 > **For agentic workers:** run this plan with the `plan-run` skill, in the line's own checkout. The
 > line's session does all four tasks itself: they are small and each reads what the last one made.
-> Steps use checkbox (`- [ ]`) syntax for tracking.
+> Steps use checkbox (`- [x]`) syntax for tracking.
+>
+> **Completed 2026-12-25** on branch `fix/codex-claude-import`; not to be run again.
 
 **Goal:** `chezmoi apply` undoes an import of the Claude Code setup into Codex and turns its sync
 off, and `codex-daemon check` holds reviews while one is present or not yet cleared by a restart.
@@ -51,7 +53,7 @@ rules; this plan holds where each goes and what proves it).
 **Files:** create `.chezmoidata/codex.toml`; modify `dot_codex/modify_private_config.toml`,
 `tests/codex-config.test.sh`, `tests/subjects/codex-config.tsv`.
 
-- [ ] **Step 1: the failing rows.** In `tests/codex-config.test.sh` add section "M. an import of
+- [x] **Step 1: the failing rows.** In `tests/codex-config.test.sh` add section "M. an import of
   the Claude Code setup is undone" with one fixture holding: `[desktop]` with the two sync keys
   and `conversationDetailMode`; marketplaces `openai-bundled`, `openai-primary-runtime`,
   `agent-skills`, `claude-plugins-official`, `otherplace`; plugins `visualize@openai-bundled`,
@@ -72,8 +74,8 @@ rules; this plan holds where each goes and what proves it).
   other servers" and "other servers are untouched" (lines 170 to 172) now use `cua_repl` as the
   kept server and assert that `mcp_servers.other` is removed; section D keeps its rows (its
   entries are all allowlisted).
-- [ ] **Step 2:** run `./tests/codex-config.test.sh`; the new rows fail.
-- [ ] **Step 3: the data.** `.chezmoidata/codex.toml`:
+- [x] **Step 2:** run `./tests/codex-config.test.sh`; the new rows fail.
+- [x] **Step 3: the data.** `.chezmoidata/codex.toml`:
 
   ```toml
   [codex]
@@ -84,14 +86,14 @@ rules; this plan holds where each goes and what proves it).
   skills_external = ["clarity"]
   ```
 
-- [ ] **Step 4: the rules**, before the final `toToml`, each with a comment in the file's voice
+- [x] **Step 4: the rules**, before the final `toToml`, each with a comment in the file's voice
   that names the spec: set the switch through a list path and delete item-types; loop over
   `marketplaces`, `plugins` (marketplace = text after the last `@`), `hooks.state` (keep keys with
   an allowlisted `<id>@<marketplace>:` prefix), `mcp_servers` and `shell_environment_policy.set`,
   deleting what is not listed; delete `sandbox_mode` and `shell_environment_policy.inherit`; drop
   a table the rule emptied. The MCP rule runs before the existing `node_repl` rule.
-- [ ] **Step 5:** run the suite; every row passes. Revert check on each of the six rules.
-- [ ] **Step 6:** commit: `Codex config: remove what an import of the Claude Code setup adds`.
+- [x] **Step 5:** run the suite; every row passes. Revert check on each of the six rules.
+- [x] **Step 6:** commit: `Codex config: remove what an import of the Claude Code setup adds`.
 
 ### Task 2: the imported files are removed at apply
 
@@ -103,11 +105,11 @@ reads), `tests/subjects/chezmoiremove.tsv` (that file's row); create
 `tests/codex-import-removal.test.sh` and `tests/subjects/codex-import-removal.tsv`. No file under
 `dot_agents/` moves (spec decision 4).
 
-- [ ] **Step 1: the rows the spec reverses.** In `tests/chezmoiremove.test.sh` (lines 144 to 167)
+- [x] **Step 1: the rows the spec reverses.** In `tests/chezmoiremove.test.sh` (lines 144 to 167)
   the two rows "a hooks.json ... is left as it is" become "is removed". The `chezmoi add` row
   stays and must still pass: the re-include is for removal only. If the re-include makes `add`
   take the file into the source, that is a decision to record, not a row to drop.
-- [ ] **Step 2: the new suite.** `tests/codex-import-removal.test.sh` (bash, mode 755): copy the
+- [x] **Step 2: the new suite.** `tests/codex-import-removal.test.sh` (bash, mode 755): copy the
   tracked source into a scratch source with `git ls-files`, replace `.chezmoiexternal.toml` with a
   `file://` archive for `clarity`, and build a scratch destination that already holds what must
   survive (each managed skill's `SKILL.md`, an installed `clarity` with a `references/` file,
@@ -120,13 +122,13 @@ reads), `tests/subjects/chezmoiremove.tsv` (that file's row); create
   the fixture holds invented content only) for `.codex` and `.agents`, and assert from its diff
   that each path that must go is deleted and that no path that must survive is deleted or
   rewritten. Then run the real `apply --force` there and assert the same from the files.
-- [ ] **Step 3:** run both suites; the new and changed rows fail.
-- [ ] **Step 4:** the tombstones and the skills patterns (top level, and inside each first-party
+- [x] **Step 3:** run both suites; the new and changed rows fail.
+- [x] **Step 4:** the tombstones and the skills patterns (top level, and inside each first-party
   skill) in `.chezmoiremove` (with the replaced
   hooks note), the level-by-level re-includes in `.chezmoiignore`.
-- [ ] **Step 5:** run both suites and `./tests/run.sh agent-skills`; all pass. Revert checks: each
+- [x] **Step 5:** run both suites and `./tests/run.sh agent-skills`; all pass. Revert checks: each
   tombstone, each re-include level, the skills pattern, one exclusion.
-- [ ] **Step 6:** commit: `chezmoi removes an import's files and unlisted skills`.
+- [x] **Step 6:** commit: `chezmoi removes an import's files and unlisted skills`.
 
 ### Task 3: `codex-daemon` holds reviews
 
@@ -137,12 +139,12 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
 `dot_local/bin/executable_codex-daemon`, `tests/codex-daemon.test.sh`,
 `tests/subjects/codex-daemon.tsv`, `.chezmoiignore` only if the new target needs it.
 
-- [ ] **Step 0: the suite's ground.** Before the first existing `check` (line 160), the suite
+- [x] **Step 0: the suite's ground.** Before the first existing `check` (line 160), the suite
   exports `CODEX_DAEMON_STATE`, `CODEX_DAEMON_ALLOWLIST` and `AGENTS_SKILLS` into `$T`, writes a
   valid empty `config.toml` and a rendered allowlist there, and links the real `chezmoi` into
   `$T/stub` so the pinned test `PATH` finds it; no existing `check` or `restart` may reach `$HOME`.
   The existing rows then pass unchanged once Step 4 exists.
-- [ ] **Step 1: the failing rows**, in a new section of `tests/codex-daemon.test.sh`, with a real
+- [x] **Step 1: the failing rows**, in a new section of `tests/codex-daemon.test.sh`, with a real
   `sqlite3` database built per case, and `chezmoi` removed from the test `PATH` only where its
   absence is the case: a clean home passes; each sign alone fails and names itself (the three
   paths, each memory folder, an unlisted skill, the switch, a marketplace, a plugin, a hook trust
@@ -159,9 +161,9 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   by a killed holder does not block; the rendered allowlist's `skills` equal the folders under
   `dot_agents/skills`, each holding only `SKILL.md`, and its `skills_external` the externals under
   `.agents/skills` in `.chezmoiexternal.toml`; `check` accepts both lists' names.
-- [ ] **Step 2:** run the suite; the new rows fail.
-- [ ] **Step 3:** `allowlist.json.tmpl`: `{{ .codex | toJson }}`.
-- [ ] **Step 4:** in `codex-daemon`: `look` (prints one line per cause, exit 1 if any): the path
+- [x] **Step 2:** run the suite; the new rows fail.
+- [x] **Step 3:** `allowlist.json.tmpl`: `{{ .codex | toJson }}`.
+- [x] **Step 4:** in `codex-daemon`: `look` (prints one line per cause, exit 1 if any): the path
   and skill tests in `sh`; the config through `chezmoi --config <empty temp file> --config-format toml
   --persistent-state <temp> --cache <temp> --source <empty temp folder> execute-template
   --with-stdin '{{ .chezmoi.stdin | fromToml | toJson }}'` (tried: `/dev/null` as the config is
@@ -172,10 +174,10 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   between the stop and `cmd_ensure`: ids, `look`, then clear or revoke. The lock re-executes the
   script through `lockf -s -t`. `cmd_restart` ends, as today, with the process checks, through an
   internal `check_locked` that does not take the lock again.
-- [ ] **Step 5:** run `./tests/codex-daemon.test.sh`; every row passes, the existing ones
+- [x] **Step 5:** run `./tests/codex-daemon.test.sh`; every row passes, the existing ones
   included. Revert checks: each detection cause, the flag, the id rule, the order of ids and
   look, the dirty-restart rule, and each of the two lock acquisitions.
-- [ ] **Step 6:** commit: `codex-daemon: no review while an import is present or not cleared by a restart`.
+- [x] **Step 6:** commit: `codex-daemon: no review while an import is present or not cleared by a restart`.
 
 ### Task 4: the docs and the whole run
 
@@ -185,12 +187,12 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
 remedy; within its pinned size), `README.md` (the Codex section: the import, the two commands),
 the spec (`**Status:**`).
 
-- [ ] **Step 1:** run `./tests/run.sh agent-instructions` (it pins `AGENTS.md`'s size) and note
+- [x] **Step 1:** run `./tests/run.sh agent-instructions` (it pins `AGENTS.md`'s size) and note
   the headroom; then the two doc edits; run it again.
-- [ ] **Step 2:** preview as its user will, key paths only, never values: render
+- [x] **Step 2:** preview as its user will, key paths only, never values: render
   `command chezmoi --source <checkout> cat ~/.codex/config.toml` into a pipe that prints the sorted
   key paths, and compare with the live file's key paths the same way; `apply --dry-run` (not
   `--verbose`) for `~/.codex` and `~/.agents`. Record what they show.
-- [ ] **Step 3:** commit: `Docs: what codex-daemon check refuses after an import`.
-- [ ] **Step 4:** `./tests/run.sh --changed` on that commit; a red run is fixed in a new commit
+- [x] **Step 3:** commit: `Docs: what codex-daemon check refuses after an import`.
+- [x] **Step 4:** `./tests/run.sh --changed` on that commit; a red run is fixed in a new commit
   and the run repeated on it.
