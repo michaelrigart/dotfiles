@@ -410,7 +410,7 @@ sign "a memory folder that cannot be looked into" 'external_agent_import cannot 
 chmod 755 "$CODEX_HOME/memories/extensions"
 sign "a skills folder that cannot be read" 'skills cannot be read' 'chmod 000 "$AGENTS_SKILLS"'
 chmod 755 "$AGENTS_SKILLS"
-sign "an MCP server" 'MCP server imported' 'cfg "[mcp_servers.imported]"; cfg "command = \"x\""'
+sign "an MCP server" 'MCP server imported' 'cfg "[mcp_servers.imported]"; cfg "command = \"x\""; cfg "enabled = false"'
 sign "an environment key" 'shell_environment_policy.set.FAKE_TOKEN' 'cfg "FAKE_TOKEN = \"invented-value\""'
 is "and never its value" "$(printf '%s' "$out" | grep -c 'invented-value')" 0
 sign "inherit" 'shell_environment_policy.inherit' 'cfg "[shell_environment_policy]"; cfg "inherit = \"core\""'
@@ -498,6 +498,20 @@ running; next_server; : > "$CALLS"; chmod 555 "$CODEX_DAEMON_STATE"
 out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?
 chmod 755 "$CODEX_DAEMON_STATE"
 is "a restart that could not record what it finds stops nothing" "$rc/$(grep -c 'codex stop' "$CALLS")/$(printf '%s' "$out" | grep -c 'cannot write')" 1/0/1
+
+clean_home; rows imp-1; running; next_server; : > "$CALLS"; mkdir -p "$CODEX_DAEMON_STATE/imports-cleared.new"
+out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"
+is "a clean restart that cannot store what it cleared fails, with the daemon started and the refusal kept" \
+   "$rc/$(grep -c 'launchctl kickstart' "$CALLS")/$(seen)" 1/1/seen
+rmdir "$CODEX_DAEMON_STATE/imports-cleared.new"
+
+clean_home; running; : > "$CALLS"
+out="$(STOP_IGNORED=1 run restart 2>&1)"; rc=$?
+is "a restart that stopped nothing leaves no refusal behind" "$rc/$(seen)" 1/no
+next_server; F_PID="$G_PID"   # that restart signalled the server it was given
+
+clean_home; rows imp-1; chmod 311 "$CODEX_HOME"; checking; chmod 755 "$CODEX_HOME"
+is "a Codex home that cannot be listed fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
 
 clean_home; printf 'not a database' > "$DB"; checking
 is "a record of imports that cannot be read fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
