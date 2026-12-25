@@ -252,8 +252,9 @@ script's pinned `PATH`.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
   each config sign), a clean home, a row no restart has cleared, a sign seen by `check` then
   cleaned by apply, a dirty restart after a clean one with the same rows, a clean restart, a row
-  that lands after the restart's look, a `check` started while a restart holds the lock (it neither looks nor
-  writes until release, and fails past its wait), a lock whose holder was killed, an unreadable database, no
+  that lands after the restart's look, with the daemon answering and the lock held by the suite: a `check` neither
+  looks nor writes until release and then does both, and a second case fails past its wait; a
+  lock whose holder was killed, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
