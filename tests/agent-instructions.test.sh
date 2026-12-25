@@ -141,29 +141,34 @@ lines=$(wc -l < "$FRAG/principles.md" | tr -d ' ')
 [ "$lines" -le 60 ] && _pass "principles.md is at most 60 lines ($lines)" || _fail "principles.md is at most 60 lines" "$lines"
 too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/principles.md" | head -3)
 [ -z "$too_wide" ] && _pass "principles.md has no line wider than 100 columns" || _fail "principles.md has no line wider than 100 columns" "$too_wide"
-# Every line that opens a numbered item, cut after its bold name: the ten, in conflict order, and
-# no eleventh, bold or not.
+# Every line that opens a numbered item (indented or not, `1.` or `1)`), cut after its bold name:
+# the ten, in conflict order, each at column one, and no eleventh, bold or not.
 want_order="1. **Security.**|2. **Quality.**|3. **Truth.**|4. **Michael's attention.**|5. **The right thing.**|6. **Economy.**|7. **Autonomy.**|8. **Simplicity.**|9. **Recoverability.**|10. **Evidence.**|"
-got_order=$(grep -E '^[0-9]+\. ' "$FRAG/principles.md" | sed -E 's/^([0-9]+\. \*\*[^*]+\*\*).*/\1/' | tr '\n' '|')
+got_order=$(grep -E '^[[:space:]]*[0-9]+[.)][[:space:]]' "$FRAG/principles.md" | sed -E 's/^([0-9]+\. \*\*[^*]+\*\*).*/\1/' | tr '\n' '|')
 [ "$got_order" = "$want_order" ] && _pass "principles.md holds the ten principles in conflict order, and no other item" \
   || _fail "principles.md holds the ten principles in conflict order, and no other item" "$got_order"
 bad_checks=$(awk '
   function done() { if (id != "" && n != 1) printf "item %s has %d; ", id, n }
-  /^[0-9]+\. / { done(); id = $1; n = 0 }
+  /^[[:space:]]*[0-9]+[.)][[:space:]]/ { done(); id = $1; n = 0 }
   /^[[:space:]]*$/ { done(); id = "" }
   id != "" { n += gsub(/\*Check:\*/, "&") }
   END { done() }' "$FRAG/principles.md")
 [ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
   || _fail "each principle carries exactly one *Check:*" "$bad_checks"
-# global.md carries no ranking of its own: the bullet is this sentence and nothing more, so an
-# exception appended to it, or nested under it, fails.
+# global.md carries no ranking of its own. The bullet is this one line, whole, and what follows it
+# is a sibling at column one: a continuation line, a nested bullet or a second paragraph of the
+# bullet is indented, so an exception hung under it fails.
 want_conflict='- When goals conflict, the order of the Principles decides: the earlier one wins.'
-got_conflict=$(awk '
-  function flush() { if (cur ~ /When goals conflict/) print cur; cur = "" }
-  /^[[:space:]]*$/ || /^[-*+#]/ { flush() }
-  !/^[[:space:]]*$/ { sub(/^[[:space:]]+/, ""); cur = (cur == "" ? $0 : cur " " $0) }
-  END { flush() }' "$FRAG/global.md")
-[ "$got_conflict" = "$want_conflict" ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
+got_conflict=$(awk -v want="$want_conflict" '
+  seen == 1 && !/^[[:space:]]*$/ { seen = 2; if (/^[[:space:]]/) hung = $0 }
+  /When goals conflict/ { hits++; line = $0; seen = 1 }
+  END {
+    if (hits != 1) print hits + 0 " lines name it"
+    else if (line != want) print line
+    else if (hung != "") print "hung under it: " hung
+    else print "ok"
+  }' "$FRAG/global.md")
+[ "$got_conflict" = ok ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
   || _fail "global.md hands a conflict of goals to the order of the principles, whole" "$got_conflict"
 lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
 [ "$lines" -le 150 ] && _pass "global.md is at most 150 lines ($lines)" || _fail "global.md is at most 150 lines" "$lines"

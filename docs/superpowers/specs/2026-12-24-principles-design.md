@@ -15,19 +15,14 @@ three targets. One increment.
 
 ## Summary
 
-- One short page of ten ranked principles, loaded by every Claude Code and Codex session before
-  anything else, is what every choice in any work is judged against: code, design, research,
-  review and the setup itself.
-- It replaces the one ranking the instructions carry today ("When goals conflict: safety, severe
-  bug, Michael's time, speed, cost"); speed and cost become one principle, Economy.
-- Each principle is one sentence plus one check an agent can apply to a proposed change. On a
-  conflict the earlier principle wins.
-- This line adds the page, and drops the feature-flag option from one paragraph of the
-  `design-records` skill. Nothing else: no gate, checklist, template field or tool. Applying
-  the principles to the existing setup (removing what does not earn its place) is later work.
-- His choices: the ten and their order; that it applies to all work, not only the setup; that it
-  is public with the rest of this repository; that it is applied by being loaded everywhere, with
-  no new enforcement until evidence shows where agents depart from it.
+- One page of ten ranked principles, loaded first by every Claude Code and Codex session, is what
+  every choice in any work is judged against: code, design, research, review and the setup.
+- It replaces the one ranking the instructions carry today; speed and cost become Economy. Each
+  principle is one sentence plus one check, and on a conflict the earlier one wins.
+- This line adds the page and drops the feature-flag option from one paragraph of the
+  `design-records` skill. No gate, checklist or tool; applying the principles is later work.
+- His choices: the ten and their order; that they cover all work; that the page is public; that
+  it is applied by being loaded everywhere, with no new enforcement until evidence asks for it.
 
 ## Mandate
 
