@@ -37,7 +37,7 @@ NOTE comment takes its place, and `tests/claude-settings.test.sh` pins the new l
 
 **Files:** `tests/claude-settings.test.sh`, `dot_claude/modify_private_settings.json`
 
-- [ ] **Step 1: the failing test.** In `tests/claude-settings.test.sh`:
+- [x] **Step 1: the failing test.** In `tests/claude-settings.test.sh`:
   - in `EXP_ASK`, drop `"Bash(docker rm*)",` so the line starts with `"Bash(docker rmi*)"`;
   - above `EXP_ASK`, after the `Edit()` note, add a note in the same voice: `"Bash(docker rm*)"` is
     DELIBERATELY ABSENT, do not add it back; it prompted on every `docker rm`, a line's own test
@@ -51,9 +51,9 @@ NOTE comment takes its place, and `tests/claude-settings.test.sh` pins the new l
           "the docker rm gate is gone: the classifier judges a container removal"
     ```
     `docker rmi` staying is pinned by the exact-list assertion, as before.
-- [ ] **Step 2: see it fail.** `./tests/run.sh claude-settings`: the exact-list assertion and the
+- [x] **Step 2: see it fail.** `./tests/run.sh claude-settings`: the exact-list assertion and the
   new absence assertion fail.
-- [ ] **Step 3: the change.** In `dot_claude/modify_private_settings.json`, the `ask` array:
+- [x] **Step 3: the change.** In `dot_claude/modify_private_settings.json`, the `ask` array:
   remove `"Bash(docker rm*)",` and put above the docker lines
 
   ```
@@ -65,16 +65,16 @@ NOTE comment takes its place, and `tests/claude-settings.test.sh` pins the new l
 
   The comment sits inside the single-quoted jq program: it holds no apostrophe. `bash -n
   dot_claude/modify_private_settings.json` passes after the edit.
-- [ ] **Step 4: see it pass.** `./tests/run.sh claude-settings` passes, all assertions.
-- [ ] **Step 5: the rendered list.** `command chezmoi --source <checkout> cat ~/.claude/settings.json`
+- [x] **Step 4: see it pass.** `./tests/run.sh claude-settings` passes, all assertions.
+- [x] **Step 5: the rendered list.** `command chezmoi --source <checkout> cat ~/.claude/settings.json`
   piped through `jq '.permissions.ask | map(select(test("docker")))'` prints exactly the four
   remaining rules.
-- [ ] **Step 6: revert check.** Put the rule back in the template, see the exact-list and absence assertions fail,
+- [x] **Step 6: revert check.** Put the rule back in the template, see the exact-list and absence assertions fail,
   restore.
-- [ ] **Step 7: commit** both files in one commit.
+- [x] **Step 7: commit** both files in one commit.
 
 ## Finish
 
-- [ ] `./tests/run.sh --changed`, totals as passed/total.
-- [ ] Spec `**Status:** In progress`, then `Implemented` with the PR in the final pre-merge commit.
-- [ ] Cold diff review, the pre-merge review against `origin/main`, the PR with `--boundary`.
+- [x] `./tests/run.sh --changed`, totals as passed/total.
+- [x] Spec `**Status:** In progress`, then `Implemented` with the PR in the final pre-merge commit.
+- [x] Cold diff review, the pre-merge review against `origin/main`, the PR with `--boundary`.

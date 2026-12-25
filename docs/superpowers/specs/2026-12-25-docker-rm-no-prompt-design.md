@@ -1,6 +1,6 @@
 # `docker rm` no longer prompts
 
-**Status:** Approved
+**Status:** Implemented — the pull request from branch `fix/docker-rm-no-prompt`
 
 **Sign-off:** Michael, 2026-12-25, in the line's own pane: "go", to the question whether he signs
 this spec as it is at `e25a23a`, after the spec review approved it in its second round
