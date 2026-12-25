@@ -47,8 +47,9 @@ the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignor
   6. `codex-daemon check` exits non-zero, naming each cause, while any sign of an import is present
      (the list under Detection, one row per sign alone), and exits as before when none is
      (`tests/codex-daemon.test.sh`).
-  7. After an import, `check` fails until `codex-daemon restart` has run with the home clean;
-     apply, restart, check passes; a restart with the home still dirty clears nothing (same suite).
+  7. After an import, or after any look found one, `check` fails until `codex-daemon restart` has
+     run with the home clean; apply, restart, check passes; a restart with the home dirty revokes
+     what an earlier one cleared (same suite).
   8. The allowlists have one source, `.chezmoidata`; a row fails when its skill names differ from
      the managed skills and externals in the source tree.
   9. `./tests/run.sh --changed` passes on the final commit and the PR is open against `main`.
@@ -172,22 +173,22 @@ It prints key names, never a value. `xreview` already runs `check` before every 
 slice and refuses when it fails.
 
 **The daemon is older than the cleanup.** Apply cleans the files, but a running daemon keeps the
-environment it loaded. Codex records every import as a row in `external_agent_config_imports`
-(`state_5.sqlite`), which this change never edits. No time is compared anywhere; the rule is by
-row id:
+environment it loaded. Two records in `~/.local/state/codex-daemon/` hold reviews until a restart
+from a clean home; no time is compared anywhere:
 
-- `codex-daemon restart`, after the old daemon has stopped and before the new one starts, reads
-  the row ids, then runs the same read-only detection as `check` (causes 1 to 6, one function).
-  Only if that finds nothing does it write the ids it read to
-  `~/.local/state/codex-daemon/imports-cleared`. It restarts the daemon either way.
-- `check` only reads. It fails while the table holds a row id that is not in that file, and names
-  the remedy: `chezmoi apply`, then `codex-daemon restart`.
+- **`import-seen`**, a flag. Any look that finds a cause 1 to 6 writes it: `check`'s, and the one
+  `restart` makes. It is the only thing `check` ever writes. `check` fails while it exists.
+- **`imports-cleared`**, the ids of the import rows Codex keeps in `external_agent_config_imports`
+  (`state_5.sqlite`, never edited here). `check` fails while the table holds an id not in it, so
+  an import that apply cleaned before any look saw it still counts.
+- **`codex-daemon restart`** is the only thing that clears either. After the old daemon has
+  stopped and before the new one starts, it reads the row ids, then makes the same look as
+  `check` (one function). Clean: it removes `import-seen` and writes the ids it read. Dirty: it
+  writes `import-seen` and removes `imports-cleared`. It starts the daemon either way.
 
-So a daemon passes only if it was started by a restart that found the home clean after every
-import on record. An import that lands during or after that look has an id the file does not hold.
-A daemon restarted any other way after an import (a reboot, launchd) fails until one
-`codex-daemon restart`: one restart too many, never one too few. A missing database or table means
-no import; a database that cannot be read fails.
+The remedy `check` names is always `chezmoi apply`, then `codex-daemon restart`. An import that
+lands during or after the restart's look has an id the file does not hold, or is seen by the next
+look. A missing database or table means no import; a database that cannot be read fails.
 
 **Reading.** The system Python is 3.9 and has no `tomllib`. `check` converts the config with
 `chezmoi execute-template` (`fromToml | toJson`, an empty config and a throwaway state file, so
@@ -214,6 +215,12 @@ script's pinned `PATH`.
 - **The app writes the switch back.** Then `check` fails within one dispatch and names it; the
   next apply turns it off again. If that recurs, the app's own setting is the place to turn it
   off, which the After merge list already asks for once.
+- **An import nobody looked at.** An import that is interrupted before Codex records its row,
+  loaded by a daemon that starts by itself (login, Codex's updater), and cleaned by an apply
+  before any `check` or `restart` ran, leaves a daemon holding it with nothing on record.
+  `xreview` runs `check` before every dispatch, so the window is the time between two reviews.
+  Closing it means routing every daemon start through a look, launchd's and the updater's
+  included; not taken.
 - **An import under an allowlisted MCP server's name** (a Claude Code server called `node_repl`)
   keeps its table: the allowlist compares names. All three names are pinned `enabled = false`, so
   such a server never starts, and its fields stay in a mode-600 file. Not closed, like the next.
@@ -230,8 +237,9 @@ script's pinned `PATH`.
   all six rules, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
   hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
-  each config sign), a clean home, a row no restart has cleared, a restart with the home dirty, a
-  restart with it clean, a row that lands after the restart's look, an unreadable database, no
+  each config sign), a clean home, a row no restart has cleared, a sign seen by `check` then
+  cleaned by apply, a dirty restart after a clean one with the same rows, a clean restart, a row
+  that lands after the restart's look, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
