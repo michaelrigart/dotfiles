@@ -165,18 +165,22 @@ slice and refuses when it fails.
 **The daemon is older than the cleanup.** Apply cleans the files, but a running daemon keeps the
 environment it loaded. Codex records every import in `external_agent_config_imports`
 (`state_5.sqlite`), which this change never edits. `check` only reads; the cleanup is recorded at
-apply, by `run_after_codex-import-cleaned.sh`: when an import row is newer than the stamp
-`~/.local/state/codex-daemon/import-cleaned`, or there are rows and no stamp, it notes the time, runs the
+apply, by `run_after_codex-import-cleaned.sh`, in the stamp
+`~/.local/state/codex-daemon/import-cleaned`, a time in whole seconds. One rule orders everything,
+and every tie counts as not yet clean: the stamp covers an import row only when the row's time is
+strictly earlier than the stamp's second, and the daemon is clean only when its start is strictly
+later than the stamp. When a row is not covered, or there are rows and no stamp, the script notes
+the time, runs the
 same read-only detection as `check` (causes 1 to 6, one function in `codex-daemon`), and only if
 that finds nothing writes the stamp with the time it noted before looking. An import that lands
-during or after the look therefore has a row newer than the stamp and is not covered by it. It
+during or after the look, the stamp's own second included, is therefore not covered by it. It
 runs after the files are in place, on every full apply, and does nothing on a machine without an
 import row. `check` then fails when:
 
-- an import row is newer than the stamp, or there is a row and no stamp (the import was never
+- an import row is not covered by the stamp, or there is a row and no stamp (the import was never
   cleaned by a full apply: the remedy names `chezmoi apply`, not a partial one);
-- the daemon's start (`startSeconds` in `daemon.pid`) is not strictly later than the stamp, both in
-  whole seconds, so a start in the stamp's own second fails (the remedy names the restart);
+- the daemon's start (`startSeconds` in `daemon.pid`) is not strictly later than the stamp, so a
+  start in the stamp's own second fails (the remedy names the restart);
 - the database cannot be read, or a stamp exists and the daemon's start cannot be read.
 
 A missing database or table means no import. So the documented order (apply, restart, check)
@@ -220,13 +224,13 @@ script's pinned `PATH`.
   rules 1 to 4, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
   hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
-  each config sign), a clean home, an import row without a stamp, a stamp in the daemon's own
+  each config sign), a clean home, an import row without a stamp, a row in the stamp's own second, a stamp in the daemon's own
   second, apply then restart then check, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
 - The run script: writes the stamp only for a row newer than it, nothing without a row, nothing
-  while any cause 1 to 6 is present, and a row that lands after its look stays newer than the
-  stamp.
+  while any cause 1 to 6 is present, and a row that lands after its look, in the stamp's own
+  second too, stays uncovered.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
   and an extra file inside a managed skill, rendered with `apply --dry-run`; it asserts what is
   removed and that `clarity` and the managed skills' own files are not.
