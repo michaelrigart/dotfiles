@@ -1,2 +1,8 @@
 Library/LaunchAgents/be.netronix.codex-app-server.plist.tmpl	data	own
 dot_local/bin/executable_codex-daemon	sh	own
+dot_config/codex-daemon/allowlist.json.tmpl	data	own
+.chezmoidata/codex.toml	data	-
+.chezmoiexternal.toml	data	-
+dot_agents/skills/design-records/SKILL.md	prose	-
+dot_agents/skills/merge-request/SKILL.md	prose	-
+dot_agents/skills/second-brain/SKILL.md	prose	-

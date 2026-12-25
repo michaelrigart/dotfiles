@@ -18,9 +18,7 @@ if ! command -v chezmoi >/dev/null 2>&1; then
 fi
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/chezmoiremove.XXXXXX") || exit 2
-# A home of its own for `chezmoi add`, which refuses a destination beside its own config and state.
-A=$(mktemp -d "${TMPDIR:-/tmp}/chezmoiremove-add.XXXXXX") || exit 2
-trap 'rm -rf "$T" "$A"' EXIT
+trap 'rm -rf "$T"' EXIT
 
 ok()  { echo "  PASS: $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL: $1"; fail=$((fail + 1)); }
@@ -30,6 +28,8 @@ cp "$REMOVE" "$T/src/.chezmoiremove"
 # With the real ignore rules: .chezmoiremove skips an ignored target, so a retired file under an
 # allowlisted tree goes only while its re-include stands.
 cp "$SRC/.chezmoiignore" "$T/src/.chezmoiignore"
+# The skills patterns are rendered from the allowlist.
+mkdir -p "$T/src/.chezmoidata"; cp "$SRC/.chezmoidata/codex.toml" "$T/src/.chezmoidata/codex.toml"
 : >"$T/config.toml"
 echo retired >"$T/home/.local/bin/app-cleaner"
 echo retired >"$T/home/.config/ci-runner/lima.yaml"
@@ -97,8 +97,8 @@ for p in $herdr_files; do
   fi
 done
 echo kept >"$T/home/.config/herdr/session.json"
-# ~/.codex/hooks.json has no entry: a hooks file is the owner's, whatever it holds, the two
-# registrations chezmoi once wrote included.
+# ~/.codex/hooks.json had no entry when the Herdr hooks were retired; it has one now, with the
+# rest of what an import of the Claude Code setup writes (the rows at the end).
 retired_hooks() {
   cat <<JSON
 {
@@ -141,30 +141,31 @@ if [ -e "$T/home/.config/herdr/session.json" ]; then
 else
   bad "the TUI's own state beside them stays"
 fi
-if cmp -s "$T/hooks.want" "$T/home/.codex/hooks.json"; then
-  ok "a hooks.json holding the retired Herdr registrations is left as it is"
+# Codex runs no hooks in this setup, and the desktop app's import writes this file (spec
+# 2026-12-25-codex-claude-import): whatever it holds, it goes.
+if [ ! -e "$T/home/.codex/hooks.json" ]; then
+  ok "a hooks.json holding the retired Herdr registrations is removed"
 else
-  bad "a hooks.json holding the retired Herdr registrations is left as it is"
+  bad "a hooks.json holding the retired Herdr registrations is removed"
 fi
 echo '{"hooks":{"SessionStart":[{"hooks":[{"command":"mine","type":"command"}]}]}}' >"$T/hooks.want"
 cp "$T/hooks.want" "$T/home/.codex/hooks.json"
 apply_fixture
-if cmp -s "$T/hooks.want" "$T/home/.codex/hooks.json"; then
-  ok "a hooks.json of the owner's is left as it is"
+if [ ! -e "$T/home/.codex/hooks.json" ]; then
+  ok "a hooks.json made later is removed too"
 else
-  bad "a hooks.json of the owner's is left as it is"
+  bad "a hooks.json made later is removed too"
 fi
-# ...and never taken into this public source: the allowlist ignores it, so `add` skips it.
-mkdir -p "$A/.codex"; cp "$T/hooks.want" "$A/.codex/hooks.json"
-if ! out=$(command chezmoi --config "$T/config.toml" --persistent-state "$T/state.boltdb" \
-    --cache "$T/cache" --source "$T/src" --destination "$A" --no-tty --force add "$A/.codex/hooks.json" 2>&1); then
-  echo "INCONCLUSIVE: chezmoi add failed on the fixture: $out"
-  exit 2
-fi
-if [ -z "$(find "$T/src" -name '*hooks.json*' -print -quit)" ]; then
-  ok "chezmoi add does not take the owner's hooks.json into the source"
+# Its re-include, which the removal needs, also lets `chezmoi add` take it, and the other import
+# targets with it (imported memory among them). Apply deletes them before anyone could; this
+# holds the other end: none of them is ever in this public source.
+# The files themselves, tracked or not: `chezmoi add` writes one before git knows it.
+[ -d "$SRC/dot_codex" ] || { echo "missing file under test: $SRC/dot_codex" >&2; exit 2; }
+taken=$(find "$SRC"/*dot_codex -mindepth 1 -maxdepth 1 | grep -E '/([a-z]+_)*(dot_)?(hooks(\.json)?|agents|memories|memories_v2)(\.tmpl)?$' | head -3)
+if [ -z "$taken" ]; then
+  ok "no import target under ~/.codex is in the source"
 else
-  bad "chezmoi add does not take the owner's hooks.json into the source"
+  bad "no import target under ~/.codex is in the source (found: $taken)"
 fi
 
 echo

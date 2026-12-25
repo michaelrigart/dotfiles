@@ -167,9 +167,10 @@ tq 'd["mcp_servers"]["node_repl"]["env"]["FOO"]' "'bar'" "K.1 node_repl env is k
 first="$OUT"
 emit ''
 tq "'mcp_servers' in d" 'False' "K.2 no node_repl table is created from nothing"
-emit $'[mcp_servers.other]\ncommand = "x"\n'
+emit $'[mcp_servers.cua_repl]\ncommand = "x"\n[mcp_servers.other]\ncommand = "y"\n'
 tq "'node_repl' in d[\"mcp_servers\"]" 'False' "K.2 no node_repl table beside other servers"
-tq 'd["mcp_servers"]["other"]["command"]' "'x'" "K.2 other servers are untouched"
+tq 'd["mcp_servers"]["cua_repl"]["command"]' "'x'" "K.2 the app's other servers are untouched"
+tq "'other' in d[\"mcp_servers\"]" 'False' "K.2 a server that is not the app's is removed"
 # A table without a command is already invalid to Codex and no `enabled` value fixes it.
 emit $'[mcp_servers.node_repl]\n'
 tq 'd["mcp_servers"]["node_repl"]' '{}' "K.2 a bare node_repl header is left alone"
@@ -191,6 +192,99 @@ emit ''
 tq 'd["web_search"]' "'disabled'" "L.2 web_search is disabled from nothing"
 tq 'd["plugins"]["browser@openai-bundled"]["enabled"]' 'False' "L.2 browser is disabled from nothing"
 tq 'd["plugins"]["computer-use@openai-bundled"]["enabled"]' 'False' "L.2 computer-use is disabled from nothing"
+
+echo "M. an import of the Claude Code setup is undone (spec 2026-12-25-codex-claude-import)"
+# Shaped like what the desktop app's import leaves behind; every value is invented.
+emit 'sandbox_mode = "workspace-write"
+
+[desktop]
+external-agent-import-sync-enabled = true
+external-agent-import-sync-item-types = "all"
+conversationDetailMode = "STEPS_PROSE"
+
+[marketplaces.openai-bundled]
+source_type = "local"
+[marketplaces.openai-primary-runtime]
+source_type = "local"
+[marketplaces.agent-skills]
+source_type = "git"
+[marketplaces.claude-plugins-official]
+source_type = "git"
+[marketplaces.otherplace]
+source_type = "git"
+
+[plugins."visualize@openai-bundled"]
+enabled = true
+[plugins."pdf@openai-primary-runtime"]
+enabled = true
+[plugins."agent-skills@agent-skills"]
+enabled = true
+[plugins."superpowers@claude-plugins-official"]
+enabled = true
+[plugins."x.y@otherplace"]
+enabled = true
+[plugins."a@agent-skills@otherplace"]
+enabled = true
+
+[hooks.state."agent-skills@agent-skills:hooks/hooks.json:session_start:0:0"]
+trusted_hash = "sha256:aa"
+[hooks.state."/home/u/.codex/hooks.json:stop:0:0"]
+trusted_hash = "sha256:bb"
+[hooks.state."x.y@otherplace:hooks/hooks.json:stop:0:0"]
+trusted_hash = "sha256:cc"
+[hooks.state."x@agent-skills"]
+trusted_hash = "sha256:dd"
+[hooks.state."@agent-skills:hooks/hooks.json:stop:0:0"]
+trusted_hash = "sha256:ee"
+
+[mcp_servers.node_repl]
+command = "/x/node_repl"
+[mcp_servers.cua_repl]
+command = "/x/app"
+[mcp_servers.computer-use]
+command = "/x/cu"
+[mcp_servers.imported]
+command = "/x/imported"
+
+[shell_environment_policy]
+inherit = "core"
+[shell_environment_policy.set]
+NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S = "abc"
+NODE_REPL_OTHER = "invented"
+FAKE_TOKEN = "invented"
+PATH = "/invented"
+'
+tq 'd["desktop"]["external-agent-import-sync-enabled"]' 'False' "M.1 the import sync is switched off"
+tq "'external-agent-import-sync-item-types' in d['desktop']" 'False' "M.1 its item types are removed"
+tq 'd["desktop"]["conversationDetailMode"]' "'STEPS_PROSE'" "M.1 the app's other desktop keys are kept"
+tq 'sorted(d["marketplaces"])' "['agent-skills', 'openai-bundled', 'openai-primary-runtime']" "M.2 only the three marketplaces remain"
+tq 'sorted(k for k in d["plugins"] if "enabled" in d["plugins"][k] and d["plugins"][k]["enabled"])' "['agent-skills@agent-skills', 'pdf@openai-primary-runtime', 'visualize@openai-bundled']" "M.2 only their plugins remain enabled"
+tq 'any(k.endswith(("@claude-plugins-official", "@otherplace")) for k in d["plugins"])' 'False' "M.2 a plugin goes by what follows its last @"
+tq 'sorted(d["hooks"]["state"])' "['agent-skills@agent-skills:hooks/hooks.json:session_start:0:0']" "M.2 hook trust remains only for a kept plugin"
+tq "'sandbox_mode' in d" 'False' "M.4 sandbox_mode is removed"
+tq 'sorted(d["mcp_servers"])' "['computer-use', 'cua_repl', 'node_repl']" "M.4 only the app's MCP servers remain"
+tq '[d["mcp_servers"][n]["enabled"] for n in sorted(d["mcp_servers"])]' '[False, False, False]' "M.4 and each of them is switched off"
+tq "'inherit' in d['shell_environment_policy']" 'False' "M.3 shell_environment_policy.inherit is removed"
+tq 'sorted(d["shell_environment_policy"]["set"])' "['NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S']" "M.3 only the listed environment key remains"
+hasnt 'invented' "M.3 no removed value is left anywhere in the file"
+
+emit ''
+tq 'd["desktop"]' "{'external-agent-import-sync-enabled': False}" "M.5 an empty file gains the switch and nothing else under desktop"
+tq 'sorted(k for k in ("marketplaces", "hooks", "mcp_servers", "shell_environment_policy") if k in d)' '[]' "M.5 and no empty table"
+emit '[shell_environment_policy.set]
+FAKE_TOKEN = "invented"
+'
+tq "'shell_environment_policy' in d" 'False' "M.5 a policy the rule emptied is removed whole"
+emit '[shell_environment_policy]
+experimental_use_profile = true
+[shell_environment_policy.set]
+FAKE_TOKEN = "invented"
+'
+tq 'd["shell_environment_policy"]' "{'experimental_use_profile': True}" "M.5 a policy with another key keeps it"
+emit '[hooks.state."/home/u/.codex/hooks.json:stop:0:0"]
+trusted_hash = "sha256:bb"
+'
+tq "'hooks' in d" 'False' "M.5 a hooks table the rule emptied is removed whole"
 
 echo "J. every Codex integration target is managed by chezmoi"
 if ! managed=$(chezmoi --config "$CFG" --config-format toml --persistent-state "$STATE" --source "$SRC" --destination "$HOME" managed 2>"$T/managed.err"); then

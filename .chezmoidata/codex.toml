@@ -1,0 +1,9 @@
+# What Codex may hold beside what chezmoi manages. Everything else in these places is removed at
+# apply (dot_codex/modify_private_config.toml, .chezmoiremove) and refused by `codex-daemon check`
+# (spec 2026-12-25-codex-claude-import). Add a name here, never in one of the readers.
+[codex]
+marketplaces = ["openai-bundled", "openai-primary-runtime", "agent-skills"]
+mcp_servers = ["node_repl", "cua_repl", "computer-use"]
+shell_env = ["NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S"]
+skills = ["design-records", "merge-request", "second-brain"]
+skills_external = ["clarity"]

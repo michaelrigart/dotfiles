@@ -1,2 +1,3 @@
 .chezmoiignore	data	-
 .chezmoiremove	data	guard
+.chezmoidata/codex.toml	data	-

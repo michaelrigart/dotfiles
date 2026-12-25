@@ -544,6 +544,42 @@ To try again, start the part again from its first step.
    refuse the next one. `little-snitch-rules rollback <n>` ends it; it restores the rules saved when
    that restore started, so answer again any alert you answered since.
 
+### Codex never keeps the Claude Code setup
+
+The ChatGPT desktop app can import the Claude Code setup into Codex (Settings > Import) and keep
+it in sync: hooks, subagents, skills, plugins, memory, MCP servers, and the `env` block of
+`~/.claude/settings.json`, which here holds the forge tokens. The Codex panes are reviewers that
+read untrusted content, so they must hold none of it.
+
+- `chezmoi apply` turns the sync off and removes what an import added, except its copied
+  sessions: from
+  `~/.codex/config.toml` everything outside the allowlist in `.chezmoidata/codex.toml`, and the
+  files (`~/.codex/hooks.json`, `hooks/`, `agents/`, the imported memory, and any skill in
+  `~/.agents/skills` that is not listed).
+- `codex-daemon check`, which `xreview` runs before every review, refuses while any of that is
+  present, and after it until the daemon has been restarted from a clean home: a running daemon
+  keeps the environment it loaded.
+
+When `check` refuses with "an import of the Claude Code setup", one command per step:
+
+```sh
+chezmoi apply
+```
+
+```sh
+codex-daemon restart
+```
+
+The restart disconnects every open Codex window, so run it when no review is active. If the apply
+asks whether to overwrite one of these paths because it changed since chezmoi last wrote it, answer
+`all-overwrite`: skipping leaves the import in place.
+
+To allow a marketplace on purpose, add its name to `.chezmoidata/codex.toml`. An MCP server named
+there is kept but switched off at every apply; running one also needs that rule in
+`dot_codex/modify_private_config.toml` changed. A skill
+needs more than its name there: its `SKILL.md` in `dot_agents/skills/<name>/` (list `skills`), or a
+pinned external in `.chezmoiexternal.toml` (list `skills_external`).
+
 ---
 
 ## 🛠️ Maintenance

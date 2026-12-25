@@ -1,0 +1,7 @@
+.chezmoidata/codex.toml	data	guard
+.chezmoiexternal.toml	data	-
+.chezmoiignore	data	guard
+.chezmoiremove	data	own,guard
+dot_agents/skills/design-records/SKILL.md	prose	-
+dot_agents/skills/merge-request/SKILL.md	prose	-
+dot_agents/skills/second-brain/SKILL.md	prose	-
