@@ -419,6 +419,9 @@ sign "a config that does not parse" 'config.toml cannot be read' 'echo "= = =" >
 sign "a missing config" 'config.toml cannot be read' 'rm "$CODEX_HOME/config.toml"'
 sign "a missing allowlist" 'allowlist' 'mv "$CODEX_DAEMON_ALLOWLIST" "$T/allow.off"'
 mv "$T/allow.off" "$CODEX_DAEMON_ALLOWLIST"
+cp "$CODEX_DAEMON_ALLOWLIST" "$T/allow.off"
+sign "an allowlist whose list is a string" 'allowlist' '/usr/bin/python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); d[\"shell_env\"]=d[\"shell_env\"][0]; json.dump(d,open(sys.argv[1],\"w\"))" "$CODEX_DAEMON_ALLOWLIST"; cfg "NODE_REPL = \"x\""'
+mv "$T/allow.off" "$CODEX_DAEMON_ALLOWLIST"
 clean_home; running; out="$(NO_CHEZMOI=1 run check 2>&1)"; rc=$?
 is "a reader that cannot run fails the check" "$rc/$(printf '%s' "$out" | grep -c 'config.toml cannot be read')" 1/1
 clean_home; mkdir "$AGENTS_SKILLS/.DS_Store.d"; : > "$AGENTS_SKILLS/.DS_Store"; rmdir "$AGENTS_SKILLS/.DS_Store.d"; checking
@@ -517,6 +520,16 @@ clean_home; checking; : > "$CODEX_HOME/hooks.json"; running
 out="$(CHEZMOI_HOOK="chmod 555 '$CODEX_DAEMON_STATE'" run check 2>&1)"; rc=$?
 chmod 755 "$CODEX_DAEMON_STATE"; rm "$CODEX_HOME/hooks.json"; checking
 is "a state folder that stops taking writes during the look loses no finding" "$rc/$(seen)" 1/seen
+
+clean_home; : > "$CODEX_HOME/hooks.json"; running
+# Job control gives the check a process group of its own, so the signal reaches it as a
+# Ctrl-C would: the lock's holder, the check under it and the look.
+set -m
+CHEZMOI_HOOK="sleep 3" run check >/dev/null 2>&1 & W=$!
+set +m
+sleep 1.5; kill -TERM -- "-$W" 2>/dev/null; wait "$W" 2>/dev/null
+rm "$CODEX_HOME/hooks.json"; sleep 3; checking
+is "a check interrupted during its look keeps the refusal" "$rc/$(seen)" 1/seen
 
 clean_home; checking; : > "$CODEX_HOME/hooks.json"; chmod 555 "$CODEX_DAEMON_STATE"; checking; chmod 755 "$CODEX_DAEMON_STATE"
 is "a check that could not record what it finds fails without looking" \

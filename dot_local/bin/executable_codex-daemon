@@ -128,6 +128,9 @@ try:
         allow = json.load(f)
     marketplaces, servers, env = allow["marketplaces"], allow["mcp_servers"], allow["shell_env"]
     own, external = allow["skills"], allow["skills_external"]
+    for names in (marketplaces, servers, env, own, external):
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError
 except Exception:
     say("the allowlist %s cannot be read" % allowlist)
     sys.exit(0)
@@ -241,8 +244,8 @@ locked() {
 
 # reserve <what to say if it cannot>: write `import-seen` before anything is looked at or
 # stopped, so that no finding depends on a write that comes after it. $had says whether it was
-# there already. Whoever reserved sets settled=1 to keep it; ending without that takes a newly
-# written one away again, an interrupted check included.
+# there already. Whoever reserved sets settled=1 to keep it; ending without that (a restart
+# that stops nothing) takes a newly written one away again.
 reserve() {
   had=0; settled=0
   [ ! -e "$STATE_DIR/import-seen" ] || had=1
@@ -252,7 +255,9 @@ reserve() {
 
 # The part of `check` about an import. Under the lock.
 import_gate() {
-  trap 'exit 130' HUP INT TERM
+  # Interrupted once the look may have begun, it keeps the reservation: what the look saw is
+  # unknown, so a restart from a clean home has to say.
+  trap 'settled=1; exit 130' HUP INT TERM
   reserve "cannot write in $STATE_DIR, so nothing was looked at - no review until it can"
   bad=0
   if ! found="$(look)"; then
