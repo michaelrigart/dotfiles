@@ -4,9 +4,9 @@
 
 **Sign-off:** pending
 
-**Size:** about 170 lines of non-test code: `modify_private_config.toml` 45, `codex-daemon` 60
-(an embedded Python reader of the config, as `xreview-rpc` reads JSON), `.chezmoiremove` and
-`.chezmoiignore` 25, the `dot_agents` rename 0, `AGENTS.md` and `README.md` 40. One increment.
+**Size:** about 230 lines of non-test code: `modify_private_config.toml` 45, `codex-daemon` 100,
+the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignore` 30, the
+`dot_agents` rename 0, `AGENTS.md` and `README.md` 35. One increment.
 
 **Provisioning:** none — `chezmoi apply` does all of it on a new machine as on an old one
 
@@ -19,8 +19,8 @@
   hooks, and least of all the forge tokens that `env` block carries.
 - `chezmoi apply` turns the sync off, removes from `config.toml` what an import adds, and deletes
   the imported files.
-- `codex-daemon check` fails while an import is present, so `xreview` refuses to review until the
-  next apply.
+- `codex-daemon check` fails while an import is present, and after the cleanup until the daemon
+  has been restarted, so `xreview` refuses to review with a reviewer that holds any of it.
 - Michael's choices: allowlists, not name lists (marketplaces, shell environment keys, the skills
   folder); `~/.codex/hooks.json` is chezmoi's to delete from now on; `agent-skills` stays.
 - Not touched: imported sessions, the import row in Codex's state database, the app's own stored
@@ -36,7 +36,8 @@
   2. Apply removes every marketplace outside the allowlist, every plugin of such a marketplace,
      and every hook trust entry that is not an allowlisted plugin's (same suite).
   3. Apply removes `shell_environment_policy.inherit` and every `shell_environment_policy.set` key
-     that does not start with `NODE_REPL_` (same suite, from a fixture with invented values).
+     that is not on the allowlist of exact names (same suite, from a fixture with invented values,
+     one of them an unlisted `NODE_REPL_` key).
   4. Apply keeps `node_repl` off when the app has rewritten its table without `enabled` (same
      suite).
   5. Apply removes `~/.codex/hooks.json`, `~/.codex/hooks/`, `~/.codex/agents/`, both
@@ -44,13 +45,18 @@
      managed skills and the pinned `clarity` external stay (`command chezmoi --source <checkout>
      apply --dry-run` against a scratch destination, as a suite).
   6. `codex-daemon check` exits non-zero, naming each cause, while any sign of an import is present
-     (the list under Detection), and exits as before when none is (`tests/codex-daemon.test.sh`).
-  7. The allowlists in the template and in `codex-daemon` are pinned equal by a suite row.
-  8. `./tests/run.sh --changed` passes on the final commit and the PR is open against `main`.
-  9. After Michael's apply on the affected machine, `codex-daemon check` passes there and the
-     quarantine folder is untouched (one look, his).
-- **May touch.** This repository only: `dot_codex/`, `dot_agents/`, `.chezmoiremove`,
-  `.chezmoiignore`, `dot_local/bin/executable_codex-daemon`, `tests/`, `docs/superpowers/`,
+     (the list under Detection, one row per sign alone), and exits as before when none is
+     (`tests/codex-daemon.test.sh`).
+  7. After a cleanup, `check` keeps failing until the daemon has started later than the cleanup was
+     first seen (same suite: import, apply, check fails; restart, check passes).
+  8. The allowlists have one source, `.chezmoidata`; a row fails when its skill names differ from
+     the managed skills and externals in the source tree.
+  9. `./tests/run.sh --changed` passes on the final commit and the PR is open against `main`.
+  10. After Michael's apply and restart on the affected machine, `codex-daemon check` passes there
+     and the quarantine folder is untouched (one look, his).
+- **May touch.** This repository only: `dot_codex/`, `dot_agents/`, `.chezmoidata/`,
+  `.chezmoiremove`, `.chezmoiignore`, `dot_local/bin/executable_codex-daemon`,
+  `dot_config/codex-daemon/`, `tests/`, `docs/superpowers/`,
   `AGENTS.md`, `README.md`. The other machine is read, never changed. In the vault only this
   line's queue note and the after-merge item.
 - **Increments.** One.
@@ -60,14 +66,12 @@
   1. `sandbox_mode = "workspace-write"` is in the affected machine's config and not in the other
      one's. I remove it at apply only if Codex's source shows the import writes it; otherwise it
      stays and the PR names it.
-  2. chezmoi cannot keep an external inside an exact directory: I fall back to tombstones for the
-     eight imported skill names, and `check` lists any other unmanaged skill.
-  3. The app re-adds a marketplace of its own that is not on the allowlist (its cache holds
+  2. The app re-adds a marketplace of its own that is not on the allowlist (its cache holds
      `openai-curated-remote`): I add it to the allowlist only if both machines already carry it
      in their config; otherwise it is removed like any other.
-  4. A reviewer wants the sessions, the import row or the app's sync state removed too: I decline;
+  3. A reviewer wants the sessions, the import row or the app's sync state removed too: I decline;
      they are Codex's state, and the switch makes the sync state inert.
-  5. The 16 canary rows that failed on the unaffected machine on 2026-12-25 turn out to share a
+  4. The 16 canary rows that failed on the unaffected machine on 2026-12-25 turn out to share a
      cause with this change: I fix that cause here if it is inside `May touch`; otherwise the PR
      names it and it gets a queue item.
 
@@ -98,7 +102,10 @@ Measured on 2026-12-25, Codex 0.180.0, ChatGPT.app 26.1218.51550.
 ### The managed config (`dot_codex/modify_private_config.toml`)
 
 The template already carries every key it does not name. It gains four rules, each an allowlist,
-so that an import of something not seen yet is undone too:
+so that an import of something not seen yet is undone too. The lists live in
+`.chezmoidata/codex.toml` (marketplaces, shell environment key names, skill names), which the
+template reads directly and which `dot_config/codex-daemon/allowlist.json.tmpl` renders for
+`check`: one source, two readers.
 
 - **The switch.** Set `desktop.external-agent-import-sync-enabled` to `false`; delete
   `desktop.external-agent-import-sync-item-types`. Other `[desktop]` keys are the app's.
@@ -109,8 +116,10 @@ so that an import of something not seen yet is undone too:
   (`<id>@<marketplace>:`). A key that begins with a path is trust for a hooks file, and Codex runs
   none here.
 - **Shell environment.** Delete `shell_environment_policy.inherit`; in
-  `shell_environment_policy.set` keep only keys that start with `NODE_REPL_`, which the app writes
-  for its own server. Delete a table left empty.
+  `shell_environment_policy.set` keep only the exact key names on the allowlist. Today that is
+  one, `NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S`, the only key the app had written on a machine
+  without an import. A prefix would let an imported `NODE_REPL_…` key through. Delete a table left
+  empty.
 
 `node_repl` needs no new rule: the existing one disables it whenever its table exists. A row pins
 the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
@@ -119,12 +128,17 @@ the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
 
 - `.chezmoiremove` gains `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`,
   `.codex/memories/extensions/external_agent_import` and
-  `.codex/memories_v2/extensions/external_agent_import`, each with a tombstone re-include in
-  `.chezmoiignore`, because chezmoi skips removing an ignored target. The note there that a later
+  `.codex/memories_v2/extensions/external_agent_import`. chezmoi skips removing an ignored
+  target and a re-include cannot reach inside an ignored directory, so `.chezmoiignore` opens each
+  path one level at a time, as it does for `themes`: `!.codex/memories/`, `.codex/memories/*`,
+  `!.codex/memories/extensions/`, `.codex/memories/extensions/*`, then the leaf; the same for
+  `memories_v2`; and a plain re-include for the three top-level paths. Everything else under
+  those folders stays ignored. The note there that a later
   hooks file is not chezmoi's to delete is replaced: Codex runs no hooks and no subagents in this
   setup, so both are chezmoi's to delete.
 - `dot_agents/skills` becomes `dot_agents/exact_skills`: apply removes every entry of
-  `~/.agents/skills` that is neither a managed skill nor the `clarity` external.
+  `~/.agents/skills` that is neither a managed skill nor the `clarity` external (tried in a
+  scratch tree with chezmoi 2: the external stays, a stray folder goes).
 - `~/.codex/external_agent_session_imports.json` is not removed: it is the app's ledger of
   imported sessions, and without it a sync that did run would import them all again.
 
@@ -132,20 +146,33 @@ the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
 
 After its process checks, `check` reads the Codex home and fails, one line per cause, when:
 
-1. `hooks.json`, `hooks/` or `agents/` exists in it;
-2. `config.toml` has `desktop.external-agent-import-sync-enabled = true`;
-3. `config.toml` names a marketplace, or a plugin of a marketplace, outside the allowlist;
-4. `shell_environment_policy.set` holds a key that does not start with `NODE_REPL_`, or `inherit`
-   is set;
-5. `config.toml` cannot be parsed.
+1. `hooks.json`, `hooks/` or `agents/` exists in it, or `extensions/external_agent_import` under
+   either memory root;
+2. `~/.agents/skills` holds an entry whose name is not on the allowlist;
+3. `config.toml` has `desktop.external-agent-import-sync-enabled = true`;
+4. `config.toml` names a marketplace, a plugin of a marketplace, or a hook trust entry outside the
+   allowlist;
+5. `shell_environment_policy.set` holds a key outside the allowlist, or `inherit` is set;
+6. `config.toml` or the allowlist file cannot be read;
+7. the daemon is older than the cleanup (below).
 
 Each line ends with the remedy: `chezmoi apply`, then `codex-daemon restart` when no review runs.
 It prints key names, never a value. `xreview` already runs `check` before every dispatch and every
-slice and refuses when it fails, so a reviewer that holds an import reviews nothing. The config is
-read with the system Python's `tomllib`, inside the script, with the pinned `PATH`.
+slice and refuses when it fails.
 
-The allowlists live in two languages (a Go template and a shell script). One suite row extracts
-both and fails when they differ.
+**The daemon is older than the cleanup.** Apply cleans the files, but a running daemon keeps the
+environment it loaded. Codex records every import in `external_agent_config_imports`
+(`state_5.sqlite`), which this change never edits. When `check` finds causes 1 to 6 absent and an
+import row newer than its stamp `~/.local/state/codex-daemon/import-cleaned`, it writes the stamp.
+While the stamp is newer than the daemon's start (`startSeconds` in `daemon.pid`), `check` fails
+and names the restart. A daemon started after the stamp passes. An unreadable database, or a
+daemon whose start cannot be read while a stamp exists, fails; a missing table means no import.
+
+**Reading.** The system Python is 3.9 and has no `tomllib`. `check` converts the config with
+`chezmoi execute-template` (`fromToml | toJson`, an empty config and its own state file, so
+nothing of the live chezmoi setup is read) and inspects the JSON with `/usr/bin/python3 -I`, as
+`xreview` does; the import row is read with `/usr/bin/sqlite3 -readonly`. All three are on the
+script's pinned `PATH`.
 
 ## Rejected alternatives
 
@@ -161,8 +188,8 @@ both and fails when they differ.
 - **A plugin Michael installs on purpose** from another marketplace is removed at the next apply
   and blocks reviews until then. That is the intent; adding it means adding its marketplace to
   both allowlists in one commit.
-- **The running daemon keeps what it loaded.** Apply cleans the files; threads the daemon already
-  holds keep the imported environment until `codex-daemon restart`, which is Michael's step.
+- **The running daemon keeps what it loaded.** `check` fails until the restart (Detection), which
+  is Michael's step; until then no review starts on that machine.
 - **The app writes the switch back.** Then `check` fails within one dispatch and names it; the
   next apply turns it off again. If that recurs, the app's own setting is the place to turn it
   off, which the After merge list already asks for once.
@@ -173,9 +200,11 @@ both and fails when they differ.
 
 - `tests/codex-config.test.sh`: one fixture shaped like the imported config (invented values) for
   rules 1 to 4, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
-  hook trust, the `NODE_REPL_` keys and the other `[desktop]` keys survive.
-- `tests/codex-daemon.test.sh`: one row per detection cause, one for a clean home, one that no
-  value from `shell_environment_policy.set` reaches the output, and the allowlist-equality row.
+  hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
+- `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
+  each config sign), a clean home, the cleanup-then-restart sequence, an unreadable database, no
+  value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
+  `PATH`, and the skill-names row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
   rendered with `apply --dry-run`; it asserts what is removed and that `clarity` and the managed
   skills are not.
