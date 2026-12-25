@@ -529,8 +529,10 @@ rm -f "$T/in-look"
 CHEZMOI_HOOK=": > '$T/in-look'; sleep 3" run check >/dev/null 2>&1 & W=$!
 set +m
 # The hook says when the look has begun; the check must then end by the signal, not by itself.
-until [ -e "$T/in-look" ]; do sleep 0.1; done
-kill -TERM -- "-$W"; sent=$?; wait "$W" 2>/dev/null; ended=$?
+i=0; until [ -e "$T/in-look" ] || [ "$i" -ge 100 ] || ! kill -0 "$W" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+sent="never looked"
+[ ! -e "$T/in-look" ] || { kill -TERM -- "-$W"; sent=$?; }
+wait "$W" 2>/dev/null; ended=$?
 rm "$CODEX_HOME/hooks.json"; sleep 3; checking
 is "a check interrupted during its look keeps the refusal" \
    "$sent/$([ "$ended" -gt 128 ] && echo by-signal || echo "$ended")/$rc/$(seen)" 0/by-signal/1/seen
