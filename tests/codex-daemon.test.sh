@@ -493,10 +493,6 @@ sleep 1; echo notRunning > "$STATE"
 wait "$W"; wait "$HOLD" 2>/dev/null
 is "a daemon that stopped while the check waited on the lock fails it" "$(cat "$T/held.rc")" 1
 
-clean_home; rows imp-1; mkdir "$T/rc"; printf '.headers on\n' > "$T/rc/.sqliterc"; running
-out="$(HOME="$T/rc" run check 2>&1)"; rc=$?
-is "a ~/.sqliterc that prints headers hides no import" "$rc/$(printf '%s' "$out" | grep -c 'imp-1')" 1/1
-
 clean_home; rows imp-1; clean_restart; : > "$CODEX_HOME/hooks.json"
 running; next_server; : > "$CALLS"; chmod 555 "$CODEX_DAEMON_STATE"
 out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?

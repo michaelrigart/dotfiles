@@ -219,7 +219,7 @@ row_ids() {
     [ -e "$db" ] || continue
     # Codex keeps it in WAL mode. Closed cleanly it has no side files, and a read-only open then
     # fails for want of them: such a file is read as it is. With a WAL it is read through it.
-    # No ~/.sqliterc: a header line there would hide the table.
+    # No rc file, and a count that is not 0 or 1 is no answer.
     if [ -e "$db-wal" ]; then set -- -init /dev/null -readonly "$db"; else set -- -init /dev/null "file:$db?immutable=1"; fi
     has="$(/usr/bin/sqlite3 "$@" \
       "select count(*) from sqlite_master where type = 'table' and name = 'external_agent_config_imports'" 2>/dev/null)" || return 1
