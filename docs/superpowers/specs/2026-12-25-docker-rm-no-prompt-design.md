@@ -3,8 +3,7 @@
 **Status:** Implemented — the pull request from branch `fix/docker-rm-no-prompt`
 
 **Sign-off:** Michael, 2026-12-25, in the line's own pane: "go", to the question whether he signs
-this spec as it is at `e25a23a`, after the spec review approved it in its second round
-(xr-1798165931-1f9eff47).
+this spec as it is at `e25a23a`, after the spec review approved it in its second round.
 
 **Size:** about 10 lines of non-test code, all in `dot_claude/modify_private_settings.json` (one
 rule removed, one NOTE comment added). One increment.
