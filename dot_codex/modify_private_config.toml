@@ -7,7 +7,8 @@
 {{- /*   - enforce UI / keybindings / notify / prevent_idle_sleep,            */ -}}
 {{- /*   - delete the retired js_repl flag,                                   */ -}}
 {{- /*   - keep the node_repl / cua_repl MCP servers off,                     */ -}}
-{{- /*   - keep web search, the browser and computer use off.                 */ -}}
+{{- /*   - keep web search, the browser and computer use off,                 */ -}}
+{{- /*   - remove what an import of the Claude Code setup adds.               */ -}}
 {{- /* NB: TOML comments and key ordering are not preserved (parse→serialize).*/ -}}
 {{- $config := dict -}}
 {{- if .chezmoi.stdin -}}
@@ -90,6 +91,66 @@
        flag. Deleted rather than merely no longer set: this template carries every key it
        does not name, so the old pin would otherwise sit in the live file forever.     */ -}}
 {{- $config = deleteValueAtPath "features.js_repl" $config -}}
+
+{{- /* The desktop app can import the Claude Code setup and keep it in sync (spec
+       2026-12-25-codex-claude-import). The reviewer must hold none of it, so everything the
+       import adds is removed here by allowlist (.chezmoidata/codex.toml), never by name: what a
+       later import brings goes too. The importer only adds what is missing, so the switch,
+       pinned to false, stays false.                                                     */ -}}
+{{- $allow := .codex -}}
+{{- $config = setValueAtPath (list "desktop" "external-agent-import-sync-enabled") false $config -}}
+{{- $_ := unset (get $config "desktop") "external-agent-import-sync-item-types" -}}
+{{- /* Marketplaces and MCP servers by their own name. */ -}}
+{{- range $table, $allowed := dict "marketplaces" $allow.marketplaces "mcp_servers" $allow.mcp_servers -}}
+{{-   $entries := get $config $table -}}
+{{-   if kindIs "map" $entries -}}
+{{-     range $name := keys $entries -}}
+{{-       if not (has $name $allowed) -}}{{- $_ := unset $entries $name -}}{{- end -}}
+{{-     end -}}
+{{-     if not $entries -}}{{- $_ := unset $config $table -}}{{- end -}}
+{{-   end -}}
+{{- end -}}
+{{- /* A plugin by its marketplace: what follows the last "@" of its id. */ -}}
+{{- $plugins := get $config "plugins" -}}
+{{- if kindIs "map" $plugins -}}
+{{-   range $id := keys $plugins -}}
+{{-     if not (has (last (splitList "@" $id)) $allow.marketplaces) -}}{{- $_ := unset $plugins $id -}}{{- end -}}
+{{-   end -}}
+{{- end -}}
+{{- /* Hook trust only for a kept plugin's hooks ("<id>@<marketplace>:..."). A key that begins
+       with a path is trust for a hooks file, and Codex runs none here.                   */ -}}
+{{- $hooks := get $config "hooks" -}}
+{{- if kindIs "map" $hooks -}}
+{{-   $state := get $hooks "state" -}}
+{{-   if kindIs "map" $state -}}
+{{-     range $key := keys $state -}}
+{{-       $owner := first (splitList ":" $key) -}}
+{{-       if or (hasPrefix "/" $owner) (not (contains "@" $owner)) (not (has (last (splitList "@" $owner)) $allow.marketplaces)) -}}
+{{-         $_ := unset $state $key -}}
+{{-       end -}}
+{{-     end -}}
+{{-     if not $state -}}{{- $_ := unset $hooks "state" -}}{{- end -}}
+{{-   end -}}
+{{-   if not $hooks -}}{{- $_ := unset $config "hooks" -}}{{- end -}}
+{{- end -}}
+{{- /* The import copies Claude Code's whole `env` block, forge tokens included, into every
+       shell Codex starts, and sets `inherit` with it. Only the keys the app writes for its own
+       server stay, by exact name: a prefix would let an imported key through.            */ -}}
+{{- $policy := get $config "shell_environment_policy" -}}
+{{- if kindIs "map" $policy -}}
+{{-   $_ := unset $policy "inherit" -}}
+{{-   $set := get $policy "set" -}}
+{{-   if kindIs "map" $set -}}
+{{-     range $key := keys $set -}}
+{{-       if not (has $key $allow.shell_env) -}}{{- $_ := unset $set $key -}}{{- end -}}
+{{-     end -}}
+{{-     if not $set -}}{{- $_ := unset $policy "set" -}}{{- end -}}
+{{-   end -}}
+{{-   if not $policy -}}{{- $_ := unset $config "shell_environment_policy" -}}{{- end -}}
+{{- end -}}
+{{- /* The import writes the wider workspace-write when Claude Code's sandbox is on. No machine
+       set this key before it, and xreview gives each review its own sandbox.             */ -}}
+{{- $_ := unset $config "sandbox_mode" -}}
 
 {{- /* Codex starts the node_repl MCP server (and the unified-computer-use plugin's
        cua_repl) in every thread, idle ones included (spec 2026-10-24 §1). node_repl is

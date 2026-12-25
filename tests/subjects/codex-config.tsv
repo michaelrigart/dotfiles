@@ -1,3 +1,4 @@
 .chezmoiexternal.toml	data	-
 .chezmoiignore	data	-
 dot_codex/modify_private_config.toml	data	own,guard
+.chezmoidata/codex.toml	data	own
