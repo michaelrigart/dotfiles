@@ -155,17 +155,29 @@ bad_checks=$(awk '
   END { done() }' "$FRAG/principles.md")
 [ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
   || _fail "each principle carries exactly one *Check:*" "$bad_checks"
-# global.md carries no ranking of its own. The bullet is this one line, whole, and what follows it
-# is a sibling at column one: a continuation line, a nested bullet or a second paragraph of the
-# bullet is indented, so an exception hung under it fails.
+# The two assertions above read lines, not Markdown, so the shape is pinned whole: a heading, an
+# opening paragraph, the ten and a closing paragraph are four blocks, and ten checks in all. A
+# paragraph added anywhere, inside an item too, is a fifth block; a check outside the items an
+# eleventh.
+shape=$(awk '
+  /^[[:space:]]*$/ { inblock = 0; next }
+  !inblock { blocks++; inblock = 1 }
+  { checks += gsub(/\*Check:\*/, "&") }
+  END { print blocks + 0 " blocks, " checks + 0 " checks" }' "$FRAG/principles.md")
+[ "$shape" = "4 blocks, 10 checks" ] && _pass "principles.md is a heading, an opening, the ten and a closing, with ten checks" \
+  || _fail "principles.md is a heading, an opening, the ten and a closing, with ten checks" "$shape"
+# global.md carries no ranking of its own. The bullet is this one line, whole, and the very next
+# line opens the next bullet: anything hung under it (a continuation, indented or lazy, a nested
+# bullet, a second paragraph) is a line that does not, so an exception added to it fails.
 want_conflict='- When goals conflict, the order of the Principles decides: the earlier one wins.'
 got_conflict=$(awk -v want="$want_conflict" '
-  seen == 1 && !/^[[:space:]]*$/ { seen = 2; if (/^[[:space:]]/) hung = $0 }
+  seen == 1 { seen = 2; if ($0 !~ /^- /) hung = ($0 == "" ? "a blank line" : $0) }
   /When goals conflict/ { hits++; line = $0; seen = 1 }
   END {
     if (hits != 1) print hits + 0 " lines name it"
     else if (line != want) print line
-    else if (hung != "") print "hung under it: " hung
+    else if (seen != 2) print "nothing follows it"
+    else if (hung != "") print "not followed by the next bullet: " hung
     else print "ok"
   }' "$FRAG/global.md")
 [ "$got_conflict" = ok ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
