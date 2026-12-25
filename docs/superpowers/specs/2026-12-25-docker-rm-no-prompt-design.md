@@ -44,8 +44,8 @@ rule removed, one NOTE comment added). One increment.
      the PR.
   2. A reviewer asks to remove or change one of the four remaining docker rules: declined, they stay
      by Michael's choice.
-  3. Another suite turns out to pin the rule: its pin is updated the same way, if the file is a
-     test; anything else is parked as a scope question.
+  3. Another file turns out to pin or gate the rule: parked as a scope question, since it lies
+     outside May touch; the work on the two named files continues.
 
 ## Why
 
@@ -67,7 +67,7 @@ the prompt.
 
 ## What does not change
 
-- `docker container rm` was never gated by a rule, hook or guard, so it is already judged by the
+- `docker container rm` is gated today by no rule, hook or guard, so it is already judged by the
   classifier. This change makes `docker rm` behave the same.
 - `Bash(docker rm*)` also matched `docker rmi…`. That command keeps its prompt through
   `Bash(docker rmi*)`, which stays; done-when 2 pins it.
@@ -76,9 +76,13 @@ the prompt.
 
 ## Risk
 
-An agent can remove a container without a prompt, also one it did not create. The classifier
-judges each call, as it already does for `docker container rm`; a container's image and its named
-volumes survive `docker rm`, and removing those still prompts. Michael accepted this on 2026-12-25.
+An agent can remove a container without a prompt, also one it did not create, and with
+`docker rm -v` (`--volumes`) the container's anonymous volumes go with it. The classifier judges
+each call, as it already does for `docker container rm`. A container's image and its named volumes
+survive `docker rm`. Only the four retained spellings still prompt: other spellings of the same
+removals (`docker image rm`, `docker volume remove`) match no ask rule today, and this change
+leaves that as it is. Michael accepted on 2026-12-25 that `docker rm` goes to the classifier; the
+anonymous-volume case is named here for his sign-off.
 
 ## Test
 
