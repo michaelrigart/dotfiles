@@ -58,15 +58,20 @@ pins the render, the limits, the order and the wording.
   - `renders_exactly` gets `principles.md` as the first fragment for all three targets.
   - `principles.md` joins the loops for the finished last sentence and no template action, and
     gets: at most 60 lines, no line over 100 columns, no Claude-only or Codex-only heading.
-  - Order: `grep -oE '^[0-9]+\. \*\*[^*]+\*\*'` over the fragment equals, in this order,
-    Security, Quality, Truth, Michael's attention, The right thing, Economy, Autonomy,
-    Simplicity, Recoverability, Evidence, numbered 1 to 10.
+  - Order: every line that opens a numbered item (`^[0-9]+\. `), cut after its bold name, equals
+    in this order Security, Quality, Truth, Michael's attention, The right thing, Economy,
+    Autonomy, Simplicity, Recoverability, Evidence, numbered 1 to 10: an eleventh item, bold or
+    not, fails it.
+  - Checks: each numbered item's block holds `*Check:*` exactly once (an awk count per block),
+    so a missing or a doubled check fails.
   - `rules.tsv`: ten rows `p-01` … `p-10`, anchor `<n>. **<Name>.**`, terms the identifying
     phrases of the statement plus `*Check:*`; `p-01` is a safety row with every clause.
 - [ ] **Step 2:** Run the suite: exit 2, "missing file under test".
 - [ ] **Step 3:** Add the fragment (the spec's block, verbatim) and the three includes.
 - [ ] **Step 4:** Run the suite: all pass. Revert check: drop one include, see that target's
-  render assertion fail; swap two principles, see the order assertion fail; restore.
+  render assertion fail; swap two principles, see the order assertion fail; append an
+  unbolded item 11, see the order assertion fail; double one check, see the count fail;
+  restore.
 - [ ] **Step 5:** Commit: `Agents: ten principles open every instruction target`.
 
 ### Task 2: One ranking
@@ -113,20 +118,29 @@ pins the render, the limits, the order and the wording.
 **Files:**
 - Modify: `AGENTS.md` (the paragraph that opens "The global agent instructions are tracked
   fragments")
-- Modify: `tests/fixtures/agent-instructions/rules.tsv` only if a row pins that paragraph
+- Modify: `tests/fixtures/agent-instructions/rules.tsv`
 
-- [ ] **Step 1:** Rewrite the paragraph in place: `principles.md` (the ten ranked principles,
+- [ ] **Step 1: Test first.** Add the row `agents-md-principles`: file `AGENTS.md`, anchor
+  `The global agent instructions are tracked fragments`, terms `principles.md;renders first
+  in all three targets;within 60 lines`.
+- [ ] **Step 2:** Run the suite: that row fails.
+- [ ] **Step 3:** Rewrite the paragraph in place: `principles.md` (the ten ranked principles,
   within 60 lines) renders first in all three targets, then `global.md`; the rest as it is,
   shortened where needed to add no line and stay within 17,200 bytes.
-- [ ] **Step 2:** Run the suite: the line and byte pins pass.
-- [ ] **Step 3:** Commit: `AGENTS.md: the principles fragment and its limit`.
+- [ ] **Step 4:** Run the suite: the row and the line and byte pins pass. Revert check: restore
+  the old paragraph, see the row fail; put the new one back.
+- [ ] **Step 5:** Commit: `AGENTS.md: the principles fragment and its limit`.
 
 ### Finish
 
-- [ ] `./tests/run.sh --changed`; quote its `needs:` lines.
+In this order, so the checks and the review are of the final commit:
+
+- [ ] Final whole-branch review (`sp-architect`); its fixes are committed.
+- [ ] Set the spec's `**Status:** Implemented` and commit. This is the last planned commit.
+- [ ] `./tests/run.sh --changed` on that commit; quote its `needs:` lines.
 - [ ] `command chezmoi --source <checkout> cat ~/.claude/CLAUDE.md` (and the Codex and shared
   targets): each opens with the page, then `global.md`.
 - [ ] `change-facts origin/main...HEAD`; `git diff --stat origin/main...HEAD` names only May
   touch paths.
-- [ ] Final whole-branch review (`sp-architect`), Codex pre-merge review, spec `Implemented`,
-  PR.
+- [ ] Codex pre-merge review of that commit, then the PR. Any commit after this point repeats
+  the `--changed` run and the pre-merge review.
