@@ -20,7 +20,7 @@ pins the render, the limits, the order and the wording.
 - `principles.md`: at most 60 lines, at most 100 columns, plain text, no template action, its
   text exactly the spec's "The page" block.
 - `global.md` stays within 150 lines; `AGENTS.md` within 220 lines and 17,200 bytes (it is at
-  220 and 17,003: add no line and at most 197 bytes).
+  220 and 17,003: add no line and, as the spec has it, at most 190 bytes: 17,193 at most).
 - All four tasks are small and coupled through one suite, so the line's own session does them;
   none gets a per-task review (no safety boundary, nothing a later task calls). Each gets the
   controller's check: the focused suite, the commit's files against the task's list, and the
@@ -127,7 +127,8 @@ pins the render, the limits, the order and the wording.
 - [ ] **Step 3:** Rewrite the paragraph in place: `principles.md` (the ten ranked principles,
   within 60 lines) renders first in all three targets, then `global.md`; the rest as it is,
   shortened where needed to add no line and stay within 17,200 bytes.
-- [ ] **Step 4:** Run the suite: the row and the line and byte pins pass. Revert check: restore
+- [ ] **Step 4:** Run the suite: the row and the line and byte pins pass, and `wc -c AGENTS.md`
+  reads 17,193 or less. Revert check: restore
   the old paragraph, see the row fail; put the new one back.
 - [ ] **Step 5:** Commit: `AGENTS.md: the principles fragment and its limit`.
 
