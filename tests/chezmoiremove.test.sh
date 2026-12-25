@@ -97,8 +97,8 @@ for p in $herdr_files; do
   fi
 done
 echo kept >"$T/home/.config/herdr/session.json"
-# ~/.codex/hooks.json has no entry: a hooks file is the owner's, whatever it holds, the two
-# registrations chezmoi once wrote included.
+# ~/.codex/hooks.json had no entry when the Herdr hooks were retired; it has one now, with the
+# rest of what an import of the Claude Code setup writes (the rows at the end).
 retired_hooks() {
   cat <<JSON
 {
@@ -159,7 +159,9 @@ fi
 # Its re-include, which the removal needs, also lets `chezmoi add` take it, and the other import
 # targets with it (imported memory among them). Apply deletes them before anyone could; this
 # holds the other end: none of them is ever in this public source.
-taken=$(cd "$SRC" && git ls-files | grep -E '^(private_)?dot_codex/((private_|exact_|executable_)*(hooks\.json|hooks/|agents/|memories/|memories_v2/))' | head -3)
+# The files themselves, tracked or not: `chezmoi add` writes one before git knows it.
+[ -d "$SRC/dot_codex" ] || { echo "missing file under test: $SRC/dot_codex" >&2; exit 2; }
+taken=$(find "$SRC"/*dot_codex -mindepth 1 -maxdepth 1 | grep -E '/([a-z]+_)*(dot_)?(hooks(\.json)?|agents|memories|memories_v2)(\.tmpl)?$' | head -3)
 if [ -z "$taken" ]; then
   ok "no import target under ~/.codex is in the source"
 else

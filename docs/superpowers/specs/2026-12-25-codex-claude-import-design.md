@@ -175,7 +175,7 @@ After its process checks, `check` reads the Codex home and fails, one line per c
 6. `config.toml` or the allowlist file cannot be read;
 7. an import on record has not been cleared by a restart (below).
 
-Each line ends with the remedy: `chezmoi apply`, then `codex-daemon restart` when no review runs.
+The last line names the remedy: `chezmoi apply`, then `codex-daemon restart` when no review runs.
 It prints key names, never a value. `xreview` already runs `check` before every dispatch and every
 slice and refuses when it fails.
 
@@ -205,7 +205,8 @@ look. A missing database or table means no import; a database that cannot be rea
 **Reading.** The system Python is 3.9 and has no `tomllib`. `check` converts the config with
 `chezmoi execute-template` (`fromToml | toJson`, an empty config and a throwaway state file, so
 nothing of the live chezmoi setup is read or written) and inspects the JSON with `/usr/bin/python3 -I`, as
-`xreview` does; the import row is read with `/usr/bin/sqlite3 -readonly`. All three are on the
+`xreview` does; the import row is read with `/usr/bin/sqlite3`, read-only (as it is on disk when Codex closed it
+cleanly and left no WAL). All three are on the
 script's pinned `PATH`.
 
 ## Rejected alternatives
@@ -269,7 +270,8 @@ script's pinned `PATH`.
 
 Michael's, in this order, on the affected machine unless said otherwise:
 
-1. `chezmoi apply` on both machines.
+1. `chezmoi apply` on both machines. If it asks about an import path that changed since chezmoi
+   last wrote it, answer `all-overwrite`.
 2. In the desktop app's settings, turn off keeping imports in sync (the managed config already
    holds it off; this stops the app from writing it back).
 3. `codex-daemon restart`, when no review is active.
@@ -318,3 +320,6 @@ Michael's, in this order, on the affected machine unless said otherwise:
    `codex-daemon`'s header, which now holds the rule. Options: rewrite another pinned bullet to
    free a line, or leave the file. Taken: leave it; the README gets the section. To reverse: add
    the sentence and its pin once a line is free.
+8. **The remedy is printed once.** Detection said each cause line ends with it; the code names
+   it on the closing line, after the causes, which reads better with several causes. Taken: the
+   sentence above now says so. To reverse: append `$REMEDY` to each cause line.

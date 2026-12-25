@@ -364,15 +364,19 @@ next_server() { sleep 600 & G_PID=$!; }
 DB="$CODEX_HOME/state_5.sqlite"
 # running: a daemon that passes the process checks.
 running() { rm -f "$PIDDIR/daemon-updater.pid" "$RECYCLED"; recorded "$F_PID" > "$PIDDIR/daemon.pid"; echo running > "$STATE"; }
-rows() { # rows <id>...: Codex's record of imports holds exactly these
-  rm -f "$DB"
+rows() { # rows <id>...: Codex's record of imports holds exactly these, in WAL mode as Codex keeps it
+  rm -f "$DB" "$DB-wal" "$DB-shm"
+  /usr/bin/sqlite3 "$DB" "pragma journal_mode = wal" >/dev/null
   /usr/bin/sqlite3 "$DB" "create table external_agent_config_imports (import_id text primary key, completed_at_ms integer not null, successes text not null, failures text not null, provider_id text)"
   for id in "$@"; do /usr/bin/sqlite3 "$DB" "insert into external_agent_config_imports values ('$id', 1, '[]', '[]', 'claude-code')"; done
+  /usr/bin/sqlite3 "$DB" "pragma wal_checkpoint(truncate)" >/dev/null
+  rm -f "$DB-wal" "$DB-shm"
 }
 checking() { running; out="$(run check 2>&1)"; rc=$?; }
 clean_restart() { running; next_server; : > "$CALLS"; out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"; }
 seen() { [ -e "$CODEX_DAEMON_STATE/import-seen" ] && echo seen || echo no; }
 cfg() { printf '%s\n' "$1" >> "$CODEX_HOME/config.toml"; }
+hold() { mkdir -p "$CODEX_DAEMON_STATE"; /usr/bin/lockf -k "$CODEX_DAEMON_STATE/lock" sleep "$1" & HOLD=$!; sleep 0.5; }
 
 clean_home; checking
 is "a clean home with no import on record passes" "$rc/$(seen)" 0/no
@@ -454,13 +458,39 @@ is "a row that lands during the restart's look is not cleared" "$(grep -c imp-la
 checking
 is "and the next check refuses it" "$rc/$(printf '%s' "$out" | grep -c 'imp-late')" 1/1
 
+clean_home; rows imp-1
+is "the fixture is a WAL database closed cleanly, without its side files" \
+   "$(/usr/bin/xxd -s 18 -l 2 -p "$DB")/$(find "$DB-wal" "$DB-shm" 2>/dev/null | wc -l | tr -d ' ')" 0202/0
+( exec /usr/bin/sqlite3 "$DB" <<'Q' >/dev/null 2>&1
+insert into external_agent_config_imports values ('imp-wal', 1, '[]', '[]', 'claude-code');
+.shell sleep 4
+Q
+) & WALPID=$!
+sleep 1; checking
+is "rows still in the WAL of a database Codex has open are read too" "$(printf '%s' "$out" | grep -c 'imp-wal')" 1
+wait "$WALPID" 2>/dev/null
+
+clean_home; mkdir "$CODEX_HOME/state_9.sqlite"; running; next_server; : > "$CALLS"
+NEW_SERVER_PID="$G_PID" run restart 2>&1 | true
+F_PID="$G_PID"
+is "a restart whose reader has gone still starts the daemon, also when it has something to say" "$(grep -c 'launchctl kickstart' "$CALLS")" 1
+rmdir "$CODEX_HOME/state_9.sqlite"
+
+clean_home; : > "$AGENTS_SKILLS/merge-request/.DS_Store"; checking
+is "Finder's .DS_Store inside a first-party skill is not an import" "$rc" 0
+
+clean_home; running; hold 3
+(run check >/dev/null 2>&1; echo $? > "$T/held.rc") & W=$!
+sleep 1; echo notRunning > "$STATE"
+wait "$W"; wait "$HOLD" 2>/dev/null
+is "a daemon that stopped while the check waited on the lock fails it" "$(cat "$T/held.rc")" 1
+
 clean_home; printf 'not a database' > "$DB"; checking
 is "a record of imports that cannot be read fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
 clean_home; /usr/bin/sqlite3 "$DB" "create table other (x)"; checking
 is "a database without the table means no import" "$rc" 0
 
 echo "F3. check and restart share one lock"
-hold() { mkdir -p "$CODEX_DAEMON_STATE"; /usr/bin/lockf "$CODEX_DAEMON_STATE/lock" sleep "$1" & HOLD=$!; sleep 0.5; }
 clean_home; : > "$CODEX_HOME/hooks.json"; running; hold 3
 (run check >"$T/held.out" 2>&1; echo $? > "$T/held.rc") & W=$!
 sleep 1

@@ -551,7 +551,8 @@ it in sync: hooks, subagents, skills, plugins, memory, MCP servers, and the `env
 `~/.claude/settings.json`, which here holds the forge tokens. The Codex panes are reviewers that
 read untrusted content, so they must hold none of it.
 
-- `chezmoi apply` turns the sync off and removes whatever an import added: from
+- `chezmoi apply` turns the sync off and removes what an import added, except its copied
+  sessions: from
   `~/.codex/config.toml` everything outside the allowlist in `.chezmoidata/codex.toml`, and the
   files (`~/.codex/hooks.json`, `hooks/`, `agents/`, the imported memory, and any skill in
   `~/.agents/skills` that is not listed).
@@ -569,8 +570,13 @@ chezmoi apply
 codex-daemon restart
 ```
 
-The restart disconnects every open Codex window, so run it when no review is active. To allow a
-marketplace, MCP server or skill on purpose, add its name to `.chezmoidata/codex.toml`.
+The restart disconnects every open Codex window, so run it when no review is active. If the apply
+asks whether to overwrite one of these paths because it changed since chezmoi last wrote it, answer
+`all-overwrite`: skipping leaves the import in place.
+
+To allow a marketplace or MCP server on purpose, add its name to `.chezmoidata/codex.toml`. A skill
+needs more than its name there: its `SKILL.md` in `dot_agents/skills/<name>/` (list `skills`), or a
+pinned external in `.chezmoiexternal.toml` (list `skills_external`).
 
 ---
 

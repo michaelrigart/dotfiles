@@ -38,6 +38,7 @@ PATH=${PINNED_PATH:-$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew
 CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
 LABEL="${CODEX_DAEMON_LABEL:-be.netronix.codex-app-server}"
 PIDS="$CODEX_HOME_DIR/app-server-daemon"
+case "$0" in /*) SELF="$0" ;; *) SELF="$PWD/$0" ;; esac
 STATE_DIR="${CODEX_DAEMON_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/codex-daemon}"
 ALLOWLIST="${CODEX_DAEMON_ALLOWLIST:-${XDG_CONFIG_HOME:-$HOME/.config}/codex-daemon/allowlist.json}"
 SKILLS_DIR="${AGENTS_SKILLS:-$HOME/.agents/skills}"
@@ -106,13 +107,20 @@ cmd_ensure() {
 look() {
   work="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")" || { echo "cannot make a scratch folder"; return 1; }
   : > "$work/chezmoi.toml"; mkdir "$work/source"
-  chezmoi --config "$work/chezmoi.toml" --config-format toml --persistent-state "$work/state" \
+  # The converted config goes down a pipe, never into a file: it can hold tokens.
+  found="$(chezmoi --config "$work/chezmoi.toml" --config-format toml --persistent-state "$work/state" \
     --cache "$work/cache" --source "$work/source" execute-template --with-stdin \
-    '{{ .chezmoi.stdin | fromToml | toJson }}' < "$CODEX_HOME_DIR/config.toml" > "$work/config.json" 2>/dev/null \
-    || rm -f "$work/config.json"
-  found="$(/usr/bin/python3 -I - "$CODEX_HOME_DIR" "$SKILLS_DIR" "$ALLOWLIST" "$work/config.json" <<'PY'
+    '{{ .chezmoi.stdin | fromToml | toJson }}' < "$CODEX_HOME_DIR/config.toml" 2>/dev/null \
+    | /usr/bin/python3 -I -c "$LOOK_PY" "$CODEX_HOME_DIR" "$SKILLS_DIR" "$ALLOWLIST")" || found="the look itself failed"
+  rm -rf "$work"
+  [ -z "$found" ] && return 0
+  printf '%s\n' "$found"
+  return 1
+}
+
+LOOK_PY="$(cat <<'PY'
 import json, os, sys
-home, skills_dir, allowlist, config = sys.argv[1:5]
+home, skills_dir, allowlist = sys.argv[1:4]
 def say(text):
     print(text)
 try:
@@ -136,15 +144,14 @@ if os.path.isdir(skills_dir):
         elif name in own:
             inside = os.path.join(skills_dir, name)
             for entry in sorted(os.listdir(inside)) if os.path.isdir(inside) else []:
-                if entry != "SKILL.md":
+                if entry not in ("SKILL.md", ".DS_Store"):
                     say("~/.agents/skills holds %s/%s" % (name, entry))
 def table(value):
     return value if isinstance(value, dict) else {}
 def market(plugin):
     return plugin.rsplit("@", 1)[-1]
 try:
-    with open(config) as f:
-        c = json.load(f)
+    c = json.load(sys.stdin)
     if not isinstance(c, dict):
         raise ValueError
 except Exception:
@@ -174,22 +181,20 @@ for key in sorted(table(policy.get("set"))):
 if "sandbox_mode" in c:
     say("config.toml: sandbox_mode")
 PY
-)" || found="the look itself failed"
-  rm -rf "$work"
-  [ -z "$found" ] && return 0
-  printf '%s\n' "$found"
-  return 1
-}
+)"
 
 # row_ids: the ids of the imports Codex has on record, one per line; exit 1 if a database
 # cannot be read. No database, or none with the table, means no import.
 row_ids() {
   for db in "$CODEX_HOME_DIR"/state_*.sqlite; do
-    [ -f "$db" ] || continue
-    has="$(/usr/bin/sqlite3 -readonly "$db" \
+    [ -e "$db" ] || continue
+    # Codex keeps it in WAL mode. Closed cleanly it has no side files, and a read-only open then
+    # fails for want of them: such a file is read as it is. With a WAL it is read through it.
+    if [ -e "$db-wal" ]; then set -- -readonly "$db"; else set -- "file:$db?immutable=1"; fi
+    has="$(/usr/bin/sqlite3 "$@" \
       "select count(*) from sqlite_master where type = 'table' and name = 'external_agent_config_imports'" 2>/dev/null)" || return 1
     [ "$has" = 1 ] || continue
-    /usr/bin/sqlite3 -readonly "$db" "select import_id from external_agent_config_imports order by 1" 2>/dev/null || return 1
+    /usr/bin/sqlite3 "$@" "select import_id from external_agent_config_imports order by 1" 2>/dev/null || return 1
   done
 }
 
@@ -197,7 +202,7 @@ row_ids() {
 locked() {
   mkdir -p "$STATE_DIR" || die "cannot make $STATE_DIR"
   rc=0
-  /usr/bin/lockf -s -t "${CODEX_DAEMON_LOCK_WAIT:-30}" "$STATE_DIR/lock" /bin/sh "$0" "$1" || rc=$?
+  /usr/bin/lockf -k -s -t "${CODEX_DAEMON_LOCK_WAIT:-30}" "$STATE_DIR/lock" /bin/sh "$SELF" "$1" || rc=$?
   [ "$rc" != 75 ] || die "another codex-daemon check or restart holds the lock; nothing was looked at"
   return "$rc"
 }
@@ -239,8 +244,8 @@ import_clear() {
   fi
   : > "$STATE_DIR/import-seen"
   rm -f "$STATE_DIR/imports-cleared"
-  if [ "$ids" = unreadable ]; then echo "codex-daemon: Codex's record of imports cannot be read" >&2
-  else printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2; fi
+  if [ "$ids" = unreadable ]; then echo "codex-daemon: Codex's record of imports cannot be read" >&2 || true
+  else printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2 || true; fi
   return 1
 }
 
@@ -306,13 +311,14 @@ still_running() {
 
 cmd_restart() {
   # Stopped halfway, this would leave every session without a daemon. Ignored signals stay
-  # ignored in the lock's holder and in what it runs.
-  trap '' HUP INT
+  # ignored in the lock's holder and in what it runs. PIPE too: a reader that has gone (a
+  # `| tee` ended by Ctrl-C) must not end this between the stop and the start.
+  trap '' HUP INT PIPE
   locked __restart
 }
 
 restart_locked() {
-  trap '' HUP INT
+  trap '' HUP INT PIPE
   # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
   old=""
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
@@ -369,7 +375,11 @@ case "${1:-}" in
     cmd="cmd_$1"
     shift
     "$cmd" "$@" ;;
-  __import_gate) import_gate ;;
+  __import_gate)
+    REAL="$(real_bin)" || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}"
+    # Again under the lock: a restart may have held it, and ended without a daemon.
+    check_processes
+    import_gate ;;
   __restart)
     REAL="$(real_bin)" || die "no codex on PATH outside ${XDG_BIN_HOME:-$HOME/.local/bin}"
     restart_locked ;;
