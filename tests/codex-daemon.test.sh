@@ -98,6 +98,14 @@ cat > "$T/stub/chezmoi" <<'Z'
 #!/bin/sh
 [ -z "${NO_CHEZMOI:-}" ] || exit 127
 [ -z "${CHEZMOI_HOOK:-}" ] || /bin/sh -c "$CHEZMOI_HOOK"
+# CHEZMOI_FILES_UNDER=<folder>: refuse a config, state, cache or source anywhere else.
+if [ -n "${CHEZMOI_FILES_UNDER:-}" ]; then
+  want=""
+  for a in "$@"; do
+    case "$want" in 1) case "$a" in "$CHEZMOI_FILES_UNDER"/*) ;; *) exit 9 ;; esac ;; esac
+    case "$a" in --config|--persistent-state|--cache|--source) want=1 ;; *) want="" ;; esac
+  done
+fi
 exec "$REAL_CHEZMOI" "$@"
 Z
 chmod +x "$T/localbin/codex" "$T/cask/bin/codex" "$T/stub/launchctl" "$T/stub/ps" "$T/stub/sed" "$T/stub/chezmoi"
@@ -381,6 +389,9 @@ hold() { mkdir -p "$CODEX_DAEMON_STATE"; /usr/bin/lockf -k "$CODEX_DAEMON_STATE/
 clean_home; checking
 is "a clean home with no import on record passes" "$rc/$(seen)" 0/no
 is "and says nothing" "$out" ""
+clean_home; running; out="$(CHEZMOI_FILES_UNDER="$CODEX_DAEMON_STATE" run check 2>&1)"; rc=$?
+is "the look gives chezmoi no file outside the state folder, where a sandbox could write" "$rc/$out" "0/"
+is "and leaves none of its own behind" "$(find "$CODEX_DAEMON_STATE" -name 'look.*' | wc -l | tr -d ' ')" 0
 
 # sign <label> <words in the cause> <setup>: one sign of an import, alone
 sign() {

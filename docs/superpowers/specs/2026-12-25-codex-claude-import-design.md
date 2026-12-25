@@ -310,8 +310,8 @@ Michael's, in this order, on the affected machine unless said otherwise:
    that `add` skips `~/.codex/hooks.json` could no longer hold. Options: no removal of these
    paths, or removal with a guard at the other end. Taken: the removal, and a row in
    `tests/chezmoiremove.test.sh` that fails when any of the five is in the source. Apply deletes
-   them from the home first, so there is normally nothing to add. To reverse: drop the five
-   re-includes and tombstones; `check` then still reports them.
+   them from the home first, so there is normally nothing to add. To reverse: drop the three
+   re-includes and the five tombstones; `check` then still reports them.
 6. **No parent lines in `.chezmoiignore` for the memory paths.** The Files section listed a
    level-by-level opening. Tried in the removal suite: `.codex/*` ignores one level only, so the
    two memory paths were never ignored, and no line for them or their parents passed a revert

@@ -105,7 +105,9 @@ cmd_ensure() {
 # config.toml is converted by chezmoi, with a config, state and source of its own: the system
 # Python (3.9) reads no TOML.
 look() {
-  work="$(mktemp -d "${TMPDIR:-/tmp}/codex-daemon.XXXXXX")" || { echo "cannot make a scratch folder"; return 1; }
+  # In the state folder, never $TMPDIR: this runs outside any sandbox, and a config file where
+  # a sandboxed agent can write could carry a hook that chezmoi would run.
+  work="$(mktemp -d "$STATE_DIR/look.XXXXXX")" || { echo "cannot make a scratch folder"; return 1; }
   : > "$work/chezmoi.toml"; mkdir "$work/source"
   # The converted config goes down a pipe, never into a file: it can hold tokens.
   found="$(chezmoi --config "$work/chezmoi.toml" --config-format toml --persistent-state "$work/state" \
