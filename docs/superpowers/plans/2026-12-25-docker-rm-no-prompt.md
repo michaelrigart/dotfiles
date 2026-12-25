@@ -49,25 +49,27 @@ NOTE comment takes its place, and `tests/claude-settings.test.sh` pins the new l
     ```bash
     jq_is '.permissions.ask | index("Bash(docker rm*)")' null \
           "the docker rm gate is gone: the classifier judges a container removal"
-    jq_is '.permissions.ask | index("Bash(docker rmi*)") != null' true \
-          "docker rmi still prompts through its own rule"
     ```
+    `docker rmi` staying is pinned by the exact-list assertion, as before.
 - [ ] **Step 2: see it fail.** `./tests/run.sh claude-settings`: the exact-list assertion and the
-  new absence assertion fail; the `docker rmi` one passes.
+  new absence assertion fail.
 - [ ] **Step 3: the change.** In `dot_claude/modify_private_settings.json`, the `ask` array:
   remove `"Bash(docker rm*)",` and put above the docker lines
 
   ```
-  # NOTE: no "Bash(docker rm*)" here on purpose. It prompted on every docker rm, a
-  # line's own test container included, and an ask rule is absolute (no allow rule or
-  # hook narrows it). Removed 2026-12-25: the auto-mode classifier judges docker rm
-  # now, as it does docker container rm. The four rules below stay.
+  # NOTE: no "Bash(docker rm*)" here on purpose. It prompted on every docker rm,
+  # test containers the line itself created included, and an ask rule is absolute (no
+  # allow rule or hook narrows it). Removed 2026-12-25: the auto-mode classifier judges
+  # docker rm now, as it does docker container rm. The four rules below stay.
   ```
+
+  The comment sits inside the single-quoted jq program: it holds no apostrophe. `bash -n
+  dot_claude/modify_private_settings.json` passes after the edit.
 - [ ] **Step 4: see it pass.** `./tests/run.sh claude-settings` passes, all assertions.
 - [ ] **Step 5: the rendered list.** `command chezmoi --source <checkout> cat ~/.claude/settings.json`
   piped through `jq '.permissions.ask | map(select(test("docker")))'` prints exactly the four
   remaining rules.
-- [ ] **Step 6: revert check.** Put the rule back in the template, see the two assertions fail,
+- [ ] **Step 6: revert check.** Put the rule back in the template, see the exact-list and absence assertions fail,
   restore.
 - [ ] **Step 7: commit** both files in one commit.
 
