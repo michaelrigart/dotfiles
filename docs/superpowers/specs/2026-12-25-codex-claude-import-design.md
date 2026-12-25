@@ -47,8 +47,9 @@ the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignor
   6. `codex-daemon check` exits non-zero, naming each cause, while any sign of an import is present
      (the list under Detection, one row per sign alone), and exits as before when none is
      (`tests/codex-daemon.test.sh`).
-  7. After a cleanup, `check` keeps failing until the daemon has started later than the cleanup was
-     first seen (same suite: import, apply, check fails; restart, check passes).
+  7. After an import, `check` fails until a full apply has recorded the cleanup and the daemon has
+     started strictly later than that; apply, restart, check passes with no check in between
+     (same suite, and the run script's own rows; equal seconds fail).
   8. The allowlists have one source, `.chezmoidata`; a row fails when its skill names differ from
      the managed skills and externals in the source tree.
   9. `./tests/run.sh --changed` passes on the final commit and the PR is open against `main`.
@@ -56,7 +57,7 @@ the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignor
      and the quarantine folder is untouched (one look, his).
 - **May touch.** This repository only: `dot_codex/`, `dot_agents/`, `.chezmoidata/`,
   `.chezmoiremove`, `.chezmoiignore`, `dot_local/bin/executable_codex-daemon`,
-  `dot_config/codex-daemon/`, `tests/`, `docs/superpowers/`,
+  `dot_config/codex-daemon/`, `run_after_codex-import-cleaned.sh`, `tests/`, `docs/superpowers/`,
   `AGENTS.md`, `README.md`. The other machine is read, never changed. In the vault only this
   line's queue note and the after-merge item.
 - **Increments.** One.
@@ -136,8 +137,9 @@ the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
   those folders stays ignored. The note there that a later
   hooks file is not chezmoi's to delete is replaced: Codex runs no hooks and no subagents in this
   setup, so both are chezmoi's to delete.
-- `dot_agents/skills` becomes `dot_agents/exact_skills`: apply removes every entry of
-  `~/.agents/skills` that is neither a managed skill nor the `clarity` external (tried in a
+- `dot_agents/skills` becomes `dot_agents/exact_skills`, and each managed skill folder under it
+  `exact_` too: apply removes every entry of `~/.agents/skills` that is neither a managed skill
+  nor the `clarity` external, and every file inside a managed skill that is not its own (tried in a
   scratch tree with chezmoi 2: the external stays, a stray folder goes).
 - `~/.codex/external_agent_session_imports.json` is not removed: it is the app's ledger of
   imported sessions, and without it a sync that did run would import them all again.
@@ -148,7 +150,7 @@ After its process checks, `check` reads the Codex home and fails, one line per c
 
 1. `hooks.json`, `hooks/` or `agents/` exists in it, or `extensions/external_agent_import` under
    either memory root;
-2. `~/.agents/skills` holds an entry whose name is not on the allowlist;
+2. `~/.agents/skills` holds an entry whose name is not on the allowlist (names only: see Risks);
 3. `config.toml` has `desktop.external-agent-import-sync-enabled = true`;
 4. `config.toml` names a marketplace, a plugin of a marketplace, or a hook trust entry outside the
    allowlist;
@@ -162,15 +164,24 @@ slice and refuses when it fails.
 
 **The daemon is older than the cleanup.** Apply cleans the files, but a running daemon keeps the
 environment it loaded. Codex records every import in `external_agent_config_imports`
-(`state_5.sqlite`), which this change never edits. When `check` finds causes 1 to 6 absent and an
-import row newer than its stamp `~/.local/state/codex-daemon/import-cleaned`, it writes the stamp.
-While the stamp is newer than the daemon's start (`startSeconds` in `daemon.pid`), `check` fails
-and names the restart. A daemon started after the stamp passes. An unreadable database, or a
-daemon whose start cannot be read while a stamp exists, fails; a missing table means no import.
+(`state_5.sqlite`), which this change never edits. `check` only reads; the cleanup is recorded at
+apply, by `run_after_codex-import-cleaned.sh`: when an import row is newer than the stamp
+`~/.local/state/codex-daemon/import-cleaned`, or there are rows and no stamp, it writes the stamp
+with the current time. It runs after the files are in place, on every full apply, and does nothing
+on a machine without an import row. `check` then fails when:
+
+- an import row is newer than the stamp, or there is a row and no stamp (the import was never
+  cleaned by a full apply: the remedy names `chezmoi apply`, not a partial one);
+- the daemon's start (`startSeconds` in `daemon.pid`) is not strictly later than the stamp, both in
+  whole seconds, so a start in the stamp's own second fails (the remedy names the restart);
+- the database cannot be read, or a stamp exists and the daemon's start cannot be read.
+
+A missing database or table means no import. So the documented order (apply, restart, check)
+passes with no check in between, and a check before the restart fails.
 
 **Reading.** The system Python is 3.9 and has no `tomllib`. `check` converts the config with
-`chezmoi execute-template` (`fromToml | toJson`, an empty config and its own state file, so
-nothing of the live chezmoi setup is read) and inspects the JSON with `/usr/bin/python3 -I`, as
+`chezmoi execute-template` (`fromToml | toJson`, an empty config and a throwaway state file, so
+nothing of the live chezmoi setup is read or written) and inspects the JSON with `/usr/bin/python3 -I`, as
 `xreview` does; the import row is read with `/usr/bin/sqlite3 -readonly`. All three are on the
 script's pinned `PATH`.
 
@@ -193,6 +204,10 @@ script's pinned `PATH`.
 - **The app writes the switch back.** Then `check` fails within one dispatch and names it; the
   next apply turns it off again. If that recurs, the app's own setting is the place to turn it
   off, which the After merge list already asks for once.
+- **An import under a managed skill's name** is not detected between applies: `check` compares
+  names, not contents. The importer left the three same-named skills alone on 2026-12-25 (their
+  dates did not change), and the next apply restores a managed skill's files whatever happened.
+  Hashing the pinned external's files at check time is the cost of closing it; not taken.
 - **`exact_` deletes a skill placed by hand** in `~/.agents/skills`. None exists on either machine
   today beyond the imported eight.
 
@@ -202,9 +217,11 @@ script's pinned `PATH`.
   rules 1 to 4, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
   hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
-  each config sign), a clean home, the cleanup-then-restart sequence, an unreadable database, no
+  each config sign), a clean home, an import row without a stamp, a stamp in the daemon's own
+  second, apply then restart then check, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
+- The run script: writes the stamp only for a row newer than it, and nothing without a row.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
   rendered with `apply --dry-run`; it asserts what is removed and that `clarity` and the managed
   skills are not.
