@@ -146,8 +146,8 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   `sqlite3` database built per case, and `chezmoi` removed from the test `PATH` only where its
   absence is the case: a clean home passes; each sign alone fails and names itself (the three
   paths, each memory folder, an unlisted skill, the switch, a marketplace, a plugin, a hook trust
-  key, an MCP server, an env key, `inherit`, `sandbox_mode`, an unparsable config, a missing config (each leaves `import-seen`), a missing
-  config, a missing allowlist); the value of an env key never appears in the output; a failing look leaves
+  key, an MCP server, an env key, `inherit`, `sandbox_mode`, an unparsable config, a missing config (each leaves
+  `import-seen`), a missing allowlist); the value of an env key never appears in the output; a failing look leaves
   `import-seen` and the next clean `check` still fails; a row not in `imports-cleared` fails; a
   clean `restart` clears both and `check` passes; a dirty `restart` after a clean one removes
   `imports-cleared`; a row added after the restart fails; a row that lands
