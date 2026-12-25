@@ -328,3 +328,9 @@ Michael's, in this order, on the affected machine unless said otherwise:
    being disabled, while the template disabled one. Taken: the template sets `enabled = false`
    on each allowlisted server whose table exists, and `check` refuses one left on. To reverse:
    restore the `node_repl`-only rule and drop the check's line.
+10. **No split at 378 lines.** The estimate was 250, and half again is 375; the reviews' fail-closed
+    handling in `codex-daemon` (254 lines against 105) took it three lines past. Options: move
+    the `codex-daemon` gate to a second increment, or keep one. Taken: one. The removal without
+    the gate leaves done-when 6 and 7 unmet, the whole was reviewed together, and a split now
+    would add a review cycle and no smaller risk. To reverse: revert the `codex-daemon` commits
+    here and land them as their own line.

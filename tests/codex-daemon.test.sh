@@ -525,11 +525,15 @@ clean_home; : > "$CODEX_HOME/hooks.json"; running
 # Job control gives the check a process group of its own, so the signal reaches it as a
 # Ctrl-C would: the lock's holder, the check under it and the look.
 set -m
-CHEZMOI_HOOK="sleep 3" run check >/dev/null 2>&1 & W=$!
+rm -f "$T/in-look"
+CHEZMOI_HOOK=": > '$T/in-look'; sleep 3" run check >/dev/null 2>&1 & W=$!
 set +m
-sleep 1.5; kill -TERM -- "-$W" 2>/dev/null; wait "$W" 2>/dev/null
+# The hook says when the look has begun; the check must then end by the signal, not by itself.
+until [ -e "$T/in-look" ]; do sleep 0.1; done
+kill -TERM -- "-$W"; sent=$?; wait "$W" 2>/dev/null; ended=$?
 rm "$CODEX_HOME/hooks.json"; sleep 3; checking
-is "a check interrupted during its look keeps the refusal" "$rc/$(seen)" 1/seen
+is "a check interrupted during its look keeps the refusal" \
+   "$sent/$([ "$ended" -gt 128 ] && echo by-signal || echo "$ended")/$rc/$(seen)" 0/by-signal/1/seen
 
 clean_home; checking; : > "$CODEX_HOME/hooks.json"; chmod 555 "$CODEX_DAEMON_STATE"; checking; chmod 755 "$CODEX_DAEMON_STATE"
 is "a check that could not record what it finds fails without looking" \
