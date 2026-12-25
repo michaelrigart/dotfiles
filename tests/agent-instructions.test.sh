@@ -335,6 +335,7 @@ WL="$SRC/dot_claude/skills/wt-line/SKILL.md"
 QS="$SRC/dot_claude/skills/queue/SKILL.md"
 CR="$SRC/dot_claude/skills/cross-review/SKILL.md"
 AR="$SRC/dot_claude/skills/autonomous-run/SKILL.md"
+DR="$SRC/dot_agents/skills/design-records/SKILL.md"
 for pair in \
   "$MRS|above the repository's own template|the merge-request skill no longer puts the merge state above the template" \
   "$MRS|has a title that starts with \`[no Codex review]\`|the merge-request skill no longer asks for the title marker" \
@@ -361,6 +362,8 @@ for pair in \
   "$AR|is marked \`[no Codex review]\`|autonomous-run no longer ends on a marked title" \
   "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
   "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR" \
+  "$DR|behind a flag, or unreferenced|design-records no longer offers merging behind a flag" \
+  "$DR|The spec says which|design-records no longer asks which of two ways an increment merged" \
   "$QS|authorises no write|the queue skill no longer bars every write on queue text, only the comment" \
   "$QS|one per open question|the queue skill no longer has a line add a note per open question" \
   "$QS|not copied into the queue: the forges|the queue skill no longer keeps merge-ready PRs out of the queue" \

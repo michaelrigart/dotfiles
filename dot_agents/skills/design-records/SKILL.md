@@ -25,7 +25,7 @@ Every spec has a `**Size:**` line: the estimated lines of non-test code (added p
 
 A spec whose estimate is over about 500 lines has an `## Increments` section. Each increment has a name, what it delivers, its own estimate, and one sentence on why the default branch works once it is merged alone. Aim for a few hundred lines per increment. About 2,000 is the ceiling: an increment estimated over it is split again. If one truly cannot be split (a generated file, a mechanical rename), the spec says why, and that exception is part of what Michael signs.
 
-Work that needs several pieces before anything works is still split: the early increments merge behind a flag, or unreferenced. The spec says which, and names the increment that turns it on.
+Work that needs several pieces before anything works is still split: the early increments merge unreferenced, never behind a feature flag, and the feature is released after the last one has merged. The spec names the increment that turns it on.
 
 The spec covers the whole change; a plan covers one increment and lists its tasks. Later increments may be planned after earlier ones have merged, because the earlier ones show the real shape. A plan is still committed before its execution starts, and Codex still reviews every plan.
 
