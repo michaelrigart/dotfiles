@@ -488,6 +488,8 @@ is "rows still in the WAL of a database Codex has open are read too" \
 
 clean_home; ln -s "$T/nowhere/state.sqlite" "$CODEX_HOME/state_7.sqlite"; checking; rm "$CODEX_HOME/state_7.sqlite"
 is "a database that is a link to nowhere reachable fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
+clean_home; rows; mv "$DB" "$T/elsewhere.sqlite"; ln -s "$T/elsewhere.sqlite" "$DB"; checking; rm "$DB" "$T/elsewhere.sqlite"
+is "and so does one that is a link to a readable database" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1
 
 clean_home; mkdir "$CODEX_HOME/state_9.sqlite"; running; next_server; : > "$CALLS"
 NEW_SERVER_PID="$G_PID" run restart 2>&1 | true

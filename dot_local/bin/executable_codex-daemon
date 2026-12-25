@@ -222,9 +222,10 @@ row_ids() {
   # A folder that cannot be listed would read as one without a database.
   [ ! -d "$CODEX_HOME_DIR" ] || [ -r "$CODEX_HOME_DIR" ] || return 1
   for db in "$CODEX_HOME_DIR"/state_*.sqlite; do
-    # An unmatched pattern is no database; a link whose target cannot be reached is one that
-    # cannot be read, and sqlite says so below.
-    [ -e "$db" ] || [ -L "$db" ] || continue
+    # Codex writes a plain file. A link is not read at all: its target may be out of reach,
+    # and its WAL is beside the target, not here.
+    [ ! -L "$db" ] || return 1
+    [ -e "$db" ] || continue
     # Codex keeps it in WAL mode. Closed cleanly it has no side files, and a read-only open then
     # fails for want of them: such a file is read as it is. With a WAL it is read through it.
     # No rc file, and a count that is not 0 or 1 is no answer.
