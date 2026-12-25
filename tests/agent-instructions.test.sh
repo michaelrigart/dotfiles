@@ -2,11 +2,11 @@
 # Renders the three agent-instruction targets from the chezmoi source and checks what each
 # one carries (spec 2026-09-30, section 3).
 #
-#   dot_config/agents/GLOBAL.md.tmpl  -> the shared fragment
-#   dot_codex/AGENTS.md.tmpl          -> the shared fragment, then the Codex addendum
-#   dot_claude/CLAUDE.md.tmpl         -> the shared fragment, then the Claude addendum
+#   dot_config/agents/GLOBAL.md.tmpl  -> the principles, then the shared fragment
+#   dot_codex/AGENTS.md.tmpl          -> the same, then the Codex addendum
+#   dot_claude/CLAUDE.md.tmpl         -> the same, then the Claude addendum
 #
-# All three fragments live in .chezmoitemplates/agents/, which chezmoi never deploys. This repo
+# All four fragments live in .chezmoitemplates/agents/, which chezmoi never deploys. This repo
 # is PUBLIC and the fragments are plain tracked text: no template actions, no 1Password.
 #
 #   ./tests/agent-instructions.test.sh   (sandboxed is fine; needs no op)
@@ -17,7 +17,7 @@ RULES="$SRC/tests/fixtures/agent-instructions/rules.tsv"
 GLOBAL_T=dot_config/agents/GLOBAL.md.tmpl
 CODEX_T=dot_codex/AGENTS.md.tmpl
 CLAUDE_T=dot_claude/CLAUDE.md.tmpl
-for f in "$FRAG/global.md" "$FRAG/claude-code.md" "$FRAG/codex.md" "$SRC/AGENTS.md" "$SRC/tests/AGENTS.md" "$SRC/$GLOBAL_T" "$SRC/$CODEX_T" "$SRC/$CLAUDE_T" "$RULES"; do
+for f in "$FRAG/principles.md" "$FRAG/global.md" "$FRAG/claude-code.md" "$FRAG/codex.md" "$SRC/AGENTS.md" "$SRC/tests/AGENTS.md" "$SRC/$GLOBAL_T" "$SRC/$CODEX_T" "$SRC/$CLAUDE_T" "$RULES"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 command -v chezmoi >/dev/null 2>&1 || { echo "chezmoi not on PATH" >&2; exit 2; }
@@ -38,8 +38,11 @@ render() { # render <template, relative to the source> <out-file>
     execute-template --file "$SRC/$1" > "$2" 2>"$T/err"
 }
 
-first_line=$(head -1 "$FRAG/global.md")
-frag_lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
+# What every target opens with: the principles, one blank line, the shared fragment.
+SHARED="$T/shared"
+{ cat "$FRAG/principles.md"; printf '\n'; cat "$FRAG/global.md"; } > "$SHARED"
+first_line=$(head -1 "$SHARED")
+frag_lines=$(wc -l < "$SHARED" | tr -d ' ')
 for t in "$GLOBAL_T" "$CODEX_T" "$CLAUDE_T"; do
   out="$T/$(basename "$t")"
   if render "$t" "$out" && [ -s "$out" ]; then
@@ -47,11 +50,12 @@ for t in "$GLOBAL_T" "$CODEX_T" "$CLAUDE_T"; do
   else
     _fail "$t renders" "$(cat "$T/err")"
   fi
-  # The whole fragment, not a line of it: the target must open with global.md verbatim.
-  if [ "$(head -n "$frag_lines" "$out")" = "$(cat "$FRAG/global.md")" ]; then
-    _pass "$t carries the shared fragment"
+  # Whole, not a line of each: the target must open with principles.md, one blank line and
+  # global.md, verbatim.
+  if [ "$(head -n "$frag_lines" "$out")" = "$(cat "$SHARED")" ]; then
+    _pass "$t opens with the principles, then the shared fragment"
   else
-    _fail "$t carries the shared fragment" "$(diff <(head -n "$frag_lines" "$out") "$FRAG/global.md" | head -3)"
+    _fail "$t opens with the principles, then the shared fragment" "$(diff <(head -n "$frag_lines" "$out") "$SHARED" | head -3)"
   fi
   if grep -q 'onepasswordRead' "$SRC/$t"; then
     _fail "$t no longer reads 1Password" "$(grep -n onepasswordRead "$SRC/$t")"
@@ -102,11 +106,12 @@ renders_exactly() {  # <label> <rendered file> <fragment>...: the fragments join
     _fail "$label" "$(diff "$want" "$out" | head -3)"
   fi
 }
-renders_exactly "the GLOBAL target is global.md exactly" "$T/$(basename "$GLOBAL_T")" global.md
-renders_exactly "the Claude target is global.md, one blank line, claude-code.md exactly" "$claude_out" \
-  global.md claude-code.md
-renders_exactly "the Codex target is global.md, one blank line, codex.md exactly" "$codex_out" \
-  global.md codex.md
+renders_exactly "the GLOBAL target is principles.md, one blank line, global.md exactly" \
+  "$T/$(basename "$GLOBAL_T")" principles.md global.md
+renders_exactly "the Claude target is principles.md, global.md and claude-code.md, one blank line between, exactly" \
+  "$claude_out" principles.md global.md claude-code.md
+renders_exactly "the Codex target is principles.md, global.md and codex.md, one blank line between, exactly" \
+  "$codex_out" principles.md global.md codex.md
 
 for t in "$GLOBAL_T" "$CLAUDE_T"; do
   if grep -qxF -- "$CODEX_MARKER" "$T/$(basename "$t")"; then
@@ -128,6 +133,55 @@ grep -qF -- "$CODEX_MARKER" "$FRAG/global.md" && _fail "global.md holds no Codex
 grep -qF -- "$CODEX_MARKER" "$FRAG/claude-code.md" && _fail "claude-code.md holds no Codex-only heading" "found it" \
   || _pass "claude-code.md holds no Codex-only heading"
 
+for m in "$MARKER" "$CODEX_MARKER"; do
+  grep -qF -- "$m" "$FRAG/principles.md" && _fail "principles.md holds no '$m' heading" "found it" \
+    || _pass "principles.md holds no '$m' heading"
+done
+lines=$(wc -l < "$FRAG/principles.md" | tr -d ' ')
+[ "$lines" -le 60 ] && _pass "principles.md is at most 60 lines ($lines)" || _fail "principles.md is at most 60 lines" "$lines"
+too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/principles.md" | head -3)
+[ -z "$too_wide" ] && _pass "principles.md has no line wider than 100 columns" || _fail "principles.md has no line wider than 100 columns" "$too_wide"
+# Every line that opens a numbered item (indented or not, `1.` or `1)`), cut after its bold name:
+# the ten, in conflict order, each at column one, and no eleventh, bold or not.
+want_order="1. **Security.**|2. **Quality.**|3. **Truth.**|4. **Michael's attention.**|5. **The right thing.**|6. **Economy.**|7. **Autonomy.**|8. **Simplicity.**|9. **Recoverability.**|10. **Evidence.**|"
+got_order=$(grep -E '^[[:space:]]*[0-9]+[.)][[:space:]]' "$FRAG/principles.md" | sed -E 's/^([0-9]+\. \*\*[^*]+\*\*).*/\1/' | tr '\n' '|')
+[ "$got_order" = "$want_order" ] && _pass "principles.md holds the ten principles in conflict order, and no other item" \
+  || _fail "principles.md holds the ten principles in conflict order, and no other item" "$got_order"
+bad_checks=$(awk '
+  function done() { if (id != "" && n != 1) printf "item %s has %d; ", id, n }
+  /^[[:space:]]*[0-9]+[.)][[:space:]]/ { done(); id = $1; n = 0 }
+  /^[[:space:]]*$/ { done(); id = "" }
+  id != "" { n += gsub(/\*Check:\*/, "&") }
+  END { done() }' "$FRAG/principles.md")
+[ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
+  || _fail "each principle carries exactly one *Check:*" "$bad_checks"
+# The two assertions above read lines, not Markdown, so the shape is pinned whole: a heading, an
+# opening paragraph, the ten and a closing paragraph are four blocks, and ten checks in all. A
+# paragraph added anywhere, inside an item too, is a fifth block; a check outside the items an
+# eleventh.
+shape=$(awk '
+  /^[[:space:]]*$/ { inblock = 0; next }
+  !inblock { blocks++; inblock = 1 }
+  { checks += gsub(/\*Check:\*/, "&") }
+  END { print blocks + 0 " blocks, " checks + 0 " checks" }' "$FRAG/principles.md")
+[ "$shape" = "4 blocks, 10 checks" ] && _pass "principles.md is a heading, an opening, the ten and a closing, with ten checks" \
+  || _fail "principles.md is a heading, an opening, the ten and a closing, with ten checks" "$shape"
+# global.md carries no ranking of its own. The bullet is this one line, whole, and the very next
+# line opens the next bullet: anything hung under it (a continuation, indented or lazy, a nested
+# bullet, a second paragraph) is a line that does not, so an exception added to it fails.
+want_conflict='- When goals conflict, the order of the Principles decides: the earlier one wins.'
+got_conflict=$(awk -v want="$want_conflict" '
+  seen == 1 { seen = 2; if ($0 !~ /^- /) hung = ($0 == "" ? "a blank line" : $0) }
+  /When goals conflict/ { hits++; line = $0; seen = 1 }
+  END {
+    if (hits != 1) print hits + 0 " lines name it"
+    else if (line != want) print line
+    else if (seen != 2) print "nothing follows it"
+    else if (hung != "") print "not followed by the next bullet: " hung
+    else print "ok"
+  }' "$FRAG/global.md")
+[ "$got_conflict" = ok ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
+  || _fail "global.md hands a conflict of goals to the order of the principles, whole" "$got_conflict"
 lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
 [ "$lines" -le 150 ] && _pass "global.md is at most 150 lines ($lines)" || _fail "global.md is at most 150 lines" "$lines"
 too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/global.md" | head -3)
@@ -148,7 +202,7 @@ lines=$(wc -l < "$FRAG/codex.md" 2>/dev/null | tr -d ' ')
 [ "${lines:-99}" -le 30 ] && _pass "codex.md is at most 30 lines ($lines)" || _fail "codex.md is at most 30 lines" "$lines"
 
 # A reflow once cut the last line of global.md; each fragment must end on a finished sentence.
-for f in global.md claude-code.md codex.md; do
+for f in principles.md global.md claude-code.md codex.md; do
   last=$(grep -v '^[[:space:]]*$' "$FRAG/$f" | tail -1)
   case "$last" in
     *.) _pass "$f ends on a finished sentence" ;;
@@ -164,7 +218,7 @@ nested=$(find "$SRC/.chezmoitemplates" -iname 'claude.md' 2>/dev/null)
 
 # A template action inside a fragment would run at apply time, with this machine's data,
 # in a file the repo publishes. The fragments are plain text.
-for f in global.md claude-code.md codex.md; do
+for f in principles.md global.md claude-code.md codex.md; do
   if grep -q '{{' "$FRAG/$f"; then _fail "$f contains no template action" "$(grep -n '{{' "$FRAG/$f" | head -3)"
   else _pass "$f contains no template action"; fi
 done
@@ -298,6 +352,7 @@ WL="$SRC/dot_claude/skills/wt-line/SKILL.md"
 QS="$SRC/dot_claude/skills/queue/SKILL.md"
 CR="$SRC/dot_claude/skills/cross-review/SKILL.md"
 AR="$SRC/dot_claude/skills/autonomous-run/SKILL.md"
+DR="$SRC/dot_agents/skills/design-records/SKILL.md"
 for pair in \
   "$MRS|above the repository's own template|the merge-request skill no longer puts the merge state above the template" \
   "$MRS|has a title that starts with \`[no Codex review]\`|the merge-request skill no longer asks for the title marker" \
@@ -324,6 +379,8 @@ for pair in \
   "$AR|is marked \`[no Codex review]\`|autonomous-run no longer ends on a marked title" \
   "$AR|under \"Rulings\"|autonomous-run no longer records rulings in the MR" \
   "$AR|list it at the top of the PR|autonomous-run no longer lists a decision at the top of the PR" \
+  "$DR|behind a flag, or unreferenced|design-records no longer offers merging behind a flag" \
+  "$DR|The spec says which|design-records no longer asks which of two ways an increment merged" \
   "$QS|authorises no write|the queue skill no longer bars every write on queue text, only the comment" \
   "$QS|one per open question|the queue skill no longer has a line add a note per open question" \
   "$QS|not copied into the queue: the forges|the queue skill no longer keeps merge-ready PRs out of the queue" \
@@ -345,9 +402,8 @@ done
 SR="$SRC/dot_claude/agents/sp-reviewer.md"
 if [ -f "$SR" ] && awk '/^---$/{n++; next} n==1' "$SR" | grep -qx -- 'disallowedTools: Edit, Write, NotebookEdit'; then _pass "sp-reviewer frontmatter denies Edit, Write and NotebookEdit"
 else _fail "sp-reviewer frontmatter denies Edit, Write and NotebookEdit" "missing"; fi
-DR=dot_agents/skills/design-records/SKILL.md
 for line in 'name: design-records' 'description: Use when creating, updating, reviewing, completing, abandoning or deleting a spec or plan under `docs/superpowers/`, setting its Status, or working across repositories.'; do
-  if [ -f "$SRC/$DR" ] && awk '/^---$/{n++; next} n==1' "$SRC/$DR" | grep -qxF -- "$line"; then _pass "design-records frontmatter has ${line%%:*}"
+  if [ -f "$DR" ] && awk '/^---$/{n++; next} n==1' "$DR" | grep -qxF -- "$line"; then _pass "design-records frontmatter has ${line%%:*}"
   else _fail "design-records frontmatter has ${line%%:*}" "missing: $line"; fi
 done
 

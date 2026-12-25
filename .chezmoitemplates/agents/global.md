@@ -69,8 +69,7 @@ live, what is tracked and when each is committed never vary per repository.
 
 ## Engineering judgement
 
-- When goals conflict: safety first, as a fixed limit; then no severe bug reaching a user; then
-  Michael's time; then speed; then cost.
+- When goals conflict, the order of the Principles decides: the earlier one wins.
 - Solve today's problem with well-structured code: clear responsibilities, honest names, invariants
   in one place. A pattern or abstraction must solve a problem you can name now.
 - Prefer an in-scope refactor over a workaround when it removes duplicated rules, invalid states or
