@@ -505,6 +505,14 @@ is "a clean restart that cannot store what it cleared fails, with the daemon sta
    "$rc/$(grep -c 'launchctl kickstart' "$CALLS")/$(seen)" 1/1/seen
 rmdir "$CODEX_DAEMON_STATE/imports-cleared.new"
 
+clean_home; rows imp-1; running; next_server; : > "$CALLS"; mkdir -p "$CODEX_DAEMON_STATE/imports-cleared"
+out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"
+is "nor does one whose stored ids cannot be read back" "$rc/$(seen)" 1/seen
+
+clean_home; checking; : > "$CODEX_HOME/hooks.json"; chmod 555 "$CODEX_DAEMON_STATE"; checking; chmod 755 "$CODEX_DAEMON_STATE"
+is "a check that could not record what it finds fails without looking" \
+   "$rc/$(printf '%s' "$out" | grep -c 'cannot write')/$(printf '%s' "$out" | grep -c 'hooks.json exists')" 1/1/0
+
 clean_home; running; : > "$CALLS"
 out="$(STOP_IGNORED=1 run restart 2>&1)"; rc=$?
 is "a restart that stopped nothing leaves no refusal behind" "$rc/$(seen)" 1/no

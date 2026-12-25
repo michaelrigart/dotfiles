@@ -241,6 +241,9 @@ locked() {
 
 # The part of `check` about an import. Under the lock.
 import_gate() {
+  # What the look finds must be recordable, so nothing is looked at where it could not be.
+  { : > "$STATE_DIR/write-test" && rm -f "$STATE_DIR/write-test"; } 2>/dev/null \
+    || die "cannot write in $STATE_DIR, so nothing was looked at - no review until it can"
   bad=0
   if ! found="$(look)"; then
     : > "$STATE_DIR/import-seen" || echo "codex-daemon: could not record this in $STATE_DIR" >&2
@@ -273,6 +276,7 @@ import_clear() {
   if [ "$ids" != unreadable ] && found="$(look)"; then
     if printf '%s' "${ids:+$ids
 }" > "$STATE_DIR/imports-cleared.new" && mv "$STATE_DIR/imports-cleared.new" "$STATE_DIR/imports-cleared" \
+      && [ "$(cat "$STATE_DIR/imports-cleared" 2>/dev/null)" = "$ids" ] \
       && rm -f "$STATE_DIR/import-seen"; then return 0; fi
     echo "codex-daemon: could not record a clean restart in $STATE_DIR" >&2 || true
     return 1
