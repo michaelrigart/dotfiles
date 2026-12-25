@@ -509,6 +509,15 @@ clean_home; rows imp-1; running; next_server; : > "$CALLS"; mkdir -p "$CODEX_DAE
 out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"
 is "nor does one whose stored ids cannot be read back" "$rc/$(seen)" 1/seen
 
+clean_home; running; next_server; : > "$CALLS"; mkdir -p "$CODEX_DAEMON_STATE/imports-cleared"
+out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?; F_PID="$G_PID"
+is "also when there are no ids to store" "$rc/$(seen)" 1/seen
+
+clean_home; checking; : > "$CODEX_HOME/hooks.json"; running
+out="$(CHEZMOI_HOOK="chmod 555 '$CODEX_DAEMON_STATE'" run check 2>&1)"; rc=$?
+chmod 755 "$CODEX_DAEMON_STATE"; rm "$CODEX_HOME/hooks.json"; checking
+is "a state folder that stops taking writes during the look loses no finding" "$rc/$(seen)" 1/seen
+
 clean_home; checking; : > "$CODEX_HOME/hooks.json"; chmod 555 "$CODEX_DAEMON_STATE"; checking; chmod 755 "$CODEX_DAEMON_STATE"
 is "a check that could not record what it finds fails without looking" \
    "$rc/$(printf '%s' "$out" | grep -c 'cannot write')/$(printf '%s' "$out" | grep -c 'hooks.json exists')" 1/1/0

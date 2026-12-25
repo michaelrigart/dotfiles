@@ -239,19 +239,31 @@ locked() {
   return "$rc"
 }
 
+# reserve <what to say if it cannot>: write `import-seen` before anything is looked at or
+# stopped, so that no finding depends on a write that comes after it. $had says whether it was
+# there already. Whoever reserved sets settled=1 to keep it; ending without that takes a newly
+# written one away again, an interrupted check included.
+reserve() {
+  had=0; settled=0
+  [ ! -e "$STATE_DIR/import-seen" ] || had=1
+  : 2>/dev/null > "$STATE_DIR/import-seen" || die "$1"
+  trap '[ "$settled" = 1 ] || [ "$had" = 1 ] || rm -f "$STATE_DIR/import-seen"' EXIT
+}
+
 # The part of `check` about an import. Under the lock.
 import_gate() {
-  # What the look finds must be recordable, so nothing is looked at where it could not be.
-  { : > "$STATE_DIR/write-test" && rm -f "$STATE_DIR/write-test"; } 2>/dev/null \
-    || die "cannot write in $STATE_DIR, so nothing was looked at - no review until it can"
+  trap 'exit 130' HUP INT TERM
+  reserve "cannot write in $STATE_DIR, so nothing was looked at - no review until it can"
   bad=0
   if ! found="$(look)"; then
-    : > "$STATE_DIR/import-seen" || echo "codex-daemon: could not record this in $STATE_DIR" >&2
+    settled=1
     printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2
     bad=1
-  elif [ -e "$STATE_DIR/import-seen" ]; then
+  elif [ "$had" = 1 ]; then
     echo "codex-daemon: an earlier check or restart found an import of the Claude Code setup, and the daemon has not been restarted from a clean home since" >&2
     bad=1
+  else
+    rm -f "$STATE_DIR/import-seen" || bad=1
   fi
   if ids="$(row_ids)"; then
     for id in $ids; do
@@ -274,9 +286,11 @@ import_gate() {
 import_clear() {
   ids="$(row_ids)" || ids=unreadable
   if [ "$ids" != unreadable ] && found="$(look)"; then
-    if printf '%s' "${ids:+$ids
+    # Stored, then read back: the refusal goes only when the ids are there to be matched.
+    if { [ ! -e "$STATE_DIR/imports-cleared" ] || [ -f "$STATE_DIR/imports-cleared" ]; } \
+      && printf '%s' "${ids:+$ids
 }" > "$STATE_DIR/imports-cleared.new" && mv "$STATE_DIR/imports-cleared.new" "$STATE_DIR/imports-cleared" \
-      && [ "$(cat "$STATE_DIR/imports-cleared" 2>/dev/null)" = "$ids" ] \
+      && stored="$(cat "$STATE_DIR/imports-cleared" 2>/dev/null)" && [ "$stored" = "$ids" ] \
       && rm -f "$STATE_DIR/import-seen"; then return 0; fi
     echo "codex-daemon: could not record a clean restart in $STATE_DIR" >&2 || true
     return 1
@@ -360,10 +374,7 @@ restart_locked() {
   # The refusal is recorded before anything is stopped, and only a clean look takes it away
   # (import_clear): a restart that cannot write it stops nothing. One that ends before the old
   # daemon is gone has changed nothing, and leaves the record as it found it.
-  had=0; stopped=0
-  [ ! -e "$STATE_DIR/import-seen" ] || had=1
-  : 2>/dev/null > "$STATE_DIR/import-seen" || die "cannot write in $STATE_DIR; the daemon was not restarted"
-  trap '[ "$stopped" = 1 ] || [ "$had" = 1 ] || rm -f "$STATE_DIR/import-seen"' EXIT
+  reserve "cannot write in $STATE_DIR; the daemon was not restarted"
   # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
   old=""
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do
@@ -383,7 +394,7 @@ restart_locked() {
     sleep 1
     i=$((i + 1))
   done
-  stopped=1
+  settled=1
   clean=1
   import_clear || clean=0
   cmd_ensure
