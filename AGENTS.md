@@ -39,15 +39,15 @@ every agent: Claude Code and Codex both load it natively.
   (`diff`, `status`, `cat`, …) deploy or render a fresh clone of origin's main, and only from a
   clean main equal to it. `--dirty-ok` is for a deliberate local change. Every `init` is refused;
   use `chezmoi apply --init`.
-- The global agent instructions are tracked fragments in `.chezmoitemplates/agents/`. `global.md`
-  (shared, tool-agnostic) renders into all three targets (`~/.config/agents/GLOBAL.md`,
-  `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`); `claude-code.md` (Claude Code only, opening with `##
-  Claude Code only`) is appended to `~/.claude/CLAUDE.md` alone; `codex.md` (Codex only, opening
-  with `## Codex only`) is appended to `~/.codex/AGENTS.md` alone. Edit a fragment; it deploys once
-  merged, when Michael runs `chezmoi apply`. This repo is public: nothing private goes in them.
-  `global.md` stays within 150 lines, `claude-code.md` within 50 and `codex.md` within 30;
-  `tests/agent-instructions.test.sh` pins all three, and the renders. `AGENTS.md` itself stays
-  within 220 lines and 17,200 bytes, pinned there too.
+- The global agent instructions are tracked fragments in `.chezmoitemplates/agents/`.
+  `principles.md` (the ten ranked principles) renders first in all three targets
+  (`~/.config/agents/GLOBAL.md`, `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`), then `global.md`
+  (shared rules); `claude-code.md` (opening with `## Claude Code only`) is appended to the Claude
+  target alone, `codex.md` (opening with `## Codex only`) to the Codex one. Edit a fragment; it
+  deploys once merged, when Michael runs `chezmoi apply`. This repo is public: nothing private
+  goes in them. `principles.md` stays within 60 lines, `global.md` within 150, `claude-code.md`
+  within 50, `codex.md` within 30; `tests/agent-instructions.test.sh` pins all four, and the
+  renders. `AGENTS.md` itself stays within 220 lines and 17,200 bytes, pinned there too.
 - The main checkout `~/.local/share/chezmoi` stays on a clean `main`: never switched, never edited
   in place, because Michael applies from it and the wrapper needs a clean `main`. Every branch is a
   `wt` checkout at `~/.local/share/chezmoi-<branch>`, run by its own session with its own Codex
