@@ -166,9 +166,12 @@ slice and refuses when it fails.
 environment it loaded. Codex records every import in `external_agent_config_imports`
 (`state_5.sqlite`), which this change never edits. `check` only reads; the cleanup is recorded at
 apply, by `run_after_codex-import-cleaned.sh`: when an import row is newer than the stamp
-`~/.local/state/codex-daemon/import-cleaned`, or there are rows and no stamp, it writes the stamp
-with the current time. It runs after the files are in place, on every full apply, and does nothing
-on a machine without an import row. `check` then fails when:
+`~/.local/state/codex-daemon/import-cleaned`, or there are rows and no stamp, it notes the time, runs the
+same read-only detection as `check` (causes 1 to 6, one function in `codex-daemon`), and only if
+that finds nothing writes the stamp with the time it noted before looking. An import that lands
+during or after the look therefore has a row newer than the stamp and is not covered by it. It
+runs after the files are in place, on every full apply, and does nothing on a machine without an
+import row. `check` then fails when:
 
 - an import row is newer than the stamp, or there is a row and no stamp (the import was never
   cleaned by a full apply: the remedy names `chezmoi apply`, not a partial one);
@@ -221,10 +224,12 @@ script's pinned `PATH`.
   second, apply then restart then check, an unreadable database, no
   value from `shell_environment_policy.set` in the output, the reader resolved through the pinned
   `PATH`, and the skill-names row.
-- The run script: writes the stamp only for a row newer than it, and nothing without a row.
+- The run script: writes the stamp only for a row newer than it, nothing without a row, nothing
+  while any cause 1 to 6 is present, and a row that lands after its look stays newer than the
+  stamp.
 - A removal suite: a scratch destination holding each imported path and a hand-made skill folder,
-  rendered with `apply --dry-run`; it asserts what is removed and that `clarity` and the managed
-  skills are not.
+  and an extra file inside a managed skill, rendered with `apply --dry-run`; it asserts what is
+  removed and that `clarity` and the managed skills' own files are not.
 - Each row passes the revert check.
 
 ## After merge
