@@ -302,3 +302,14 @@ Michael's, in this order, on the affected machine unless said otherwise:
    folder except its `SKILL.md`. Nothing is given up; a first-party skill that gains a second file
    needs its exclusion added. To reverse: rename the folders and update the pins, with
    `.scripts/test-audit/` added to the mandate.
+5. **The re-includes let `chezmoi add` take the five import paths.** chezmoi removes a target
+   only when it is not ignored, and a target that is not ignored can be added. The existing row
+   that `add` skips `~/.codex/hooks.json` could no longer hold. Options: no removal of these
+   paths, or removal with a guard at the other end. Taken: the removal, and a row in
+   `tests/chezmoiremove.test.sh` that fails when any of the five is in the source. Apply deletes
+   them from the home first, so there is normally nothing to add. To reverse: drop the five
+   re-includes and tombstones; `check` then still reports them.
+6. **No parent lines in `.chezmoiignore` for the memory paths.** The Files section listed a
+   level-by-level opening. Tried in the removal suite: the leaf re-include alone removes the
+   imported folder and leaves its siblings, and each parent line passed no revert check. Taken:
+   the two leaf lines only. To reverse: add the parent lines back.
