@@ -156,11 +156,11 @@ bad_checks=$(awk '
 [ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
   || _fail "each principle carries exactly one *Check:*" "$bad_checks"
 # global.md carries no ranking of its own: the bullet is this sentence and nothing more, so an
-# exception appended to it fails.
+# exception appended to it, or nested under it, fails.
 want_conflict='- When goals conflict, the order of the Principles decides: the earlier one wins.'
 got_conflict=$(awk '
   function flush() { if (cur ~ /When goals conflict/) print cur; cur = "" }
-  /^[[:space:]]*$/ || /^[[:space:]]*[-*+#] / || /^#/ { flush() }
+  /^[[:space:]]*$/ || /^[-*+#]/ { flush() }
   !/^[[:space:]]*$/ { sub(/^[[:space:]]+/, ""); cur = (cur == "" ? $0 : cur " " $0) }
   END { flush() }' "$FRAG/global.md")
 [ "$got_conflict" = "$want_conflict" ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
@@ -385,9 +385,8 @@ done
 SR="$SRC/dot_claude/agents/sp-reviewer.md"
 if [ -f "$SR" ] && awk '/^---$/{n++; next} n==1' "$SR" | grep -qx -- 'disallowedTools: Edit, Write, NotebookEdit'; then _pass "sp-reviewer frontmatter denies Edit, Write and NotebookEdit"
 else _fail "sp-reviewer frontmatter denies Edit, Write and NotebookEdit" "missing"; fi
-DR=dot_agents/skills/design-records/SKILL.md
 for line in 'name: design-records' 'description: Use when creating, updating, reviewing, completing, abandoning or deleting a spec or plan under `docs/superpowers/`, setting its Status, or working across repositories.'; do
-  if [ -f "$SRC/$DR" ] && awk '/^---$/{n++; next} n==1' "$SRC/$DR" | grep -qxF -- "$line"; then _pass "design-records frontmatter has ${line%%:*}"
+  if [ -f "$DR" ] && awk '/^---$/{n++; next} n==1' "$DR" | grep -qxF -- "$line"; then _pass "design-records frontmatter has ${line%%:*}"
   else _fail "design-records frontmatter has ${line%%:*}" "missing: $line"; fi
 done
 
