@@ -151,7 +151,7 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   daemon answering and the lock held by the suite, `check` and `restart` each neither look nor
   write until release and then do both, and `check` fails past `CODEX_DAEMON_LOCK_WAIT`; a lock file left
   by a killed holder does not block; the rendered allowlist's skill names equal the folders under
-  `dot_agents/exact_skills` plus the externals under `.agents/skills`.
+  `dot_agents/skills` plus the externals under `.agents/skills`.
 - [ ] **Step 2:** run the suite; the new rows fail.
 - [ ] **Step 3:** `allowlist.json.tmpl`: `{{ .codex | toJson }}`.
 - [ ] **Step 4:** in `codex-daemon`: `look` (prints one line per cause, exit 1 if any): the path
