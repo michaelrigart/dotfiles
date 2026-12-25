@@ -97,7 +97,9 @@ rules; this plan holds where each goes and what proves it).
 
 **Depends on:** Task 1 (the skills allowlist in `.chezmoidata/codex.toml`).
 
-**Files:** modify `.chezmoiremove`, `.chezmoiignore`, `tests/chezmoiremove.test.sh`; create
+**Files:** modify `.chezmoiremove`, `.chezmoiignore`, `tests/chezmoiremove.test.sh` (its scratch
+source, lines 29 to 32, also gets `.chezmoidata/codex.toml`, which the removal template now
+reads), `tests/subjects/chezmoiremove.tsv` (that file's row); create
 `tests/codex-import-removal.test.sh` and `tests/subjects/codex-import-removal.tsv`. No file under
 `dot_agents/` moves (spec decision 4).
 
@@ -113,10 +115,11 @@ rules; this plan holds where each goes and what proves it).
   `.codex/memories_v2/memory_summary.md`, `.codex/auth.json`) and what must go
   (`.codex/hooks.json`, `.codex/hooks/a.sh`, `.codex/agents/a.toml`, both
   `extensions/external_agent_import` trees, `.agents/skills/imported-one/SKILL.md`,
-  `.agents/skills/merge-request/extra.md`, `.agents/skills/merge-request/scripts/x.sh`). Run a real
-  `chezmoi apply --force` hermetically (own config, state, cache, scratch destination) for
-  `.codex` and `.agents`. Assert each path that must go is gone and each that must survive is
-  there with its content.
+  `.agents/skills/merge-request/extra.md`, `.agents/skills/merge-request/scripts/x.sh`). First run
+  `chezmoi apply --dry-run --verbose` hermetically (own config, state, cache, scratch destination;
+  the fixture holds invented content only) for `.codex` and `.agents`, and assert from its diff
+  that each path that must go is deleted and that no path that must survive is deleted or
+  rewritten. Then run the real `apply --force` there and assert the same from the files.
 - [ ] **Step 3:** run both suites; the new and changed rows fail.
 - [ ] **Step 4:** the tombstones and the skills patterns (top level, and inside each first-party
   skill) in `.chezmoiremove` (with the replaced
@@ -143,8 +146,8 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
   `sqlite3` database built per case, and `chezmoi` removed from the test `PATH` only where its
   absence is the case: a clean home passes; each sign alone fails and names itself (the three
   paths, each memory folder, an unlisted skill, the switch, a marketplace, a plugin, a hook trust
-  key, an MCP server, an env key, `inherit`, `sandbox_mode`, an unparsable config, a missing
-  allowlist); the value of an env key never appears in the output; a failing look leaves
+  key, an MCP server, an env key, `inherit`, `sandbox_mode`, an unparsable config, a missing config (each leaves `import-seen`), a missing
+  config, a missing allowlist); the value of an env key never appears in the output; a failing look leaves
   `import-seen` and the next clean `check` still fails; a row not in `imports-cleared` fails; a
   clean `restart` clears both and `check` passes; a dirty `restart` after a clean one removes
   `imports-cleared`; a row added after the restart fails; a row that lands
@@ -159,8 +162,10 @@ Independent of Task 2: the skill names come from the data file and `dot_agents/s
 - [ ] **Step 2:** run the suite; the new rows fail.
 - [ ] **Step 3:** `allowlist.json.tmpl`: `{{ .codex | toJson }}`.
 - [ ] **Step 4:** in `codex-daemon`: `look` (prints one line per cause, exit 1 if any): the path
-  and skill tests in `sh`; the config through `chezmoi --config /dev/null --persistent-state
-  <temp> execute-template --with-stdin '{{ .chezmoi.stdin | fromToml | toJson }}'` piped to an
+  and skill tests in `sh`; the config through `chezmoi --config <empty temp file> --config-format toml
+  --persistent-state <temp> --cache <temp> --source <empty temp folder> execute-template
+  --with-stdin '{{ .chezmoi.stdin | fromToml | toJson }}'` (tried: `/dev/null` as the config is
+  refused without a format) piped to an
   embedded `/usr/bin/python3 -I` that reads the allowlist and prints causes. `row_ids` through
   `/usr/bin/sqlite3 -readonly`. `cmd_check` runs its process checks, then under the lock: `look`
   (a failure writes `import-seen`), the flag, the uncleared ids. `cmd_restart`, under the lock,
