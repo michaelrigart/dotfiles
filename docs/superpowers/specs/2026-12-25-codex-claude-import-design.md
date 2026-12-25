@@ -1,8 +1,12 @@
 # Codex never keeps an import of the Claude Code setup
 
-**Status:** Approved
+**Status:** In progress
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-25, in the line's own pane: "I follow your recommendations, but we
+need to get this fixed asap", to the question whether he signs this spec with option A (keep the
+stale-daemon rule, add a lock, accept the leftover races) as presented at `1c9214c`. The spec
+review had not approved after seven rounds (last: xr-1798160288-dac42d11); its open finding is
+answered by the lock and the first risk below.
 
 **Size:** about 250 lines of non-test code: `modify_private_config.toml` 55, `codex-daemon` 105,
 the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignore` 30, the
@@ -186,6 +190,11 @@ from a clean home; no time is compared anywhere:
   `check` (one function). Clean: it removes `import-seen` and writes the ids it read. Dirty: it
   writes `import-seen` and removes `imports-cleared`. It starts the daemon either way.
 
+`check`'s look and write, and `restart` from its look to the daemon's start, hold one lock
+(`~/.local/state/codex-daemon/lock`, a directory made with `mkdir`), so a `check` cannot write the
+flag between a restart's look and its clearing. A `check` that cannot take the lock within its
+wait fails.
+
 The remedy `check` names is always `chezmoi apply`, then `codex-daemon restart`. An import that
 lands during or after the restart's look has an id the file does not hold, or is seen by the next
 look. A missing database or table means no import; a database that cannot be read fails.
@@ -215,6 +224,10 @@ script's pinned `PATH`.
 - **The app writes the switch back.** Then `check` fails within one dispatch and names it; the
   next apply turns it off again. If that recurs, the app's own setting is the place to turn it
   off, which the After merge list already asks for once.
+- **Races with an interrupted import are accepted** (Michael, at sign-off). The rule above is
+  exact for every import Codex records. An import that writes files but dies before its row, in
+  the seconds a restart takes, can still slip in; the lock closes the one interleaving the review
+  found, and no further ones are chased.
 - **An import nobody looked at.** An import that is interrupted before Codex records its row,
   loaded by a daemon that starts by itself (login, Codex's updater), and cleaned by an apply
   before any `check` or `restart` ran, leaves a daemon holding it with nothing on record.
