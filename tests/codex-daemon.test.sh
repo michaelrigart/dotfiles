@@ -402,6 +402,14 @@ sign "a marketplace" 'marketplace otherplace' 'cfg "[marketplaces.otherplace]"; 
 sign "a plugin" 'plugin x.y@otherplace' 'cfg "[plugins.\"x.y@otherplace\"]"; cfg "enabled = true"'
 sign "a plugin by its last @" 'plugin a@agent-skills@otherplace' 'cfg "[plugins.\"a@agent-skills@otherplace\"]"; cfg "enabled = true"'
 sign "trust for a hooks file" 'hook trust /h/.codex/hooks.json:stop:0:0' 'cfg "[hooks.state.\"/h/.codex/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
+sign "trust for another marketplace's plugin" 'hook trust x@otherplace:hooks/hooks.json:stop:0:0' 'cfg "[hooks.state.\"x@otherplace:hooks/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
+sign "trust without the colon" 'hook trust x@agent-skills$' 'cfg "[hooks.state.\"x@agent-skills\"]"; cfg "trusted_hash = \"x\""'
+sign "trust without a plugin id" 'hook trust @agent-skills:hooks' 'cfg "[hooks.state.\"@agent-skills:hooks/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
+sign "an allowlisted MCP server left on" 'MCP server cua_repl is not switched off' 'cfg "[mcp_servers.cua_repl]"; cfg "command = \"x\""'
+sign "a memory folder that cannot be looked into" 'external_agent_import cannot be looked at' 'chmod 000 "$CODEX_HOME/memories/extensions"'
+chmod 755 "$CODEX_HOME/memories/extensions"
+sign "a skills folder that cannot be read" 'skills cannot be read' 'chmod 000 "$AGENTS_SKILLS"'
+chmod 755 "$AGENTS_SKILLS"
 sign "an MCP server" 'MCP server imported' 'cfg "[mcp_servers.imported]"; cfg "command = \"x\""'
 sign "an environment key" 'shell_environment_policy.set.FAKE_TOKEN' 'cfg "FAKE_TOKEN = \"invented-value\""'
 is "and never its value" "$(printf '%s' "$out" | grep -c 'invented-value')" 0
@@ -484,6 +492,16 @@ clean_home; running; hold 3
 sleep 1; echo notRunning > "$STATE"
 wait "$W"; wait "$HOLD" 2>/dev/null
 is "a daemon that stopped while the check waited on the lock fails it" "$(cat "$T/held.rc")" 1
+
+clean_home; rows imp-1; mkdir "$T/rc"; printf '.headers on\n' > "$T/rc/.sqliterc"; running
+out="$(HOME="$T/rc" run check 2>&1)"; rc=$?
+is "a ~/.sqliterc that prints headers hides no import" "$rc/$(printf '%s' "$out" | grep -c 'imp-1')" 1/1
+
+clean_home; rows imp-1; clean_restart; : > "$CODEX_HOME/hooks.json"
+running; next_server; : > "$CALLS"; chmod 555 "$CODEX_DAEMON_STATE"
+out="$(NEW_SERVER_PID="$G_PID" run restart 2>&1)"; rc=$?
+chmod 755 "$CODEX_DAEMON_STATE"
+is "a restart that could not record what it finds stops nothing" "$rc/$(grep -c 'codex stop' "$CALLS")/$(printf '%s' "$out" | grep -c 'cannot write')" 1/0/1
 
 clean_home; printf 'not a database' > "$DB"; checking
 is "a record of imports that cannot be read fails the check" "$rc/$(printf '%s' "$out" | grep -c 'cannot be read')" 1/1

@@ -232,6 +232,10 @@ trusted_hash = "sha256:aa"
 trusted_hash = "sha256:bb"
 [hooks.state."x.y@otherplace:hooks/hooks.json:stop:0:0"]
 trusted_hash = "sha256:cc"
+[hooks.state."x@agent-skills"]
+trusted_hash = "sha256:dd"
+[hooks.state."@agent-skills:hooks/hooks.json:stop:0:0"]
+trusted_hash = "sha256:ee"
 
 [mcp_servers.node_repl]
 command = "/x/node_repl"
@@ -259,6 +263,8 @@ tq 'any(k.endswith(("@claude-plugins-official", "@otherplace")) for k in d["plug
 tq 'sorted(d["hooks"]["state"])' "['agent-skills@agent-skills:hooks/hooks.json:session_start:0:0']" "M.2 hook trust remains only for a kept plugin"
 tq "'sandbox_mode' in d" 'False' "M.4 sandbox_mode is removed"
 tq 'sorted(d["mcp_servers"])' "['computer-use', 'cua_repl', 'node_repl']" "M.4 only the app's MCP servers remain"
+tq '[d["mcp_servers"][n]["enabled"] for n in sorted(d["mcp_servers"])]' '[False, False, False]' "M.4 and each of them is switched off"
+tq 'sorted(d["hooks"]["state"])' "['agent-skills@agent-skills:hooks/hooks.json:session_start:0:0']" "M.3 hook trust stays only under a kept plugin's id and its colon"
 tq 'd["mcp_servers"]["node_repl"]["enabled"]' 'False' "M.4 node_repl is off when the app rewrote its table without enabled"
 tq "'inherit' in d['shell_environment_policy']" 'False' "M.3 shell_environment_policy.inherit is removed"
 tq 'sorted(d["shell_environment_policy"]["set"])' "['NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S']" "M.3 only the listed environment key remains"

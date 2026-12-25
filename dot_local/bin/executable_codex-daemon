@@ -131,19 +131,46 @@ try:
 except Exception:
     say("the allowlist %s cannot be read" % allowlist)
     sys.exit(0)
+def there(path):
+    """True if it exists, False if it does not, None if that cannot be told."""
+    try:
+        os.lstat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+def entries(path):
+    """A folder's entries, [] for none or no folder, None if it cannot be read."""
+    if there(path) is False:
+        return []
+    try:
+        return sorted(os.listdir(path))
+    except NotADirectoryError:
+        return []
+    except OSError:
+        return None
 for path in ("hooks.json", "hooks", "agents", "memories/extensions/external_agent_import",
              "memories_v2/extensions/external_agent_import"):
-    if os.path.lexists(os.path.join(home, path)):
+    seen = there(os.path.join(home, path))
+    if seen:
         say("~/.codex/%s exists" % path)
-if os.path.isdir(skills_dir):
-    for name in sorted(os.listdir(skills_dir)):
+    elif seen is None:
+        say("~/.codex/%s cannot be looked at" % path)
+names = entries(skills_dir)
+if names is None:
+    say("~/.agents/skills cannot be read")
+else:
+    for name in names:
         if name == ".DS_Store":
             continue
         if name not in own and name not in external:
             say("~/.agents/skills holds the skill %s" % name)
         elif name in own:
-            inside = os.path.join(skills_dir, name)
-            for entry in sorted(os.listdir(inside)) if os.path.isdir(inside) else []:
+            inside = entries(os.path.join(skills_dir, name))
+            if inside is None:
+                say("~/.agents/skills/%s cannot be read" % name)
+            for entry in inside or []:
                 if entry not in ("SKILL.md", ".DS_Store"):
                     say("~/.agents/skills holds %s/%s" % (name, entry))
 def table(value):
@@ -167,11 +194,13 @@ for plugin in sorted(table(c.get("plugins"))):
         say("config.toml: plugin %s" % plugin)
 for key in sorted(table(table(c.get("hooks")).get("state"))):
     owner = key.split(":", 1)[0]
-    if owner.startswith("/") or "@" not in owner or market(owner) not in marketplaces:
+    if ":" not in key or owner.startswith(("/", "@")) or "@" not in owner or market(owner) not in marketplaces:
         say("config.toml: hook trust %s" % key)
-for name in sorted(table(c.get("mcp_servers"))):
+for name, server in sorted(table(c.get("mcp_servers")).items()):
     if name not in servers:
         say("config.toml: MCP server %s" % name)
+    elif table(server).get("enabled") is not False:
+        say("config.toml: MCP server %s is not switched off" % name)
 policy = table(c.get("shell_environment_policy"))
 if "inherit" in policy:
     say("config.toml: shell_environment_policy.inherit")
@@ -190,10 +219,11 @@ row_ids() {
     [ -e "$db" ] || continue
     # Codex keeps it in WAL mode. Closed cleanly it has no side files, and a read-only open then
     # fails for want of them: such a file is read as it is. With a WAL it is read through it.
-    if [ -e "$db-wal" ]; then set -- -readonly "$db"; else set -- "file:$db?immutable=1"; fi
+    # No ~/.sqliterc: a header line there would hide the table.
+    if [ -e "$db-wal" ]; then set -- -init /dev/null -readonly "$db"; else set -- -init /dev/null "file:$db?immutable=1"; fi
     has="$(/usr/bin/sqlite3 "$@" \
       "select count(*) from sqlite_master where type = 'table' and name = 'external_agent_config_imports'" 2>/dev/null)" || return 1
-    [ "$has" = 1 ] || continue
+    case "$has" in 0) continue ;; 1) ;; *) return 1 ;; esac
     /usr/bin/sqlite3 "$@" "select import_id from external_agent_config_imports order by 1" 2>/dev/null || return 1
   done
 }
@@ -211,7 +241,7 @@ locked() {
 import_gate() {
   bad=0
   if ! found="$(look)"; then
-    : > "$STATE_DIR/import-seen"
+    : > "$STATE_DIR/import-seen" || echo "codex-daemon: could not record this in $STATE_DIR" >&2
     printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2
     bad=1
   elif [ -e "$STATE_DIR/import-seen" ]; then
@@ -242,8 +272,8 @@ import_clear() {
 }" > "$STATE_DIR/imports-cleared.new" && mv "$STATE_DIR/imports-cleared.new" "$STATE_DIR/imports-cleared"
     return 0
   fi
-  : > "$STATE_DIR/import-seen"
-  rm -f "$STATE_DIR/imports-cleared"
+  { : > "$STATE_DIR/import-seen" && rm -f "$STATE_DIR/imports-cleared"; } \
+    || echo "codex-daemon: could not record this in $STATE_DIR" >&2 || true
   if [ "$ids" = unreadable ]; then echo "codex-daemon: Codex's record of imports cannot be read" >&2 || true
   else printf '%s\n' "$found" | sed 's/^/codex-daemon: an import of the Claude Code setup: /' >&2 || true; fi
   return 1
@@ -319,6 +349,9 @@ cmd_restart() {
 
 restart_locked() {
   trap '' HUP INT PIPE
+  # What this restart finds must be recordable: without that, nothing is stopped.
+  { : > "$STATE_DIR/write-test" && rm -f "$STATE_DIR/write-test"; } 2>/dev/null \
+    || die "cannot write in $STATE_DIR; the daemon was not restarted"
   # Read before the stop, which removes the pid files, and each in one go: Codex may rewrite it.
   old=""
   for f in "$PIDS/daemon.pid" "$PIDS/daemon-updater.pid"; do

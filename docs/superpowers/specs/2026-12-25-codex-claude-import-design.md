@@ -5,7 +5,7 @@
 **Sign-off:** Michael, 2026-12-25, in the line's own pane: "I follow your recommendations, but we
 need to get this fixed asap", to the question whether he signs this spec with option A (keep the
 stale-daemon rule, add a lock, accept the leftover races) as presented at `1c9214c`. The spec
-review had not approved after seven rounds (last: xr-1798160288-dac42d11); its open finding is
+review had not approved after seven rounds; its open finding is
 answered by the lock and the first risk below.
 
 **Size:** about 250 lines of non-test code: `modify_private_config.toml` 55, `codex-daemon` 105,
@@ -287,9 +287,9 @@ Michael's, in this order, on the affected machine unless said otherwise:
    restart itself would wait forever. Options: stale-owner recovery by pid, or a kernel lock.
    Taken: `/usr/bin/lockf`, released by the kernel when the holder dies, with no recovery code.
    To reverse: change the one wrapper in `codex-daemon`.
-2. **The sign-off line keeps the review's id.** The same review asked to drop it from a public
-   file. Declined: signed specs here carry it (`2026-12-22-watch-own-pr-design.md`), and the id
-   names nothing private.
+2. **The sign-off line names no review id.** The spec review asked to drop it from a public
+   file; it was kept at first, as earlier signed specs here carry one, and dropped when the
+   pre-merge review raised it again: the global rule on published text names no exception.
 3. **The spec review ended without an approving round.** Ten rounds: six, three, two, one, two,
    one, one, three, one, one findings; from round eight on only P2s, all on the lock and its test
    wording, each on the previous round's fix. Options: keep iterating on wording, or state the
@@ -323,3 +323,8 @@ Michael's, in this order, on the affected machine unless said otherwise:
 8. **The remedy is printed once.** Detection said each cause line ends with it; the code names
    it on the closing line, after the causes, which reads better with several causes. Taken: the
    sentence above now says so. To reverse: append `$REMEDY` to each cause line.
+9. **Every allowlisted MCP server is switched off, not `node_repl` alone.** The pre-merge review
+   found that the risk "an import under an allowlisted MCP-server name" rested on all three
+   being disabled, while the template disabled one. Taken: the template sets `enabled = false`
+   on each allowlisted server whose table exists, and `check` refuses one left on. To reverse:
+   restore the `node_repl`-only rule and drop the check's line.

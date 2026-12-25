@@ -125,7 +125,7 @@
 {{-   if kindIs "map" $state -}}
 {{-     range $key := keys $state -}}
 {{-       $owner := first (splitList ":" $key) -}}
-{{-       if or (hasPrefix "/" $owner) (not (contains "@" $owner)) (not (has (last (splitList "@" $owner)) $allow.marketplaces)) -}}
+{{-       if or (not (contains ":" $key)) (hasPrefix "/" $owner) (hasPrefix "@" $owner) (not (contains "@" $owner)) (not (has (last (splitList "@" $owner)) $allow.marketplaces)) -}}
 {{-         $_ := unset $state $key -}}
 {{-       end -}}
 {{-     end -}}
@@ -153,12 +153,15 @@
 {{- $_ := unset $config "sandbox_mode" -}}
 
 {{- /* Codex starts the node_repl MCP server (and the unified-computer-use plugin's
-       cua_repl) in every thread, idle ones included (spec 2026-10-24 §1). node_repl is
-       disabled only when its table already exists: a table holding just `enabled` has no
+       cua_repl) in every thread, idle ones included (spec 2026-10-24 §1). Every server on the
+       allowlist is disabled, so a name an import reuses starts nothing either, and
+       only when its table already exists: a table holding just `enabled` has no
        command, and Codex fails on it with "invalid transport". The plugin id is set through
        a list path so its "@" and "-" are never split as dotted keys.                  */ -}}
-{{- if dig "mcp_servers" "node_repl" "" $config -}}
-{{-   $config = setValueAtPath "mcp_servers.node_repl.enabled" false $config -}}
+{{- range $name := $allow.mcp_servers -}}
+{{-   if dig "mcp_servers" $name "" $config -}}
+{{-     $config = setValueAtPath (list "mcp_servers" $name "enabled") false $config -}}
+{{-   end -}}
 {{- end -}}
 {{- $config = setValueAtPath (list "plugins" "unified-computer-use@openai-bundled" "enabled") false $config -}}
 
