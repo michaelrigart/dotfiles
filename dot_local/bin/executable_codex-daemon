@@ -199,11 +199,12 @@ for key in sorted(table(table(c.get("hooks")).get("state"))):
     owner = key.split(":", 1)[0]
     if ":" not in key or owner.startswith(("/", "@")) or "@" not in owner or market(owner) not in marketplaces:
         say("config.toml: hook trust %s" % key)
-for name, server in sorted(table(c.get("mcp_servers")).items()):
+# Only the name: the app rewrites the table of its own server without "enabled" at each
+# start, and the next apply switches it off again. (No apostrophe or backquote in this script:
+# bash 3.2 reads them through the command substitution around it.)
+for name in sorted(table(c.get("mcp_servers"))):
     if name not in servers:
         say("config.toml: MCP server %s" % name)
-    elif table(server).get("enabled") is not False:
-        say("config.toml: MCP server %s is not switched off" % name)
 policy = table(c.get("shell_environment_policy"))
 if "inherit" in policy:
     say("config.toml: shell_environment_policy.inherit")

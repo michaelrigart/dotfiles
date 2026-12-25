@@ -574,7 +574,9 @@ The restart disconnects every open Codex window, so run it when no review is act
 asks whether to overwrite one of these paths because it changed since chezmoi last wrote it, answer
 `all-overwrite`: skipping leaves the import in place.
 
-To allow a marketplace or MCP server on purpose, add its name to `.chezmoidata/codex.toml`. A skill
+To allow a marketplace on purpose, add its name to `.chezmoidata/codex.toml`. An MCP server named
+there is kept but switched off at every apply; running one also needs that rule in
+`dot_codex/modify_private_config.toml` changed. A skill
 needs more than its name there: its `SKILL.md` in `dot_agents/skills/<name>/` (list `skills`), or a
 pinned external in `.chezmoiexternal.toml` (list `skills_external`).
 

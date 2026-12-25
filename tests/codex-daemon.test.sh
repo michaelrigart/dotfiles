@@ -405,7 +405,6 @@ sign "trust for a hooks file" 'hook trust /h/.codex/hooks.json:stop:0:0' 'cfg "[
 sign "trust for another marketplace's plugin" 'hook trust x@otherplace:hooks/hooks.json:stop:0:0' 'cfg "[hooks.state.\"x@otherplace:hooks/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
 sign "trust without the colon" 'hook trust x@agent-skills$' 'cfg "[hooks.state.\"x@agent-skills\"]"; cfg "trusted_hash = \"x\""'
 sign "trust without a plugin id" 'hook trust @agent-skills:hooks' 'cfg "[hooks.state.\"@agent-skills:hooks/hooks.json:stop:0:0\"]"; cfg "trusted_hash = \"x\""'
-sign "an allowlisted MCP server left on" 'MCP server cua_repl is not switched off' 'cfg "[mcp_servers.cua_repl]"; cfg "command = \"x\""'
 sign "a memory folder that cannot be looked into" 'external_agent_import cannot be looked at' 'chmod 000 "$CODEX_HOME/memories/extensions"'
 chmod 755 "$CODEX_HOME/memories/extensions"
 sign "a skills folder that cannot be read" 'skills cannot be read' 'chmod 000 "$AGENTS_SKILLS"'
@@ -430,6 +429,8 @@ clean_home; cfg '[marketplaces.agent-skills]'; cfg 'source_type = "git"'; cfg '[
 cfg '[hooks.state."agent-skills@agent-skills:hooks/hooks.json:session_start:0:0"]'; cfg 'trusted_hash = "x"'
 cfg '[mcp_servers.node_repl]'; cfg 'command = "x"'; cfg 'enabled = false'; checking
 is "everything on the allowlist passes" "$rc" 0
+clean_home; cfg '[mcp_servers.node_repl]'; cfg 'command = "x"'; cfg 'startup_timeout_sec = 120'; checking
+is "the app's own server, rewritten without enabled, is no import" "$rc/$(seen)" 0/no
 
 echo "F2. what a look saw stays until a clean restart"
 clean_home; : > "$CODEX_HOME/hooks.json"; checking

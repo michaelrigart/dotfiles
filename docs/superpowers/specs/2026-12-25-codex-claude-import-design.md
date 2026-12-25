@@ -239,8 +239,9 @@ script's pinned `PATH`.
   Closing it means routing every daemon start through a look, launchd's and the updater's
   included; not taken.
 - **An import under an allowlisted MCP server's name** (a Claude Code server called `node_repl`)
-  keeps its table: the allowlist compares names. All three names are pinned `enabled = false`, so
-  such a server never starts, and its fields stay in a mode-600 file. Not closed, like the next.
+  keeps its table: the allowlist compares names. Every apply sets `enabled = false` on all three
+  names, so such a server starts only until the next apply, as the app's own `node_repl` does
+  when the app rewrites its table (spec 2026-11-01 §5). Not closed, like the next.
 - **An import under a managed skill's name** is not detected between applies: `check` compares
   names, not contents. The importer left the three same-named skills alone on 2026-12-25 (their
   dates did not change), and the next apply restores a managed skill's files whatever happened.
@@ -312,9 +313,9 @@ Michael's, in this order, on the affected machine unless said otherwise:
    them from the home first, so there is normally nothing to add. To reverse: drop the five
    re-includes and tombstones; `check` then still reports them.
 6. **No parent lines in `.chezmoiignore` for the memory paths.** The Files section listed a
-   level-by-level opening. Tried in the removal suite: the leaf re-include alone removes the
-   imported folder and leaves its siblings, and each parent line passed no revert check. Taken:
-   the two leaf lines only. To reverse: add the parent lines back.
+   level-by-level opening. Tried in the removal suite: `.codex/*` ignores one level only, so the
+   two memory paths were never ignored, and no line for them or their parents passed a revert
+   check. Taken: no memory lines at all. To reverse: add them back.
 7. **`AGENTS.md` does not change.** The Size line counted a sentence in its launcher bullet. The
    file is at its pinned 220 lines, and that bullet is pinned whole and already sends a reader to
    `codex-daemon`'s header, which now holds the rule. Options: rewrite another pinned bullet to
@@ -326,8 +327,15 @@ Michael's, in this order, on the affected machine unless said otherwise:
 9. **Every allowlisted MCP server is switched off, not `node_repl` alone.** The pre-merge review
    found that the risk "an import under an allowlisted MCP-server name" rested on all three
    being disabled, while the template disabled one. Taken: the template sets `enabled = false`
-   on each allowlisted server whose table exists, and `check` refuses one left on. To reverse:
-   restore the `node_repl`-only rule and drop the check's line.
+   on each allowlisted server whose table exists. `check` does not look at `enabled`: the desktop
+   app rewrites its `node_repl` table without the key at each start, which a check on it would
+   report as an import on a machine that has none. To reverse: restore the `node_repl`-only rule.
+11. **An interrupted `check` keeps its refusal.** `check` writes `import-seen` before it looks, and
+    a look ended by a signal leaves it, so the next check refuses until a restart. The pre-merge
+    review asked for this (what an interrupted look saw is unknown); the whole-branch review
+    asked for the opposite (a Ctrl-C at a `codex` start then costs a restart that disconnects
+    every window, with nothing found). Taken: the refusal stays, safety before time. To reverse:
+    in `import_gate`, drop `settled=1` from the signal trap.
 10. **No split at 378 lines.** The estimate was 250, and half again is 375; the reviews' fail-closed
     handling in `codex-daemon` (254 lines against 105) took it three lines past. Options: move
     the `codex-daemon` gate to a second increment, or keep one. Taken: one. The removal without

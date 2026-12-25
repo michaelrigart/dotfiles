@@ -175,15 +175,12 @@ Library/LaunchAgents/be.netronix.weekly-research.plist
 !.codex/herdr-agent-state.sh
 !.codex/herdr-codex-pane-map.py
 # What an import of the Claude Code setup leaves in Codex (spec 2026-12-25-codex-claude-import).
-# Re-included only so .chezmoiremove can reach them. The two memory paths need no line for
-# their parents: with these lines alone the import goes and everything beside it stays
-# (tests/codex-import-removal.test.sh). None of them is ever added to this source
-# (tests/chezmoiremove.test.sh).
+# Re-included only so .chezmoiremove can reach them. Its two memory paths need no line here:
+# `.codex/*` matches one level, so they were never ignored (tests/codex-import-removal.test.sh).
+# None of these is ever added to this source (tests/chezmoiremove.test.sh).
 !.codex/hooks.json
 !.codex/hooks
 !.codex/agents
-!.codex/memories/extensions/external_agent_import
-!.codex/memories_v2/extensions/external_agent_import
 !.config/herdr-app/claude-settings.json
 
 # Neovim plugin lockfile. lazy.nvim rewrites it on every plugin update, so managing it
