@@ -4,8 +4,8 @@
 
 **Sign-off:** pending
 
-**Size:** about 230 lines of non-test code: `modify_private_config.toml` 45, `codex-daemon` 100,
-the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignore` 30, the
+**Size:** about 250 lines of non-test code: `modify_private_config.toml` 55, `codex-daemon` 105,
+the allowlist data, its rendered copy and the run script 25, `.chezmoiremove` and `.chezmoiignore` 30, the
 `dot_agents` rename 0, `AGENTS.md` and `README.md` 35. One increment.
 
 **Provisioning:** none — `chezmoi apply` does all of it on a new machine as on an old one
@@ -38,7 +38,7 @@ the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignor
   3. Apply removes `shell_environment_policy.inherit` and every `shell_environment_policy.set` key
      that is not on the allowlist of exact names (same suite, from a fixture with invented values,
      one of them an unlisted `NODE_REPL_` key).
-  4. Apply keeps `node_repl` off when the app has rewritten its table without `enabled` (same
+  4. Apply removes `sandbox_mode` and every MCP server outside the allowlist, and keeps `node_repl` off when the app has rewritten its table without `enabled` (same
      suite).
   5. Apply removes `~/.codex/hooks.json`, `~/.codex/hooks/`, `~/.codex/agents/`, both
      `external_agent_import` memory folders, and every unmanaged entry of `~/.agents/skills`; the
@@ -64,15 +64,12 @@ the allowlist data and its rendered copy 20, `.chezmoiremove` and `.chezmoiignor
 - **Dependencies.** None.
 - **Pre-authorised actions.** None.
 - **Decisions I expect to make without you.**
-  1. `sandbox_mode = "workspace-write"` is in the affected machine's config and not in the other
-     one's. I remove it at apply only if Codex's source shows the import writes it; otherwise it
-     stays and the PR names it.
-  2. The app re-adds a marketplace of its own that is not on the allowlist (its cache holds
+  1. The app re-adds a marketplace of its own that is not on the allowlist (its cache holds
      `openai-curated-remote`): I add it to the allowlist only if both machines already carry it
      in their config; otherwise it is removed like any other.
-  3. A reviewer wants the sessions, the import row or the app's sync state removed too: I decline;
+  2. A reviewer wants the sessions, the import row or the app's sync state removed too: I decline;
      they are Codex's state, and the switch makes the sync state inert.
-  4. The 16 canary rows that failed on the unaffected machine on 2026-12-25 turn out to share a
+  3. The 16 canary rows that failed on the unaffected machine on 2026-12-25 turn out to share a
      cause with this change: I fix that cause here if it is inside `May touch`; otherwise the PR
      names it and it gets a queue item.
 
@@ -95,6 +92,12 @@ Measured on 2026-12-25, Codex 0.180.0, ChatGPT.app 26.1218.51550.
   in `config.toml`: two marketplaces with four plugins, 13 hook trust entries, and under
   `[shell_environment_policy]` an `inherit` key and eight `set` keys copied from Claude Code's
   `env`, among them `GH_TOKEN` and `GITLAB_TOKEN`.
+- Codex's source at tag `rust-v0.180.0` (`codex-rs/external-agent-migration`) shows the config
+  step writes exactly `sandbox_mode = "workspace-write"` (when Claude Code's sandbox is on),
+  `shell_environment_policy.inherit = "core"` and one `set` key per `env` entry, with no filter on
+  key names, and that a separate step copies Claude Code's MCP servers into `mcp_servers`. Every
+  step only adds what is missing: a key pinned to a value is never overwritten, a deleted one is
+  added again by the next import.
 - Codex's own memory files predate the import and do not mention it: nothing was absorbed.
 - The other machine has no import row, no provider and neither config key.
 
@@ -102,9 +105,9 @@ Measured on 2026-12-25, Codex 0.180.0, ChatGPT.app 26.1218.51550.
 
 ### The managed config (`dot_codex/modify_private_config.toml`)
 
-The template already carries every key it does not name. It gains four rules, each an allowlist,
+The template already carries every key it does not name. It gains six rules, each an allowlist,
 so that an import of something not seen yet is undone too. The lists live in
-`.chezmoidata/codex.toml` (marketplaces, shell environment key names, skill names), which the
+`.chezmoidata/codex.toml` (marketplaces, MCP servers, shell environment key names, skill names), which the
 template reads directly and which `dot_config/codex-daemon/allowlist.json.tmpl` renders for
 `check`: one source, two readers.
 
@@ -121,6 +124,12 @@ template reads directly and which `dot_config/codex-daemon/allowlist.json.tmpl` 
   one, `NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S`, the only key the app had written on a machine
   without an import. A prefix would let an imported `NODE_REPL_…` key through. Delete a table left
   empty.
+
+- **Sandbox mode.** Delete `sandbox_mode`. No machine set it before the import, `xreview` gives
+  each review its own sandbox, and the import writes the wider `workspace-write`.
+- **MCP servers.** Keep `node_repl`, `cua_repl` and `computer-use`, the three the app writes;
+  delete every other `mcp_servers.<name>`. The existing rules that turn those three off are
+  unchanged.
 
 `node_repl` needs no new rule: the existing one disables it whenever its table exists. A row pins
 the shape the app left on 2026-12-24 (the table rewritten without `enabled`).
@@ -154,7 +163,8 @@ After its process checks, `check` reads the Codex home and fails, one line per c
 3. `config.toml` has `desktop.external-agent-import-sync-enabled = true`;
 4. `config.toml` names a marketplace, a plugin of a marketplace, or a hook trust entry outside the
    allowlist;
-5. `shell_environment_policy.set` holds a key outside the allowlist, or `inherit` is set;
+5. `shell_environment_policy.set` holds a key outside the allowlist, `inherit` is set,
+   `sandbox_mode` is set, or an MCP server outside the allowlist is named;
 6. `config.toml` or the allowlist file cannot be read;
 7. the daemon is older than the cleanup (below).
 
@@ -221,7 +231,7 @@ script's pinned `PATH`.
 ## Tests
 
 - `tests/codex-config.test.sh`: one fixture shaped like the imported config (invented values) for
-  rules 1 to 4, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
+  all six rules, and rows that the three kept marketplaces, their plugins, an allowlisted plugin's
   hook trust, the allowlisted environment key and the other `[desktop]` keys survive.
 - `tests/codex-daemon.test.sh`: one row per detection cause alone (each path, an unlisted skill,
   each config sign), a clean home, an import row without a stamp, a row in the stamp's own second, a stamp in the daemon's own
