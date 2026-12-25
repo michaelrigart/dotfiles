@@ -75,6 +75,7 @@ NOTE comment takes its place, and `tests/claude-settings.test.sh` pins the new l
 
 ## Finish
 
-- [x] `./tests/run.sh --changed`, totals as passed/total.
-- [x] Spec `**Status:** In progress`, then `Implemented` with the PR in the final pre-merge commit.
-- [x] Cold diff review, the pre-merge review against `origin/main`, the PR with `--boundary`.
+Task 1 is done (commit `7533622`). The finish itself is not ticked here, because it runs after this
+file's last commit: `./tests/run.sh --changed` with totals as passed/total, the cold diff review,
+the pre-merge review against `origin/main`, and the PR with `--boundary`. The PR records their
+outcome. The spec's Status went from `Approved` to `Implemented` in one commit.
