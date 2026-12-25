@@ -155,6 +155,16 @@ bad_checks=$(awk '
   END { done() }' "$FRAG/principles.md")
 [ -z "$bad_checks" ] && _pass "each principle carries exactly one *Check:*" \
   || _fail "each principle carries exactly one *Check:*" "$bad_checks"
+# global.md carries no ranking of its own: the bullet is this sentence and nothing more, so an
+# exception appended to it fails.
+want_conflict='- When goals conflict, the order of the Principles decides: the earlier one wins.'
+got_conflict=$(awk '
+  function flush() { if (cur ~ /When goals conflict/) print cur; cur = "" }
+  /^[[:space:]]*$/ || /^[[:space:]]*[-*+#] / || /^#/ { flush() }
+  !/^[[:space:]]*$/ { sub(/^[[:space:]]+/, ""); cur = (cur == "" ? $0 : cur " " $0) }
+  END { flush() }' "$FRAG/global.md")
+[ "$got_conflict" = "$want_conflict" ] && _pass "global.md hands a conflict of goals to the order of the principles, whole" \
+  || _fail "global.md hands a conflict of goals to the order of the principles, whole" "$got_conflict"
 lines=$(wc -l < "$FRAG/global.md" | tr -d ' ')
 [ "$lines" -le 150 ] && _pass "global.md is at most 150 lines ($lines)" || _fail "global.md is at most 150 lines" "$lines"
 too_wide=$(awk 'length($0) > 100 {print FILENAME ":" NR}' "$FRAG/global.md" | head -3)
