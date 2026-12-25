@@ -308,9 +308,12 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
           "Bash(borg *)",               "Bash(vorta *)",
           "Bash(op item create*)",      "Bash(op item edit*)",
           "Bash(op item delete*)",
-          "Bash(docker rm*)",           "Bash(docker rmi*)",
-          "Bash(docker system prune*)", "Bash(docker volume rm*)",
-          "Bash(docker compose down*)",
+          # NOTE: no "Bash(docker rm*)" here on purpose. It prompted on every docker rm,
+          # test containers the line itself created included, and an ask rule is absolute (no
+          # allow rule or hook narrows it). Removed 2026-12-25: the auto-mode classifier judges
+          # docker rm now, as it does docker container rm. The four rules below stay.
+          "Bash(docker rmi*)",          "Bash(docker system prune*)",
+          "Bash(docker volume rm*)",    "Bash(docker compose down*)",
           # Destructive Microsoft 365 actions.
           "mcp__claude_ai_Microsoft_365__outlook_batch_delete_messages",
           "mcp__claude_ai_Microsoft_365__outlook_trash_thread",

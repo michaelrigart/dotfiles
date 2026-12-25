@@ -103,6 +103,11 @@ EXP_DENY='["Read(~/.ssh/**)","Edit(~/.ssh/**)",
 # loses to it. Removed 2026-09-03 in add55fa; the auto-mode classifier judges these now
 # and the deny array still blocks the credential files outright. Section D pins their
 # absence, for the same reason the note above pins `Bash(glab api *)`.
+# "Bash(docker rm*)" is DELIBERATELY ABSENT — do not add it back. It prompted on every
+# `docker rm`, test containers the line itself created included, and an ask rule is absolute,
+# so it could not be narrowed. Removed 2026-12-25 (spec 2026-12-25-docker-rm-no-prompt); the
+# auto-mode classifier judges it now, as it does `docker container rm`. The four other docker
+# rules stay.
 EXP_ASK='["Read(~/.kube/config)",
  "Bash(glab mr merge*)","Bash(sudo *)",
  "Bash(git reset --hard*)",
@@ -110,7 +115,7 @@ EXP_ASK='["Read(~/.kube/config)",
  "Bash(brew uninstall*)","Bash(brew remove*)","Bash(kubectl delete*)",
  "Bash(borg *)","Bash(vorta *)",
  "Bash(op item create*)","Bash(op item edit*)","Bash(op item delete*)",
- "Bash(docker rm*)","Bash(docker rmi*)","Bash(docker system prune*)",
+ "Bash(docker rmi*)","Bash(docker system prune*)",
  "Bash(docker volume rm*)","Bash(docker compose down*)",
  "mcp__claude_ai_Microsoft_365__outlook_batch_delete_messages",
  "mcp__claude_ai_Microsoft_365__outlook_trash_thread",
@@ -764,6 +769,8 @@ jq_is '.permissions.ask | index("Bash(dangerouslyDisableSandbox:true)")' null \
       "the mechanism-based gate is gone — escaping the sandbox is not itself dangerous"
 jq_is '.permissions.ask | index("Bash(docker *)")' null \
       "blanket docker gate is gone — read-only docker no longer prompts"
+jq_is '.permissions.ask | index("Bash(docker rm*)")' null \
+      "the docker rm gate is gone: the classifier judges a container removal"
 # The rm root denies (section T, spec 2026-11-14-rm-exact-denies) replaced the rm asks: no ask rule
 # starts with Bash(rm . Rules match the command as written and scratchpad/$TMPDIR cleanup never
 # spells a root, so the denies leave it alone, where a blanket "Bash(rm -rf *)" ask would have
