@@ -13,7 +13,8 @@ WR="$SRC/dot_local/bin/executable_weekly-research"
 PROXY="$SRC/dot_local/bin/executable_weekly-research-proxy"
 CFGSRC="$SRC/dot_config/weekly-research"
 FIXTURE="$SRC/tests/fixtures/weekly-research/init.json"
-for f in "$WR" "$PROXY" "$CFGSRC/prompt.md" "$CFGSRC/sources.tsv" "$CFGSRC/network.sb" "$FIXTURE"; do
+PRINCIPLES="$SRC/.chezmoitemplates/agents/principles.md"
+for f in "$WR" "$PROXY" "$CFGSRC/prompt.md" "$CFGSRC/sources.tsv" "$CFGSRC/network.sb" "$FIXTURE" "$PRINCIPLES"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
 command -v jq >/dev/null || { echo "jq not found" >&2; exit 2; }
@@ -141,7 +142,7 @@ list_ids() { grep -v '^#' "$1" | cut -f1; }
 # mkbody <list> [failed]: a valid body for that list, its first <failed> rows "fetch failed".
 mkbody() {
   local i=0 id
-  printf '## Proposals\n### 1. Try a thing\n- Source: MODELMARKER [I]\n- Evidence: some\n- Serves: ship quicker · Cost to adopt: low\n- Checked at: unverified\n\n'
+  printf '## Proposals\n### 1. Try a thing\n- Source: MODELMARKER [I]\n- Evidence: some\n- Serves: Economy · Cost to adopt: low\n- Checked at: unverified\n\n'
   printf '## Evidence on settled questions\nNone.\n\n## New this week, no change proposed\nNone.\n\n## Pages that addressed the agent\nNone.\n\n'
   printf '## Seen\n| id | newest item date | newest item title, or fetch failed |\n|---|---|---|\n'
   for id in $(list_ids "$1"); do
@@ -322,9 +323,18 @@ ok "a spec the front matter lists but the folder lacks is named" has "$IN" "2026
 ok "a present file is not reported missing" lacks "$IN" "$SPECNAME (missing)"
 ok "a spec name that is no file name is named too" has "$IN" 'Not available this run: bad"na\me.md (not a file name)'
 ok "missing names are quoted, cleaned of quotes and backslashes, and joined in the front matter" is "$(grep '^not_available:' "$(note)")" 'not_available: ["2026-99-99-absent-design.md", "badname.md"]'
+# The yardstick: the prompt points at the principles where GLOBAL.md holds them, and does not copy them.
+awk '/^## / { on = ($0 == "## What counts as a goal") } on' "$IN" | tr '\n' ' ' > "$T/goals"
+names=$(sed -n 's/^[0-9][0-9]*\. \*\*\(.*\)\.\*\*.*/\1/p' "$PRINCIPLES")
+ok "the goals section points at the heading GLOBAL.md opens with" has "$T/goals" "\`$(head -n 1 "$PRINCIPLES")\`"
+copied=$(printf '%s\n' "$names" | while IFS= read -r p; do has "$T/goals" "$p" && printf '%s,' "$p"; done)
+ok "it names only the limit and the principle behind the usage limits, not the ten" is "$copied" "Security,Economy,"
+ok "the usage limits stay an explicit line" has "$T/goals" "usage limits"
+ok "a proposal's shape names a principle" has "$IN" "- Serves: <principle> ·"
 rm "$HOME_D/.config/agents/GLOBAL.md"
 stub_reset; run
 ok "a missing GLOBAL.md is named" has "$SD/claude.stdin" "GLOBAL.md (missing)"
+ok "the goals section provides for the very line the wrapper writes then" has "$T/goals" "\`$(grep '^Not available this run: GLOBAL.md' "$SD/claude.stdin")\`"
 ok "a missing GLOBAL.md does not fail the run" is "$(lr result)" ok
 ok "a missing GLOBAL.md is named in the front matter" has "$(note)" 'not_available: ["GLOBAL.md"]'
 printf '# Global\nGLOBAL-MARKER\n```sh\necho fenced\n```\n' > "$HOME_D/.config/agents/GLOBAL.md"
