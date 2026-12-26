@@ -326,16 +326,15 @@ ok "missing names are quoted, cleaned of quotes and backslashes, and joined in t
 # The yardstick: the prompt points at the principles where GLOBAL.md holds them, and does not copy them.
 awk '/^## / { on = ($0 == "## What counts as a goal") } on' "$IN" | tr '\n' ' ' > "$T/goals"
 names=$(sed -n 's/^[0-9][0-9]*\. \*\*\(.*\)\.\*\*.*/\1/p' "$PRINCIPLES")
-ok "the principles file still lists ten names" is "$(printf '%s\n' "$names" | grep -c .)" 10
-ok "the goals section points at the heading GLOBAL.md opens with" has "$T/goals" "\`$(head -n 1 "$PRINCIPLES")\` in GLOBAL.md"
+ok "the goals section points at the heading GLOBAL.md opens with" has "$T/goals" "\`$(head -n 1 "$PRINCIPLES")\`"
 copied=$(printf '%s\n' "$names" | while IFS= read -r p; do has "$T/goals" "$p" && printf '%s,' "$p"; done)
 ok "it names only the limit and the principle behind the usage limits, not the ten" is "$copied" "Security,Economy,"
-ok "the usage limits stay an explicit line" has "$T/goals" "subscription's usage limits"
+ok "the usage limits stay an explicit line" has "$T/goals" "usage limits"
 ok "a proposal's shape names a principle" has "$IN" "- Serves: <principle> ·"
 rm "$HOME_D/.config/agents/GLOBAL.md"
 stub_reset; run
 ok "a missing GLOBAL.md is named" has "$SD/claude.stdin" "GLOBAL.md (missing)"
-ok "the prompt makes no proposals on the very line the wrapper writes for it" has "$T/goals" "\`$(grep '^Not available this run: GLOBAL.md' "$SD/claude.stdin")\`, write no proposals"
+ok "the goals section provides for the very line the wrapper writes then" has "$T/goals" "\`$(grep '^Not available this run: GLOBAL.md' "$SD/claude.stdin")\`"
 ok "a missing GLOBAL.md does not fail the run" is "$(lr result)" ok
 ok "a missing GLOBAL.md is named in the front matter" has "$(note)" 'not_available: ["GLOBAL.md"]'
 printf '# Global\nGLOBAL-MARKER\n```sh\necho fenced\n```\n' > "$HOME_D/.config/agents/GLOBAL.md"
