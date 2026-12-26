@@ -3,6 +3,10 @@
 **Status:** Implemented (branch `feat/weekly-research`, its PR against `main`)
 **Amended by:** [2026-12-11-weekly-research-hercules-design.md](2026-12-11-weekly-research-hercules-design.md)
 (the machine, the schedule, Queue items)
+**Amended:** 2026-12-26, on Michael's decision: proposals are judged by the ten principles that open
+`GLOBAL.md` ([2026-12-24-principles-design.md](2026-12-24-principles-design.md)), not by the goals
+listed below. The usage limits stay a line of their own in `prompt.md`, and a run without
+`GLOBAL.md` makes no proposals.
 **Date:** 2026-11-21
 **Branch:** `feat/weekly-research`, in the `wt` checkout `~/.local/share/chezmoi-feat-weekly-research`
 **Sign-off:** Michael, 2026-11-21, in the line's own pane, with the four decisions under
