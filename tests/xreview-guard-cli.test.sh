@@ -17,6 +17,10 @@
 # GLAB_API_VALUE or API_BOOLEANS in xreview-guard.py.
 # It never runs a gated verb, with or without --help.
 #
+# gh lists this machine's extensions and aliases among its own commands. They stay in the comparison,
+# since an extension can land a change behind a name the gate does not know. One that shows as added
+# is weighed like a new command, and pinned only when every machine has it.
+#
 # Equal to the pin: PASS per group. Different, or a CLI missing or failing: INCONCLUSIVE and exit 2,
 # never exit 1, since this is the environment drifting, not a regression in this repository.
 #
@@ -29,9 +33,9 @@ set -uo pipefail
 
 PROCEDURE="read each new command's --help, then gate it, deny it or leave it, in the change that updates this pin"
 
-PIN_VERSIONS='glab 1.140.0
-gh 2.107.0
-az 2.94.1, azure-devops 1.0.8'
+PIN_VERSIONS='glab 1.141.0
+gh 2.108.0
+az 2.94.1, azure-devops 1.0.12'
 
 PIN_GLAB_MR='approve
 approvers
@@ -151,7 +155,6 @@ ruleset
 run
 search
 secret
-signoff
 skill
 ssh-key
 status
