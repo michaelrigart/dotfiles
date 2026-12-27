@@ -437,6 +437,7 @@ local = {
     "ninety": (daily(4, lambda i: pytest(400 + i, 100)) + daily(2, lambda i: pytest(400 + i, 90), first=NOW - 2 * HOUR)
                + daily(9, lambda i: pytest(9 + i, 89), first=NOW - 3 * HOUR), "6.7 min OVER (pytest, 6 full"),
     "newest": (daily(20, lambda i: pytest(200 + i)) + daily(21, lambda i: pytest(900 + i), first=NOW - 30 * DAY), "3.5 min (pytest, 20 full"),
+    "burst": ([(NOW - HOUR, "".join(pytest(secs) for secs in [*range(400, 411), *range(100, 110)]), 999)], "4.2 min (pytest, 20 full"),
     "coming": (daily(4, lambda i: pytest(400 + i)) + [(NOW + HOUR, pytest(500), 999)], "too few runs: pytest 4"),
     "aged": (daily(9, lambda i: pytest(400 + i), first=NOW - 91 * DAY), "no full run seen"),
     "reread": ([(NOW - 5 * DAY, pytest(301.25), 302), (NOW - 5 * DAY + 60, pytest(301.25), 1), (NOW - 4 * DAY, pytest(301.25), 1)]

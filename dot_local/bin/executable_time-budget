@@ -292,7 +292,7 @@ def read_logs(repos, away, now):
 def full(seen, now):
     """The newest full runs, (when, seconds, tests, end, parts, ...), newest first."""
     every, known = [], set()
-    for run in sorted(set(seen)):  # a resumed session's log repeats the earlier one
+    for run in sorted(dict.fromkeys(seen), key=lambda run: run[0]):  # once each: a resumed session's log repeats the earlier one
         if run[5] or run[1:4] not in known:  # else the same run, read back from a file
             every.insert(0, run)
         known.add(run[1:4])
