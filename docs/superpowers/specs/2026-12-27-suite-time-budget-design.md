@@ -238,3 +238,18 @@ selects all four holds half as much work again and may take 7 to 8 min; the chec
 Michael runs `chezmoi apply` on both Macs. Queue items that already exist for a slow repository get
 the marker line before that, so the first pass does not repeat them. This line then reads the first
 result on each Mac and opens increment 2.
+
+## Decisions made without you
+
+1. **Two more accepted gaps in what is measured** (2026-12-27, from the review of increment 1).
+   - *What came up.* On GitLab the check sees who started a manual job, but not that somebody ran a
+     failed job again, so the hours in between count as waiting; on GitHub such a pipeline is left
+     out. And a local run counts for the repository whose folder the session is in, so another
+     repository's suite, started from there, counts for the wrong one.
+   - *Options.* Read every earlier try of each job, and the command behind each run; or accept both.
+   - *Taken.* Accept both. One odd run among 20 changes nothing. With five to nine runs on record,
+     three to five odd ones can put a wrong item in the queue, which costs one look: it gives the
+     number of runs, the slowest and the longest waiting job, the form of the output and the test
+     count.
+   - *To reverse.* Ask GitLab for the retried jobs too and leave out a pipeline that has one; read
+     the folder out of each test command.
