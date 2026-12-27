@@ -71,7 +71,7 @@ printf '#!/bin/sh\nyes "  ok  x" | head -3000\n' > "$T/run/many.test.sh"; chmod 
 env -u RUN_SH_LOCKED RUN_SH_LOCK="$T/run.lock" "$T/run/run.sh" > "$T/run.out" 2>&1 || { echo "the real runner failed on a fake suite" >&2; cat "$T/run.out" >&2; exit 2; }
 
 SRC="$SRC" T="$T" /usr/bin/python3 -I - <<'EOF'
-import json, os, re, resource, subprocess, sys, time
+import calendar, json, os, re, resource, subprocess, sys, time
 
 SRC, T = os.environ["SRC"], os.environ["T"]
 SCRIPT = SRC + "/dot_local/bin/executable_time-budget"
@@ -339,6 +339,11 @@ apart["runs"] += [dict(run, id=run["id"] + 700, created_at=iso(NOW - HOUR * (n +
 apart["jobs"].update({str(int(key) + 700): [dict(jobs[0], completed_at=iso(NOW - HOUR * int(key)))] for key, jobs in apart["jobs"].items()})
 apart["runs"].sort(key=lambda run: run["created_at"], reverse=True)
 w.github("Hub/apart", **apart)
+slash = actions(6, 1)
+for jobs in slash["jobs"].values():
+    slow = dict(jobs[0], workflow_name="CI/build", completed_at=iso(calendar.timegm(time.strptime(jobs[0]["started_at"], "%Y-%m-%dT%H:%M:%SZ")) + 900))
+    jobs[:] = [slow, dict(jobs[0], name="build/test")]
+w.github("Hub/slash", **slash)
 w.github("Hub/again", **{k: (v + actions(6, 5, ident=50, first=NOW - DAY)["runs"] if k == "runs" else dict(v, **actions(6, 5, ident=50, first=NOW - DAY)["jobs"]))
                          for k, v in actions(6, 90, run_attempt=2).items()})
 red = actions(5, 4)
@@ -359,6 +364,7 @@ w.run()
 H = lambda name: w.line("Hub/" + name, "pipeline")
 check("GitHub: two workflows on one commit are one pipeline, to the last job", H("two")[:15], "9.0 min (6 runs")
 check("GitHub: two runs of one commit ten minutes apart are two pipelines", H("apart")[:15], "7.0 min (6 runs")
+check("GitHub: a job is its workflow and its own name, whatever slashes they hold", w.line("Hub/slash", "job"), "15.0 min OVER (CI/build/test, 6 runs)")
 check("GitHub: one started again is left out", (H("again")[:15], H("again").endswith("6 left out, started by hand)")), ("5.0 min (6 runs", True))
 check("GitHub: one failed workflow fails the pipeline", H("red"), "too few runs (0)")
 asked = [call[-1] for call in w.calls() if "/pages/actions/runs?" in call[-1]]
@@ -812,7 +818,7 @@ w.put("stub/world.json", json.dumps(w.data))
 first = subprocess.Popen([SCRIPT, "weekly"], env=env, stderr=subprocess.DEVNULL)
 while not w.calls():
     time.sleep(0.05)
-w.run("weekly")
+w.run("weekly", now=NOW + 2 * DAY)  # due by then, were it not for the lock
 check("a second pass at the same time returns at once", (w.rc, w.err, first.poll()), (0, "", None))
 check("and the first one writes its items once", (first.wait(), len(w.notes())), (0, 3))
 w = over_world()

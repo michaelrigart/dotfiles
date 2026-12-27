@@ -397,7 +397,8 @@ def github(path, now):
         out, number = [], 1
         while True:
             got = call("github", "repos/%s/actions/runs/%d/jobs?per_page=100&page=%d" % (path, run["id"], number))["jobs"]
-            out += [Job("%s/%s" % (job["workflow_name"], job["name"]), job["conclusion"] == "success", at(job["started_at"]),
+            # The NUL, which `clean` drops, keeps job `b/c` of workflow `a` apart from job `c` of `a/b`.
+            out += [Job("%s\0/%s" % (job["workflow_name"], job["name"]), job["conclusion"] == "success", at(job["started_at"]),
                         at(job["completed_at"]), (at(job["started_at"]) or 0) - (at(job["created_at"]) or 0)) for job in got]
             if len(got) < 100:
                 return out
