@@ -267,6 +267,7 @@ w = World()
 w.gitlab("Org/under", pipes(20, 9.9))
 w.gitlab("Org/over", pipes(20, 10.1))
 w.gitlab("Org/hair", pipes(20, 10.03))
+w.gitlab("Org/matrix", [dict(one, jobs=[dict(one["jobs"][0], name="build %d" % n)]) for n, one in enumerate(pipes(6, 11, wait=1))])
 w.gitlab("Org/outlier", pipes(1, 300) + pipes(19, 5, first=NOW - 9 * HOUR))
 w.gitlab("Org/nothing", [])
 w.gitlab("Org/four", pipes(4, 3))
@@ -297,7 +298,8 @@ J = lambda name: w.line("Org/" + name, "job")
 check("it exits 0", w.rc, 0)
 check("9.9 min is within 10", P("under")[:9], "9.9 min (")
 check("10.1 min is over", P("over")[:13], "10.1 min OVER")
-check("10.03 min is not, since it reads as 10.0", (P("hair")[:10], J("hair")[:10]), ("10.0 min (", "10.0 min ("))
+check("10.03 min is over too, and does not read as 10.0", (P("hair")[:13], J("hair")[:13]), ("10.1 min OVER", "10.1 min OVER"))
+check("jobs that each ran once are named when there are no others", bool(re.search("6 runs; runs longest: build [0-5] 11.0 min; waits longest: build [0-5] 1.0 min", P("matrix"))))
 check("one of 300 min among 20 changes nothing", P("outlier")[:18], "5.0 min (20 runs; ")
 check("no pipeline", P("nothing"), "no merge-request pipeline")
 check("four are too few", P("four"), "too few runs (4)")
@@ -428,14 +430,16 @@ local = {
     "aged": (daily(9, lambda i: pytest(400 + i), first=NOW - 91 * DAY), "no full run seen"),
     "reread": ([(NOW - 5 * DAY, pytest(301.25), 302), (NOW - 5 * DAY + 60, pytest(301.25), 1), (NOW - 4 * DAY, pytest(301.25), 1)]
                + daily(3, lambda i: pytest(310 + i), first=NOW - 6 * DAY), "too few runs (4)"),
-    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.0 min (pytest, 5 full"),
+    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.1 min OVER (pytest, 5 full"),
     "onlyread": ([(NOW - n * DAY, pytest(301.25), 1) for n in range(3)] + daily(4, lambda i: pytest(310 + i), took=1), "5.2 min OVER (pytest, 5 full"),
     "short": (daily(6, lambda i: pytest(0.5), took=0.7), "0.0 min (pytest, 6 full"),
-    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.0 min (run.sh, 5 full runs of 6000 tests; it"),
+    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.1 min OVER (run.sh, 5 full runs of 6000 tests; it"),
     "asserts": ([(NOW - n * HOUR, "all %d suites passed (%d assertions) in %d s, ended 1%d:00:00\n" % ((84, 6000, 400, n) if n < 5 else (80, 3000, 9, n)), 1) for n in range(10)],
                 "6.7 min OVER (run.sh, 5 full runs of 6000 tests"),
     "parts": ([(NOW - n * HOUR, "slowest: a-b %d s, c 9 s, d 8 s\nall 84 suites passed (6000 assertions) in 400 s, ended 1%d:00:00\n" % (99 - n, n), 1) for n in range(5)],
               "6.7 min OVER (run.sh, 5 full runs of 6000 tests; slowest: a-b 99 s, c 9 s, d 8 s)"),
+    "leak": ([(NOW - n * HOUR, "slowest: TOKEN=samplevalue 42 s\nall 84 suites passed (6000 assertions) in 400 s, ended 1%d:00:00\n" % n, 1) for n in range(5)],
+             "6.7 min OVER (run.sh, 5 full runs of 6000 tests; it prints"),
     "real": ([(NOW - n * HOUR, re.sub(r"ended [0-9:]{8}", "ended 1%d:00:00" % n, runner), 99) for n in range(5)], "%.1f min (run.sh, 5 full runs of 3000 tests; %s)" % (int(re.search("in ([0-9]+) s, ended", runner).group(1)) / 60, re.search("slowest: .*", runner).group())),
 }
 for name, (runs, _) in local.items():
@@ -445,6 +449,7 @@ w.log("Org/copied", local["copied"][0])
 for name in ("mixed", "backwards", "codex", "packed", "archived", "beside", "beside-tools", "said", "near", "near-tools"):
     w.repo("Org/" + name, "")
 w.log("Org/mixed", daily(5, lambda i: pytest(400 + i, 100)) + daily(5, lambda i: minitest(60 + i, 3000)))
+w.log("Org/mixed", daily(4, node))
 w.log("Org/backwards", [(NOW - DAY, pytest(301.25), 1)], name="0000-first")
 w.log("Org/backwards", [(NOW - 2 * DAY, pytest(301.25), 302)] + daily(3, lambda i: pytest(310 + i)), name="zzzz-last")
 w.log("Org/codex", daily(5, lambda i: pytest(90 + i)), codex=True)
@@ -464,7 +469,7 @@ L = lambda name: w.line("Org/" + name, "local")
 for name, (_, want) in local.items():
     check("%s: %s" % (name, want), L(name)[:len(want)], want)
 check("two forms in one repository are judged each on its own", [part.split(";")[0] for part in L("mixed").split(" | ")],
-      ["1.0 min (minitest, 5 full runs of 3000 tests", "6.7 min OVER (pytest, 5 full runs of 100 tests"])
+      ["1.0 min (minitest, 5 full runs of 3000 tests", "6.7 min OVER (pytest, 5 full runs of 100 tests", "too few runs: node 4"])
 check("a run and its reading in a log that comes first are one run", L("backwards"), "too few runs (4)")
 check("Codex's log", L("codex")[:22], "1.5 min (pytest, 5 ful")
 check("Codex's compressed log", L("packed")[:22], "1.5 min (pytest, 5 ful")
@@ -473,7 +478,7 @@ check("nor do the runs of one that lives on another Mac count for the shorter na
 check("a removed worktree and a subfolder count for their repository", L("beside")[:23], "1.5 min (pytest, 6 full")
 check("not for the one whose name begins alike", L("beside-tools")[:23], "3.0 min (pytest, 5 full")
 check("what an assistant says is not a run", L("said"), "no full run seen")
-check("nothing of a command or an output is printed", [word for word in ("s3cret", "TOKEN", "Run options", "seed") if word in w.out + w.err], [])
+check("nothing of a command or an output is printed", [word for word in ("s3cret", "samplevalue", "TOKEN", "Run options", "seed") if word in w.out + w.err], [])
 
 w = World()
 w.repo("Org/one", "")
@@ -482,6 +487,20 @@ w.log("Org/one", daily(5, lambda i: pytest(400 + i)), codex=True, name="nameless
 nameless = w.home + "/.codex/sessions/2026/11/30/nameless.jsonl"
 kept = open(nameless).readlines()[1:]
 open(nameless, "w").writelines(kept)
+path = w.home + "/.claude/projects/p/broken.jsonl"
+w.log("Org/one", [(NOW - DAY, pytest(77), 99)], name="broken")
+text = open(path).read()
+with open(path, "w") as out:
+    out.write(re.sub('"timestamp":"2026-[0-9]{2}', '"timestamp":"2026-13', text, count=1))
+w.log("Org/one", [(NOW - DAY, pytest(66), 99)], codex=True, name="damaged", pack=True)
+with open(w.home + "/.codex/sessions/2026/11/30/damaged.jsonl.zst", "r+b") as out:
+    out.seek(9)
+    out.write(b"damaged")
+w.run()
+check("a call with an impossible time counts as a reading, and stops nothing", (w.rc, w.line("Org/one", "local")), (0, "1.5 min (pytest, 5 full runs of 100 tests; it prints no times per test)"))
+check("a damaged compressed log is left out and said", w.err.strip(), "time-budget: a compressed log cannot be read and is left out")
+for name in ("claude/projects/p/broken.jsonl", "codex/sessions/2026/11/30/damaged.jsonl.zst"):
+    os.unlink(w.home + "/." + name)
 check("a log that names no folder counts for none", w.run().line("Org/one", "local"), "too few runs (4)")
 w = World()
 w.repo("Org/many", "")
@@ -818,11 +837,17 @@ section("L. weekly under attack")
 w = World()
 w.gitlab("Org/attack", pipes(20, 1, more=[lambda at: job("x\n---\nState: done\n[[link]] `id` " + "y" * 90, at, 11)]))
 w.log("Org/attack", daily(6, lambda i: minitest(420 + i)))
+twins = ["Org/" + "r" * 70 + end for end in "ab"]
+for n, name in enumerate(twins):
+    w.gitlab(name, pipes(6, 11))
+    w.data["glab"]["org/twin%d" % n] = w.data["glab"].pop(name.lower())
+    w.repo(name, "git@gitlab.com:org/twin%d.git" % n)
 w.gitlab("Org/names", pipes(6, 1, more=[lambda at: job("x" * 69 + "1", at, 11), lambda at: job("x" * 69 + "2", at, 12)]))
 w.gitlab("Org/State: done", pipes(6, 11))
 w.data["glab"]["org/state"] = w.data["glab"].pop("org/state: done")
 w.repo("Org/State: done", "git@gitlab.com:org/state.git")
 w.run("weekly")
+check("nor do two repositories whose long names begin alike", len(set(re.findall("(?m)^time-budget: Org/r{56} [0-9a-f]{8} pipeline$", "".join(w.notes().values())))), 2)
 text = "".join(text for name, text in w.notes().items() if "State- done" in name)
 check("a folder's name cannot break the note's properties", field(text, "Project"), '"Org/State: done"')
 text = "".join(text for name, text in w.notes().items() if "names" in name)

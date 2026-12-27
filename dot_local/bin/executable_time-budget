@@ -49,6 +49,7 @@ STATE = HOME + "/.local/state/time-budget"
 QUEUE = os.environ.get("QUEUE_DIR") or HOME + "/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
 TIMEOUT = float(os.environ.get("TIME_BUDGET_TIMEOUT") or 30)
 DAY = 86400
+HERE = os.uname().nodename.split(".")[0].lower()
 NEWEST, ENOUGH = 20, 5
 FORGES = {"github": ("gh", "github.com"), "gitlab": ("glab", "gitlab.com")}
 
@@ -78,8 +79,13 @@ def clean(name):
     return re.sub(r"[^A-Za-z0-9._:/ -]", "", re.sub(r"\s", " ", str(name)))[:60].strip()
 
 
-def machine():
-    return os.uname().nodename.split(".")[0].lower()
+def label(name):
+    """A repository's name in what is printed and written: two that are cut down alike stay two."""
+    return name if clean(name) == name else "%s %s" % (clean(name), digest(name))
+
+
+def digest(name):
+    return hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:8]
 
 
 # The limits.
@@ -153,9 +159,9 @@ def repositories():
         elif not os.path.lexists("%s/%s/.git" % (CODE, top)):
             names += ["%s/%s" % (top, sub) for sub in folders(CODE + "/" + top)
                       if os.path.isdir("%s/%s/%s/.git" % (CODE, top, sub))]
-    here = [name for name in names if homes.get(name, homes.get(name.split("/")[0], default)) == machine()]
+    here = [name for name in names if homes.get(name, homes.get(name.split("/")[0], default)) == HERE]
     found = [Repo(name, CODE + "/" + name, *remote(CODE + "/" + name)) for name in here]
-    if default == machine() and os.path.isdir(DOTFILES + "/.git"):
+    if default == HERE and os.path.isdir(DOTFILES + "/.git"):
         found.append(Repo("dotfiles", DOTFILES, *remote(DOTFILES)))
     return found, [CODE + "/" + name for name in names if name not in here]
 
@@ -166,14 +172,14 @@ NO = r"^[ \t]*(?:[0-9]+[:\t][ \t]*)?"  # the start of a line, with its number wh
 NUM = r"[0-9]{1,9}(?:\.[0-9]{1,9})?"
 SECS, COUNT = "(?P<s>%s)" % NUM, r"(?P<n>[0-9]{1,9})"
 MARKS = (b" passed", b"Finished in ", b"duration_ms")
-FORMS = [(form, re.compile(text.replace("^", NO), re.M)) for form, text in (
+FORMS = [(form, re.compile(text.replace("PART", "[a-z0-9-]{1,60} [0-9]{1,6} s").replace("^", NO), re.M)) for form, text in (
     ("minitest", r"^Finished in " + SECS + r"s, [0-9.]+ runs/s, [0-9.]+ assertions/s\.(?:\s|[0-9]+[:\t])*"
                  + r"\b" + COUNT + r" runs, [0-9]+ assertions, 0 failures, 0 errors"),
     ("pytest", r"^(?:=+ )?" + COUNT + r" passed(?:, [0-9]+ (?:skipped|deselected|xfailed|xpassed|warnings?|subtests passed))* in "
                + SECS + r"s\b"),
     ("swift", r"^(?:\S{1,3} +)?Test run with " + COUNT + r" tests?(?: in [0-9]+ suites?)? passed after " + SECS + " seconds"),
     ("node", r"^[ℹ#] tests " + COUNT + r"\n(?:.*\n){0,2}?^[ℹ#] fail 0\n^[ℹ#] cancelled 0\n(?:.*\n){0,2}?^[ℹ#] duration_ms (?P<ms>" + NUM + ")$"),
-    ("run.sh", r"^(?:slowest: (?P<parts>.*)\n^)?all [0-9]+ suites passed \(" + COUNT + r" assertions\) in " + SECS + r" s, ended (?P<end>[0-9:]{8})$"),
+    ("run.sh", r"^(?:slowest: (?P<parts>PART(?:, PART){0,2})\n^)?all [0-9]+ suites passed \(" + COUNT + r" assertions\) in " + SECS + r" s, ended (?P<end>[0-9:]{8})$"),
 )]
 CARGO = re.compile(NO + r"test result: (ok|FAILED)\. ([0-9]{1,9}) passed; .*finished in (" + NUM + ")s", re.M)
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
@@ -187,8 +193,7 @@ def closings(text):
     for form, pattern in FORMS:
         for run in pattern.finditer(text):
             got = run.groupdict()
-            parts = re.findall(r"([a-z0-9-]{1,60} [0-9]{1,6} s)(?:, |$)", got.get("parts") or "")
-            yield form, float(got["ms"]) / 1000 if "ms" in got else float(got["s"]), int(got["n"]), got.get("end") or "", ", ".join(parts[:3])
+            yield form, float(got["ms"]) / 1000 if "ms" in got else float(got["s"]), int(got["n"]), got.get("end") or "", got.get("parts") or ""
     crates = CARGO.findall(text)  # one line for each test binary of the same run
     if crates and all(state == "ok" for state, _, _ in crates):
         yield "cargo", round(sum(float(secs) for _, _, secs in crates), 2), sum(int(n) for _, n, _ in crates), "", ""
@@ -232,6 +237,8 @@ def log_lines(now):
                 with subprocess.Popen(["zstd", "-dcq", "--", *packed[n:n + 200]], stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/") as unpack:
                     yield from unpack.stdout
+                if unpack.returncode:
+                    say("a compressed log cannot be read and is left out")
         except OSError:
             raise Failed("zstd does not run: the compressed logs cannot be read")
 
@@ -266,17 +273,16 @@ def read_logs(repos, away, now):
             calls.update((made.decode(), stamp) for made in CALL.findall(line))
         if not result or not any(mark in line for mark in MARKS):
             continue
-        try:
+        try:  # whatever one record holds, the others count
             event = json.loads(line)
             when, name = at(event["timestamp"]), owner(event.get("cwd", cwd))
-            texts = list(outputs(event))
+            if name and now - 90 * DAY <= when <= now + DAY:
+                for made, text in outputs(event):
+                    took = when - (at(calls.get(made, b"").decode()) or when)
+                    for form, *run in closings(text):
+                        runs.setdefault((name, form), []).append((when, *run, took >= run[0]))
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
-        if name and when and now - 90 * DAY <= when <= now + DAY:
-            for made, text in texts:
-                took = when - (at(calls[made].decode()) if made in calls else when)
-                for form, *run in closings(text):
-                    runs.setdefault((name, form), []).append((when, *run, took >= run[0]))
     return runs, days
 
 
@@ -331,10 +337,6 @@ def usable(pipelines):
     return [one for one in pipelines if one.passed and not one.hand and wall(one) > 0]
 
 
-def enough(pipelines, now):
-    return pipelines[-1].created < now - 90 * DAY and len(usable(pipelines)) >= NEWEST
-
-
 def gitlab(path, now):
     def ask(**cursors):
         extra = [arg for name, value in cursors.items() if value for arg in ("-f", "%s=%s" % (name, value))]
@@ -353,7 +355,7 @@ def gitlab(path, now):
                 Job(job["name"], job["status"] == "SUCCESS", at(job["startedAt"]), at(job["finishedAt"]), job["queuedDuration"] or 0)
                 for job in jobs]))
         after = page["pageInfo"]["endCursor"]
-        if not page["pageInfo"]["hasNextPage"] or enough(out, now):
+        if not page["pageInfo"]["hasNextPage"] or out[-1].created < now - 90 * DAY and len(usable(out)) >= NEWEST:
             return out
 
 
@@ -444,7 +446,7 @@ def by_job(pipelines):
 
 
 def judge(repo, rules, got, runs, days, now):
-    out = Result(repo.name, False, [], [], [], [])
+    out = Result(label(repo.name), False, [], [], [], [])
     pipelines, own = got if isinstance(got, tuple) else ([], {})
     if isinstance(got, tuple):
         out.fine.extend(["use"] if "flaw" in own else ["use", "exception"])
@@ -452,13 +454,13 @@ def judge(repo, rules, got, runs, days, now):
     rules = dict(rules, **own)
 
     def show(kind, mins, detail, marker, title):
-        mins = round(mins, 1)
         out.fine.append(kind)
         over = mins > rules[kind] and not unknown
+        mins = max(mins, rules[kind] + 0.1) if over else mins  # 10.03 does not read as 10.0
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
         out.lines.append("  %-9s %.1f min%s (%s)" % (kind, mins, flag, detail))
         if over:
-            out.over.append(("time-budget: %s %s" % (clean(repo.name), marker),
+            out.over.append(("time-budget: %s %s" % (out.name, marker),
                              "%s: %.1f min, limit %d min (%s)" % (title, mins, rules[kind], detail)))
 
     def lack(kind, why):
@@ -469,7 +471,8 @@ def judge(repo, rules, got, runs, days, now):
     good = usable(pipelines)[:NEWEST]
     left = sum(one.passed and one.hand for one in pipelines if len(good) < NEWEST or one.created >= good[-1].created)
     if len(good) >= ENOUGH:
-        jobs = {name: times for name, times in by_job(good).items() if len(times[0]) * 2 >= len(good)}
+        jobs = by_job(good)
+        jobs = {name: times for name, times in jobs.items() if len(times[0]) * 2 >= len(good)} or jobs
         detail = "%d runs" % len(good)
         for text, which in (("runs longest", 0), ("waits longest", 1)):
             if jobs:
@@ -487,10 +490,10 @@ def judge(repo, rules, got, runs, days, now):
         lack("pipeline", "too few runs (%d)" % len(good))
 
     jobs = by_job(one for one in pipelines if one.created >= now - 90 * DAY)
-    timed = sorted(((round(median(mins), 1), name) for name, (mins, _) in jobs.items() if len(mins) >= ENOUGH), reverse=True)
+    timed = sorted(((median(mins), name) for name, (mins, _) in jobs.items() if len(mins) >= ENOUGH), reverse=True)
     for n, (mins, name) in enumerate(timed):
         if n == 0 or mins > rules["job"]:
-            mark = "job %s %s" % (clean(name), hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:8])
+            mark = "job %s %s" % (clean(name), digest(name))
             show("job", mins, "%s, %d runs" % (clean(name), len(jobs[name][0])), mark, "Job " + clean(name))
     rare = ["%s %d" % (clean(name), len(mins)) for name, (mins, _) in sorted(jobs.items()) if len(mins) < ENOUGH]
     if rare or not timed:
@@ -502,7 +505,10 @@ def judge(repo, rules, got, runs, days, now):
             detail = "%s, %d full runs of %d tests" % (form, len(found), found[0][2])
             detail += "; slowest: " + found[0][4] if found[0][4] else "; it prints no times per test"
             show("local", median(run[1] for run in found) / 60, detail, "local " + form, "Local suite")
-    if not any(len(found) >= ENOUGH for found in fulls.values()):
+    few = ", ".join("%s %d" % (form, len(found)) for form, found in fulls.items() if 0 < len(found) < ENOUGH)
+    if "local" in out.fine:
+        out.lines.extend(["  %-9s too few runs: %s" % ("local", few)] if few else [])
+    else:
         most = max(map(len, fulls.values()), default=0)
         lack("local", "too few runs (%d)" % most if most else "no full run seen")
 
@@ -540,7 +546,7 @@ def measure(now):
 def render(rules, results):
     lines = ["Limits: pipeline %(pipeline)d min, job %(job)d min, local %(local)d min; the median of the newest 20 runs" % rules]
     for one in results:
-        lines += [clean(one.name) + ("" if one.used else " (quiet)")] + one.lines
+        lines += [one.name + ("" if one.used else " (quiet)")] + one.lines
     return "\n".join(lines) + "\n"
 
 
@@ -569,8 +575,8 @@ def markers():
 
 def add_note(now, title, project, priority, size, action, body):
     """A new note; one that is there already is never touched."""
-    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", json.dumps(clean(project))),
-              ("Machine", "none" if project == "dotfiles" else machine()), ("Priority", priority), ("Size", size),
+    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", json.dumps(project)),
+              ("Machine", "none" if project == "dotfiles" else HERE), ("Priority", priority), ("Size", size),
               ("Next", json.dumps(action)), ("Line", '""'), ("Item", '""'))
     text = "---\n%s\n---\n\n%s\n" % ("\n".join("%s: %s" % field for field in fields), body)
     stem = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(now)), re.sub("[/:]", "-", title))
@@ -602,28 +608,28 @@ def report(now, state, rules, results):
         over = [(marker, text) for marker, text in one.over
                 if marker not in items or items[marker] and now - items[marker] >= 28 * DAY]
         if over:
-            add_note(now, "Time limit " + clean(one.name), one.name, 2, "M",
+            add_note(now, "Time limit " + one.name, one.name, 2, "M",
                      "Open a line for it, or raise the limit in that repository's AGENTS.md with the reason",
                      "## Why\n\nOver its time limit, by the median of the newest runs:\n\n%s\n\n## Done when\n\n"
                      "The median is within the limit, with every check still in place, or the limit is raised with this\n"
                      "line in that repository's `AGENTS.md`: `**Time limits:** local 8 min — <reason>`.\n\n## Links\n\n"
                      "The current times: run `time-budget` on %s.\n\n%s"
-                     % ("\n".join("- " + text for _, text in over), machine(), "\n".join(marker for marker, _ in over)))
+                     % ("\n".join("- " + text for _, text in over), HERE, "\n".join(marker for marker, _ in over)))
             items.update((marker, 0) for marker, _ in over)
             wrote += 1
     # What was listed stays so until it is measured, also while its repository is quiet.
-    held = set(state["lost"]) - {"%s %s" % (clean(one.name), kind) for one in results for kind in one.fine}
+    held = set(state["lost"]) - {"%s %s" % (one.name, kind) for one in results for kind in one.fine}
     known = {entry.rsplit(" ", 1)[0] for entry in held}
-    new = {"%s %s" % (clean(one.name), kind) for one in results for kind, _ in one.lost if kind != "use" or clean(one.name) not in known}
+    new = {"%s %s" % (one.name, kind) for one in results for kind, _ in one.lost if kind != "use" or one.name not in known}
     if new - held:
-        rows = ["- %s: %s" % (clean(one.name), "; ".join("%s: %s" % (kind, why) if kind in rules else why for kind, why in one.lost))
+        rows = ["- %s: %s" % (one.name, "; ".join("%s: %s" % (kind, why) if kind in rules else why for kind, why in one.lost))
                 for one in results if one.lost]
-        add_note(now, "Not measured on " + machine(), "dotfiles", 3, "S",
+        add_note(now, "Not measured on " + HERE, "dotfiles", 3, "S",
                  "Read the list; ask for a fix where a time is needed, else set this to done",
                  "## Why\n\nThese repositories on %s are in use, but a time cannot be compared with its limit:\n\n%s\n\n"
                  "## Done when\n\nEach one is measured, or you accept that it is not. A repository comes back only when\n"
                  "another of its times is lost.\n\n## Links\n\nThe current times: run `time-budget` on %s."
-                 % (machine(), "\n".join(rows), machine()))
+                 % (HERE, "\n".join(rows), HERE))
         wrote += 1
     state["lost"] = sorted(held | new)
     return wrote
@@ -677,10 +683,10 @@ def weekly(now):
         why = str(err) if isinstance(err, Failed) else type(err).__name__
         say("%s failed: %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), why))
         if not state["told"] and now - (state["good"] or state["first"]) >= 14 * DAY and os.access(QUEUE, os.W_OK):
-            add_note(now, "Time check fails on " + machine(), "dotfiles", 2, "S", "Ask for a fix of `time-budget weekly` on " + machine(),
+            add_note(now, "Time check fails on " + HERE, "dotfiles", 2, "S", "Ask for a fix of `time-budget weekly` on " + HERE,
                      "## Why\n\nThe check of the time limits has not finished on %s for 14 days or more. The last reason: %s.\n\n"
                      "## Done when\n\n`~/.local/state/time-budget/last.txt` there is new again.\n\n## Links\n\n"
-                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (machine(), why))
+                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (HERE, why))
             state["told"] = True
         return 1
     finally:
