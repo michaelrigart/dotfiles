@@ -266,7 +266,7 @@ section("B. pipelines and jobs")
 w = World()
 w.gitlab("Org/under", pipes(20, 9.9))
 w.gitlab("Org/over", pipes(20, 10.1))
-w.gitlab("Org/hair", pipes(20, 10.03))
+w.gitlab("Org/hair", pipes(20, 10.02))
 w.gitlab("Org/matrix", [dict(one, jobs=[dict(one["jobs"][0], name="build %d" % n)]) for n, one in enumerate(pipes(6, 11, wait=1))])
 w.gitlab("Org/outlier", pipes(1, 300) + pipes(19, 5, first=NOW - 9 * HOUR))
 w.gitlab("Org/nothing", [])
@@ -298,7 +298,7 @@ J = lambda name: w.line("Org/" + name, "job")
 check("it exits 0", w.rc, 0)
 check("9.9 min is within 10", P("under")[:9], "9.9 min (")
 check("10.1 min is over", P("over")[:13], "10.1 min OVER")
-check("10.03 min is over too, and does not read as 10.0", (P("hair")[:13], J("hair")[:13]), ("10.1 min OVER", "10.1 min OVER"))
+check("10.02 min is over too, and does not read as 10.0", (P("hair")[:14], J("hair")[:14]), ("10.02 min OVER", "10.02 min OVER"))
 check("jobs that each ran once are named when there are no others", bool(re.search("6 runs; runs longest: build [0-5] 11.0 min; waits longest: build [0-5] 1.0 min", P("matrix"))))
 check("one of 300 min among 20 changes nothing", P("outlier")[:18], "5.0 min (20 runs; ")
 check("no pipeline", P("nothing"), "no merge-request pipeline")
@@ -417,23 +417,24 @@ local = {
     "quoted": (daily(5, lambda i: "it said: %s and `45 passed in %.2fs`\n" % (minitest(90 + i).splitlines()[2], 90 + i)), "no full run seen"),
     "partial": (daily(5, lambda i: pytest(400 + i, 100)) + daily(9, lambda i: pytest(5 + i, 40), first=NOW - 2 * HOUR), "6.7 min OVER (pytest, 5 full runs of 100 tests"),
     "larger": (daily(2, lambda i: pytest(9 + i, 200)) + daily(5, lambda i: pytest(400 + i, 100), first=NOW - 2 * HOUR), "6.7 min OVER (pytest, 7 full"),
-    "copied": (daily(3, lambda i: pytest(400 + i)), "too few runs (3)"),
-    "doubled": (daily(4, lambda i: pytest(400 + i) * 2), "too few runs (4)"),
+    "copied": (daily(3, lambda i: pytest(400 + i)), "too few runs: pytest 3"),
+    "doubled": (daily(4, lambda i: pytest(400 + i) * 2), "too few runs: pytest 4"),
     "damaged": (daily(5, lambda i: pytest(90 + i)) + [(NOW - HOUR, node(0).replace("90000.000", "9.0.0") + cargo(0).replace("5.00s", "5.0.0s"), 99)], "1.5 min (pytest, 5 full"),
     "shrunk": (daily(5, lambda i: pytest(400 + i, 100)) + daily(5, lambda i: pytest(900 + i, 200), first=NOW - 40 * DAY), "10.9 min OVER (pytest, 10 full runs of 100 tests"),
     "two": (daily(2, lambda i: pytest(400 + i)), "no full run seen"),
-    "three": (daily(3, lambda i: pytest(400 + i)), "too few runs (3)"),
+    "three": (daily(3, lambda i: pytest(400 + i)), "too few runs: pytest 3"),
+    "both": (daily(4, lambda i: pytest(90 + i)) + daily(3, node), "too few runs: node 3, pytest 4"),
     "sparse": (daily(2, lambda i: pytest(10 + i, 9)) + daily(10, lambda i: pytest(400 + i), first=NOW - 40 * DAY), "6.7 min OVER (pytest, 10 full"),
     "ninety": (daily(4, lambda i: pytest(400 + i, 100)) + daily(2, lambda i: pytest(400 + i, 90), first=NOW - 2 * HOUR)
                + daily(9, lambda i: pytest(9 + i, 89), first=NOW - 3 * HOUR), "6.7 min OVER (pytest, 6 full"),
     "newest": (daily(20, lambda i: pytest(200 + i)) + daily(21, lambda i: pytest(900 + i), first=NOW - 30 * DAY), "3.5 min (pytest, 20 full"),
     "aged": (daily(9, lambda i: pytest(400 + i), first=NOW - 91 * DAY), "no full run seen"),
     "reread": ([(NOW - 5 * DAY, pytest(301.25), 302), (NOW - 5 * DAY + 60, pytest(301.25), 1), (NOW - 4 * DAY, pytest(301.25), 1)]
-               + daily(3, lambda i: pytest(310 + i), first=NOW - 6 * DAY), "too few runs (4)"),
-    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.1 min OVER (pytest, 5 full"),
+               + daily(3, lambda i: pytest(310 + i), first=NOW - 6 * DAY), "too few runs: pytest 4"),
+    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.04 min OVER (pytest, 5 full"),
     "onlyread": ([(NOW - n * DAY, pytest(301.25), 1) for n in range(3)] + daily(4, lambda i: pytest(310 + i), took=1), "5.2 min OVER (pytest, 5 full"),
     "short": (daily(6, lambda i: pytest(0.5), took=0.7), "0.0 min (pytest, 6 full"),
-    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.1 min OVER (run.sh, 5 full runs of 6000 tests; it"),
+    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.02 min OVER (run.sh, 5 full runs of 6000 tests; it"),
     "asserts": ([(NOW - n * HOUR, "all %d suites passed (%d assertions) in %d s, ended 1%d:00:00\n" % ((84, 6000, 400, n) if n < 5 else (80, 3000, 9, n)), 1) for n in range(10)],
                 "6.7 min OVER (run.sh, 5 full runs of 6000 tests"),
     "parts": ([(NOW - n * HOUR, "slowest: a-b %d s, c 9 s, d 8 s\nall 84 suites passed (6000 assertions) in 400 s, ended 1%d:00:00\n" % (99 - n, n), 1) for n in range(5)],
@@ -470,7 +471,7 @@ for name, (_, want) in local.items():
     check("%s: %s" % (name, want), L(name)[:len(want)], want)
 check("two forms in one repository are judged each on its own", [part.split(";")[0] for part in L("mixed").split(" | ")],
       ["1.0 min (minitest, 5 full runs of 3000 tests", "6.7 min OVER (pytest, 5 full runs of 100 tests", "too few runs: node 4"])
-check("a run and its reading in a log that comes first are one run", L("backwards"), "too few runs (4)")
+check("a run and its reading in a log that comes first are one run", L("backwards"), "too few runs: pytest 4")
 check("Codex's log", L("codex")[:22], "1.5 min (pytest, 5 ful")
 check("Codex's compressed log", L("packed")[:22], "1.5 min (pytest, 5 ful")
 check("Codex's archived log", L("archived")[:22], "1.5 min (pytest, 5 ful")
@@ -492,25 +493,17 @@ w.log("Org/one", [(NOW - DAY, pytest(77), 99)], name="broken")
 text = open(path).read()
 with open(path, "w") as out:
     out.write(re.sub('"timestamp":"2026-[0-9]{2}', '"timestamp":"2026-13', text, count=1))
-w.log("Org/one", [(NOW - DAY, pytest(66), 99)], codex=True, name="damaged", pack=True)
-with open(w.home + "/.codex/sessions/2026/11/30/damaged.jsonl.zst", "r+b") as out:
-    out.seek(9)
-    out.write(b"damaged")
+w.log("Org/one", [(NOW - DAY, pytest(66), 99), (NOW - HOUR, os.urandom(1 << 20).hex(), 99)], codex=True, name="damaged", pack=True)
+os.truncate(w.home + "/.codex/sessions/2026/11/30/damaged.jsonl.zst", 1 << 19)
 w.run()
 check("a call with an impossible time counts as a reading, and stops nothing", (w.rc, w.line("Org/one", "local")), (0, "1.5 min (pytest, 5 full runs of 100 tests; it prints no times per test)"))
-check("a damaged compressed log is left out and said", w.err.strip(), "time-budget: a compressed log cannot be read and is left out")
+check("a damaged compressed log is left out and said", w.err.strip(), "time-budget: a compressed log is damaged and left out")
 for name in ("claude/projects/p/broken.jsonl", "codex/sessions/2026/11/30/damaged.jsonl.zst"):
     os.unlink(w.home + "/." + name)
-check("a log that names no folder counts for none", w.run().line("Org/one", "local"), "too few runs (4)")
+check("a log that names no folder counts for none", w.run().line("Org/one", "local"), "too few runs: pytest 4")
 w = World()
 w.repo("Org/many", "")
-for n in range(201):
-    w.log("Org/many", [(NOW - n * HOUR, pytest(90 + n), 99)], codex=True, name="r%03d" % n)
-subprocess.run(["zstd", "-q", "--rm"] + ["%s/.codex/sessions/2026/11/30/r%03d.jsonl" % (w.home, n) for n in range(201)], check=True)
-w.put("bin/zstd", '#!/bin/sh\n[ $# -le 203 ] || exit 1\nexec "%s" "$@"\n' % subprocess.run(["which", "zstd"], stdout=subprocess.PIPE, text=True).stdout.strip())
-os.chmod(w.home + "/bin/zstd", 0o755)
-w.run(PATH="%s/bin:%s/bin:%s" % (w.home, T, os.environ["PATH"]))
-check("201 compressed logs are read in batches", (w.rc, L("many")[:24]), (0, "1.7 min (pytest, 20 full"))
+w.log("Org/many", daily(5, lambda i: pytest(90 + i)), codex=True, pack=True)
 w.run(PATH=T + "/bin:/usr/bin:/bin")
 check("compressed logs and no zstd: exit 1 with the reason", (w.rc, w.out, "zstd does not run" in w.err), (1, "", True))
 

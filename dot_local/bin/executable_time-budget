@@ -213,9 +213,21 @@ def outputs(event):
                 yield str(made), part["text"]
 
 
+def unpack(path):
+    """The lines of one of Codex's compressed logs, none of a damaged one."""
+    try:
+        done = subprocess.run(["zstd", "-dcq", "--", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, cwd="/")
+    except OSError:
+        raise Failed("zstd does not run: the compressed logs cannot be read")
+    if done.returncode:
+        say("a compressed log is damaged and left out")
+        return []
+    return done.stdout.split(b"\n")
+
+
 def log_lines(now):
     """The records of the newest 90 days; None where another log starts."""
-    packed = []
     for root in LOGS:
         for folder, _, files in os.walk(root):
             for file in files:
@@ -223,24 +235,14 @@ def log_lines(now):
                 try:
                     if not file.endswith((".jsonl", ".jsonl.zst")) or os.path.getmtime(path) < now - 90 * DAY:
                         continue
+                    yield None
                     if file.endswith(".zst"):
-                        packed.append(path)
+                        yield from unpack(path)
                         continue
                     with open(path, "rb") as source:
-                        yield None
                         yield from source
                 except OSError:
                     continue
-    if packed:  # Codex's: each begins with its session_meta, which names its folder
-        try:
-            for n in range(0, len(packed), 200):  # a command line has a limit
-                with subprocess.Popen(["zstd", "-dcq", "--", *packed[n:n + 200]], stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/") as unpack:
-                    yield from unpack.stdout
-                if unpack.returncode:
-                    say("a compressed log cannot be read and is left out")
-        except OSError:
-            raise Failed("zstd does not run: the compressed logs cannot be read")
 
 
 def read_logs(repos, away, now):
@@ -456,12 +458,14 @@ def judge(repo, rules, got, runs, days, now):
     def show(kind, mins, detail, marker, title):
         out.fine.append(kind)
         over = mins > rules[kind] and not unknown
-        mins = max(mins, rules[kind] + 0.1) if over else mins  # 10.03 does not read as 10.0
+        text = "%.1f" % mins
+        if over and float(text) <= rules[kind]:
+            text = "%.2f" % mins  # 10.02 does not read as 10.0
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
-        out.lines.append("  %-9s %.1f min%s (%s)" % (kind, mins, flag, detail))
+        out.lines.append("  %-9s %s min%s (%s)" % (kind, text, flag, detail))
         if over:
             out.over.append(("time-budget: %s %s" % (out.name, marker),
-                             "%s: %.1f min, limit %d min (%s)" % (title, mins, rules[kind], detail)))
+                             "%s: %s min, limit %d min (%s)" % (title, text, rules[kind], detail)))
 
     def lack(kind, why):
         out.lines.append("  %-9s %s" % (kind, why))
@@ -506,11 +510,11 @@ def judge(repo, rules, got, runs, days, now):
             detail += "; slowest: " + found[0][4] if found[0][4] else "; it prints no times per test"
             show("local", median(run[1] for run in found) / 60, detail, "local " + form, "Local suite")
     few = ", ".join("%s %d" % (form, len(found)) for form, found in fulls.items() if 0 < len(found) < ENOUGH)
-    if "local" in out.fine:
-        out.lines.extend(["  %-9s too few runs: %s" % ("local", few)] if few else [])
-    else:
-        most = max(map(len, fulls.values()), default=0)
-        lack("local", "too few runs (%d)" % most if most else "no full run seen")
+    why = "too few runs: " + few if few else "no full run seen"
+    if "local" not in out.fine:
+        lack("local", why)
+    elif few:
+        out.lines.append("  %-9s %s" % ("local", why))
 
     recent = sum(one.created >= now - 60 * DAY for one in pipelines)
     used = len(days.get(repo.name, ())) >= 5 or recent >= 5

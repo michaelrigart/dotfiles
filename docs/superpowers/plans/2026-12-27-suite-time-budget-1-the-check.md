@@ -5,7 +5,8 @@
 **Status:** Completed: executed on branch `chore/suite-time-budget` on 2026-12-27. Do not run it
 again. Added during execution, after review: a forge read that fails is tried once more after the
 logs are read, a pass that takes over an hour ends as failed, no single log record can stop a pass,
-and a time once listed as not measured stays listed until it is measured. Size at the end: about
+compressed logs are unpacked one by one and not 200 a call (12 s more, and a damaged one is left out
+whole), and a time once listed as not measured stays listed until it is measured. Size at the end: about
 730 lines of code against the 490 estimated, under the 735 at which it would have been split.
 
 **Goal:** A script that compares every pipeline, job and local suite with its time limit when a
