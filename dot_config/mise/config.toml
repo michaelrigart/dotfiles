@@ -4,7 +4,7 @@ dotnet = "latest"
 python = "3.13.7"
 # The ha-mcp launcher runs uvx through mise, so Python and uv upgrade together with `mise up`.
 uv = "latest"
-ruby = "4.0.9"
+ruby = "4.1.0"
 # rust-analyzer is a rustup component: without it ~/.cargo/bin/rust-analyzer falls back to the
 # mise shim of the same name, which re-enters the proxy ("infinite recursion detected") and the
 # rust-analyzer-lsp Claude Code plugin never starts.
