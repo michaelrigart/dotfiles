@@ -473,7 +473,7 @@ ran "the closing lines name the three slowest suites, longest first" yes '^slowe
 ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 assertions\) in [3-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$' "$out"
 rm -f "$T/closing.held"
 lockf -k "$T/closing.lock" sh -c ': > "$1"; sleep 4' sh "$T/closing.held" & holder=$!
-until [ -e "$T/closing.held" ]; do sleep 0.1; done
+for _ in $(seq 100); do [ -e "$T/closing.held" ] && break; sleep 0.1; done
 out="$(closing zz-d)"; wait "$holder"
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"

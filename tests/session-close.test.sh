@@ -70,7 +70,7 @@ is "the session id outside the app" "$(shape "$SID")" 1
 mkdir "$T/queue"; HOME="$H" QUEUE_DIR="$T/queue" "$QM" close 2>/dev/null
 is "queue-merge close reads that file, and forgets it when no note waits for it" "$?|$(recorded)" "0|"
 
-fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=cli; ran >/dev/null
+fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=cli; ran >/dev/null; checked >/dev/null
 is "an interactive session is recorded" "$(shape "$(hostname -s)/t1")" 1
 fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=sdk-cli; sleep 0.5
 is "a headless session started from that terminal is not its end: nothing recorded, no pass, no check" "$RC|$(recorded)|$(cat "$T/ran" "$T/checked" 2>/dev/null)" "0||"

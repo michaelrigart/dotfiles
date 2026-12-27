@@ -52,7 +52,7 @@ if fields:
         jobs = node["jobs"]
         nodes.append(dict(node, jobs={"pageInfo": {"endCursor": str(j + 100), "hasNextPage": len(jobs) > j + 100}, "nodes": jobs[j:j + 100]}))
     give({"data": {"project": {"pipelines": {"nodes": nodes, "pageInfo": {
-        "endCursor": str(start + 20), "hasNextPage": len(repo["pipelines"]) > start + 20}}}}})
+        "endCursor": str(start + 20), "hasNextPage": mode == "endless" or len(repo["pipelines"]) > start + 20}}}}})
 query = dict(part.split("=", 1) for part in args[-1].split("?")[1].split("&"))
 number, size = int(query.get("page", 1)), int(query["per_page"])
 if "/jobs" in args[-1]:
@@ -267,6 +267,7 @@ w = World()
 w.gitlab("Org/under", pipes(20, 9.9))
 w.gitlab("Org/over", pipes(20, 10.1))
 w.gitlab("Org/hair", pipes(20, 10.02))
+w.gitlab("Org/delayed", pipes(10, 12) + pipes(10, 9, first=NOW - 11 * HOUR) + pipes(1, 12, first=NOW - 40 * HOUR, lead=39 * 60))
 w.gitlab("Org/matrix", [dict(one, jobs=[dict(one["jobs"][0], name="build %d" % n)]) for n, one in enumerate(pipes(6, 11, wait=1))])
 w.gitlab("Org/outlier", pipes(1, 300) + pipes(19, 5, first=NOW - 9 * HOUR))
 w.gitlab("Org/nothing", [])
@@ -322,6 +323,7 @@ check("nor is it named as the pipeline's longest", P("rare"), "1.0 min (30 runs;
 check("a job of 80 days ago counts, with 20 newer pipelines", J("deep").split(" | ")[0], "11.0 min OVER (monthly, 5 runs)")
 check("a job is measured in failed pipelines, for 90 days", J("agedjob"), "2.0 min (unit, 5 runs)")
 check("whose older pipelines are measured themselves", P("agedjob")[:16], "9.0 min (20 runs")
+check("newest by when the job ran, not by its pipeline", J("delayed"), "12.0 min OVER (test, 20 runs)")
 check("only the newest 20 of a job count", J("newjobs"), "2.0 min (test, 20 runs)")
 check("both long names over the limit are printed", J("two").count(" OVER ("), 2)
 check("the longest and the longest waiting job are named", "; runs longest: long 8.0 min; waits longest: last in line 6.0 min)" in P("leaders"))
@@ -438,6 +440,7 @@ local = {
     "reread": ([(NOW - 5 * DAY, pytest(301.25), 302), (NOW - 5 * DAY + 60, pytest(301.25), 1), (NOW - 4 * DAY, pytest(301.25), 1)]
                + daily(3, lambda i: pytest(310 + i), first=NOW - 6 * DAY), "too few runs: pytest 4"),
     "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.04 min OVER (pytest, 5 full"),
+    "hair": (daily(5, lambda i: pytest(300.1)), "5.002 min OVER (pytest, 5 full"),
     "onlyread": ([(NOW - n * DAY, pytest(301.25), 1) for n in range(3)] + daily(4, lambda i: pytest(310 + i), took=1), "5.2 min OVER (pytest, 5 full"),
     "short": (daily(6, lambda i: pytest(0.5), took=0.7), "0.0 min (pytest, 6 full"),
     "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.02 min OVER (run.sh, 5 full runs of 6000 tests; it"),
@@ -778,6 +781,10 @@ w.put("Code/Org/hangs/.git/HEAD", "x")
 os.symlink(w.home + "/pipe", w.home + "/Code/Org/hangs/.git/config")
 w.run("weekly", now=NOW + 3 * DAY, TIME_BUDGET_LONGEST="1")
 check("a pass that hangs ends as failed", (w.rc, w.err.count("\n"), "it took too long" in w.err), (1, 1, True))
+w = failing("nothing")
+w.gitlab("Org/fine", pipes(6, 1), mode="endless")
+w.run("weekly", now=NOW + 3 * DAY, TIME_BUDGET_LONGEST="2")
+check("so does one whose forge always has another page", (w.rc, w.err.count("\n"), "it took too long" in w.err), (1, 1, True))
 w = failing("limits")
 w.run("weekly", now=NOW + 3 * DAY)
 w.run("weekly", now=NOW + 4 * DAY - HOUR)
@@ -816,7 +823,7 @@ w.data["glab"]["org/slow"]["mode"] = "slow"
 env = {"HOME": w.home, "PATH": T + "/bin:" + os.environ["PATH"], "QUEUE_DIR": w.queue, "STUB": w.stub, "TIME_BUDGET_NOW": str(NOW)}
 w.put("stub/world.json", json.dumps(w.data))
 first = subprocess.Popen([SCRIPT, "weekly"], env=env, stderr=subprocess.DEVNULL)
-while not w.calls():
+while not w.calls() and first.poll() is None:
     time.sleep(0.05)
 w.run("weekly", now=NOW + 2 * DAY)  # due by then, were it not for the lock
 check("a second pass at the same time returns at once", (w.rc, w.err, first.poll()), (0, "", None))
@@ -825,7 +832,7 @@ w = over_world()
 w.data["glab"]["org/slow"]["mode"] = "slow"
 w.put("stub/world.json", json.dumps(w.data))
 first = subprocess.Popen([SCRIPT, "weekly"], env=dict(env, HOME=w.home, QUEUE_DIR=w.queue, STUB=w.stub), stderr=subprocess.DEVNULL)
-while not w.calls():
+while not w.calls() and first.poll() is None:
     time.sleep(0.05)
 first.kill()
 first.wait()

@@ -48,6 +48,7 @@ HOMES = HOME + "/.config/code/config.json"
 STATE = HOME + "/.local/state/time-budget"
 QUEUE = os.environ.get("QUEUE_DIR") or HOME + "/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
 TIMEOUT = float(os.environ.get("TIME_BUDGET_TIMEOUT") or 30)
+BEGAN, LONGEST = time.monotonic(), int(os.environ.get("TIME_BUDGET_LONGEST") or 3600)
 DAY = 86400
 HERE = os.uname().nodename.split(".")[0].lower()
 NEWEST, ENOUGH = 20, 5
@@ -310,6 +311,8 @@ QUERY = """query($p: ID!, $a: String, $j: String) { project(fullPath: $p) {
 
 def call(forge, *args):
     tool, host = FORGES[forge]
+    if time.monotonic() - BEGAN > LONGEST + 1:  # the alarm, which comes first, does not reach the threads
+        raise Unread("too late")
     try:
         done = subprocess.run([tool, "api", "--hostname", host, *args], stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT, cwd="/")
@@ -439,12 +442,12 @@ def down(forge):
 def by_job(pipelines):
     """{name: (minutes of its newest passed runs, their waits)}"""
     out = {}
-    for job in (job for one in pipelines for job in one.jobs):
-        if job.passed and job.start and job.end and job.end >= job.start:
-            mins, waits = out.setdefault(str(job.name), ([], []))
-            if len(mins) < NEWEST:
-                mins.append((job.end - job.start) / 60)
-                waits.append(job.wait / 60)
+    ran = [job for one in pipelines for job in one.jobs if job.passed and job.start and job.end and job.end >= job.start]
+    for job in sorted(ran, key=lambda job: -job.end):
+        mins, waits = out.setdefault(str(job.name), ([], []))
+        if len(mins) < NEWEST:
+            mins.append((job.end - job.start) / 60)
+            waits.append(job.wait / 60)
     return out
 
 
@@ -459,9 +462,10 @@ def judge(repo, rules, got, runs, days, now):
     def show(kind, mins, detail, marker, title):
         out.fine.append(kind)
         over = mins > rules[kind] and not unknown
-        text = "%.1f" % mins
-        if over and float(text) <= rules[kind]:
-            text = "%.2f" % mins  # 10.02 does not read as 10.0
+        digits = 1
+        while over and digits < 9 and float("%.*f" % (digits, mins)) <= rules[kind]:
+            digits += 1  # 10.02 does not read as 10.0
+        text = "%.*f" % (digits, mins)
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
         out.lines.append("  %-9s %s min%s (%s)" % (kind, text, flag, detail))
         if over:
@@ -674,7 +678,7 @@ def weekly(now):
     state.update(tried=int(now), first=state["first"] or int(now))
     save("state.json", json.dumps(state))
     signal.signal(signal.SIGALRM, late)  # a file that never answers would hold the lock for good
-    signal.alarm(int(os.environ.get("TIME_BUDGET_LONGEST") or 3600))
+    signal.alarm(LONGEST)
     try:
         rules, results, silent = measure(now)
         if silent:
