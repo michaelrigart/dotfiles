@@ -247,11 +247,10 @@ result on each Mac and opens increment 2.
      is left out. And a local run counts for the repository whose folder the session is in, so
      another repository's suite, started from there, counts for the wrong one.
    - *Options.* Read every earlier try of each job, and the command behind each run; or accept both.
-   - *Taken.* Accept both. One odd run moves a median by one place at most, so among 20 it matters
-     only when the times already lie around the limit; with five to nine runs on record, three to
-     five odd ones decide the outcome. Both can so raise a wrong item, or hide a right one, and the
-     item's text does not show it: the pipeline then reads long while its jobs read short, and a
-     local run does not say where it came from. The cost is an item to look into on the forge or in
-     the logs; it blocks nothing.
+   - *Taken.* Accept both. Either can raise a wrong item or hide a right one: an odd run can move
+     the median, most easily with few runs or with times around the limit, and an odd local run with
+     more tests can also change which runs count as full. The item's text does not show it. The cost
+     is an item to look into on the forge or in the logs, or a slow suite noticed later; it blocks
+     nothing.
    - *To reverse.* Ask GitLab for the retried jobs too and leave out a pipeline that has one; read
      the folder out of each test command.
