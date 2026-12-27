@@ -41,8 +41,24 @@ not repeated here is there.
   is left out. A GitHub job is named `<workflow>/<job>`; its wait is `started_at` − `created_at`.
 - **GitLab:** everything comes from the one GraphQL query, 20 pipelines a page. A job's wait is
   `queuedDuration`.
-- **How far back:** pages are read until they are past 90 days and hold 20 usable pipelines, or end;
-  at most 50 pages on GitLab, and on GitHub 10 pages and the jobs of the newest 300 runs.
+  A manual job counts as started by hand when `manualJob` is true and `startedAt` is set, whatever
+  its status; one nobody started changes nothing.
+- **How far back:** a forge is read, newest first, until it is past 90 days and holds 20 usable
+  pipelines, or ends. There is no other cap. GitHub gives at most 1000 runs for one query, so each
+  next page asks for `created=<=<the oldest seen>` and drops the ids it already has; it reads the
+  jobs of every run of the last 90 days and of the older usable pipelines among the newest 20.
+- **More than 100 jobs** in one GitLab pipeline or GitHub run do not fit the one query: that
+  repository's pipeline is not measured, with that reason. The largest seen today has 19.
+- **The exception** is read from the forge's default branch (`contents/AGENTS.md`; `files/AGENTS.md`
+  with `ref=HEAD`). A 404 for it means no exception. Any other failure is a failed read of that
+  repository: its local time is printed with `limit unknown` and raises nothing in that pass. A
+  repository without a forge the script reads has the general limits.
+- **Session logs** are Claude Code's (`~/.claude/projects`). Codex's own logs of the last 90 days hold
+  no test run over a minute. A session day is a date on which any record names a folder of that
+  repository, with or without test output; days need no JSON parsing.
+- **The same run** is the same time and test count in one repository and form, seen again within an
+  hour of the last sighting (a tail, then a grep of the same file). Later than that it is another
+  run: whole seconds repeat.
 - **A forge that is down** is not a repository that cannot be read: when a read fails, `api user` is
   asked once per forge. If that fails too, the pass fails (tried again a day later) and no
   repository is listed.
@@ -116,7 +132,7 @@ def limits(text, own) -> dict      # {"pipeline": 10, "job": 10, "local": 5}; ow
                                    # any of the three, plus {"flaw": "<reason>"} when it does not count
 def measure(now) -> (list[Result], list[str])   # the results by name, the forges that are down
 class Result:                      # name, machine, used: bool
-    over: list[tuple[str, str]]    # (marker, sentence) for each time over its limit
+    over: list[tuple[str, str]]    # (marker, sentence) for each time over its known limit
     lost: list[tuple[str, str]]    # (kind, reason): kind is pipeline | local | exception | use
     lines: list[str]               # what `time-budget` prints for it
 def clean(name) -> str             # the allowed characters, at most 60
@@ -130,19 +146,28 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
   whose `.git/config` names a remote, and session logs; `gh` and `glab` stubs on `PATH` that log
   their arguments and answer from files; `TIME_BUDGET_NOW` fixed. It exits 2 when a guarded file is
   missing. Cases, each on the printed line of one repository (`line <repo> <kind>`):
+  - **the exception's source,** on both forges: the checkout's `AGENTS.md` says local 30 min and the
+    default branch has none → 5 min applies; the other way round → the forge's applies; a 404 → no
+    exception; exit 1 without a 404 → `failed read`, and a local time over 5 min prints `limit
+    unknown` and is not in `over`.
   - **limits:** the real line of `global.md` gives 10, 10, 5; no line in `GLOBAL.md` → exit 1 and the
     reason; exception `local 8 min — slow browser` moves only local; the same without a reason →
     not used and `exception without a reason`; `local eight min — x` → `exception cannot be read`.
   - **pipelines (GitLab):** 20 at 9.9 min within, at 10.1 min `OVER`; nineteen at 5 min and one at 300
-    within; 0 → `no merge-request pipeline`, 4 → `too few runs (4)`, 5 → a time and `5 runs`; 25,
-    the five oldest slow → within; created 20 min before its only 1-min job → pipeline 20 min
+    within; 0 → `no merge-request pipeline`, 4 → `too few runs (4)`, 5 → a time and `5 runs`; the
+    newest 20 at 9 min and 21 older ones at 30 → 9.0 min of `20 runs`; 25 failed ones on top of 20
+    good ones, over three pages → still 20; created 20 min before its only 1-min job → pipeline 20 min
     `OVER`, job 1.0 min; the same with a job queued for 70 min; one pipeline with a hand-started job
-    is left out and counted; 20 of 23 with one → `jobs started by hand in nearly all`; the newest
+    that has status SUCCESS is left out and counted; one with a manual job nobody started is not;
+    `hasNextPage` on the jobs → `more than 100 jobs in a pipeline`; 20 of 23 with one → `jobs started by hand in nearly all`; the newest
     20 are 200 days old → still measured.
   - **pipelines (GitHub):** two workflows on one commit make one pipeline from the first creation to
-    the last job; a `run_attempt` of 2 is left out; one workflow failed → not a success.
+    the last job; a `run_attempt` of 2 is left out; one workflow failed → not a success; a second page is asked with the oldest
+    creation time and its repeated run counts once.
   - **jobs:** one at 10.1 min `OVER` in a pipeline within its limit; a job in 1 of 30 pipelines →
-    `too few runs`, not over; the slowest job is the one named; two 70-character names that differ in
+    printed under `too few runs`, not over; five successes in five failed pipelines are
+    measured; those older than 90 days are not, though their pipelines are; 21 older slow runs
+    behind 20 fast ones change nothing; the slowest job is the one named; two 70-character names that differ in
     the last character give two markers.
   - **repositories:** home by its own entry, by its folder's entry, by the default; one that lives on
     `otherbox` is absent; the dotfiles only when the default machine is this one; a `wt` sibling is
@@ -153,12 +178,14 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
     `2 failures`, cargo `FAILED`, node `fail 1`) are not; cargo's three lines add up.
   - **full runs:** counts 100×5 and 40×9 → judged on the five; only partial ones, two in all → `no
     full run seen`; two in the last 30 days and ten before → judged on all; 91% counts, 89% does not;
-    the same time and count twice → one run; with a line number before it (read back from a file) it
+    the same time and count twice in ten minutes → one run, on five days → five;
+    five slow pytest runs of 100 tests beside five fast minitest runs of 3000 → both measured, only
+    `local pytest` over; with a line number before it (read back from a file) it
     counts; quoted inside a sentence it does not; in an assistant's text it does not; in colour it
     does.
   - **whose run it is:** from a removed `repo-branch`; from `repo-tools` beside `repo`; from a
     subfolder; from outside every repository.
-  - **in use:** 5 session days, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
+  - **in use:** 5 session days without any test output, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
     `lost`; 1 day there → `use unknown`; quiet → printed `quiet`, nothing lost.
   - **attack:** a job name with markup, a newline, `[[link]]` and an escape code prints only allowed
     characters; `TOKEN=s3cret` in the command and output around a run is nowhere in what is printed;
@@ -181,7 +208,8 @@ Org/other (quiet)
   ...
 ```
 
-  Every job over its limit gets a `job` line, else the slowest one with enough runs. Closing texts
+  Every job over its limit gets a `job` line, else the slowest one with enough runs; one more line
+  names the jobs with fewer than five runs and how many each has (`too few runs: nightly 1`). Closing texts
   match from the start of a line, after an optional line number (`12:`, `12<tab>`) and pytest's `=`
   rule or Swift's and node's symbol; escape codes are removed first. Repositories are read eight at a
   time beside the logs; a line of a log is parsed as JSON only when it holds a closing text and a
@@ -212,7 +240,10 @@ printed result in `~/.local/state/time-budget/last.txt`; the state in `state.jso
 - [ ] **Step 1: Failing cases:**
   - **an item:** pipeline and local over → one note `<date> Time limit <Org-repo>.md` with `State:
     todo`, `Owner: michael`, `Kind: fix`, `Priority: 2`, the machine (`none` for `dotfiles`), both
-    sentences and both marker lines; nothing over → none; `last.txt` is what `time-budget` prints.
+    marker lines, and as `Next` to open a line for it or raise the limit in its `AGENTS.md` with the
+    reason. The pipeline's sentence holds the time, the limit, the job that runs longest and another
+    one that waits longest; the runner's holds its slowest suites; the minitest one its form, test
+    count and that it prints no times per test. Nothing over → no note; `last.txt` is what `time-budget` prints.
   - **no repeats:** a second pass 3 days later writes nothing; with the note `doing`, nothing; `done` →
     nothing on the pass that sees it, nor 27 days later, a new note 28 days later; the note deleted
     counts as closed; another job of that repository meanwhile gets its own note, which names only
@@ -253,8 +284,10 @@ printed result in `~/.local/state/time-budget/last.txt`; the state in `state.jso
 - [ ] **Step 3: Implement:** `"$HOME/.local/bin/time-budget" weekly` as the last command of the
   background group, after the log is cut; the header says so.
 - [ ] **Step 4:** `./tests/run.sh session-close hook-path claude-settings time-budget` passes.
-- [ ] **Step 5:** `command chezmoi --source <checkout> cat ~/.local/bin/time-budget` and `apply
-  --dry-run --verbose` show the script (755), the hook and the limits line in all three renders.
+- [ ] **Step 5:** `command chezmoi --source <checkout> apply --dry-run --verbose` with exactly these
+  targets, never the whole home (the diff of `settings.json` can show tokens):
+  `~/.local/bin/time-budget`, `~/.claude/hooks/session-close.sh`, `~/.config/agents/GLOBAL.md`,
+  `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`. It shows the script (755), the hook and the limits line.
 - [ ] **Step 6: Commit** "Check the time limits when a session closes".
 
 ## After the tasks
