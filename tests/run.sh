@@ -36,6 +36,10 @@
 # counts as 0), ties by name. The marker orders dispatch only, and a serial suite, or one gated on
 # something other than `heavy`, is unaffected.
 #
+# The closing lines name the three slowest suites and, when every suite passed, how long the run took
+# (from the lock on) and when it ended. `time-budget` reads them from the agents' session logs, so a
+# change to their wording changes its pattern too; its suite runs this runner and fails until it does.
+#
 # One runner per machine: every invocation, filtered or not, takes a lockf lock on
 # RUN_SH_LOCK (default /tmp/claude-$(id -u)/tests-run.lock). The runner that holds it writes
 # <lock>.holder (start time, checkout and arguments, one line) and removes it on exit; one
@@ -329,6 +333,7 @@ if [ "$one" -eq 1 ]; then
   [ -n "$args" ] && set -- ${args//\{repo\}/$repo_root}
   "$f" "$@" </dev/null >"$RUN_SH_WORK/$name.out" 2>&1
   echo $? >"$RUN_SH_WORK/$name.rc"
+  echo "$SECONDS $name" >"$RUN_SH_WORK/$name.secs"
   exit 0
 fi
 
@@ -509,6 +514,8 @@ echo
 printf '%s suites run' "$suites"
 [ "$skipped" -gt 0 ] && printf ', %s skipped (see the needs: lines)' "$skipped"
 printf '\n'
+cat "$RUN_SH_WORK"/*.secs 2>/dev/null | LC_ALL=C sort -k1,1nr -k2,2 | head -n 3 |
+  awk '{ printf "%s%s %s s", (NR == 1 ? "slowest: " : ", "), $2, $1 } END { if (NR) print "" }'
 
 if [ ${#problems[@]} -gt 0 ]; then
   echo "NOT OK:"
@@ -516,4 +523,4 @@ if [ ${#problems[@]} -gt 0 ]; then
   exit 1
 fi
 [ "$suites" -eq 0 ] && { echo "no suites matched"; exit 2; }
-printf 'all %s suites passed (%s assertions)\n' "$suites" "$green"
+printf 'all %s suites passed (%s assertions) in %s s, ended %s\n' "$suites" "$green" "$SECONDS" "$(date +%H:%M:%S)"

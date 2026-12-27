@@ -231,9 +231,12 @@ ran "no-assertions branch: a guard's reason is printed under its row" yes '^ +mi
 ran "no-assertions branch: and its exit is in the row"                yes '\?\?\?\? +guardbare +no assertions, exit=2' "$out"
 ran "no-assertions branch: a KEY=VALUE line is still not echoed"      no  'probe=SKIPPED' "$out"
 
+# untimed: a report whose closing lines name no time and no suite, for the exact comparisons.
+untimed() { sed -E -e 's/^slowest: .*/slowest: S/' -e 's/ in [0-9]+ s, ended [0-9:]{8}$/ in N s, ended N/'; }
+
 # Parallel run. Bug caught: parallel output differing from the sequential report.
-a="$(RUN_JOBS=1 env -u RUN_SH_LOCKED "$T/run.sh" 2>&1)"
-b="$(RUN_JOBS=4 env -u RUN_SH_LOCKED "$T/run.sh" 2>&1)"
+a="$(RUN_JOBS=1 env -u RUN_SH_LOCKED "$T/run.sh" 2>&1 | untimed)"
+b="$(RUN_JOBS=4 env -u RUN_SH_LOCKED "$T/run.sh" 2>&1 | untimed)"
 if [ "$a" = "$b" ]; then _pass "a parallel run prints exactly what RUN_JOBS=1 prints"; else _fail "a parallel run prints exactly what RUN_JOBS=1 prints" "$(printf '%s\n' "$a" > "$T/a.out"; printf '%s\n' "$b" > "$T/b.out"; diff "$T/a.out" "$T/b.out" | tr '\n' '|')"; fi
 ran "the report keeps its totals line"           yes '^[0-9]+ suites run' "$b"
 ran "a nested runner (RUN_SH_LOCKED) reaches suites" yes 'ok +lockenv' "$b"
@@ -339,7 +342,7 @@ jqrun ":relative-dir:$J/dirjq:$J/shims:$J/real:$NARROW"
 eq "an empty entry, a relative one and a directory named jq are skipped" real "$jq_says"
 eq "and the runner says nothing on stderr" "" "$jq_err"
 jqrun "$J/real:$NARROW"; out_real=$jq_out
-eq "the link changes nothing in the report" "$out_real" "$out1"
+eq "the link changes nothing in the report" "$(printf '%s\n' "$out_real" | untimed)" "$(printf '%s\n' "$out1" | untimed)"
 
 # A suite marked `# test-slow` is dispatched before the others in the parallel phase, so a long
 # suite does not start last and set the wall time. Bug caught: the marker ignored, so the slowest
@@ -459,6 +462,26 @@ wait "$holder"
 # A runner that must take the lock starts with none of the variables a locked parent exports.
 FRESH=(env -u RUN_SH_LOCKED -u RUN_SH_LOCK_OWNER -u RUN_SH_LOCK_SINCE -u RUN_SH_LOCK_WAIT -u RUN_SH_LOCK_POLL)
 fresh() { "${FRESH[@]}" "$@"; }
+
+# The closing lines give the run's time and its slowest suites; time-budget reads them from logs.
+C="$T/closing"; mkdir "$C"; cp "$RUN" "$C/run.sh"
+for n in a:3 b:1 c:0 d:0; do printf '#!/bin/sh\nsleep %s\necho "  ok  x"\n' "${n#*:}" > "$C/zz-${n%:*}.test.sh"; done
+chmod 755 "$C"/*.sh
+closing() { RUN_JOBS=4 RUN_SH_LOCK="$T/closing.lock" fresh "$C/run.sh" "$@" 2>&1; }
+out="$(closing)"
+ran "the closing lines name the three slowest suites, longest first" yes '^slowest: zz-a [3-9] s, zz-b [1-9] s, zz-[cd] [0-9] s$' "$out"
+ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 assertions\) in [3-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$' "$out"
+rm -f "$T/closing.held"
+lockf -k "$T/closing.lock" sh -c ': > "$1"; sleep 4' sh "$T/closing.held" & holder=$!
+until [ -e "$T/closing.held" ]; do sleep 0.1; done
+out="$(closing zz-d)"; wait "$holder"
+ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
+ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
+ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
+printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/zz-c.test.sh"
+out="$(closing zz-b zz-c)"
+ran "a failing run names its slowest suites too" yes '^slowest: zz-b ' "$out"
+ran "and no total that reads as a pass" no '^all ' "$out"
 cat > "$T/nestedrun.test.sh" <<'SUITE'
 #!/usr/bin/env bash
 d=$(cd "$(dirname "$0")" && pwd)
@@ -769,7 +792,8 @@ neither() {
 reset_repo
 out="$(rr)"
 want="$(printf '  skip  %-28s needs: %s\n  skip  %-28s needs: %s\n  skip  %-28s needs: %s\n  ok    %-28s %s\n' gatedlive2 'a live herdr' heavya heavy heavyb heavy plainc 1/1)
-$(printf '\n1 suites run, 3 skipped (see the needs: lines)\nall 1 suites passed (1 assertions)')"
+$(printf '\n1 suites run, 3 skipped (see the needs: lines)\nslowest: S\nall 1 suites passed (1 assertions) in N s, ended N')"
+out="$(printf '%s\n' "$out" | untimed)"
 if [ "$out" = "$want" ]; then _pass "without --changed the report is exactly today's"; else _fail "without --changed the report is exactly today's" "$out"; fi
 
 # Bug caught: --changed= (an empty base) taken as the default base, or as a filter.
