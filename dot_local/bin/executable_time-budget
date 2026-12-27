@@ -1,11 +1,15 @@
 #!/usr/bin/python3 -I
-"""time-budget
+"""time-budget [weekly]
 
 Compares the time a change waits before it can merge with its limit: the pipelines of merge requests
 and their jobs on GitHub and GitLab, and the full local test runs in the agents' session logs, for
 every repository that lives on this Mac. The rules: the spec 2026-12-27-suite-time-budget.
 
-It measures and prints, and writes nothing.
+Without an argument it measures and prints, and writes nothing. `weekly`, which session-close.sh
+starts outside the sandbox when a session closes, does so once three days have passed since the last
+good pass, keeps the result in ~/.local/state/time-budget/last.txt and puts new notes in the queue
+folder (QUEUE_DIR, default the vault's MSB/Queue): one for each repository that is over a limit, one
+for the times that cannot be measured, and one when it has failed for 14 days. It changes no note.
 
 The limits are one line of ~/.config/agents/GLOBAL.md; a line in the AGENTS.md on a repository's
 default branch replaces them for that repository when it gives a reason.
@@ -15,16 +19,18 @@ with a 30-second limit, without a shell. It runs no git and nothing inside a che
 times, test counts, folders and this repository's suite names, never a command or other output; names
 are cut down by `clean`.
 
-Exit 0 when done, 1 when it could not measure, 2 for a wrong argument.
+Exit 0 when done or not due, 1 when it could not measure, 2 for a wrong argument.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
 import base64
+import fcntl
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
@@ -38,6 +44,8 @@ DOTFILES = HOME + "/.local/share/chezmoi"
 LOGS = [HOME + "/.claude/projects", HOME + "/.codex/sessions", HOME + "/.codex/archived_sessions"]
 GLOBAL = HOME + "/.config/agents/GLOBAL.md"
 HOMES = HOME + "/.config/code/config.json"
+STATE = HOME + "/.local/state/time-budget"
+QUEUE = os.environ.get("QUEUE_DIR") or HOME + "/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
 TIMEOUT = float(os.environ.get("TIME_BUDGET_TIMEOUT") or 30)
 DAY = 86400
 NEWEST, ENOUGH = 20, 5
@@ -529,10 +537,143 @@ def render(rules, results):
     return "\n".join(lines) + "\n"
 
 
+# The queue.
+
+MARKER = re.compile(r"^[-*`\s]*(time-budget: [^`\n]*?)[`\s]*$", re.M)
+
+
+def markers():
+    """{marker: whether a note that is not done holds it}, from every note in the queue folder."""
+    out = {}
+    try:
+        for name in sorted(os.listdir(QUEUE)):
+            path = os.path.join(QUEUE, name)
+            if name.endswith(".md") and name[0] != "." and os.path.isfile(path):
+                with open(path, encoding="utf-8", errors="replace") as source:
+                    text = source.read()
+                block = text.split("\n---", 1)[0] if text.startswith("---") else ""
+                done = re.search(r"^State:[ \t]*[\"']?done\b", block, re.M)
+                for marker in MARKER.findall(text):
+                    out[marker] = out.get(marker, False) or not done
+    except OSError as err:
+        raise Failed("the queue folder cannot be read: %s" % type(err).__name__)
+    return out
+
+
+def add_note(now, title, project, priority, size, action, body):
+    """A new note; one that is there already is never touched."""
+    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", clean(project)),
+              ("Machine", "none" if project == "dotfiles" else machine()), ("Priority", priority), ("Size", size),
+              ("Next", json.dumps(action)), ("Line", '""'), ("Item", '""'))
+    text = "---\n%s\n---\n\n%s\n" % ("\n".join("%s: %s" % field for field in fields), body)
+    stem = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(now)), re.sub("[/:]", "-", title))
+    for n in range(1, 100):
+        try:
+            made = os.open(os.path.join(QUEUE, stem + (" (%d).md" % n if n > 1 else ".md")), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            continue
+        except OSError as err:
+            raise Failed("the queue folder cannot be written: %s" % type(err).__name__)
+        with os.fdopen(made, "w", encoding="utf-8") as out:
+            out.write(text)
+        return
+    raise Failed("no free name for a note")
+
+
+def report(now, state, rules, results):
+    """Write the notes that are due and bring `state` up to date; how many."""
+    items, seen, wrote = state["items"], markers(), 0
+    for marker in set(items) | set(seen):
+        if seen.get(marker):
+            items[marker] = 0
+        elif not items.get(marker):
+            items[marker] = int(now)
+    for one in results:
+        over = [(marker, text) for marker, text in one.over
+                if marker not in items or items[marker] and now - items[marker] >= 28 * DAY]
+        if over:
+            add_note(now, "Time limit " + clean(one.name), one.name, 2, "M",
+                     "Open a line for it, or raise the limit in that repository's AGENTS.md with the reason",
+                     "## Why\n\nOver its time limit, by the median of the newest runs:\n\n%s\n\n## Done when\n\n"
+                     "The median is within the limit, with every check still in place, or the limit is raised with this\n"
+                     "line in that repository's `AGENTS.md`: `**Time limits:** local 8 min — <reason>`.\n\n## Links\n\n"
+                     "The current times: run `time-budget` on %s.\n\n%s"
+                     % ("\n".join("- " + text for _, text in over), machine(), "\n".join(marker for marker, _ in over)))
+            items.update((marker, 0) for marker, _ in over)
+            wrote += 1
+    lost = ["%s %s" % (clean(one.name), kind) for one in results for kind, _ in one.lost]
+    if set(lost) - set(state["lost"]):
+        rows = ["- %s: %s" % (clean(one.name), "; ".join("%s: %s" % (kind, why) if kind in rules else why for kind, why in one.lost))
+                for one in results if one.lost]
+        add_note(now, "Not measured on " + machine(), "dotfiles", 3, "S",
+                 "Read the list; ask for a fix where a time is needed, else set this to done",
+                 "## Why\n\nThese repositories on %s are in use, but a time cannot be compared with its limit:\n\n%s\n\n"
+                 "## Done when\n\nEach one is measured, or you accept that it is not. A repository comes back only when\n"
+                 "another of its times is lost.\n\n## Links\n\nThe current times: run `time-budget` on %s."
+                 % (machine(), "\n".join(rows), machine()))
+        wrote += 1
+    state["lost"] = lost
+    return wrote
+
+
+def load():
+    state = {"good": 0, "tried": 0, "first": 0, "told": False, "items": {}, "lost": []}
+    try:
+        with open(STATE + "/state.json", encoding="utf-8") as source:
+            got = json.load(source)
+        return {key: got[key] if type(got.get(key)) is type(value) else value for key, value in state.items()}
+    except (OSError, ValueError, AttributeError):
+        return state
+
+
+def save(name, text):
+    made, path = tempfile.mkstemp(dir=STATE)
+    with os.fdopen(made, "w", encoding="utf-8") as out:
+        out.write(text)
+    os.replace(path, os.path.join(STATE, name))
+
+
+def weekly(now):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    held = open(STATE + "/lock", "a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0  # another pass is running
+    state = load()
+    if 0 <= now - state["good"] < 3 * DAY or 0 <= now - state["tried"] < DAY:
+        return 0
+    state.update(tried=int(now), first=state["first"] or int(now))
+    save("state.json", json.dumps(state))
+    try:
+        rules, results, silent = measure(now)
+        if silent:
+            raise Failed("%s cannot be read" % " and ".join(silent))
+        wrote = report(now, state, rules, results)
+        save("last.txt", render(rules, results))
+        state.update(good=int(now), told=False)
+        say("%s measured %d repositories, %d new items" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), len(results), wrote))
+        return 0
+    except Exception as err:
+        why = str(err) if isinstance(err, Failed) else type(err).__name__
+        say("%s failed: %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), why))
+        if not state["told"] and now - (state["good"] or state["first"]) >= 14 * DAY and os.access(QUEUE, os.W_OK):
+            add_note(now, "Time check fails on " + machine(), "dotfiles", 2, "S", "Ask for a fix of `time-budget weekly` on " + machine(),
+                     "## Why\n\nThe check of the time limits has not finished on %s for 14 days or more. The last reason: %s.\n\n"
+                     "## Done when\n\n`~/.local/state/time-budget/last.txt` there is new again.\n\n## Links\n\n"
+                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (machine(), clean(why)))
+            state["told"] = True
+        return 1
+    finally:
+        save("state.json", json.dumps(state))
+
+
 def main(args):
     now = float(os.environ.get("TIME_BUDGET_NOW") or time.time())
+    if args == ["weekly"]:
+        return weekly(now)
     if args:
-        say("usage: time-budget")
+        say("usage: time-budget [weekly]")
         return 2
     try:
         rules, results, silent = measure(now)

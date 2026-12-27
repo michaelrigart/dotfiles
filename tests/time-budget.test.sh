@@ -536,6 +536,243 @@ w.run()
 check("a forge that is down: exit 1, named once", (w.rc, w.err.strip()), (1, "time-budget: gitlab.com cannot be read"))
 check("any other argument is refused", (w.run("daily").rc, w.out), (2, ""))
 
+section("G. weekly: the items")
+NEXT = "Open a line for it, or raise the limit in that repository's AGENTS.md with the reason"
+
+
+def field(text, key):
+    found = re.search(r"(?m)^%s: (.*)$" % key, text.split("\n---", 1)[0])
+    return found and found.group(1)
+
+
+def body(text):
+    return text.split("\n---\n", 1)[1]
+
+
+def state(world, **new):
+    path = world.home + "/.local/state/time-budget/state.json"
+    got = json.load(open(path))
+    if new:
+        world.put(".local/state/time-budget/state.json", json.dumps(dict(got, **new)))
+    return got
+
+
+def over_world():
+    """One repository over its limits three times, one within them, one that is quiet."""
+    w = World()
+    w.gitlab("Org/slow", pipes(20, 1, more=[lambda at: job("long", at, 12), lambda at: job("late", at, 1, wait=7)]))
+    w.log("Org/slow", daily(6, lambda i: minitest(420 + i)))
+    w.gitlab("Org/fine", pipes(20, 1))
+    w.log("Org/fine", daily(6, lambda i: minitest(42 + i)))
+    w.repo("dotfiles", "", folder=".local/share/chezmoi")
+    w.log(w.home + "/.local/share/chezmoi", [(NOW - n * DAY, "slowest: a-b 99 s, c 9 s\nall 84 suites passed (6000 assertions) in 400 s, ended 1%d:00:00\n" % n, 1) for n in range(6)])
+    return w
+
+
+w = over_world()
+printed = w.run().out
+check("without an argument nothing is written", (w.notes(), os.path.exists(w.home + "/.local/state")), ({}, False))
+w.run("weekly")
+notes = w.notes()
+SLOWNOTE, DOTNOTE, LOSTNOTE = "2026-12-01 Time limit Org-slow.md", "2026-12-01 Time limit dotfiles.md", "2026-12-01 Not measured on %s.md" % HOST
+check("weekly: exit 0, nothing on stdout, one line on stderr", (w.rc, w.out, w.err.count("\n"), "measured 3 repositories, 3 new items" in w.err), (0, "", 1, True))
+check("one note for each repository over a limit, and one for what is not measured", sorted(notes), sorted([SLOWNOTE, DOTNOTE, LOSTNOTE]))
+slow = notes.get(SLOWNOTE, "---\n---\n")
+want = {"State": "todo", "Owner": "michael", "Kind": "fix", "Project": "Org/slow", "Machine": HOST, "Priority": "2", "Next": json.dumps(NEXT), "Line": '""', "Item": '""'}
+check("its properties", {key: field(slow, key) for key in want}, want)
+check("the pipeline's sentence: time, limit, the job that runs and the one that waits longest",
+      "- Pipeline: 12.0 min, limit 10 min (20 runs; runs longest: long 12.0 min; waits longest: late 7.0 min)\n" in body(slow))
+check("the job's sentence", "- Job long: 12.0 min, limit 10 min (long, 20 runs)\n" in body(slow))
+check("the local suite's sentence", "- Local suite: 7.0 min, limit 5 min (minitest, 6 full runs of 100 tests; it prints no times per test)\n" in body(slow))
+marks = [line for line in slow.splitlines() if line.startswith("time-budget: ")]
+check("one marker line for each", [re.sub("[0-9a-f]{8}$", "HASH", line) for line in marks],
+      ["time-budget: Org/slow pipeline", "time-budget: Org/slow job long HASH", "time-budget: Org/slow local minitest"])
+dot = notes.get(DOTNOTE, "---\n---\n")
+check("the dotfiles have no machine, and the runner's slowest suites are named", (field(dot, "Machine"), "(run.sh, 6 full runs of 6000 tests; slowest: a-b 99 s, c 9 s)" in dot), ("none", True))
+check("last.txt holds what is printed", open(w.home + "/.local/state/time-budget/last.txt").read(), printed)
+check("the state is private", [oct(os.stat(w.home + "/.local/state/time-budget" + p).st_mode & 0o777) for p in ("", "/state.json")], ["0o700", "0o600"])
+
+section("H. no repeats")
+before = w.notes()
+calls = len(w.calls())
+w.run("weekly", now=NOW + 3 * DAY - HOUR)
+check("three days less an hour later: silent, no call", (w.rc, w.out, w.err, len(w.calls())), (0, "", "", calls))
+w.run("weekly", now=NOW + 3 * DAY)
+check("three days later it measures again and writes nothing", (w.rc, len(w.calls()) > calls, w.notes() == before), (0, True, True))
+
+
+def rewrite(world, name, old, new):
+    text = world.notes()[name]
+    assert old in text
+    world.put("queue/" + name, text.replace(old, new))
+
+
+def at_day(world, day):
+    """The notes a pass on that day adds, from the state as it is, which is put back afterwards."""
+    keep, had = state(world), world.notes()
+    state(world, good=0, tried=0)
+    world.run("weekly", now=NOW + day * DAY)
+    new = {name: text for name, text in world.notes().items() if name not in had}
+    for name in new:
+        os.unlink(world.queue + "/" + name)
+    world.put(".local/state/time-budget/state.json", json.dumps(keep))
+    return new
+
+
+rewrite(w, SLOWNOTE, "State: todo", "State: doing")
+check("a note somebody works on still holds it back", at_day(w, 6), {})
+rewrite(w, SLOWNOTE, "State: doing", "State: done")
+w.run("weekly", now=NOW + 6 * DAY)
+check("the pass that sees it closed writes nothing", w.notes().keys(), before.keys())
+check("nor 27 days after that pass", at_day(w, 33), {})
+new = at_day(w, 34)
+check("28 days after it there is a new one", (len(new), "time-budget: Org/slow pipeline" in "".join(new.values())), (1, True))
+w.gitlab("Org/slow", pipes(20, 1, more=[lambda at: job("long", at, 12), lambda at: job("late", at, 1, wait=7), lambda at: job("fresh", at, 11)]))
+new = "".join(at_day(w, 9).values())
+check("another job meanwhile gets a note that names only that job", (re.findall("(?m)^time-budget: .* job (\\w+) ", new), new.count("time-budget: Org"), "Pipeline:" in new), (["fresh"], 1, False))
+w = over_world()
+w.run("weekly")
+os.unlink(w.queue + "/" + SLOWNOTE)
+w.run("weekly", now=NOW + 3 * DAY)
+check("a note that is gone counts as closed", (sorted(w.notes()), len(at_day(w, 30)), len(at_day(w, 31))), (sorted([DOTNOTE, LOSTNOTE]), 0, 1))
+w = over_world()
+w.put("queue/2026-11-01 By hand.md", "---\nState: waiting-on-michael\n---\n\n- time-budget: Org/slow pipeline\n- `%s`\n\ntime-budget: Org/slow local minitest\n" % marks[1])
+w.put("queue/2026-11-02 Closed.md", "---\nState: done\n---\n\ntime-budget: Org/slow pipeline\n")
+w.put("queue/" + DOTNOTE, "somebody's own note\n")
+os.mkdir(w.queue + "/folder.md")
+w.run("weekly")
+check("a marker in a note written by hand holds it back", (w.rc, [name for name in w.notes() if "Org-slow" in name]), (0, []))
+check("also 40 days later, beside a closed note with the same one", [name for name in at_day(w, 40) if "Org-slow" in name], [])
+check("a note with the name it wants stays as it is, and the new one gets a number",
+      (w.notes()[DOTNOTE], "time-budget: dotfiles local run.sh" in w.notes().get(DOTNOTE[:-3] + " (2).md", "")), ("somebody's own note\n", True))
+
+section("I. not measured")
+
+
+def lost_world():
+    w = World()
+    for name in ("alpha", "beta"):
+        w.gitlab("Org/" + name, [])
+        w.log("Org/" + name, days(5))
+    w.gitlab("Org/flawed", pipes(6, 1), agents="**Time limits:** job 9 min\n")
+    w.log("Org/flawed", daily(6, lambda i: minitest(60 + i)))
+    w.repo("Org/azure", "git@ssh.dev.azure.com:v3/org/p/r")
+    w.log("Org/azure", days(1))
+    w.repo("Org/used", "git@ssh.dev.azure.com:v3/org/p/r")
+    w.log("Org/used", days(5))
+    return w
+
+
+w = lost_world()
+w.run("weekly")
+lost = w.notes().get(LOSTNOTE, "---\n---\n")
+check("one item for the Mac, of priority 3", (len(w.notes()), field(lost, "Priority"), field(lost, "Project"), field(lost, "Machine")), (1, "3", "dotfiles", "none"))
+check("it lists each repository with the reasons", [line for line in lost.splitlines() if line.startswith("- ")],
+      ["- Org/alpha: pipeline: no merge-request pipeline; local: no full run seen", "- Org/azure: use unknown: another forge than GitHub or GitLab",
+       "- Org/beta: pipeline: no merge-request pipeline; local: no full run seen", "- Org/flawed: exception without a reason",
+       "- Org/used: pipeline: another forge than GitHub or GitLab; local: no full run seen"])
+check("the same ones again: nothing new", at_day(w, 3), {})
+w.gitlab("Org/gamma", pipes(6, 1))
+w.log("Org/gamma", days(5))
+new = at_day(w, 3)
+check("one more: a new item with all of them", (len(new), "- Org/gamma: local: " in "".join(new.values()), "- Org/alpha: " in "".join(new.values())), (1, True, True))
+w = lost_world()
+w.run("weekly")
+w.gitlab("Org/alpha", pipes(6, 1))
+w.run("weekly", now=NOW + 3 * DAY)
+check("one that is measured again leaves the list without an item", len(w.notes()), 1)
+w.gitlab("Org/alpha", [])
+check("and lost once more it is an item again", len(at_day(w, 6)), 1)
+
+section("J. when it fails")
+
+
+def failing(what):
+    w = over_world()
+    w.run("weekly")
+    for name in list(w.notes()):
+        os.unlink(w.queue + "/" + name)
+    if what == "limits":
+        w.put(".config/agents/GLOBAL.md", "none\n")
+    elif what == "forge":
+        w.data["down"] = ["glab"]
+    elif what == "folder":
+        os.rename(w.queue, w.queue + ".away")
+    elif what == "folder it cannot write":
+        w.gitlab("Org/worse", pipes(20, 30))
+        os.chmod(w.queue, 0o500)
+    return w
+
+
+for what, why in (("limits", "no readable Time limits line"), ("forge", "gitlab.com cannot be read"), ("folder", "the queue folder cannot be read"),
+                  ("folder it cannot write", "the queue folder cannot be written")):
+    w = failing(what)
+    w.run("weekly", now=NOW + 3 * DAY)
+    check("%s: exit 1, one line with the reason, not counted as done" % what, (w.rc, w.err.count("\n"), why in w.err, state(w)["good"], state(w)["tried"]), (1, 1, True, NOW, NOW + 3 * DAY))
+    if what == "folder":
+        check("and the folder is not made", os.path.exists(w.queue), False)
+        os.rename(w.queue + ".away", w.queue)
+    os.chmod(w.queue, 0o700)
+    check("and no item", w.notes(), {})
+w = failing("limits")
+w.run("weekly", now=NOW + 3 * DAY)
+w.run("weekly", now=NOW + 4 * DAY - HOUR)
+check("23 hours later it is not tried again", (w.rc, w.err), (0, ""))
+w.run("weekly", now=NOW + 4 * DAY)
+check("24 hours later it is", (w.rc, w.err.count("\n")), (1, 1))
+w.run("weekly", now=NOW + 14 * DAY - HOUR)
+check("no item before 14 days", w.notes(), {})
+w.run("weekly", now=NOW + 15 * DAY)
+FAILNOTE = "2026-12-16 Time check fails on %s.md" % HOST
+check("after 14 days one item with the reason", ([*w.notes()], "The last reason: no readable Time limits line" in w.notes().get(FAILNOTE, "")), ([FAILNOTE], True))
+w.run("weekly", now=NOW + 16 * DAY)
+check("and no second one", (w.rc, len(w.notes())), (1, 1))
+w.put(".config/agents/GLOBAL.md", LINE + "\n")
+w.run("weekly", now=NOW + 17 * DAY)
+check("a good pass ends it", (w.rc, state(w)["told"], state(w)["good"]), (0, False, NOW + 17 * DAY))
+w = World("none")
+had = len(w.run("weekly").notes())
+check("a check that never worked counts from its first try", (had, len(w.run("weekly", now=NOW + 14 * DAY).notes())), (0, 1))
+w = failing("folder")
+w.run("weekly", now=NOW + 14 * DAY)
+check("14 days without a queue folder: still one line, and not marked as told", (w.rc, w.err.count("\n"), state(w)["told"]), (1, 1, False))
+
+section("K. the state")
+w = over_world()
+w.run("weekly")
+before = w.notes()
+for text in ("{", "[]", "", '{"good": "x", "items": [], "tried": null, "lost": {}}'):
+    w.put(".local/state/time-budget/state.json", text)
+    w.run("weekly", now=NOW + DAY)
+    check("state.json is %r: a pass as if the first, and the open items hold" % text, (w.rc, "measured" in w.err, [name for name in w.notes() if name not in before]),
+          (0, True, ["2026-12-02 Not measured on %s.md" % HOST]))
+    os.unlink(w.queue + "/2026-12-02 Not measured on %s.md" % HOST)
+w = over_world()
+w.data["glab"]["org/slow"]["mode"] = "slow"
+env = {"HOME": w.home, "PATH": T + "/bin:" + os.environ["PATH"], "QUEUE_DIR": w.queue, "STUB": w.stub, "TIME_BUDGET_NOW": str(NOW)}
+w.put("stub/world.json", json.dumps(w.data))
+first = subprocess.Popen([SCRIPT, "weekly"], env=env, stderr=subprocess.DEVNULL)
+while not w.calls():
+    time.sleep(0.05)
+w.run("weekly")
+check("a second pass at the same time returns at once", (w.rc, w.err, first.poll()), (0, "", None))
+check("and the first one writes its items once", (first.wait(), len(w.notes())), (0, 3))
+
+section("L. weekly under attack")
+w = World()
+w.gitlab("Org/attack", pipes(20, 1, more=[lambda at: job("x\n---\nState: done\n[[link]] `id` " + "y" * 90, at, 11)]))
+w.log("Org/attack", daily(6, lambda i: minitest(420 + i)))
+w.gitlab("Org/names", pipes(6, 1, more=[lambda at: job("x" * 69 + "1", at, 11), lambda at: job("x" * 69 + "2", at, 12)]))
+w.run("weekly")
+text = "".join(text for name, text in w.notes().items() if "names" in name)
+check("two long names that begin alike get two markers", len(set(re.findall("(?m)^time-budget: Org/names job x{60} [0-9a-f]{8}$", text))), 2)
+text = "".join(text for name, text in w.notes().items() if "attack" in name)
+check("a job's name changes no property and opens no block", (field(text, "State"), text.count("\n---\n"), len(re.findall("(?m)^State:", text))), ("todo", 1, 1))
+check("nor adds a link, a quote or a line", (body(text).count("[["), re.findall("(?m)^time-budget: .* job (.*) [0-9a-f]{8}$", text)),
+      (0, ["x --- State: done link id " + "y" * 34]))
+kept = "".join(open(os.path.join(at, name)).read() for at, _, names in os.walk(w.home + "/.local") for name in names)
+check("nothing of a command or an output is kept", [word for word in ("s3cret", "TOKEN", "Run options") if word in text + kept + w.err], [])
+
 print("\npassed: %d  failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)
 EOF
