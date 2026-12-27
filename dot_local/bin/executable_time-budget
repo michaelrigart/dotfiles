@@ -54,7 +54,7 @@ FORGES = {"github": ("gh", "github.com"), "gitlab": ("glab", "gitlab.com")}
 Repo = namedtuple("Repo", "name path forge remote")
 Pipeline = namedtuple("Pipeline", "created passed hand jobs")
 Job = namedtuple("Job", "name passed start end wait")
-Result = namedtuple("Result", "name used over lost lines")
+Result = namedtuple("Result", "name used over lost fine lines")
 
 
 class Failed(Exception):
@@ -443,12 +443,15 @@ def by_job(pipelines):
 
 
 def judge(repo, rules, got, runs, days, now):
-    out = Result(repo.name, False, [], [], [])
+    out = Result(repo.name, False, [], [], [], [])
     pipelines, own = got if isinstance(got, tuple) else ([], {})
+    if isinstance(got, tuple):
+        out.fine.extend(["use"] if "flaw" in own else ["use", "exception"])
     unknown = repo.forge and not isinstance(got, tuple)
     rules = dict(rules, **own)
 
     def show(kind, mins, detail, marker, title):
+        out.fine.append(kind)
         over = mins > rules[kind] and not unknown
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
         out.lines.append("  %-9s %.1f min%s (%s)" % (kind, mins, flag, detail))
@@ -544,7 +547,7 @@ MARKER = re.compile(r"^[-*`\s]*(time-budget: [^`\n]*?)[`\s]*$", re.M)
 
 def markers():
     """{marker: whether a note that is not done holds it}, from every note in the queue folder."""
-    out = {}
+    out, name = {}, ""
     try:
         for name in sorted(os.listdir(QUEUE)):
             path = os.path.join(QUEUE, name)
@@ -556,27 +559,30 @@ def markers():
                 for marker in MARKER.findall(text):
                     out[marker] = out.get(marker, False) or not done
     except OSError as err:
-        raise Failed("the queue folder cannot be read: %s" % type(err).__name__)
+        raise Failed("the queue folder cannot be read: %s %s" % (type(err).__name__, clean(name)))
     return out
 
 
 def add_note(now, title, project, priority, size, action, body):
     """A new note; one that is there already is never touched."""
-    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", clean(project)),
+    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", json.dumps(clean(project))),
               ("Machine", "none" if project == "dotfiles" else machine()), ("Priority", priority), ("Size", size),
               ("Next", json.dumps(action)), ("Line", '""'), ("Item", '""'))
     text = "---\n%s\n---\n\n%s\n" % ("\n".join("%s: %s" % field for field in fields), body)
     stem = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(now)), re.sub("[/:]", "-", title))
     for n in range(1, 100):
+        path, made = os.path.join(QUEUE, stem + (" (%d).md" % n if n > 1 else ".md")), False
         try:
-            made = os.open(os.path.join(QUEUE, stem + (" (%d).md" % n if n > 1 else ".md")), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            with open(path, "x", encoding="utf-8") as out:
+                made = True
+                out.write(text)
+            return
         except FileExistsError:
             continue
         except OSError as err:
+            if made:
+                os.unlink(path)  # half a note has no marker
             raise Failed("the queue folder cannot be written: %s" % type(err).__name__)
-        with os.fdopen(made, "w", encoding="utf-8") as out:
-            out.write(text)
-        return
     raise Failed("no free name for a note")
 
 
@@ -601,8 +607,11 @@ def report(now, state, rules, results):
                      % ("\n".join("- " + text for _, text in over), machine(), "\n".join(marker for marker, _ in over)))
             items.update((marker, 0) for marker, _ in over)
             wrote += 1
-    lost = ["%s %s" % (clean(one.name), kind) for one in results for kind, _ in one.lost]
-    if set(lost) - set(state["lost"]):
+    # What was listed stays so until it is measured, also while its repository is quiet.
+    held = set(state["lost"]) - {"%s %s" % (clean(one.name), kind) for one in results for kind in one.fine}
+    known = {entry.rsplit(" ", 1)[0] for entry in held}
+    new = {"%s %s" % (clean(one.name), kind) for one in results for kind, _ in one.lost if kind != "use" or clean(one.name) not in known}
+    if new - held:
         rows = ["- %s: %s" % (clean(one.name), "; ".join("%s: %s" % (kind, why) if kind in rules else why for kind, why in one.lost))
                 for one in results if one.lost]
         add_note(now, "Not measured on " + machine(), "dotfiles", 3, "S",
@@ -612,7 +621,7 @@ def report(now, state, rules, results):
                  "another of its times is lost.\n\n## Links\n\nThe current times: run `time-budget` on %s."
                  % (machine(), "\n".join(rows), machine()))
         wrote += 1
-    state["lost"] = lost
+    state["lost"] = sorted(held | new)
     return wrote
 
 
@@ -661,7 +670,7 @@ def weekly(now):
             add_note(now, "Time check fails on " + machine(), "dotfiles", 2, "S", "Ask for a fix of `time-budget weekly` on " + machine(),
                      "## Why\n\nThe check of the time limits has not finished on %s for 14 days or more. The last reason: %s.\n\n"
                      "## Done when\n\n`~/.local/state/time-budget/last.txt` there is new again.\n\n## Links\n\n"
-                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (machine(), clean(why)))
+                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (machine(), why))
             state["told"] = True
         return 1
     finally:
