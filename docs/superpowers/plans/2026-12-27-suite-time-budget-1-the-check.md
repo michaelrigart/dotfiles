@@ -44,21 +44,26 @@ not repeated here is there.
   A manual job counts as started by hand when `manualJob` is true and `startedAt` is set, whatever
   its status; one nobody started changes nothing.
 - **How far back:** a forge is read, newest first, until it is past 90 days and holds 20 usable
-  pipelines, or ends. There is no other cap. GitHub gives at most 1000 runs for one query, so each
-  next page asks for `created=<=<the oldest seen>` and drops the ids it already has; it reads the
-  jobs of every run of the last 90 days and of the older usable pipelines among the newest 20.
-- **More than 100 jobs** in one GitLab pipeline or GitHub run do not fit the one query: that
-  repository's pipeline is not measured, with that reason. The largest seen today has 19.
+  pipelines, or ends. There is no other cap. GitHub gives at most 1000 runs for one query, so the
+  next request asks for `created=<=<the oldest seen>` and drops the ids it already has. When the
+  oldest seen is the time it just asked for, it asks for the next `page` of that same query instead;
+  a page after the first that brings nothing new ends the reading. It reads the jobs of every run
+  of the last 90 days and of the older usable pipelines among the newest 20.
+- **More than 100 jobs** in one pipeline: GitHub's jobs are read page by page; on GitLab the same
+  query is asked again for the same pipelines with a cursor for the jobs (`$j`), and the pipeline is
+  found by its `iid`. The largest seen today has 19.
 - **The exception** is read from the forge's default branch (`contents/AGENTS.md`; `files/AGENTS.md`
   with `ref=HEAD`). A 404 for it means no exception. Any other failure is a failed read of that
   repository: its local time is printed with `limit unknown` and raises nothing in that pass. A
   repository without a forge the script reads has the general limits.
-- **Session logs** are Claude Code's (`~/.claude/projects`). Codex's own logs of the last 90 days hold
-  no test run over a minute. A session day is a date on which any record names a folder of that
-  repository, with or without test output; days need no JSON parsing.
-- **The same run** is the same time and test count in one repository and form, seen again within an
-  hour of the last sighting (a tail, then a grep of the same file). Later than that it is another
-  run: whole seconds repeat.
+- **Session logs** are Claude Code's (`~/.claude/projects`), where each record has its `cwd`, and
+  Codex's (`~/.codex/sessions` and `archived_sessions`), where a record belongs to the last `cwd` a
+  record before it in the file gave. A session day is a date on which any record belongs to a folder
+  of that repository, with or without test output; days need no JSON parsing.
+- **The same run:** of a run of 10 seconds or more, the same figures mean the same run whenever they
+  are seen, because the runners print hundredths of a second or finer, and the dotfiles runner the
+  time of day it ended. Shorter runs repeat their figures, so there the same figures count as one
+  run only within a minute; those are far from any limit.
 - **A forge that is down** is not a repository that cannot be read: when a read fails, `api user` is
   asked once per forge. If that fails too, the pass fails (tried again a day later) and no
   repository is listed.
@@ -91,22 +96,22 @@ only when all passed:
 
 ```
 slowest: <suite> <n> s, <suite> <n> s, <suite> <n> s
-all <n> suites passed (<n> assertions) in <n> s
+all <n> suites passed (<n> assertions) in <n> s, ended <HH:MM:SS>
 ```
 
-Whole seconds; the total starts when the runner has the lock; up to three suites, longest first,
+The end tells two runs of the same length apart. Whole seconds; the total starts when the runner has the lock; up to three suites, longest first,
 ties by name.
 
 - [ ] **Step 1: Failing cases in `tests/run.test.sh`**, on fake suites `zz-a` (sleeps 2 s), `zz-b`
   (1 s), `zz-c` and `zz-d` (0 s) in a directory of their own:
   - the closing lines match `^slowest: zz-a [2-9] s, zz-b [1-9] s, zz-c [0-9] s$` and
-    `^all 4 suites passed \(4 assertions\) in [2-9] s$`;
+    `^all 4 suites passed \(4 assertions\) in [2-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$`;
   - with a failing suite the `slowest:` line is there and no line starts with `all `;
   - a run that waited 3 s for the lock and ran `zz-d` alone reports under 3 s;
   - no suite matched: no `slowest:` line.
   - The two existing exact comparisons (parallel against `RUN_JOBS=1`, and "without --changed the
-    report is exactly today's") pass their output through one helper that replaces the seconds by
-    `N` and the suites named in `slowest:` by `S`; the second one's expected text gains the new lines.
+    report is exactly today's") pass their output through one helper that replaces the seconds and
+    the end by `N` and the suites named in `slowest:` by `S`; the second one's expected text gains the new lines.
 - [ ] **Step 2:** `./tests/run.test.sh` — the new cases FAIL, nothing else changes.
 - [ ] **Step 3: Implement.** `--run-one` writes the suite's seconds to `$RUN_SH_WORK/<name>.secs`; the
   total is bash's `SECONDS` in the runner that holds the lock. Two help lines say what is printed and
@@ -159,11 +164,13 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
     good ones, over three pages → still 20; created 20 min before its only 1-min job → pipeline 20 min
     `OVER`, job 1.0 min; the same with a job queued for 70 min; one pipeline with a hand-started job
     that has status SUCCESS is left out and counted; one with a manual job nobody started is not;
-    `hasNextPage` on the jobs → `more than 100 jobs in a pipeline`; 20 of 23 with one → `jobs started by hand in nearly all`; the newest
+    a pipeline with a second page of jobs, the last of them started by hand → left out; 20 of 23 with one → `jobs started by hand in nearly all`; the newest
     20 are 200 days old → still measured.
   - **pipelines (GitHub):** two workflows on one commit make one pipeline from the first creation to
     the last job; a `run_attempt` of 2 is left out; one workflow failed → not a success; a second page is asked with the oldest
-    creation time and its repeated run counts once.
+    creation time and its repeated run counts once; 150 runs created in the same second, then older
+    ones → all are read; a forge that repeats one full page for ever → the reading ends; a run with
+    101 jobs → its last job counts.
   - **jobs:** one at 10.1 min `OVER` in a pipeline within its limit; a job in 1 of 30 pipelines →
     printed under `too few runs`, not over; five successes in five failed pipelines are
     measured; those older than 90 days are not, though their pipelines are; 21 older slow runs
@@ -178,13 +185,18 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
     `2 failures`, cargo `FAILED`, node `fail 1`) are not; cargo's three lines add up.
   - **full runs:** counts 100×5 and 40×9 → judged on the five; only partial ones, two in all → `no
     full run seen`; two in the last 30 days and ten before → judged on all; 91% counts, 89% does not;
-    the same time and count twice in ten minutes → one run, on five days → five;
+    a pytest run of 301.25 s seen twice in ten minutes and again on four later days → one run; five
+    runs of 301.xx s ten minutes apart → five; two runs of the dotfiles runner of 301 s with another
+    end → two; `100 passed in 0.50s` twice in a minute → one, on five days → five;
     five slow pytest runs of 100 tests beside five fast minitest runs of 3000 → both measured, only
     `local pytest` over; with a line number before it (read back from a file) it
     counts; quoted inside a sentence it does not; in an assistant's text it does not; in colour it
     does.
   - **whose run it is:** from a removed `repo-branch`; from `repo-tools` beside `repo`; from a
     subfolder; from outside every repository.
+  - **Codex's logs:** a full run in a `function_call_output`, its folder from the `session_meta` or a
+    later `turn_context` record, is measured; five days of Codex sessions alone make a repository
+    in use.
   - **in use:** 5 session days without any test output, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
     `lost`; 1 day there → `use unknown`; quiet → printed `quiet`, nothing lost.
   - **attack:** a job name with markup, a newline, `[[link]]` and an escape code prints only allowed
@@ -245,7 +257,8 @@ printed result in `~/.local/state/time-budget/last.txt`; the state in `state.jso
     one that waits longest; the runner's holds its slowest suites; the minitest one its form, test
     count and that it prints no times per test. Nothing over → no note; `last.txt` is what `time-budget` prints.
   - **no repeats:** a second pass 3 days later writes nothing; with the note `doing`, nothing; `done` →
-    nothing on the pass that sees it, nor 27 days later, a new note 28 days later; the note deleted
+    nothing on the pass that sees it; from a copy of the state after that pass, nothing 27 days
+    later, and from another copy a new note 28 days later; the note deleted
     counts as closed; another job of that repository meanwhile gets its own note, which names only
     that job; a marker in a hand-written note (`- time-budget: …`, or in backticks) counts.
   - **a note with that name exists:** it is unchanged and the new one ends in ` (2).md`.
