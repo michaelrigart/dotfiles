@@ -40,6 +40,7 @@ if repo is None: give({"data": {"project": None}}) if fields else missing()
 mode = repo.get("mode")
 if mode == "hang": time.sleep(20)
 if mode == "slow": time.sleep(0.8)
+if mode == "once" and not os.path.exists(here + "/" + tool): open(here + "/" + tool, "w"); sys.exit(1)
 if mode == "fail" or mode == "agents-fail" and "AGENTS.md" in args[-1]: sys.stderr.write("HTTP 403: limit for user 14041\n"); sys.exit(1)
 if mode and mode.startswith("say "): print(mode[4:]); sys.exit(0)
 if "AGENTS.md" in args[-1]:
@@ -265,6 +266,7 @@ section("B. pipelines and jobs")
 w = World()
 w.gitlab("Org/under", pipes(20, 9.9))
 w.gitlab("Org/over", pipes(20, 10.1))
+w.gitlab("Org/hair", pipes(20, 10.03))
 w.gitlab("Org/outlier", pipes(1, 300) + pipes(19, 5, first=NOW - 9 * HOUR))
 w.gitlab("Org/nothing", [])
 w.gitlab("Org/four", pipes(4, 3))
@@ -295,6 +297,7 @@ J = lambda name: w.line("Org/" + name, "job")
 check("it exits 0", w.rc, 0)
 check("9.9 min is within 10", P("under")[:9], "9.9 min (")
 check("10.1 min is over", P("over")[:13], "10.1 min OVER")
+check("10.03 min is not, since it reads as 10.0", (P("hair")[:10], J("hair")[:10]), ("10.0 min (", "10.0 min ("))
 check("one of 300 min among 20 changes nothing", P("outlier")[:18], "5.0 min (20 runs; ")
 check("no pipeline", P("nothing"), "no merge-request pipeline")
 check("four are too few", P("four"), "too few runs (4)")
@@ -415,6 +418,7 @@ local = {
     "copied": (daily(3, lambda i: pytest(400 + i)), "too few runs (3)"),
     "doubled": (daily(4, lambda i: pytest(400 + i) * 2), "too few runs (4)"),
     "damaged": (daily(5, lambda i: pytest(90 + i)) + [(NOW - HOUR, node(0).replace("90000.000", "9.0.0") + cargo(0).replace("5.00s", "5.0.0s"), 99)], "1.5 min (pytest, 5 full"),
+    "shrunk": (daily(5, lambda i: pytest(400 + i, 100)) + daily(5, lambda i: pytest(900 + i, 200), first=NOW - 40 * DAY), "10.9 min OVER (pytest, 10 full runs of 100 tests"),
     "two": (daily(2, lambda i: pytest(400 + i)), "no full run seen"),
     "three": (daily(3, lambda i: pytest(400 + i)), "too few runs (3)"),
     "sparse": (daily(2, lambda i: pytest(10 + i, 9)) + daily(10, lambda i: pytest(400 + i), first=NOW - 40 * DAY), "6.7 min OVER (pytest, 10 full"),
@@ -424,10 +428,10 @@ local = {
     "aged": (daily(9, lambda i: pytest(400 + i), first=NOW - 91 * DAY), "no full run seen"),
     "reread": ([(NOW - 5 * DAY, pytest(301.25), 302), (NOW - 5 * DAY + 60, pytest(301.25), 1), (NOW - 4 * DAY, pytest(301.25), 1)]
                + daily(3, lambda i: pytest(310 + i), first=NOW - 6 * DAY), "too few runs (4)"),
-    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.0 min OVER (pytest, 5 full"),
+    "equal": ([(NOW - n * 600, pytest(secs), secs + 1) for n, secs in enumerate((301.25, 301.25, 302.11, 303.12, 304.13))], "5.0 min (pytest, 5 full"),
     "onlyread": ([(NOW - n * DAY, pytest(301.25), 1) for n in range(3)] + daily(4, lambda i: pytest(310 + i), took=1), "5.2 min OVER (pytest, 5 full"),
     "short": (daily(6, lambda i: pytest(0.5), took=0.7), "0.0 min (pytest, 6 full"),
-    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.0 min OVER (run.sh, 5 full runs of 6000 tests; it"),
+    "ends": ([(NOW - n * HOUR, "all 84 suites passed (6000 assertions) in 301 s, ended 1%d:00:00\n" % n, 1) for n in range(5)], "5.0 min (run.sh, 5 full runs of 6000 tests; it"),
     "asserts": ([(NOW - n * HOUR, "all %d suites passed (%d assertions) in %d s, ended 1%d:00:00\n" % ((84, 6000, 400, n) if n < 5 else (80, 3000, 9, n)), 1) for n in range(10)],
                 "6.7 min OVER (run.sh, 5 full runs of 6000 tests"),
     "parts": ([(NOW - n * HOUR, "slowest: a-b %d s, c 9 s, d 8 s\nall 84 suites passed (6000 assertions) in 400 s, ended 1%d:00:00\n" % (99 - n, n), 1) for n in range(5)],
@@ -516,6 +520,8 @@ for name, mode in (("fail", "fail"), ("hang", "hang"), ("list", "say []"), ("emp
     w.log("Org/" + name, SLOW)
 w.github("Hub/fail", **actions(6, 1), mode="fail")
 w.github("Hub/fine", **actions(6, 1))
+w.github("Hub/once", **actions(6, 1), mode="once")
+w.gitlab("Org/once", pipes(6, 1), mode="once")
 w.repo("Org/private")
 w.gitlab("Org/fine", pipes(6, 1))
 w.gitlab("Org/attack", pipes(6, 1, more=[lambda at: job("<b>x</b>\n---\n[[link]] \x1b[31m`id` $(id) \u202e", at, 11)]))
@@ -523,6 +529,7 @@ w.run(TIME_BUDGET_TIMEOUT="5")
 check("each repository that cannot be read says so", {w.line("Org/" + n, "pipeline") for n in ("fail", "hang", "list", "empty", "null", "html", "rules", "shape", "private")}
       | {w.line("Hub/fail", "pipeline")}, {"failed read"})
 check("the others are measured, and it exits 0", (w.rc, P("fine")[:7], w.line("Hub/fine", "pipeline")[:7]), (0, "1.0 min", "1.0 min"))
+check("one that fails once is read again", (P("once")[:7], w.line("Hub/once", "pipeline")[:7]), ("1.0 min", "1.0 min"))
 check("a local time whose exception could not be read is not judged", {L(n)[:23] for n in ("fail", "rules")}, {"7.0 min (limit unknown)"})
 check("a job's name is cut down to safe characters", J("attack").split(" | ")[0], "11.0 min OVER (bx/b --- link 31mid id, 6 runs)")
 allowed = (r'\["(gh|glab)", "/", "api", "--hostname", "(github|gitlab)\.com", ("graphql", "-f", "query=query[^"]*(\\"[^"]*)*", "-f", "p=org/[a-z]+"(, "-f", "a=\d+")?(, "-f", "j=\d+")?'
@@ -624,6 +631,7 @@ rewrite(w, SLOWNOTE, "State: todo", "State: doing")
 check("a note somebody works on still holds it back", at_day(w, 6), {})
 rewrite(w, SLOWNOTE, "State: doing", "State: done")
 w.run("weekly", now=NOW + 6 * DAY)
+check("a last good pass in the future does not hold it back", len(state(w, good=NOW + 99 * DAY, tried=0)) and w.run("weekly", now=NOW + 6 * DAY).rc == 0 and state(w)["good"], NOW + 6 * DAY)
 check("the pass that sees it closed writes nothing", w.notes().keys(), before.keys())
 check("nor 27 days after that pass", at_day(w, 33), {})
 new = at_day(w, 34)
@@ -643,13 +651,13 @@ check("a note that is gone counts as closed", (sorted(w.notes()), len(at_day(w, 
 w = over_world()
 w.put("queue/2026-11-01 By hand.md", "---\nState: waiting-on-michael\n---\n\nState: done\n\n- time-budget: Org/slow pipeline\n- `%s`\n\ntime-budget: Org/slow local minitest\n" % marks[1])
 w.put("queue/2026-11-02 Closed.md", "---\nState: done\n---\n\ntime-budget: Org/slow pipeline\n")
-w.put("queue/" + DOTNOTE, "somebody's own note\n")
+w.put("queue/" + DOTNOTE, "somebody's own note\n" * 2 + "\n" * 150000)
 os.mkdir(w.queue + "/folder.md")
 w.run("weekly")
 check("a marker in a note written by hand holds it back", (w.rc, [name for name in w.notes() if "Org-slow" in name]), (0, []))
 check("also 40 days later, beside a closed note with the same one", [name for name in at_day(w, 40) if "Org-slow" in name], [])
 check("a note with the name it wants stays as it is, and the new one gets a number",
-      (w.notes()[DOTNOTE], "time-budget: dotfiles local run.sh" in w.notes().get(DOTNOTE[:-3] + " (2).md", "")), ("somebody's own note\n", True))
+      (w.notes()[DOTNOTE][:20], "time-budget: dotfiles local run.sh" in w.notes().get(DOTNOTE[:-3] + " (2).md", "")), ("somebody's own note\n", True))
 
 section("I. not measured")
 
@@ -665,6 +673,8 @@ def lost_world():
     w.log("Org/azure", days(1))
     w.repo("Org/used", "git@ssh.dev.azure.com:v3/org/p/r")
     w.log("Org/used", days(5))
+    w.repo("Org/local", "")
+    w.log("Org/local", days(1))
     return w
 
 
@@ -744,6 +754,12 @@ state(w, good=0, tried=0, items={"time-budget: Org/slow pipeline": "x"})
 os.unlink(w.queue + "/" + SLOWNOTE.replace("12-01", "12-02"))
 w.run("weekly", now=NOW + 2 * DAY)
 check("a fault nobody thought of: exit 1 and one line that names it", (w.rc, w.err.count("\n"), "failed: TypeError" in w.err), (1, 1, True))
+w = failing("nothing")
+os.mkfifo(w.home + "/pipe")
+w.put("Code/Org/hangs/.git/HEAD", "x")
+os.symlink(w.home + "/pipe", w.home + "/Code/Org/hangs/.git/config")
+w.run("weekly", now=NOW + 3 * DAY, TIME_BUDGET_LONGEST="1")
+check("a pass that hangs ends as failed", (w.rc, w.err.count("\n"), "it took too long" in w.err), (1, 1, True))
 w = failing("limits")
 w.run("weekly", now=NOW + 3 * DAY)
 w.run("weekly", now=NOW + 4 * DAY - HOUR)

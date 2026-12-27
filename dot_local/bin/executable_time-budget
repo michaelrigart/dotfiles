@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -451,6 +452,7 @@ def judge(repo, rules, got, runs, days, now):
     rules = dict(rules, **own)
 
     def show(kind, mins, detail, marker, title):
+        mins = round(mins, 1)
         out.fine.append(kind)
         over = mins > rules[kind] and not unknown
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
@@ -485,7 +487,7 @@ def judge(repo, rules, got, runs, days, now):
         lack("pipeline", "too few runs (%d)" % len(good))
 
     jobs = by_job(one for one in pipelines if one.created >= now - 90 * DAY)
-    timed = sorted(((median(mins), name) for name, (mins, _) in jobs.items() if len(mins) >= ENOUGH), reverse=True)
+    timed = sorted(((round(median(mins), 1), name) for name, (mins, _) in jobs.items() if len(mins) >= ENOUGH), reverse=True)
     for n, (mins, name) in enumerate(timed):
         if n == 0 or mins > rules["job"]:
             mark = "job %s %s" % (clean(name), hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:8])
@@ -528,6 +530,8 @@ def measure(now):
         asked = {repo.name: pool.submit(read_forge, repo, now) for repo in repos if repo.forge}
         runs, days = read_logs(repos, away, now)
         got = {repo.name: asked[repo.name].result() if repo.forge else repo.remote for repo in repos}
+        again = [repo for repo in repos if got[repo.name] == "failed read"]  # one lost call or a short outage
+        got.update(zip((repo.name for repo in again), pool.map(lambda repo: read_forge(repo, now), again)))
     silent = {repo.forge for repo in repos if got[repo.name] == "failed read"}
     results = [judge(repo, rules, got[repo.name], runs, days, now) for repo in sorted(repos)]
     return rules, results, sorted(FORGES[forge][1] for forge in silent if down(forge))
@@ -542,7 +546,7 @@ def render(rules, results):
 
 # The queue.
 
-MARKER = re.compile(r"^[-*`\s]*(time-budget: [^`\n]*?)[`\s]*$", re.M)
+MARKER = re.compile(r"^[-*` \t]*(time-budget: [^`\n]*?)[` \t]*$", re.M)
 
 
 def markers():
@@ -642,6 +646,10 @@ def save(name, text):
     os.replace(path, os.path.join(STATE, name))
 
 
+def late(*_):
+    raise Failed("it took too long")
+
+
 def weekly(now):
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     held = open(STATE + "/lock", "a")
@@ -654,6 +662,8 @@ def weekly(now):
         return 0
     state.update(tried=int(now), first=state["first"] or int(now))
     save("state.json", json.dumps(state))
+    signal.signal(signal.SIGALRM, late)  # a file that never answers would hold the lock for good
+    signal.alarm(int(os.environ.get("TIME_BUDGET_LONGEST") or 3600))
     try:
         rules, results, silent = measure(now)
         if silent:
