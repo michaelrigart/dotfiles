@@ -59,13 +59,14 @@ not repeated here is there.
 - **Session logs** are Claude Code's (`~/.claude/projects`), where each record has its `cwd`, and
   Codex's (`~/.codex/sessions` and `archived_sessions`), where a record belongs to the last `cwd` a
   record before it in the file gave. Most of Codex's are compressed (`.jsonl.zst`): they are read
-  through one `zstd -dcq --` call for all of them, each starting with its own `session_meta`. `zstd`
-  is in the Brewfile; without it the pass fails and says so. A session day is a date on which any record belongs to a folder
+  through `zstd -dcq --`, 200 files a call, each file starting with its own `session_meta`. `zstd` is
+  in the Brewfile; without it the pass fails and says so. A session day is a date on which any record belongs to a folder
   of that repository, with or without test output; days need no JSON parsing.
 - **The same run:** the log shows which sighting was the run itself. When the tool call that printed a
   result took at least as long as the run says it took, it is an execution, and each execution
   counts, equal figures or not. Any other sighting is one read back from a file: it counts only when
-  the same repository and form has not shown these figures before. The dotfiles runner prints the
+  the same repository and form has not shown these figures before. All sightings of all logs are
+  collected first and put in order of time, so the order in which the files are read changes nothing. The dotfiles runner prints the
   time of day it ended, which is one of its figures, because it prints whole seconds.
 - **The test count** of the dotfiles runner is its number of assertions, not of suites.
 - **A forge that is down** is not a repository that cannot be read: when a read fails, `api user` is
@@ -190,7 +191,7 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
   - **full runs:** counts 100×5 and 40×9 → judged on the five; only partial ones, two in all → `no
     full run seen`; two in the last 30 days and ten before → judged on all; 91% counts, 89% does not;
     a pytest run of 301.25 s by a call that took 302 s, then read back twice by quick calls, one on
-    the next day → one run; five calls of over 301 s whose results are 301.25, 301.25, 302.11, 303.12
+    the next day → one run, also when the log with the reading comes first in the folder; five calls of over 301 s whose results are 301.25, 301.25, 302.11, 303.12
     and 304.13 → five; a result only ever read back, three times → one; two results of the dotfiles
     runner of 301 s read back with another end → two; five runs of 84 suites with 6000 assertions
     beside five of 80 suites with 3000 → judged on the first five;
@@ -201,7 +202,7 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
   - **whose run it is:** from a removed `repo-branch`; from `repo-tools` beside `repo`; from a
     subfolder; from outside every repository.
   - **Codex's logs:** a full run in a `function_call_output`, its folder from the `session_meta` or a
-    later `turn_context` record, is measured, from a plain and from a compressed log; five days of
+    later `turn_context` record, is measured, from a plain and from a compressed log, also from the last of 201 compressed ones; five days of
     Codex sessions alone make a repository in use; compressed logs and no `zstd` → exit 1 and the
     reason.
   - **in use:** 5 session days without any test output, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
