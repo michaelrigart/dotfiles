@@ -420,6 +420,7 @@ local = {
     "grepped": (daily(5, lambda i: "12:" + pytest(90 + i, 45)), "1.5 min (pytest, 5 full"),
     "badmini": (daily(5, lambda i: minitest(90 + i, 45, bad=2)), "no full run seen"),
     "badpy": (daily(5, lambda i: "1 failed, 122 passed in %.2fs\n122 passed, 3 errors in %.2fs\n" % (90 + i, 80 + i)), "no full run seen"),
+    "cargos": (daily(5, lambda i: "".join("    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s\n" + one for one in (cargo(i, "FAILED"), cargo(i), cargo(9 + i)))), "1.6 min (cargo, 10 full runs of 45 tests"),
     "badcargo": (daily(5, lambda i: cargo(i, "FAILED")), "no full run seen"),
     "badnode": (daily(5, lambda i: node(i, 1)), "no full run seen"),
     "quoted": (daily(5, lambda i: "it said: %s and `45 passed in %.2fs`\n" % (minitest(90 + i).splitlines()[2], 90 + i)), "no full run seen"),

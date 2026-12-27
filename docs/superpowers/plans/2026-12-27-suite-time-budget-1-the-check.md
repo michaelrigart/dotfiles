@@ -78,7 +78,8 @@ not repeated here is there.
 - **A forge that is down** is not a repository that cannot be read: when a read fails, `api user` is
   asked once per forge. If that fails too, the pass fails (tried again a day later) and no
   repository is listed.
-- **cargo** prints one line per test binary: the lines of one output are added up into one run.
+- **cargo** prints one line per test binary: the lines after one build's `Finished` line, or of an
+  output without one, are added up into one run.
 - **Two overrides for the tests:** `TIME_BUDGET_NOW` (epoch seconds) and `TIME_BUDGET_TIMEOUT`
   (seconds per call); `QUEUE_DIR` as in `queue-merge`.
 

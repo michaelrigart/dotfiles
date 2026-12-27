@@ -183,21 +183,21 @@ FORMS = [(form, re.compile(text.replace("PART", "[a-z0-9-]{1,60} [0-9]{1,6} s").
     ("run.sh", r"^(?:slowest: (?P<parts>PART(?:, PART){0,2})\n^)?all [0-9]+ suites passed \(" + COUNT + r" assertions\) in " + SECS + r" s, ended (?P<end>[0-9:]{8})$"),
 )]
 CARGO = re.compile(NO + r"test result: (ok|FAILED)\. ([0-9]{1,9}) passed; .*finished in (" + NUM + ")s", re.M)
-COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 CWD, STAMP = re.compile(rb'"cwd":"([^"]*)"'), re.compile(rb'"timestamp":"([0-9T:.-]+)')
 CALL = re.compile(rb'"(?:id|call_id)":"((?:toolu|call)_[A-Za-z0-9_-]+)"')
 
 
 def closings(text):
     """(form, seconds, tests, end, slowest parts) of each passed run whose closing lines are in `text`."""
-    text = COLOUR.sub("", text)
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)  # colours
     for form, pattern in FORMS:
         for run in pattern.finditer(text):
             got = run.groupdict()
             yield form, float(got["ms"]) / 1000 if "ms" in got else float(got["s"]), int(got["n"]), got.get("end") or "", got.get("parts") or ""
-    crates = CARGO.findall(text)  # one line for each test binary of the same run
-    if crates and all(state == "ok" for state, _, _ in crates):
-        yield "cargo", round(sum(float(secs) for _, _, secs in crates), 2), sum(int(n) for _, n, _ in crates), "", ""
+    for run in re.split(r"Finished .* target\(s\) in ", text):  # the build before each run, which prints a line for each test binary
+        crates = CARGO.findall(run)
+        if crates and all(state == "ok" for state, _, _ in crates):
+            yield "cargo", round(sum(float(secs) for _, _, secs in crates), 2), sum(int(n) for _, n, _ in crates), "", ""
 
 
 def outputs(event):
