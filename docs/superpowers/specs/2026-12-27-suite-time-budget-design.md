@@ -4,7 +4,7 @@
 
 **Sign-off:** pending
 
-**Size:** about 480 lines of non-test code. Increment 1: about 420 (the new script 380, the hook 5,
+**Size:** about 550 lines of non-test code. Increment 1: about 490 (the new script 450, the hook 5,
 `tests/run.sh` 25, instruction text 10); it rests on `queue-merge` (851 lines), which holds the same
 kind of forge reads and queue writes, and on a 60-line prototype of the log reader. Increment 2:
 about 60 in `tests/run.sh` and its documentation; the rest is test code.
@@ -13,18 +13,15 @@ about 60 in `tests/run.sh` and its documentation; the rest is test code.
 
 ## Summary
 
-- Goal: everything a change waits on before it can merge has a time limit Michael set, and when one
-  is exceeded an item appears in his queue without him looking.
-- Limits, the same for every repository: 10 min for a merge request's pipeline, 10 min for one CI
-  job, 5 min for a full local suite. A repository that needs another says so in its `AGENTS.md`.
-- A new script, `time-budget`, runs once a week when a session closes, on each Mac for the projects
-  that live there. It judges the median of the last 20 successful runs, so one slow run or a busy
-  machine raises nothing, and it never blocks a merge.
-- This repository's own suite is over the limit (11 min). Increment 2 brings it to 5 min without
-  removing or weakening a test.
-- His choices, made 2026-12-27: the limits, queue time counts, session logs as the source for local
-  suites, session close as the moment, this suite fixed now, no dependency and nothing
-  pre-authorised.
+- Everything a change waits on before it can merge gets a time limit; going over it puts an item in
+  Michael's queue without him looking.
+- The same limits everywhere: 10 min for a merge request's pipeline, waiting for a runner included,
+  and for one CI job; 5 min for a full local suite. A repository's `AGENTS.md` can set another.
+- A new script checks this in the background when a session closes, on each Mac for its projects. It
+  judges the median of the last 20 successful runs and never blocks a merge.
+- This repository's suite, now 11 min, comes down to 5 without losing or weakening a test.
+- His choices (2026-12-27): these limits, session logs as the source for local times, session close
+  as the moment, this suite fixed now, no dependency, nothing pre-authorised.
 
 ## Mandate
 
@@ -36,19 +33,22 @@ about 60 in `tests/run.sh` and its documentation; the rest is test code.
      that repository only when it gives a reason (`tests/time-budget.test.sh`).
   2. `time-budget` prints, for every repository that lives on the Mac, its pipeline, its slowest job
      and its full local suite as a time, or the reason there is none; `time-budget weekly`, started
-     by the session-close hook, measures again once seven days have passed (same suite, and
+     by the session-close hook, measures again once three days have passed since the last good pass,
+     so within a week as long as a session closes every four days (same suite, and
      `tests/session-close.test.sh`). A repository in use that cannot be measured is listed in one
      queue item per Mac.
-  3. A repository over a limit gets one queue item, with the time, the limit and the slowest part,
-     and no second one while that item is open or within 28 days of its closing (same suite).
+  3. A repository over a limit gets a queue item, with the time, the limit and the slowest part. The
+     same limit of the same repository gets no second one while that item is open or within 28 days
+     of its closing; another limit does (same suite).
   4. One run of any length among 20 creates no item, and nothing here can fail a pipeline or hold a
      merge (same suite; the diff touches no CI file and no merge gate).
   5. `./tests/run.sh` takes at most 5 min on the Mac it was measured on, with no other suite
      running, in each of three runs in a row, and so does a run of the four heavy suites by name;
      every suite passes.
   6. No assertion is removed or weakened to get there: the assertion count of each changed suite is
-     not lower than before (a split suite: the sum of its parts), and each case whose waiting time
-     changed is seen to fail once with its subject broken. The PR lists both.
+     not lower than before (a split suite: the sum of its parts), every part runs wherever the whole
+     suite did, and each case whose waiting time changed is seen to fail once with its subject
+     broken. The PR lists all three.
   7. After the merge, once both Macs have applied it, every repository over a limit in the first
      result has an open queue item (this line reads both results and says so in its report).
 - **May touch.** This repository only:
@@ -65,9 +65,9 @@ about 60 in `tests/run.sh` and its documentation; the rest is test code.
      repository uses it, otherwise the repository stays in the "not measured" item.
   2. A suite can only be made faster by changing the script it tests: I leave that suite as it is
      and take the time elsewhere, because shipped scripts are outside May touch.
-  3. Five minutes turns out not to be reachable without weakening a check: I stop at the time
-     reached, keep every check, and write the measured limit with its reason in `AGENTS.md`, which
-     you see in the PR.
+  3. Five minutes turns out not to be reachable without weakening a check: I keep every check and
+     leave the limit as it is. The PR says that done-when 5 is not met and what is left, and a queue
+     item asks you whether to go on or to raise the limit.
   4. The other line in this repository (what deploys on a merge) changes the same instruction files
      first: I rebase and fit my line into theirs.
 
@@ -77,7 +77,8 @@ One line in `global.md`, in the same form a repository uses for an exception. Th
 deployed copy, `~/.config/agents/GLOBAL.md`; without a readable line there it stops as failed.
 
 ```
-- **Time limits:** pipeline 10 min, job 10 min, local 5 min; `time-budget` checks them weekly.
+global.md:          - **Time limits:** pipeline 10 min, job 10 min, local 5 min (`time-budget`)
+a repository's own: **Time limits:** local 8 min — <reason>
 ```
 
 An exception may name one, two or all three. Without a reason it does not count, and the repository
@@ -85,39 +86,49 @@ is listed as "exception without a reason".
 
 ## What is measured
 
-- **Pipeline:** from its creation until its last job finished, waiting for a runner included, for
-  merge-request pipelines that succeeded. **Job:** run time only, per job name, in the same kind of
-  pipeline. Both come from the forge. **Local:** the time the test command itself prints, for full
-  runs that passed, from the agents' session logs on this Mac.
+- **Pipeline:** from its creation until its last automatic job finished, waiting for a runner
+  included; the newest 20 merge-request pipelines that succeeded. **Job:** run time only, the newest
+  20 successful runs of each job in the newest 100 of those pipelines, so a job that runs only for
+  some files counts too. **Local:** the time the test command itself prints, the newest 20 full runs
+  that passed, in the agents' session logs on this Mac (kept for 90 days).
+- **The number** is the median of those 20. With 5 to 19 runs it is the median of what there is, and
+  the output says how many; with fewer it is "too few runs".
 - **Which repositories.** Every checkout under `~/Code` whose home in `~/.config/code/config.json`
   is this Mac (its own entry, else that of the folder it sits in, else the default), plus these
-  dotfiles on the default machine; `wt` siblings count as their repository. In use means at least
-  five runs of either kind in 60 days; a quiet one is printed as quiet and raises nothing. Only
-  GitHub and GitLab are read; a repository in use on another forge is listed as not measured.
-- **The number.** The median of the newest 20 successful runs of the last 60 days, and at least
-  five.
-- **Left out.** Jobs that start more than an hour after their pipeline are left out: those were
-  started by hand. Pipelines of the default branch, tags and schedules (release and image builds)
+  dotfiles on the default machine; `wt` siblings count as their repository.
+- **In use** means, in the last 60 days, agent sessions in it on five different days, or five
+  merge-request pipelines with any result, whether or not a time could be read. A repository in use
+  without a pipeline time or a local time is "not measured", with the reason: another forge than
+  GitHub or GitLab, a failed read, no merge-request pipeline, no full run seen, too few runs. One
+  with fewer session days whose forge cannot be read is listed too, as "use unknown". The rest is
+  printed as quiet.
+- **Started by hand.** A job counts as automatic when it was queued within a minute of the
+  pipeline's creation or of the end of another automatic job, however long it then waits for a
+  runner. The rest (a build someone starts later, and what follows from it) is left out; tried on
+  past pipelines, the rule left out only those. Pipelines of the default branch, tags and schedules
   are not read.
-- **A full local run** is one whose test count is at least 90% of the third-largest count seen in
-  the 60 days, so a single odd number cannot define "full". Each test command of a repository is
-  judged on its own. Known forms: minitest, pytest, Swift Testing, cargo, node and this repository's
-  runner, which gains the time in its closing line. Only the output of a command counts, not a file
-  or a message that quotes one, as far as the log tells them apart; the same run is counted once.
-- **Cost.** A prototype read 5 GB of logs in under 20 s; the forge reads are a few hundred small
-  requests. The pass runs in the background at low priority.
+- **A full local run.** The third-largest test count of the last 30 days, among runs whose command
+  names no test file, folder or filter, sets the mark; every passed run of at least 90% of it is
+  full. The output and the item give the test count beside the time, so a wrong "full" shows. Each
+  test command of a repository is judged on its own.
+- **Known forms:** minitest, pytest, Swift Testing, cargo, node and this repository's runner, which
+  gains its time and its three slowest suites in its closing lines. Only what a command printed
+  counts, and the same run counts once. A prototype read 60 days of logs in 24 s.
 
 ## What happens over a limit
 
-- **One queue item per repository**, `State: todo`, `Owner: michael`, `Kind: fix`, priority 2. It
-  gives each time that is over, its limit, and the slowest part: for a pipeline the job that runs
-  longest and the one that waits longest, for a local suite the test command. `Next` is: open a line
-  for it, or raise the limit in that repository's `AGENTS.md` with the reason.
-- **No repeats.** The item's body carries the line `time-budget: <repository>`. While a note with
-  that line is not `done`, no other is made. From the first pass that sees it closed the check waits
-  28 days, because the last 20 runs still hold the slow ones from before the fix.
-- **Not measured.** One item per Mac lists the repositories in use of which a time is missing, each
-  with its reason. It comes back only for a name that was not in the last one.
+- **One queue item per repository and pass**, `State: todo`, `Owner: michael`, `Kind: fix`, priority
+  2. It gives each time that is newly over, its limit, and the slowest part: for a pipeline the job
+  that runs longest and the one that waits longest; for a local suite its slowest parts where the
+  runner prints them, else the test command, its test count and the note that it prints no times per
+  test. `Next` is: open a line for it, or raise the limit in that repository's `AGENTS.md` with the
+  reason.
+- **No repeats, per limit.** The body carries one line per limit, `time-budget: <repository>
+  <pipeline|job|local>`. While a note with that line is not `done`, that limit raises no other. From
+  the first pass that sees it closed, that limit waits 28 days, because the last 20 runs still hold
+  the slow ones from before the fix. Another limit of the same repository is not held back.
+- **Not measured.** One item per Mac lists these repositories with the reason. It comes back only
+  for a name that was not in the last one.
 - **The check itself failing.** A pass that fails is tried again at the next session close, at most
   once a day. After 14 days without a good pass it creates an item saying so.
 
@@ -134,35 +145,37 @@ The pass runs outside the sandbox, as `queue-merge close` does, and reads text o
   characters of letters, digits and `._:/ -` before it is printed or written.
 - It writes only new notes in the queue folder (never over an existing file) and its own state in
   `~/.local/state/time-budget`. It changes and deletes no note.
-- Neither the script nor its tests name a client or product repository: tests use `Org/repo`.
 
 ## Tests
 
 `tests/time-budget.test.sh` runs the script on a temporary home with stub `gh` and `glab`, fixture
-logs and a fixed clock. It covers: a median at, just over and under each limit; one extreme run
-among 20; four runs, five and none; a run that failed, a partial run, a quoted closing line and the
-same run twice; queue time counted for a pipeline and not for a job; a job started by hand; an
-exception with and without a reason; an item that is open, just closed and closed 28 days ago; a
-forge that fails, times out or answers nonsense; a job name or remote with markup, a newline or a
-path in it; a note that already exists; two passes at once; a pass before seven days and after 14
-without success. `tests/session-close.test.sh` covers that the hook starts it after `queue-merge
-close` and still returns at once.
+logs and a fixed clock. It covers:
+
+- **The number:** just over and under each limit; one extreme run among 20; none, four, five and more
+  than 20 runs; waiting counted for a pipeline and not for a job; a job queued for over an hour, one
+  started by hand and its follower.
+- **Local runs:** failed, partial, only partial ones, a quoted closing line, the same run twice.
+- **Reporting:** a repository in use on an unknown forge or with an unknown form, and a quiet one; an
+  exception with and without a reason; an item open, just closed and closed 28 days ago, and another
+  limit meanwhile; a note that already exists; a pass before three days and after 14 without success.
+- **Failure and attack:** a forge that fails, hangs or answers nonsense; markup, a newline or a path
+  in a job name or remote; two passes at once.
+
+`tests/session-close.test.sh` covers that the hook starts it after `queue-merge close` and still
+returns at once.
 
 ## Increments
 
-1. **The check** (about 420 lines): the script, the hook's call, the limits line, the runner's
+1. **The check** (about 490 lines): the script, the hook's call, the limits line, the runner's
    closing time. Merged alone, the check works and this repository's suite is its first case.
 2. **This suite within its limit** (about 60 lines outside the suites): the next section. Merged
    alone, it is only a faster suite.
 
 ## This repository's suite
 
-Measured 2026-12-27 on a 10-processor Mac with no other suite running, every suite passing:
-
-| | five at a time (today) | nine at a time |
-|---|---|---|
-| default run, 84 suites | 11.1 min | 7.9 min |
-| the heavy suites, `xreview` the longest | 11.9 min | not run |
+Measured 2026-12-27 on a 10-processor Mac with no other suite running, every suite passing: the
+default run of 84 suites takes 11.1 min at today's five at a time and 7.9 min at nine; the heavy
+suites by name take 11.9 min.
 
 - The default run holds 44 min of suite time, 14 suites carry 77% of it, and the longest take 4 to 5
   min each. In the 13 longest, about half of the time is waiting, not computing. `xreview` takes 12
@@ -174,33 +187,34 @@ What changes, in this order, each step measured before the next:
 
 1. **Split the longest suites** along the sections they already have, into suites that run beside
    each other and share one fixture file. Nothing in a case changes. For `run`, only the cases that
-   measure time stay alone.
+   measure time stay alone. A part is named `<suite>-part<n>` and keeps the suite's tags and its
+   `tests/subjects` rows; naming the suite, or a change that selects it, selects every part, which
+   `run.test.sh` covers.
 2. **Shorten waits the test itself sets** (a stub that sleeps, a limit the test passes in), only
    where the case still fails when its subject is broken (done-when 6).
 3. **Run more at a time**: from half the processors to all but one. If that is not enough, up to one
    and a half times the processors, because suites wait half of the time; three runs in a row must
    pass at the number chosen.
-4. **Correct the `# test-slow` markers** and the times in `AGENTS.md`, and let the runner print its
-   three slowest suites, so the next slow one is seen.
+4. **Correct the `# test-slow` markers** and the times in `AGENTS.md`.
 
 The four heavy suites together, run by name, also have to stay within 5 min. A `--changed` run that
 selects all four holds half as much work again and may take 7 to 8 min; the check judges the median.
 
 ## Rejected
 
-- **A failing CI check.** Replayed on real pipelines it would have failed many runs for the load of
-  the moment rather than for the change; the median of 20 stayed quiet.
-- **A limit per repository at today's time plus a margin.** It notices a fast suite slowing down,
-  but means a number per repository to maintain.
-- **Measuring only CI.** Simpler, but the slowest local suite would not have been seen.
-- **Timing the agents' test commands from the outside.** Needs no known output form, but counts
-  waiting for a permission or for another run's lock as test time.
-- **A scheduled job of its own.** It would need a forge token stored in a new place.
+- **A failing CI check:** replayed on real pipelines it would have failed many runs for the load of
+  the moment; the median of 20 stayed quiet.
+- **A limit per repository at today's time plus a margin:** it notices a fast suite slowing down, but
+  means a number per repository to maintain.
+- **Measuring only CI:** it would not have seen the slowest local suite.
+- **Timing test commands from the outside:** counts waiting for a permission or a lock as test time.
+- **A scheduled job of its own:** needs a forge token stored in a new place.
 
 ## Risks
 
-- **The pass never starts** (the hook breaks, or a Mac has no sessions). Then nothing says so. The
-  hook's suite covers the call, and after the merge this line reads both Macs' results itself.
+- **A week without a closed session on a Mac** measures nothing there: the cost of session close as
+  the moment. If the hook itself breaks, nothing says so either; its suite covers the call, and
+  after the merge this line reads both Macs' results itself.
 - **A test runner changes its closing line.** The repository then shows up as not measured.
 - **More suites at a time slows other work on the Mac.** The runner stays one per machine, leaves
   one processor free, and `RUN_JOBS` still sets another number.
