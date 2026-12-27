@@ -58,12 +58,16 @@ not repeated here is there.
   repository without a forge the script reads has the general limits.
 - **Session logs** are Claude Code's (`~/.claude/projects`), where each record has its `cwd`, and
   Codex's (`~/.codex/sessions` and `archived_sessions`), where a record belongs to the last `cwd` a
-  record before it in the file gave. A session day is a date on which any record belongs to a folder
+  record before it in the file gave. Most of Codex's are compressed (`.jsonl.zst`): they are read
+  through one `zstd -dcq --` call for all of them, each starting with its own `session_meta`. `zstd`
+  is in the Brewfile; without it the pass fails and says so. A session day is a date on which any record belongs to a folder
   of that repository, with or without test output; days need no JSON parsing.
-- **The same run:** of a run of 10 seconds or more, the same figures mean the same run whenever they
-  are seen, because the runners print hundredths of a second or finer, and the dotfiles runner the
-  time of day it ended. Shorter runs repeat their figures, so there the same figures count as one
-  run only within a minute; those are far from any limit.
+- **The same run:** the log shows which sighting was the run itself. When the tool call that printed a
+  result took at least as long as the run says it took, it is an execution, and each execution
+  counts, equal figures or not. Any other sighting is one read back from a file: it counts only when
+  the same repository and form has not shown these figures before. The dotfiles runner prints the
+  time of day it ended, which is one of its figures, because it prints whole seconds.
+- **The test count** of the dotfiles runner is its number of assertions, not of suites.
 - **A forge that is down** is not a repository that cannot be read: when a read fails, `api user` is
   asked once per forge. If that fails too, the pass fails (tried again a day later) and no
   repository is listed.
@@ -99,7 +103,7 @@ slowest: <suite> <n> s, <suite> <n> s, <suite> <n> s
 all <n> suites passed (<n> assertions) in <n> s, ended <HH:MM:SS>
 ```
 
-The end tells two runs of the same length apart. Whole seconds; the total starts when the runner has the lock; up to three suites, longest first,
+The end tells two runs of the same length apart when they are read back. Whole seconds; the total starts when the runner has the lock; up to three suites, longest first,
 ties by name.
 
 - [ ] **Step 1: Failing cases in `tests/run.test.sh`**, on fake suites `zz-a` (sleeps 2 s), `zz-b`
@@ -185,9 +189,11 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
     `2 failures`, cargo `FAILED`, node `fail 1`) are not; cargo's three lines add up.
   - **full runs:** counts 100×5 and 40×9 → judged on the five; only partial ones, two in all → `no
     full run seen`; two in the last 30 days and ten before → judged on all; 91% counts, 89% does not;
-    a pytest run of 301.25 s seen twice in ten minutes and again on four later days → one run; five
-    runs of 301.xx s ten minutes apart → five; two runs of the dotfiles runner of 301 s with another
-    end → two; `100 passed in 0.50s` twice in a minute → one, on five days → five;
+    a pytest run of 301.25 s by a call that took 302 s, then read back twice by quick calls, one on
+    the next day → one run; five calls of over 301 s whose results are 301.25, 301.25, 302.11, 303.12
+    and 304.13 → five; a result only ever read back, three times → one; two results of the dotfiles
+    runner of 301 s read back with another end → two; five runs of 84 suites with 6000 assertions
+    beside five of 80 suites with 3000 → judged on the first five;
     five slow pytest runs of 100 tests beside five fast minitest runs of 3000 → both measured, only
     `local pytest` over; with a line number before it (read back from a file) it
     counts; quoted inside a sentence it does not; in an assistant's text it does not; in colour it
@@ -195,8 +201,9 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
   - **whose run it is:** from a removed `repo-branch`; from `repo-tools` beside `repo`; from a
     subfolder; from outside every repository.
   - **Codex's logs:** a full run in a `function_call_output`, its folder from the `session_meta` or a
-    later `turn_context` record, is measured; five days of Codex sessions alone make a repository
-    in use.
+    later `turn_context` record, is measured, from a plain and from a compressed log; five days of
+    Codex sessions alone make a repository in use; compressed logs and no `zstd` → exit 1 and the
+    reason.
   - **in use:** 5 session days without any test output, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
     `lost`; 1 day there → `use unknown`; quiet → printed `quiet`, nothing lost.
   - **attack:** a job name with markup, a newline, `[[link]]` and an escape code prints only allowed
