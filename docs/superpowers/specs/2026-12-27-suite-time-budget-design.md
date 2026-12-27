@@ -242,14 +242,16 @@ result on each Mac and opens increment 2.
 ## Decisions made without you
 
 1. **Two more accepted gaps in what is measured** (2026-12-27, from the review of increment 1).
-   - *What came up.* On GitLab the check sees who started a manual job, but not that somebody ran a
-     failed job again, so the hours in between count as waiting; on GitHub such a pipeline is left
-     out. And a local run counts for the repository whose folder the session is in, so another
-     repository's suite, started from there, counts for the wrong one.
+   - *What came up.* On GitLab the check sees that a manual job was started, but not that a failed
+     job was run again by hand, so the hours in between count as waiting; on GitHub such a pipeline
+     is left out. And a local run counts for the repository whose folder the session is in, so
+     another repository's suite, started from there, counts for the wrong one.
    - *Options.* Read every earlier try of each job, and the command behind each run; or accept both.
-   - *Taken.* Accept both. One odd run among 20 changes nothing. With five to nine runs on record,
-     three to five odd ones can put a wrong item in the queue, which costs one look: it gives the
-     number of runs, the slowest and the longest waiting job, the form of the output and the test
-     count.
+   - *Taken.* Accept both. One odd run moves a median by one place at most, so among 20 it matters
+     only when the times already lie around the limit; with five to nine runs on record, three to
+     five odd ones decide the outcome. Both can so raise a wrong item, or hide a right one, and the
+     item's text does not show it: the pipeline then reads long while its jobs read short, and a
+     local run does not say where it came from. The cost is an item to look into on the forge or in
+     the logs; it blocks nothing.
    - *To reverse.* Ask GitLab for the retried jobs too and leave out a pipeline that has one; read
      the folder out of each test command.
