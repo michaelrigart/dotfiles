@@ -110,14 +110,15 @@ is listed as "exception without a reason".
 - **Each form of test output** in a repository is judged on its own: minitest, pytest, Swift
   Testing, cargo, node and this repository's runner, which gains its time and its three slowest
   suites in its closing lines. The same run counts once. A prototype read 60 days of logs in 24 s.
-- **Accepted gaps.** The output shows the counts, so each can be seen, but none raises an item:
+- **Accepted gaps.** The output shows the counts behind each of them; only the third raises an item:
   1. A run that leaves out up to a tenth of the tests counts as full. With fewer than three full
      runs on record, part-runs set the mark and can hide a slow suite. Asking for the command as
      proof is worse: nearly all full runs of the slowest suites are read back from a file, so they
      would go unmeasured.
   2. Two suites of one repository with the same form of output are judged together, so a fast one
      run often can hide a slow one.
-  3. When jobs started by hand leave fewer than five pipelines, the pipeline is "not measured".
+  3. When jobs started by hand leave fewer than five pipelines, the pipeline is listed as "not
+     measured".
   4. A job that ran fewer than five times in 90 days reads "too few runs".
 
 ## What happens over a limit
