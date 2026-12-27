@@ -2,7 +2,7 @@
 
 **Status:** In progress — branch `chore/suite-time-budget`
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-27: "ok, go"
 
 **Size:** about 600 lines of non-test code. Increment 1: about 490 (the new script 450, the hook 5,
 `tests/run.sh` 25, instruction text 10); it rests on `queue-merge` (851 lines), which holds the same
