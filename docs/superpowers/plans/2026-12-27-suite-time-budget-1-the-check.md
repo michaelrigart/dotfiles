@@ -202,7 +202,7 @@ sha256 of the full name>`, `time-budget: <name> local <form>`, form one of `mini
   - **whose run it is:** from a removed `repo-branch`; from `repo-tools` beside `repo`; from a
     subfolder; from outside every repository.
   - **Codex's logs:** a full run in a `function_call_output`, its folder from the `session_meta` or a
-    later `turn_context` record, is measured, from a plain and from a compressed log, also from the last of 201 compressed ones; five days of
+    later `turn_context` record, is measured, from a plain and from a compressed log, also when 201 compressed ones are there and a `zstd` wrapper refuses more than 200 files a call; five days of
     Codex sessions alone make a repository in use; compressed logs and no `zstd` → exit 1 and the
     reason.
   - **in use:** 5 session days without any test output, 4 days, 5 failed pipelines in 60 days; 5 days on an unknown forge →
