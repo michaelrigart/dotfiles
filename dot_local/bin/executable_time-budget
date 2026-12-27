@@ -269,7 +269,7 @@ def read_logs(repos, away, now):
             continue
         stamp = stamp.group(1)
         used = days.setdefault(name, set())
-        if stamp[:10] not in used and now - 60 * DAY <= (at(stamp.decode()) or 0) <= now + DAY:
+        if stamp[:10] not in used and now - 60 * DAY <= (at(stamp.decode()) or 0) <= now:
             used.add(stamp[:10])
         result = b'"tool_result"' in line or b'_call_output"' in line
         if not result and (b'"tool_use"' in line or b'_call"' in line):
@@ -279,7 +279,7 @@ def read_logs(repos, away, now):
         try:  # whatever one record holds, the others count
             event = json.loads(line)
             when, name = at(event["timestamp"]), owner(event.get("cwd", cwd))
-            if name and now - 90 * DAY <= when <= now + DAY:
+            if name and now - 90 * DAY <= when <= now:
                 for made, text in outputs(event):
                     took = when - (at(calls.get(made, b"").decode()) or when)
                     for form, *run in closings(text):
