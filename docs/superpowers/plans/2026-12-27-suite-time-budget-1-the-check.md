@@ -4,9 +4,9 @@
 
 **Status:** Completed: executed on branch `chore/suite-time-budget` on 2026-12-27. Do not run it
 again. Added during execution, after review: a forge read that fails is tried once more after the
-logs are read, a pass that takes over an hour ends as failed, a time is compared as it is printed,
+logs are read, a pass that takes over an hour ends as failed, no single log record can stop a pass,
 and a time once listed as not measured stays listed until it is measured. Size at the end: about
-720 lines of code against the 490 estimated, under the 735 at which it would have been split.
+730 lines of code against the 490 estimated, under the 735 at which it would have been split.
 
 **Goal:** A script that compares every pipeline, job and local suite with its time limit when a
 session closes, and puts an item in the queue for what is over.
