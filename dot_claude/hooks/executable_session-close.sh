@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SessionEnd hook: what a closed session finished is done (spec 2026-12-16-close-finished-work). It
 # records which session ended, as `<machine>/<terminal> <time>` or the session id outside the Herdr
-# app, and starts `queue-merge close` in the background, which outlives the session.
+# app, and starts `queue-merge close` in the background, which outlives the session. After it comes
+# `time-budget weekly`, which does nothing until three days after its last good pass (spec
+# 2026-12-27-suite-time-budget).
 #
 # A headless session (`claude -p`, as `review` runs it) inherits the terminal id of the session that
 # started it, which is still open: it is nobody's close, so the hook leaves it alone.
@@ -36,5 +38,6 @@ trap '' HUP  # before the fork: a terminal that closes at once must not stop the
   "$HOME/.local/bin/queue-merge" close
   # Under the lock of the passes, so that no other one is writing to the log while it is cut.
   /usr/bin/lockf -k "$dir/lock" /bin/sh -c 'tail -n 500 "$1" > "$1.new" && cat "$1.new" > "$1"; rm -f "$1.new"' sh "$log"
+  "$HOME/.local/bin/time-budget" weekly
 ) </dev/null >>"$log" 2>&1 &
 exit 0

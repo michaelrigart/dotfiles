@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Tests for dot_claude/hooks/executable_session-close.sh, the SessionEnd hook that records the ended
-# session and starts `queue-merge close` in the background.
+# session and starts `queue-merge close` and then `time-budget weekly` in the background.
 #
-# HOME is a temporary directory whose ~/.local/bin/queue-merge is a slow stub, so no case reaches the
-# real queue folder. One case runs the source's queue-merge on what the hook wrote, with an empty
+# HOME is a temporary directory whose ~/.local/bin holds slow stubs of both, so no case reaches the
+# real queue folder or a forge. One case runs the source's queue-merge on what the hook wrote, with an empty
 # queue folder.
 #
 #   ./tests/session-close.test.sh   (sandboxed is fine)
@@ -26,14 +26,20 @@ stub() { # <seconds>: the stand-in for the pass
   printf '#!/bin/sh\nsleep %s\necho "$* in $(pwd)" >> "%s/ran"\necho "the pass spoke"\n' "$1" "$T" > "$H/.local/bin/queue-merge"
   chmod 755 "$H/.local/bin/queue-merge"
 }
+budget() { # <seconds>: the stand-in for the check of the time limits; it notes what the pass had done by then
+  printf '#!/bin/sh\nhad=$(cat "%s/ran")\nsleep %s\necho "$* in $(pwd) after: $had" > "%s/checked"\n' "$T" "$1" "$T" > "$H/.local/bin/time-budget"
+  chmod 755 "$H/.local/bin/time-budget"
+}
+budget 0
 # fire <payload> [VAR=value...]: run the hook as the settings do; OUT, RC and MS
 fire() {
   local payload=$1 from; shift
-  rm -f "$T/ran"; rm -rf "${ST:?}/ended"; from=$(now)
+  rm -f "$T/ran" "$T/checked"; rm -rf "${ST:?}/ended"; from=$(now)
   OUT=$(printf '%s' "$payload" | env -u HC_TERMINAL_ID -u CLAUDE_CODE_ENTRYPOINT HOME="$H" "$@" /opt/homebrew/bin/bash "$HOOK" 2>&1); RC=$?
   MS=$(($(now) - from))
 }
 ran() { for _ in $(seq 100); do [ -s "$T/ran" ] && break; sleep 0.1; done; cat "$T/ran" 2>/dev/null; }
+checked() { for _ in $(seq 100); do [ -s "$T/checked" ] && break; sleep 0.1; done; cat "$T/checked" 2>/dev/null; }
 # log_is <want>: wait until the log's line count and last line are that, and its side file is gone
 log_now() { printf '%s|%s|%s' "$(wc -l < "$ST/close.log" | tr -d ' ')" "$(tail -1 "$ST/close.log")" "$(find "$ST" -name 'close.log.*')"; }
 log_is() { for _ in $(seq 100); do [ "$(log_now)" = "$1" ] && break; sleep 0.1; done; log_now; }
@@ -67,7 +73,7 @@ is "queue-merge close reads that file, and forgets it when no note waits for it"
 fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=cli; ran >/dev/null
 is "an interactive session is recorded" "$(shape "$(hostname -s)/t1")" 1
 fire "$PAYLOAD" HC_TERMINAL_ID=t1 CLAUDE_CODE_ENTRYPOINT=sdk-cli; sleep 0.5
-is "a headless session started from that terminal is not its end: nothing recorded, no pass" "$RC|$(recorded)|$(cat "$T/ran" 2>/dev/null)" "0||"
+is "a headless session started from that terminal is not its end: nothing recorded, no pass, no check" "$RC|$(recorded)|$(cat "$T/ran" "$T/checked" 2>/dev/null)" "0||"
 
 echo "C. whatever it is given, it is silent and the pass starts"
 for bad in 'not json' '' '{}' '{"session_id":"a b"}' '{"session_id":"a\nb/../c d"}'; do
@@ -91,6 +97,15 @@ fire "$PAYLOAD" HC_TERMINAL_ID=t1; ran >/dev/null; sleep 0.5; echo "the other pa
 is "while another pass runs, its log is not cut" "$(log_now)" "602|the other pass spoke|"
 kill $HOLDER; wait $HOLDER 2>/dev/null
 is "it is cut once that pass is over" "$(log_is "500|the other pass spoke|")" "500|the other pass spoke|"
+
+echo "E. the time limits are checked after the pass"
+stub 1; budget 2; fire "$PAYLOAD" HC_TERMINAL_ID=t1
+if [ "$MS" -lt 1000 ]; then _pass "under a second with a check that takes two"; else _fail "under a second with a check that takes two" "$MS ms"; fi
+is "it runs as weekly, from /, once the pass has ended" "$(checked)" "weekly in / after: close in /"
+printf '#!/bin/sh\nexit 3\n' > "$H/.local/bin/queue-merge"; budget 0; fire "$PAYLOAD" HC_TERMINAL_ID=t1
+is "it runs when the pass fails" "$(checked)" "weekly in / after: "
+stub 0; rm -f "$H/.local/bin/time-budget"; fire "$PAYLOAD" HC_TERMINAL_ID=t1
+is "no time-budget: silent, exit 0, and the pass ran" "$RC|$OUT|$(ran)" "0||close in /"
 
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
