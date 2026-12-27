@@ -38,7 +38,7 @@ about 110 in `tests/run.sh` and its documentation; the rest is test code.
      `tests/session-close.test.sh`). A repository in use that cannot be measured is listed in one
      queue item per Mac.
   3. A repository over a limit gets a queue item, with the time, the limit and the slowest part. The
-     same pipeline, job or test command gets no second one while that item is open or within 28 days
+     same pipeline, job or local suite gets no second one while that item is open or within 28 days
      of its closing (same suite).
   4. One run of any length among 20 creates no item, and nothing here can fail a pipeline or hold a
      merge (same suite; the diff touches no CI file and no merge gate).
@@ -94,38 +94,42 @@ is listed as "exception without a reason".
 - **Local:** the time the test command itself prints; the newest 20 full runs that passed, in the
   agents' session logs on this Mac, which are kept for 90 days.
 - **The number** is the median of those 20. With 5 to 19 runs it is the median of what there is, and
-  the output says how many; with fewer, that pipeline, job or test command reads "too few runs".
+  the output says how many; with fewer, that pipeline, job or suite reads "too few runs".
 - **Which repositories.** Every checkout under `~/Code` whose home in `~/.config/code/config.json`
   is this Mac (its own entry, else that of the folder it sits in, else the default), plus these
   dotfiles on the default machine; `wt` siblings count as their repository.
 - **In use** means, in the last 60 days, agent sessions in it on five different days, or five
   merge-request pipelines with any result, whether or not a time could be read. A repository in use
   without a pipeline time or a local time is "not measured", with the reason: another forge than
-  GitHub or GitLab, a failed read, no merge-request pipeline, no full run seen, too few runs. One
-  with fewer session days whose forge cannot be read is listed too, as "use unknown". The rest is
-  printed as quiet.
-- **A full local run** passes two tests. Its command names no test file, folder or filter. And its
-  test count is at least 90% of the third-largest among such runs of the last 30 days, or of all 90
-  when the last 30 hold fewer than three; with fewer than three in all, no full run was seen. A run
-  whose output was read back from a file has no command to look at: it counts on its test count
-  alone, and the output says how many of the 20 those are.
-- **Each test command** of a repository is judged on its own. Known forms: minitest, pytest, Swift
+  GitHub or GitLab, a failed read, no merge-request pipeline, jobs started by hand in nearly all, no
+  full run seen, too few runs. One with fewer session days whose forge cannot be read is listed too,
+  as "use unknown". The rest is printed as quiet.
+- **A full local run** is a passed one with at least 90% of the third-largest test count of the last
+  30 days, or of all 90 when the last 30 hold fewer than three runs; with fewer than three in all,
+  no full run was seen. The output and the item give the test count beside the time.
+- **Each form of test output** in a repository is judged on its own: minitest, pytest, Swift
   Testing, cargo, node and this repository's runner, which gains its time and its three slowest
   suites in its closing lines. The same run counts once. A prototype read 60 days of logs in 24 s.
+- **Accepted gaps,** each visible in the output rather than hidden:
+  1. A run that leaves out up to a tenth of the tests counts as full, and a repository in which only
+     part-runs were seen is judged on those. Asking for the command as proof is worse: nearly all
+     full runs of the slowest suites are read back from a file, so they would go unmeasured.
+  2. When jobs started by hand leave fewer than five pipelines, the pipeline is "not measured".
+  3. A job that ran fewer than five times in 90 days reads "too few runs".
 
 ## What happens over a limit
 
-- **One queue item per repository and pass**, `State: todo`, `Owner: michael`, `Kind: fix`, priority
-  2. It gives each time that is newly over, its limit, and the slowest part: for a pipeline the job
-     that runs longest and the one that waits longest; for a local suite its slowest parts where the
-     runner prints them, else the test command, its test count and the note that it prints no times
-     per test. `Next` is: open a line for it, or raise the limit in that repository's `AGENTS.md`
-     with the reason.
+- **One queue item per repository and pass** (`State: todo`, `Owner: michael`, `Kind: fix`,
+  `Priority: 2`). It gives each time that is newly over, its limit, and the slowest part: for a
+  pipeline the job that runs longest and the one that waits longest; for a local suite its slowest
+  parts where the runner prints them, else its form and test count with the note that it prints no
+  times per test. `Next` is: open a line for it, or raise the limit in that repository's `AGENTS.md`
+  with the reason.
 - **No repeats.** The body carries one line for each thing that is over, `time-budget: <repository>
-  pipeline`, `… job <name>` or `… local <test command>`. While a note with that line is not `done`,
-  that one raises no other. From the first pass that sees it closed it waits 28 days, because the
-  last 20 runs still hold the slow ones from before the fix. Anything else that goes over in the
-  same repository is not held back.
+  pipeline`, `… job <name> <short hash of the full name>` or `… local <form>`. While a note with
+  that line is not `done`, that one raises no other. From the first pass that sees it closed it
+  waits 28 days, because the last 20 runs still hold the slow ones from before the fix. Anything
+  else that goes over in the same repository is not held back.
 - **Not measured.** One item per Mac lists these repositories with the reason. A new one comes only
   for a time that was not listed yet; one that is measured again leaves the list, so losing it once
   more is reported again.
@@ -142,8 +146,9 @@ The pass runs outside the sandbox, as `queue-merge close` does, and reads text o
   session already has and stores none.
 - It runs no git and nothing else inside a checkout: the remote is read as text from `.git/config`,
   and `AGENTS.md` comes from the default branch on the forge.
-- From logs and forge answers only numbers, dates and job names are used. A job name is cut to 60
-  characters of letters, digits and `._:/ -` before it is printed or written.
+- From forge answers only times, states and job names are used, from logs only times, test counts,
+  folders and this runner's suite names. The commands and output around them are never kept, printed
+  or written. A name is cleaned to letters, digits and `._:/ -` and cut to 60 characters.
 - It writes only new notes in the queue folder (never over an existing file) and its own state in
   `~/.local/state/time-budget`. It changes and deletes no note.
 
@@ -155,14 +160,15 @@ logs and a fixed clock. It covers:
 - **The number:** just over and under each limit; one extreme run among 20; none, four, five and
   more than 20 runs; waiting counted for a pipeline and not for a job; a job queued for over an
   hour; a pipeline with a job started by hand; a job that runs in one pipeline out of 30.
-- **Local runs:** failed, partial, filtered with nearly all tests, only partial ones, two in the
-  last 30 days, read back from a file, a quoted closing line, the same run twice.
+- **Local runs:** failed, partial, only partial ones, two in the last 30 days, read back from a
+  file, a quoted closing line, the same run twice.
 - **Reporting:** a repository in use on an unknown forge or with an unknown form, and a quiet one;
   an exception with and without a reason; an item open, just closed and closed 28 days ago, and
   another job or command meanwhile; a time lost, found and lost again; a note that already exists; a
   pass before three days and after 14 without success.
 - **Failure and attack:** a forge that fails, hangs or answers nonsense; markup, a newline or a path
-  in a job name or remote; two passes at once.
+  in a job name or remote; two long job names that differ only at the end; a secret in a test
+  command, which reaches neither the output nor a note; two passes at once.
 
 `tests/session-close.test.sh` covers that the hook starts it after `queue-merge close` and still
 returns at once.
