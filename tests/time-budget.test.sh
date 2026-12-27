@@ -529,9 +529,16 @@ w.gitlab("Org/before", [])
 w.log("Org/before", days(4) + [(NOW - 70 * DAY, "hello", 1)])
 w.repo("Org/codex", "")
 w.log("Org/codex", days(5), codex=True)
+w.gitlab("Org/odd", [])
+w.log("Org/odd", days(4) + [(NOW + 2 * DAY, "hello", 1)])
+w.log("Org/odd", [(NOW - DAY, "hello", 1)], name="odd")
+path = w.home + "/.claude/projects/p/odd.jsonl"
+text = open(path).read()
+with open(path, "w") as out:
+    out.write(re.sub('"timestamp":"2026-[0-9]{2}', '"timestamp":"2026-13', text))
 w.run()
 quiet = [line[:-8] for line in w.out.splitlines() if line.endswith(" (quiet)")]
-check("five session days or five pipelines of any result are use; four days, none and older ones are not", quiet, ["Org/before", "Org/four", "Org/idle", "Org/longago"])
+check("five session days or five pipelines of any result are use; four days, none, older, coming and impossible ones are not", quiet, ["Org/before", "Org/four", "Org/idle", "Org/longago", "Org/odd"])
 
 section("F. forges that fail and names that attack")
 w = World()
@@ -649,7 +656,9 @@ def at_day(world, day):
 
 
 rewrite(w, SLOWNOTE, "State: todo", "State: doing")
-check("a note somebody works on still holds it back", at_day(w, 6), {})
+state(w, good=0, tried=0)
+w.run("weekly", now=NOW + 3 * DAY)
+check("a note somebody works on holds it back for as long as that takes", [text for text in at_day(w, 40).values() if "Pipeline:" in text], [])
 rewrite(w, SLOWNOTE, "State: doing", "State: done")
 w.run("weekly", now=NOW + 6 * DAY)
 check("a last good pass in the future does not hold it back", len(state(w, good=NOW + 99 * DAY, tried=0)) and w.run("weekly", now=NOW + 6 * DAY).rc == 0 and state(w)["good"], NOW + 6 * DAY)

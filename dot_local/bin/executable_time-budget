@@ -35,7 +35,7 @@ import tempfile
 import time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime
 from statistics import median
 from urllib.parse import quote
 
@@ -258,7 +258,6 @@ def read_logs(repos, away, now):
             owners[cwd] = next((name for path, name in roots if cwd == path or cwd.startswith((path + "/", path + "-"))), None)
         return owners[cwd]
 
-    first = datetime.fromtimestamp(now - 60 * DAY, timezone.utc).strftime("%Y-%m-%d").encode()
     for line in log_lines(now):
         if line is None:
             calls, cwd = {}, None
@@ -269,8 +268,9 @@ def read_logs(repos, away, now):
         if not name or not stamp:
             continue
         stamp = stamp.group(1)
-        if stamp[:10] >= first:
-            days.setdefault(name, set()).add(stamp[:10])
+        used = days.setdefault(name, set())
+        if stamp[:10] not in used and now - 60 * DAY <= (at(stamp.decode()) or 0) <= now + DAY:
+            used.add(stamp[:10])
         result = b'"tool_result"' in line or b'_call_output"' in line
         if not result and (b'"tool_use"' in line or b'_call"' in line):
             calls.update((made.decode(), stamp) for made in CALL.findall(line))
@@ -374,12 +374,10 @@ def commits(runs):
             group = latest[run["head_sha"]] = []
             groups.append(group)
         group.append(run)
-    out = []
     for group in groups:
         ends = {run["conclusion"] for run in group}
-        out.append((at(group[-1]["created_at"]), "success" in ends and ends <= {"success", "skipped", "neutral"},
-                    any(run["run_attempt"] > 1 for run in group), group))
-    return out
+        yield (at(group[-1]["created_at"]), "success" in ends and ends <= {"success", "skipped", "neutral"},
+               any(run["run_attempt"] > 1 for run in group), group)
 
 
 def github(path, now):
@@ -389,7 +387,7 @@ def github(path, now):
             path, number, "&created=%3C%3D" + quote(before, safe="") if before else ""))["workflow_runs"]
         fresh = [run for run in page if run["id"] not in runs]
         runs.update((run["id"], run) for run in fresh)
-        groups = commits(runs.values())
+        groups = list(commits(runs.values()))
         good = [group for _, passed, hand, group in groups if passed and not hand]
         if len(page) < 100 or number > 1 and not fresh or groups[-1][0] < now - 90 * DAY and len(good) > NEWEST:
             break
@@ -462,10 +460,9 @@ def judge(repo, rules, got, runs, days, now):
     def show(kind, mins, detail, marker, title):
         out.fine.append(kind)
         over = mins > rules[kind] and not unknown
-        digits = 1
-        while over and digits < 9 and float("%.*f" % (digits, mins)) <= rules[kind]:
-            digits += 1  # 10.02 does not read as 10.0
-        text = "%.*f" % (digits, mins)
+        text = "%.1f" % mins
+        while over and float(text) <= rules[kind] and len(text) < 12:  # 10.02 does not read as 10.0
+            text = "%.*f" % (len(text.split(".")[1]) + 1, mins)
         flag = " OVER" if over else " (limit unknown)" if unknown else ""
         out.lines.append("  %-9s %s min%s (%s)" % (kind, text, flag, detail))
         if over:
@@ -515,14 +512,12 @@ def judge(repo, rules, got, runs, days, now):
             detail += "; slowest: " + found[0][4] if found[0][4] else "; it prints no times per test"
             show("local", median(run[1] for run in found) / 60, detail, "local " + form, "Local suite")
     few = ", ".join("%s %d" % (form, len(found)) for form, found in fulls.items() if 0 < len(found) < ENOUGH)
-    why = "too few runs: " + few if few else "no full run seen"
     if "local" not in out.fine:
-        lack("local", why)
+        lack("local", "too few runs: " + few if few else "no full run seen")
     elif few:
-        out.lines.append("  %-9s %s" % ("local", why))
+        out.lines.append("  %-9s too few runs: %s" % ("local", few))
 
-    recent = sum(one.created >= now - 60 * DAY for one in pipelines)
-    used = len(days.get(repo.name, ())) >= 5 or recent >= 5
+    used = len(days.get(repo.name, ())) >= 5 or sum(one.created >= now - 60 * DAY for one in pipelines) >= 5
     if used:
         out.lost.extend(lacks)
     elif not isinstance(got, tuple) and got != "no remote":
