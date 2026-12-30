@@ -2,7 +2,8 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-31, in the line's own pane: "continue", to the question whether he
+signs this spec as it is at `98aa2d12`, after the spec review approved it in its second round.
 
 **Size:** about 10 lines of non-test code, all in `dot_codex/modify_private_config.toml` (one
 enforced key, its comment, one line in the file's header). One increment.
@@ -99,7 +100,7 @@ the automatic reviewer. The TUI already sends a notification when an approval wa
 
 ## Limits
 
-Michael accepted the first three on 2026-12-30. The last two are named here for his sign-off.
+Michael accepted the first three on 2026-12-30, and the last two with his sign-off.
 
 - **Older sessions.** A session started under the automatic reviewer keeps it when it is resumed
   (measured), and one that is open keeps it until a new one is started. Three such sessions are on
