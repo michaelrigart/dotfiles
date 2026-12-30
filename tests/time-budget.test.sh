@@ -763,6 +763,10 @@ def failing(what):
     elif what == "note it cannot read":
         w.put("queue/shut [[x]].md", "x")
         os.chmod(w.queue + "/shut [[x]].md", 0)
+    elif what == "note it cannot look at":
+        os.makedirs(w.home + "/closed")
+        os.symlink(w.home + "/closed/x", w.queue + "/shut.md")
+        os.chmod(w.home + "/closed", 0)
     elif what == "folder it cannot write":
         w.gitlab("Org/worse", pipes(20, 30))
         os.chmod(w.queue, 0o500)
@@ -770,7 +774,8 @@ def failing(what):
 
 
 for what, why in (("limits", "no readable Time limits line"), ("forge", "gitlab.com cannot be read"), ("folder", "the queue folder cannot be read"),
-                  ("note it cannot read", "PermissionError shut x.md"), ("folder it cannot write", "the queue folder cannot be written")):
+                  ("note it cannot read", "PermissionError shut x.md"),
+                  ("note it cannot look at", "PermissionError shut.md"), ("folder it cannot write", "the queue folder cannot be written")):
     w = failing(what)
     w.run("weekly", now=NOW + 3 * DAY)
     check("%s: exit 1, one line with the reason, not counted as done" % what, (w.rc, w.err.count("\n"), why in w.err, state(w)["good"], state(w)["tried"]), (1, 1, True, NOW, NOW + 3 * DAY))

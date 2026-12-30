@@ -1237,9 +1237,12 @@ check "the next close finishes it" eq "$rc|$(state a)|$(ends)" "0|done|0"
 # the policy the tool's own children inherit: 1 is off, 2 is on.
 ready; work a closing "PR=$GH1"
 printf '/usr/bin/python3 -Ic "import ctypes; print(ctypes.CDLL(None).getiopolicy_np(3, 0))" > "$STUB/policy"\n' > "$STUB/hook.gh"
-HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -Ic 'import ctypes, os, sys
-ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execv(sys.argv[1], sys.argv[1:])' "$QM" close >"$T/out" 2>"$T/err"; rc=$?
-check "started with iCloud downloads off, it turns them on" eq "$rc|$(state a)|$(cat "$STUB/policy")" "0|done|2"
+policy_off() { HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -Ic 'import ctypes, os, sys
+ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execv(sys.argv[1], sys.argv[1:])' "$QM" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+policy_off close
+check "started with iCloud downloads off, close turns them on" eq "$rc|$(state a)|$(cat "$STUB/policy")" "0|done|2"
+fresh; withrow "$Q/a.md"; gh_view OPEN $H; rm "$STUB/policy"; policy_off sync
+check "and so does sync" eq "$rc|$(cat "$STUB/policy")" "0|2"
 ready; work a closing "PR=$GH1"; cp "$Q/a.md" "$T/a.orig"; printf 'sleep 5\n' > "$STUB/hook.gh"
 { QUEUE_CLOSE_LONGEST=1 qm close; } 2>/dev/null
 check "a pass that hangs is ended, with the note as it was" test "$rc" = 142 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y

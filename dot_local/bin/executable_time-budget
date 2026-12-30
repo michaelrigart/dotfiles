@@ -566,7 +566,7 @@ def markers():
     try:
         for name in sorted(os.listdir(QUEUE)):
             path = os.path.join(QUEUE, name)
-            if name.endswith(".md") and name[0] != "." and os.path.isfile(path):
+            if name.endswith(".md") and name[0] != "." and not os.path.isdir(path):
                 with open(path, encoding="utf-8", errors="replace") as source:
                     text = source.read()
                 block = text.split("\n---", 1)[0] if text.startswith("---") else ""
