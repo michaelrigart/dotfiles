@@ -7,8 +7,8 @@
 **Goal:** `./tests/run.sh`, and a run of the four heavy suites by name, each take at most 5 minutes
 three times in a row, with every assertion kept.
 
-**Architecture:** A suite marked `# test-parts: <n>` is started n times side by side; each start runs
-its share of the suite's sections and the runner reports them as one suite. Then more suites run at a
+**Architecture:** A suite marked `# test-parts: <n>` has n sections and is started n times side by
+side; each start runs one of them and the runner reports them as one suite. Then more suites run at a
 time. The suites themselves change only where a section begins and ends.
 
 **Tech stack:** bash 3.2 or newer for the runner; the suites are bash and zsh.
@@ -56,15 +56,14 @@ suite that stays whole. The number of parts is the starting point; Task 3 correc
   that is no longer safe, so those cases (the closing lines, with bounds of a few seconds) become the
   last section, and `# test-parts: <n> last-alone` starts the last part after the parallel suites, as a
   serial suite is.
-- **Few, large sections.** A suite gets about as many sections as parts, cut where the profile puts
-  equal time, not one per heading: every boundary is a place where a later case could have leaned on an
-  earlier one, so each has to be checked, and fewer is safer. Helpers that a later section needs stay
-  outside the sections, where every part runs them.
-- **A part is never trusted to have run its share.** Every part prints how many sections it counted and
-  how many of them it ran. A part without that line, with another count than the first part, or that
-  ran none, makes the suite `????`, so a section that no part runs cannot go unseen, and neither can a
-  part whose only assertions stand outside the sections. A section that stops before its end (bash and zsh give up
-  a whole `if` on some errors) fails the part.
+- **One section for each part.** Part k runs section k, and the marker's number is the number of
+  sections, cut where the profile puts equal time. Not one per heading: every boundary is a place where
+  a later case could have leaned on an earlier one, so each has to be checked, and few is safer. Helpers
+  that a later section needs stay outside the sections, where every part runs them.
+- **A part is never trusted to have run its section.** Every part ends by printing how many sections it
+  counted. A part without that line, or with another number than the marker's, makes the suite `????`:
+  a section that no part runs, and a part that has none, cannot go unseen. A section that stops before
+  its end (bash and zsh give up a whole `if` on some errors) fails the part.
 - **The time of a split suite is that of its longest part,** in the closing line and in its
   `# test-slow` marker: that is what the run waits for.
 - **A serial suite, or one gated on something other than `heavy`, runs whole** even with the marker.
@@ -90,19 +89,19 @@ suite that stays whole. The number of parts is the starting point; Task 3 correc
 **Interfaces — produces**, for Task 2:
 
 ```sh
-# tests/section.sh, sourced by bash and zsh suites; RUN_PART and RUN_PARTS come from the runner.
-SECTION_COUNT=0 SECTION_RAN=0 SECTION_OPEN=0
+# tests/section.sh, sourced by bash and zsh suites; RUN_PART comes from the runner.
+SECTION_COUNT=0 SECTION_OPEN=0
 section_closed() {
   [ "$SECTION_OPEN" = 0 ] || { echo "  FAIL: section $SECTION_COUNT stopped before its end"; exit 1; }
 }
-section() { # section: 0 when this part runs the section that starts here
+section() { # 0 when this part runs the section that starts here
   section_closed
   SECTION_COUNT=$((SECTION_COUNT + 1))
-  [ $(((SECTION_COUNT - 1) % ${RUN_PARTS:-1} + 1)) -eq "${RUN_PART:-1}" ] || return 1
-  SECTION_OPEN=1 SECTION_RAN=$((SECTION_RAN + 1))
+  [ "${RUN_PART:-$SECTION_COUNT}" = "$SECTION_COUNT" ] || return 1
+  SECTION_OPEN=1
 }
 section_end() { SECTION_OPEN=0; }
-sections_done() { section_closed; echo "sections: $SECTION_COUNT, run here: $SECTION_RAN"; }
+sections_done() { section_closed; echo "sections: $SECTION_COUNT"; }
 ```
 
 A suite uses it as `if section; then … section_end; fi`, never nested, and calls `sections_done` once
@@ -110,9 +109,9 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
 
 **What the runner does:**
 
-- `--run-one` takes `<suite>` or `<suite>:<k>:<n>`. For the second it exports `RUN_PART=k` and
-  `RUN_PARTS=n`; for the first it unsets both, so an outer part never reaches an inner suite. Its
-  output, exit status and time go to files named after the whole key.
+- `--run-one` takes `<suite>` or `<suite>:<k>`. For the second it exports `RUN_PART=k`; for the first
+  it unsets it, so an outer part never reaches an inner suite. Its output, exit status and time go to
+  files named after the whole key.
 - Selection: a suite with `# test-parts: <n>` (n from 2 to 99) that is not serial and not gated on
   anything but `heavy` puts n keys in the list its `# test-slow` marker chooses, each with the
   marker's seconds. With ` last-alone` behind the number the last key goes to the serial suites
@@ -121,29 +120,30 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   during the run.
 - Report: the outputs of the parts joined in order, counted and printed as one suite. The exit status
   is the first that is not 0. The suite is `????` with the part named (`part 2 of 3: …`) when any part
-  asserted nothing, contradicts its exit status, left no result, printed no `sections:` line, ran no
-  section, or counted other sections than part 1; the failures of the other parts are still printed under it. When
-  no part asserted anything, the row is today's "no assertions" with each different line once.
+  asserted nothing, contradicts its exit status, left no result, or ended well without having counted
+  n sections; the failures of the other parts are still printed under it. When no part asserted
+  anything, the row is today's "no assertions" with each different line once.
 - Closing lines: unchanged in form, one entry per suite, the time of its longest part.
 
 - [ ] **Step 1: Write the cases in `run.test.sh`, failing.** Fixture suites of their own directory and
   runner, as `closing` has:
-  1. four sections in three parts: each section leaves its mark exactly once, the code outside them
+  1. three sections in three parts: each section leaves its mark exactly once, the code outside them
      runs three times, one `ok` row with the sum, `1 suites run`;
   2. with `RUN_JOBS=3` the parts overlap (markers, as `slowa` and `slowb` do), with `RUN_JOBS=1` they
      do not, and both print the same report;
   3. one part fails: `FAIL`, its line shown, exit 1; two parts fail: both lines shown;
-  4. a part that runs its section and counts right but asserts nothing; a part that has no section and
-     passes assertions that stand outside the sections: each `????`, naming the part;
+  4. a part that runs its section and counts right but asserts nothing; more parts than sections, the
+     last part passing assertions that stand outside the sections; more sections than parts: each
+     `????`, naming the part;
   5. a part that exits 0 before `sections_done`; one that exits 1 without a FAIL line; one that ends
-     well, with assertions, but meets one `section` call more than part 1 because the call stands under
-     a condition: each `????`, naming the part, and a FAIL line of another part still shown. Each of
+     well, with assertions, but meets one `section` call more because the call stands under a
+     condition: each `????`, naming the part, and a FAIL line of another part still shown. Each of
      the runner's checks is taken out once, in a copy, to see its own case fail;
   6. every part stopped by its guard (exit 2): one `????` row, the guard's line printed once;
   7. a section without `section_end`: the suite fails, naming the section, in its part and by itself;
   8. started by itself, the suite runs all sections; so does a serial one with the marker, once, and a
      live-gated one under `--all`;
-  9. `RUN_PART=2 RUN_PARTS=3` in the runner's environment does not reach an unmarked suite;
+  9. `RUN_PART=2` in the runner's environment does not reach an unmarked suite;
   10. the closing line names the suite once with its longest part's time (among the timing cases);
   11. the order: a split suite with `# test-slow  # 50 s` starts all its parts before a `10 s` suite;
   12. `0`, `1`, `x` and `100` as the marker's value: whole, once;
@@ -175,8 +175,7 @@ For each suite, one commit:
   "no rule text in any message" and "nothing left running", `weekly-research` K, `forge-protection`
   style "no write") stays outside the sections, so each part checks what it did itself.
 - [ ] **Step 3: Compare what each section starts from and does,** alone and in a whole run.
-  `RUN_PARTS=<number of sections> RUN_PART=<k>` runs one section alone; the hooks and traces for this
-  are temporary and not committed.
+  `RUN_PART=<k>` runs section k alone; the hooks and traces for this are temporary and not committed.
   1. *What it starts from:* at its first line, the files under the suite's temporary folder (path, kind,
      mode, checksum), the shell's variables and functions, and the working directory. What differs was
      handed over by an earlier section. For each difference: the section does not use it (read, with
@@ -197,8 +196,8 @@ For each suite, one commit:
 Every measurement is of both runs, the default one and the heavy suites by name, with the load before
 and after written down.
 
-- [ ] **Step 1: Measure** at 5 at a time. Correct the number of parts where one part is longer than the
-  longest whole suite, and measure again when that changed something.
+- [ ] **Step 1: Measure** at 5 at a time. Cut a suite again, by Task 2's steps, where one part is longer
+  than the longest whole suite, and measure again when that changed something.
 - [ ] **Step 2: Shorten waits the tests set,** only when Step 1 shows a suite whose waiting holds up
   the run, and only where the test chooses the time (a stub that sleeps, a limit it passes in). Each
   such case is seen failing once with its subject broken, in a copy, and listed for the PR. Measure
