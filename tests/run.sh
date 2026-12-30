@@ -469,12 +469,18 @@ show_failures() {
     { keep = 0 }' | sed 's/^/          /'
 }
 
+# first_lines shows why the suite or part whose output is $1 asserted nothing: a guard says so in its first
+# lines (`missing file under test: …`). Never a KEY=VALUE line, so no status value is echoed.
+first_lines() {
+  printf '%s\n' "$1" | grep -vE '^[[:space:]]*$|^[A-Za-z_][A-Za-z0-9_.-]*=' | head -n 3 | sed 's/^/          /'
+}
+
 # read_result sets out, rc, p and fl for the suite in name: its output, exit status and counts, or for a
 # suite in parts all outputs in order and the first exit status that is not 0. odd then names the first
-# part whose result cannot stand for its share.
+# part whose result cannot stand for its share, and silent holds that part's output if it asserted nothing.
 read_result() {
   local key all_out= all_rc=0 k=0 n seen
-  keys=() odd=
+  keys=() odd= silent=
   [ ! -f "$RUN_SH_WORK/$name.keys" ] || while IFS= read -r key; do keys+=("$key"); done <"$RUN_SH_WORK/$name.keys"
   [ ${#keys[@]} -gt 0 ] || keys=("$name")
   n=${#keys[@]}
@@ -489,7 +495,7 @@ read_result() {
     [ "$n" -gt 1 ] || return 0
     seen=$(printf '%s\n' "$out" | sed -n 's/^sections: \([0-9][0-9]*\)$/\1/p' | tail -n 1)
     if [ -n "$odd" ]; then :
-    elif [ $((p + fl)) -eq 0 ]; then odd="part $k of $n: no assertions, exit=$rc"
+    elif [ $((p + fl)) -eq 0 ]; then odd="part $k of $n: no assertions, exit=$rc" silent=$out
     elif { [ "$rc" -eq 0 ] && [ "$fl" -gt 0 ]; } || { [ "$rc" -ne 0 ] && [ "$fl" -eq 0 ]; }; then odd="part $k of $n: $p/$((p + fl)) asserted but exit=$rc"
     elif [ "$rc" -eq 0 ] && [ "$seen" != "$n" ]; then odd="part $k of $n: it counted ${seen:-no} sections"
     fi
@@ -498,6 +504,8 @@ read_result() {
   done
   out=$all_out rc=$all_rc
   count_lines
+  # parts stopped by the same guard say the same
+  [ $((p + fl)) -gt 0 ] || out=$(printf '%s\n' "$out" | awk '!seen[$0]++')
 }
 
 suites=0 green=0 red=0 broken=0 skipped=0 report_done=0
@@ -537,6 +545,7 @@ declare -a problems=()
   # not an inconsistency.
   if [ -n "$odd" ] && [ "$tot" -gt 0 ]; then
     printf '  ????  %-28s %s/%s asserted but %s — INCONSISTENT%s\n' "$name" "$p" "$tot" "$odd" "$note"
+    [ -z "$silent" ] || first_lines "$silent"
     show_failures
     show_inconclusive
     problems+=("$name (inconsistent: $odd)")
@@ -548,12 +557,10 @@ declare -a problems=()
     broken=$((broken + 1))
   elif [ "$tot" -eq 0 ]; then
     printf '  ????  %-28s no assertions, exit=%s%s\n' "$name" "$rc" "$note"
-    # A suite stopped by a guard says why in its first lines (`missing file under test: …`).
-    # Never a KEY=VALUE line, so no status value is echoed.
     if printf '%s\n' "$out" | grep -qE '^[[:space:]]*INCONCLUSIVE:'; then
       show_inconclusive
     else
-      printf '%s\n' "$out" | grep -vE '^[[:space:]]*$|^[A-Za-z_][A-Za-z0-9_.-]*=' | awk '!seen[$0]++' | head -n 3 | sed 's/^/          /'
+      first_lines "$out"
     fi
     problems+=("$name (asserted nothing)")
     broken=$((broken + 1))
