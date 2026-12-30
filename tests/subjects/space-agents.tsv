@@ -6,3 +6,4 @@ tests/fixtures/herdr-app/stubs/mandate	sh	-
 tests/fixtures/herdr-app/stubs/xreview-rpc	sh	-
 dot_config/herdr-app/bin/executable_session-running	sh	-
 dot_config/herdr-app/bin/executable_session-written	sh	-
+tests/section.sh	sh	guard
