@@ -8,12 +8,16 @@
 # helper, or writes outside the scratch folder. Fixtures hold invented rules and hosts only.
 #
 #   ./tests/little-snitch-rules.test.sh   (sandboxed is fine)
+# test-parts: 3
 set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CMD="$SRC/dot_local/bin/executable_little-snitch-rules"
 [ -f "$CMD" ] || { echo "missing script under test: $CMD" >&2; exit 2; }
 ROOT_HELPER="$SRC/.scripts/little-snitch-root.sh"
 [ -f "$ROOT_HELPER" ] || { echo "missing the root helper the command is checked against: $ROOT_HELPER" >&2; exit 2; }
+SECTIONS="$SRC/tests/section.sh"
+[ -f "$SECTIONS" ] || { echo "missing the section helper: $SECTIONS" >&2; exit 2; }
+. "$SECTIONS"
 JQ=/usr/bin/jq; [ -x "$JQ" ] || JQ=$(command -v jq) || { echo "no jq" >&2; exit 2; }
 PY=/usr/bin/python3; [ -x "$PY" ] || { echo "no $PY" >&2; exit 2; }
 pass=0; fail=0
@@ -227,6 +231,7 @@ wait_idle() {
   until_true 40 sh -c "! pgrep -f '$T/(cmd-|stubhelper)' >/dev/null"
 }
 
+if section; then
 # ---- usage ----
 newcase
 for args in "" "bogus" "export x" "confirm" "confirm x" "confirm 0" "rollback" "restore a" "restore a b c" "_timer 1"; do
@@ -667,7 +672,9 @@ lsr slow rollback 1
 check "stuck restore: rollback exits 0" rc_is 0
 check "stuck restore: state rolled-back" state_is 1 rolled-back
 check "stuck restore: the old rules are live" live_is_old
+section_end; fi
 
+if section; then
 # ---- a helper that cannot be signalled ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/hang"
@@ -761,7 +768,9 @@ lsr nosig rollback 1
 check "unwritten stuck state: rollback exits 0 once the helper has ended" rc_is 0
 check "unwritten stuck state: state rolled-back" state_is 1 rolled-back
 check "unwritten stuck state: the old rules are live" live_is_old
+section_end; fi
 
+if section; then
 # ---- a restore whose check passed but whose open state cannot be written ----
 newcase
 doexport; newrules "$DROP"
@@ -1161,6 +1170,8 @@ lsr long restore "$C/files/new.json" "$EXP"
 check "settings: a number that became a boolean is named, nested" grep -q 'settings changed: .*globalDefaults\.x' "$C/out"
 check "settings: and at the top level" grep -q 'settings changed: .*topflag' "$C/out"
 lsr long rollback 1
+section_end; fi
+sections_done
 
 # ---- no rule text in any message ----
 check "no message quoted a rule's text" sh -c "! grep -q 'SENTINEL-RULE-TEXT\|SENTINEL-SETTING-VALUE' '$T/alloutput'"
