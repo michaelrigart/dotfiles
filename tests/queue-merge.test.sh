@@ -1233,6 +1233,18 @@ check "another pass holds the lock past the wait: exit 2, nothing changed, the e
 kill $HOLDER; wait $HOLDER 2>/dev/null
 ended "$HOST/t5" $A3; qm close
 check "the next close finishes it" eq "$rc|$(state a)|$(ends)" "0|done|0"
+# By default macOS refuses to read a note that is only in iCloud. No case can make such a note, so this one reads
+# the policy the tool's own children inherit: 1 is off, 2 is on.
+ready; work a closing "PR=$GH1"
+printf '/usr/bin/python3 -Ic "import ctypes; print(ctypes.CDLL(None).getiopolicy_np(3, 0))" > "$STUB/policy"\n' > "$STUB/hook.gh"
+HOME="$HOME_T" PATH="$BIN:$PATH" /usr/bin/python3 -Ic 'import ctypes, os, sys
+ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execv(sys.argv[1], sys.argv[1:])' "$QM" close >"$T/out" 2>"$T/err"; rc=$?
+check "started with iCloud downloads off, it turns them on" eq "$rc|$(state a)|$(cat "$STUB/policy")" "0|done|2"
+ready; work a closing "PR=$GH1"; cp "$Q/a.md" "$T/a.orig"; printf 'sleep 5\n' > "$STUB/hook.gh"
+{ QUEUE_CLOSE_LONGEST=1 qm close; } 2>/dev/null
+check "a pass that hangs is ended, with the note as it was" test "$rc" = 142 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y
+rm -f "$STUB/hook.gh"; QUEUE_LOCK_WAIT=1 qm close
+check "and does not keep the next one out" eq "$rc|$(state a)" "0|done"
 ready; for bad in "$GL" "https://gitlab.com.example.com/grp/repo/-/merge_requests/3" "https://example.com/x" "https://github.com/Org/repo/pull/1;id"; do
   fresh; work a closing "PR=$bad" "Card=$CARD"; cp "$Q/a.md" "$T/a.orig"; qm close
   check "a PR it may not ask about ($bad): no call, the note unchanged, exit 1" test "$rc" = 1 -a "$(same "$Q/a.md" "$T/a.orig" && echo y)" = y -a ! -s "$STUB/calls.log"

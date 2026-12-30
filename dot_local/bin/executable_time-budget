@@ -23,6 +23,7 @@ Exit 0 when done or not due, 1 when it could not measure, 2 for a wrong argument
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
 import base64
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -698,6 +699,9 @@ def weekly(now):
 
 
 def main(args):
+    # By default macOS refuses to read a file that is only in iCloud (EDEADLK); this downloads it instead:
+    # setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
+    ctypes.CDLL(None).setiopolicy_np(3, 0, 2)
     now = float(os.environ.get("TIME_BUDGET_NOW") or time.time())
     if args == ["weekly"]:
         return weekly(now)

@@ -33,7 +33,8 @@ sync   for each note whose Merge is not empty. A state that is not safe clears t
 close  the pass session-close.sh starts outside the sandbox when a session closes: finished `closing`
        notes become `done` and their cards move to Done (`basecamp cards show` and `cards done`, its
        only Basecamp calls). Its rules: the spec 2026-12-16-close-finished-work. What fails is left
-       for the next pass (exit 1). --dry-run makes the same reads and says what it would do.
+       for the next pass (exit 1). --dry-run makes the same reads and says what it would do. A pass
+       that takes over an hour is killed: a note that never downloads would hold the lock for good.
 watch  waits for a PR on github.com, gitlab.com or dev.azure.com to merge or close: it reads it at once
        and then every 60 seconds, for 72 hours, and prints one line. `merged <url> at <head>` and
        `closed <url>` exit 0; `expired <url>: ` with `still open after 72 hours` or `not readable since
@@ -47,11 +48,13 @@ A block that is not `key: value` lines from the first column (all indented, a fl
 mapping) is not read: set, finish and clear refuse it, sync names it. Exit 0 when done, 1 when a row could not be checked or a note changed meanwhile, 2 for a refusal.
 Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
 """
+import ctypes
 import fcntl
 import html
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -749,6 +752,7 @@ def ended_sessions(state):
 def cmd_close(qdir, dry):
     root, state = folder(qdir), os.path.expanduser(STATE)
     held = None if dry else lock(state)  # kept until the pass ends
+    signal.alarm(int(os.environ.get("QUEUE_CLOSE_LONGEST") or 3600))
     say("close%s at %s" % (" --dry-run" if dry else "", time.strftime("%Y-%m-%d %H:%M:%S")))
     ended, gone = ended_sessions(state), set()
     works, bad = scan(root)
@@ -825,6 +829,9 @@ def cmd_watch(url):
 
 
 def main(argv):
+    # By default macOS refuses to read a file that is only in iCloud (EDEADLK); this downloads it instead:
+    # setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
+    ctypes.CDLL(None).setiopolicy_np(3, 0, 2)
     qdir = os.environ.get("QUEUE_DIR") or os.path.expanduser(DEFAULT)
     try:
         last = argv[:1] in (["set"], ["finish"]) and argv[1:2] == ["--last"]

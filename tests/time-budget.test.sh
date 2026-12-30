@@ -71,7 +71,7 @@ printf '#!/bin/sh\nyes "  ok  x" | head -3000\n' > "$T/run/many.test.sh"; chmod 
 env -u RUN_SH_LOCKED RUN_SH_LOCK="$T/run.lock" "$T/run/run.sh" > "$T/run.out" 2>&1 || { echo "the real runner failed on a fake suite" >&2; cat "$T/run.out" >&2; exit 2; }
 
 SRC="$SRC" T="$T" /usr/bin/python3 -I - <<'EOF'
-import calendar, json, os, re, resource, subprocess, sys, time
+import calendar, ctypes, json, os, re, resource, subprocess, sys, time
 
 SRC, T = os.environ["SRC"], os.environ["T"]
 SCRIPT = SRC + "/dot_local/bin/executable_time-budget"
@@ -797,6 +797,14 @@ w = failing("nothing")
 w.gitlab("Org/fine", pipes(6, 1), mode="endless")
 w.run("weekly", now=NOW + 3 * DAY, TIME_BUDGET_LONGEST="2")
 check("so does one whose forge always has another page", (w.rc, w.err.count("\n"), "it took too long" in w.err), (1, 1, True))
+# By default macOS refuses to read a note that is only in iCloud. No case can make such a note, so this one reads
+# the policy the tool's own children inherit: 1 is off, 2 is on.
+w = over_world()
+w.put("bin/glab", "#!/bin/sh\n/usr/bin/python3 -Ic 'import ctypes; print(ctypes.CDLL(None).getiopolicy_np(3, 0))' >> \"$STUB/policy\"\n"
+      "exec '%s/bin/glab' \"$@\"\n" % T)
+os.chmod(w.home + "/bin/glab", 0o755)
+w.run("weekly", before=lambda: ctypes.CDLL(None).setiopolicy_np(3, 0, 1), PATH="%s/bin:%s/bin:%s" % (w.home, T, os.environ["PATH"]))
+check("started with iCloud downloads off, it turns them on", (w.rc, set(open(w.stub + "/policy").read().split())), (0, {"2"}))
 w = failing("limits")
 w.run("weekly", now=NOW + 3 * DAY)
 w.run("weekly", now=NOW + 4 * DAY - HOUR)
