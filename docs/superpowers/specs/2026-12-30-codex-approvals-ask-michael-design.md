@@ -1,6 +1,6 @@
 # Codex asks Michael before it leaves its sandbox
 
-**Status:** Approved
+**Status:** Implemented — the pull request from branch `fix/codex-approvals-ask-michael`
 
 **Sign-off:** Michael, 2026-12-31, in the line's own pane: "continue", to the question whether he
 signs this spec as it is at `98aa2d12`, after the spec review approved it in its second round.

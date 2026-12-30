@@ -40,7 +40,7 @@
 
 **Files:** `tests/codex-config.test.sh`, `dot_codex/modify_private_config.toml`
 
-- [ ] **Step 1: the failing test.** In section C of `tests/codex-config.test.sh`:
+- [x] **Step 1: the failing test.** In section C of `tests/codex-config.test.sh`:
   - the section's `echo` becomes `C. the reviewer's model and effort and the approver are enforced;
     tier and plan-mode effort are seeded`;
   - the first fixture gains the line `approvals_reviewer = "auto_review"`, and after its effort
@@ -54,9 +54,9 @@
     ```bash
     tq 'd["approvals_reviewer"]' "'user'"          "approvals go to Michael when no approver is named"
     ```
-- [ ] **Step 2: see it fail.** `./tests/run.sh codex-config`: exactly the two new assertions fail,
+- [x] **Step 2: see it fail.** `./tests/run.sh codex-config`: exactly the two new assertions fail,
   the first with `'auto_review'`, the second with a `KeyError`.
-- [ ] **Step 3: the change.** In `dot_codex/modify_private_config.toml`:
+- [x] **Step 3: the change.** In `dot_codex/modify_private_config.toml`:
   - the header list gains, after the line on the reviewer's model and effort, a line in the same
     shape: `- enforce Michael as the approver,`;
   - after the `model_reasoning_effort` line, a comment and the key:
@@ -68,10 +68,10 @@
            writes this same key.                                                           */ -}}
     {{- $config = setValueAtPath "approvals_reviewer" "user" $config -}}
     ```
-- [ ] **Step 4: see it pass.** `./tests/run.sh codex-config`: every assertion passes.
-- [ ] **Step 5: commit** both files: `Codex config: approvals go to Michael, not the automatic
+- [x] **Step 4: see it pass.** `./tests/run.sh codex-config`: every assertion passes.
+- [x] **Step 5: commit** both files: `Codex config: approvals go to Michael, not the automatic
   reviewer`.
-- [ ] **Step 6: done-when 2.** A script in the scratchpad, not committed, renders one live file that
+- [x] **Step 6: done-when 2.** A script in the scratchpad, not committed, renders one live file that
   names `auto_review` through this branch's template and through `main`'s
   (`git show main:dot_codex/modify_private_config.toml`), with `chezmoi execute-template
   --with-stdin` as the suite does. For each render it starts the installed Codex's `app-server` with
