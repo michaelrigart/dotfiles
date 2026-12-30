@@ -1,0 +1,214 @@
+# This suite within its limit: implementation plan (increment 2)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Status:** In progress
+
+**Goal:** `./tests/run.sh`, and a run of the four heavy suites by name, each take at most 5 minutes
+three times in a row, with every assertion kept.
+
+**Architecture:** A suite marked `# test-parts: <n>` is started n times side by side; each start runs
+its share of the suite's sections and the runner reports them as one suite. Then more suites run at a
+time. The suites themselves change only where a section begins and ends.
+
+**Tech stack:** bash 3.2 or newer for the runner; the suites are bash and zsh.
+
+**Spec:** `docs/superpowers/specs/2026-12-27-suite-time-budget-design.md`, increment 2 (section "This
+repository's suite", done-when 5 and 6). Every rule not repeated here is there.
+
+## Global constraints
+
+- May touch: `tests/**`, `AGENTS.md`, the spec and this plan. Never a script a suite tests.
+- About 110 lines of non-test code: `tests/run.sh`, `tests/section.sh` and their documentation.
+- No assertion removed or weakened. The assertions of the parts add up to at least the count before.
+- The closing lines of the runner keep their form (`time-budget` reads them), one name per suite.
+- This repository is public: no other repository's name, host or figure in a commit, record or PR.
+- `AGENTS.md` stays within 220 lines and 17,200 bytes; it is at 220 and 17,012 now.
+
+## What was measured
+
+2026-12-30, 5 suites at a time, main at e91fbb05, every suite passing, while another project's job used
+about 8 of the 10 processors for part of the time (load 12 to 21), so these times are too long but
+their proportions hold. The default run took 814 s (85 suites, 57 min of suite time, 31 min of
+computing), the heavy suites by name 834 s (12 suites, 32 min, 25 min of computing).
+
+| Suite | Time | Computing | Parts |
+|---|---|---|---|
+| `xreview` (heavy) | 832 s | 80% | 8 |
+| `xreview-guard` | 337 s | 73% | 4 |
+| `space-agents` | 329 s | 25% | 4 |
+| `weekly-research` | 314 s | 45% | 4 |
+| `little-snitch-rules` | 272 s | 27% | 3 |
+| `wt-functions` (heavy) | 248 s | 78% | 3 |
+| `provision` | 232 s | 48% | 3 |
+| `git-forge-guard` (heavy) | 216 s | 80% | 3 |
+| `run` | 180 s | 40% | 2 |
+| `forge-protection`, `herdr-app`, `test-audit` (heavy), `codex-daemon`, `xreview-ledger` | 121 to 139 s | | not split |
+
+After the split no part should take over about 110 s in these conditions, which is below the longest
+suite that stays whole. The number of parts is the starting point; Task 3 corrects it by measurement.
+
+## Decisions this plan takes
+
+- **`run` already runs beside the other suites.** The spec says it runs alone after all others; it
+  carries no `# test-serial` line, and in the measured run it started among the first five. So nothing
+  has to stay alone: it is split like the others.
+- **Few, large sections.** A suite gets about as many sections as parts, cut where the profile puts
+  equal time, not one per heading: every boundary is a place where a later case could have leaned on an
+  earlier one, so each has to be checked, and fewer is safer. Helpers that a later section needs stay
+  outside the sections, where every part runs them.
+- **A part is never trusted to have run its share.** Every part prints how many sections it counted. A
+  part without that line, or with another count than the first part, makes the suite `????`, so a
+  section that no part runs cannot go unseen. A section that stops before its end (bash and zsh give up
+  a whole `if` on some errors) fails the part.
+- **The time of a split suite is that of its longest part,** in the closing line and in its
+  `# test-slow` marker: that is what the run waits for.
+- **A serial suite, or one gated on something other than `heavy`, runs whole** even with the marker.
+
+## Review focus
+
+1. A section left out by every part, or run by two (Task 1, the count and the once-each cases).
+2. A case that passes in its part only because what it checks was never set up there (Task 2, the
+   comparison of each section alone with the same section in a whole run).
+3. Two parts of one suite sharing a fixed path, port or lock (Task 2, step 1).
+4. A part that fails, dies or asserts nothing while another is green (Task 1).
+5. `RUN_PART` reaching a suite that is not split, or a runner nested in a suite (Task 1).
+
+---
+
+### Task 1: The runner starts a suite in parts
+
+**Depends on:** none
+
+**Files:** create `tests/section.sh`; modify `tests/run.sh`, `tests/run.test.sh`, `tests/AGENTS.md`,
+`tests/subjects/run.tsv`.
+
+**Interfaces — produces**, for Task 2:
+
+```sh
+# tests/section.sh, sourced by bash and zsh suites; RUN_PART and RUN_PARTS come from the runner.
+SECTION_COUNT=0 SECTION_OPEN=0
+section_closed() {
+  [ "$SECTION_OPEN" = 0 ] || { echo "  FAIL: section $SECTION_COUNT stopped before its end"; exit 1; }
+}
+section() { # section: 0 when this part runs the section that starts here
+  section_closed
+  SECTION_COUNT=$((SECTION_COUNT + 1))
+  [ $(((SECTION_COUNT - 1) % ${RUN_PARTS:-1} + 1)) -eq "${RUN_PART:-1}" ] || return 1
+  SECTION_OPEN=1
+}
+section_end() { SECTION_OPEN=0; }
+sections_done() { section_closed; echo "sections: $SECTION_COUNT"; }
+```
+
+A suite uses it as `if section; then … section_end; fi`, never nested, and calls `sections_done` once
+after its last section. Started by itself it has no `RUN_PART`, so every section runs.
+
+**What the runner does:**
+
+- `--run-one` takes `<suite>` or `<suite>:<k>:<n>`. For the second it exports `RUN_PART=k` and
+  `RUN_PARTS=n`; for the first it unsets both, so an outer part never reaches an inner suite. Its
+  output, exit status and time go to files named after the whole key.
+- Selection: a suite with `# test-parts: <n>` (n from 2 to 99) that is not serial and not gated on
+  anything but `heavy` puts n keys in the list its `# test-slow` marker chooses, each with the
+  marker's seconds. Any other value of the marker counts as 1. The keys go in
+  `$RUN_SH_WORK/<suite>.keys`, which the report reads, so both agree even when a suite file changes
+  during the run.
+- Report: the outputs of the parts joined in order, counted and printed as one suite. The exit status
+  is the first that is not 0. The suite is `????` with the part named (`part 2 of 3: …`) when any part
+  asserted nothing, contradicts its exit status, left no result, printed no `sections:` line, or
+  counted other sections than part 1; the failures of the other parts are still printed under it. When
+  no part asserted anything, the row is today's "no assertions" with each different line once.
+- Closing lines: unchanged in form, one entry per suite, the time of its longest part.
+
+- [ ] **Step 1: Write the cases in `run.test.sh`, failing.** Fixture suites of their own directory and
+  runner, as `closing` has:
+  1. four sections in three parts: each section leaves its mark exactly once, the code outside them
+     runs three times, one `ok` row with the sum, `1 suites run`;
+  2. with `RUN_JOBS=3` the parts overlap (markers, as `slowa` and `slowb` do), with `RUN_JOBS=1` they
+     do not, and both print the same report;
+  3. one part fails: `FAIL`, its line shown, exit 1; two parts fail: both lines shown;
+  4. more parts than sections: `????`, "part 3 of 3";
+  5. a part that exits 0 before `sections_done`; one that exits 1 without a FAIL line; one that counts
+     a section less because a `section` call sits inside a section: each `????`, naming the part, and a
+     FAIL line of another part still shown;
+  6. every part stopped by its guard (exit 2): one `????` row, the guard's line printed once;
+  7. a section without `section_end`: the suite fails, naming the section, in its part and by itself;
+  8. started by itself, the suite runs all sections; so does a serial one with the marker, once, and a
+     live-gated one under `--all`;
+  9. `RUN_PART=2 RUN_PARTS=3` in the runner's environment does not reach an unmarked suite;
+  10. the closing line names the suite once with its longest part's time;
+  11. the order: a split suite with `# test-slow  # 50 s` starts all its parts before a `10 s` suite;
+  12. `0`, `1`, `x` and `100` as the marker's value: whole, once;
+  13. the same fixture sourced by zsh.
+- [ ] **Step 2: Run `./tests/run.test.sh`** in the foreground; expected: these cases fail, the rest pass.
+- [ ] **Step 3: Implement** in `run.sh` and `section.sh`, with the header text of `run.sh` and a
+  section "A suite in parts" in `tests/AGENTS.md` (when to split, the three calls, what may stand
+  outside a section, how to check a new boundary). `subjects/run.tsv` gains `tests/section.sh`, role `own`.
+- [ ] **Step 4: Run `./tests/run.test.sh` and `./tests/time-budget.test.sh`**; expected: all pass.
+- [ ] **Step 5: Commit.**
+
+### Task 2: The nine longest suites run in parts
+
+**Depends on:** Task 1
+
+**Files:** modify the nine suites of the table and their `tests/subjects/<suite>.tsv` (a row for
+`tests/section.sh`, role `guard`: each now loads it, and its absence is exit 2).
+
+For each suite, one commit:
+
+- [ ] **Step 1: Read it for what two copies would share:** fixed paths outside its `mktemp` folder,
+  ports, locks, process names it counts or kills. Where there is one, make it the suite's own.
+- [ ] **Step 2: Cut it** at the headings where the profile puts equal time. Add the marker, the file
+  in the suite's missing-file guard, the line that sources it, and the calls. Bodies are not
+  re-indented. A helper or fixture used by a later section moves in front of the first section that
+  needs it, or stays between two sections. A check over everything the suite did (`little-snitch-rules`
+  "no rule text in any message" and "nothing left running", `weekly-research` K, `forge-protection`
+  style "no write") stays outside the sections, so each part checks what it did itself.
+- [ ] **Step 3: Compare each section alone with the whole run.** `RUN_PARTS=<number of sections>
+  RUN_PART=<k>` runs one section alone. With a temporary trace (`-x`, not committed) the commands and
+  values of each section alone must equal those of the same section in the whole run, once temporary
+  paths, process ids and times are made equal. Every difference is explained or the boundary moves.
+  This is what finds a check that passes because its fixture is missing.
+- [ ] **Step 4: Compare the assertions:** the labels printed by the parts, taken together, hold every
+  label of the whole run before the change, each at least as often. Write down before and after.
+- [ ] **Step 5: Run the suite** through the runner and by itself; both pass.
+
+### Task 3: Measure, then the number at a time
+
+**Depends on:** Task 2
+
+- [ ] **Step 1: Measure** the default run and the heavy run by name, at 5 at a time, with the load
+  before and after. Correct the number of parts where one part is longer than the longest whole suite.
+- [ ] **Step 2: Shorten waits the tests set,** only when Step 1 shows a suite whose waiting holds up
+  the run, and only where the test chooses the time (a stub that sleeps, a limit it passes in). Each
+  such case is seen failing once with its subject broken, in a copy, and listed for the PR.
+- [ ] **Step 3: Try more at a time:** processors − 1, then 12, then 15 (one and a half times). Take the
+  lowest number at which both runs stay within 5 minutes, and set `run.sh`'s default to that rule.
+  Its header and `--help` say it.
+- [ ] **Step 4: Three runs in a row of each,** with nothing else running suites and the load written
+  down: each within 300 s and every suite passing. A suite that fails only at the higher number gets
+  its cause fixed in the test (a fixed wait where it should wait for a sign), never a longer limit that
+  hides it, or the number goes down.
+- [ ] **Step 5: Commit** each change on its own.
+
+If 5 minutes is not reached with every check kept, the limit stays as it is: the PR says done-when 5 is
+not met and what is left, and a queue item asks Michael (the mandate, decision 3).
+
+### Task 4: Markers, documents, records
+
+**Depends on:** Task 3
+
+- [ ] **Step 1: `# test-slow` markers:** every suite that takes 60 s or more, or that is split, carries
+  one with the time and date measured at the chosen number; the others lose theirs.
+- [ ] **Step 2: `AGENTS.md`:** the `heavy` row's times and the "at least 15 min" of `--all`, within its
+  size limit; `./tests/run.sh agent-instructions` passes.
+- [ ] **Step 3: `./tests/run.sh --changed`** on the final code: every suite passes; its time is noted.
+- [ ] **Step 4: Records:** this plan `Completed`, the spec's Status, after the reviews.
+
+## After the tasks
+
+Cold review of the whole branch by `sp-architect`, then Codex's pre-merge review against
+`origin/main...feat/suite-time-budget-2`. The PR lists the assertion count of each changed suite before
+and after, each case whose wait changed with how it was seen failing, and the six deciding runs with
+their load.
