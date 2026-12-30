@@ -17,7 +17,7 @@ enforced key, its comment, one line in the file's header). One increment.
 - Done when a test holds the line, the installed Codex starts such a session with Michael as the
   approver, and after his apply both Macs' configs name him.
 - Michael's choices (2026-12-30): he approves, not the automatic reviewer; and a line in the config,
-  not a system-wide lock. Three exceptions stay (Limits).
+  not a system-wide lock. Some exceptions stay (Limits).
 
 ## Mandate
 
@@ -27,15 +27,16 @@ enforced key, its comment, one line in the file's header). One increment.
   1. The rendered Codex config has `approvals_reviewer = "user"` at its top level, over a live
      `"auto_review"` and on an empty live file. `tests/codex-config.test.sh` pins both, and both
      assertions fail without the line.
-  2. The installed Codex, given the rendered config in a throwaway home, starts a workspace-write
-     session with approver `user`. With the config rendered from `main` it starts one with
-     `auto_review`. The PR shows both results.
+  2. A config file that names `auto_review` is rendered twice, through this branch's template and
+     through `main`'s. In a throwaway home, the installed Codex starts a workspace-write session
+     with approver `user` from the first and `auto_review` from the second. The PR shows both.
   3. `./tests/run.sh --changed` passes and the pre-merge review approves.
   4. After the merge and Michael's `chezmoi apply`: the config on each Mac names `user`, and the
      `turn_context` of a new workspace-write session on hercules reads `approvals_reviewer` `user`.
 - **May touch.** In this repository: `dot_codex/modify_private_config.toml`,
-  `tests/codex-config.test.sh`, and this spec and its plan under `docs/superpowers/`. Outside it:
-  reading `~/.codex` on both Macs, and one throwaway Codex session on hercules for done-when 4. No
+  `tests/codex-config.test.sh`, and this spec and its plan under `docs/superpowers/`. Outside it,
+  for done-when 4 only: reading the `approvals_reviewer` line of `~/.codex/config.toml` on both
+  Macs, one throwaway Codex session on hercules, and reading that session's own `turn_context`. No
   other permission, sandbox, hook or guard setting.
 - **Increments.** one
 - **Dependencies.** none
@@ -98,16 +99,19 @@ the automatic reviewer. The TUI already sends a notification when an approval wa
 
 ## Limits
 
-Michael accepted these on 2026-12-30:
+Michael accepted the first three on 2026-12-30. The last two are named here for his sign-off.
 
 - **Older sessions.** A session started under the automatic reviewer keeps it when it is resumed
   (measured), and one that is open keeps it until a new one is started. Three such sessions are on
   hercules and one on fenrir.
 - **His own choice.** Automatic review picked in Codex's menu holds until the next apply. Picked in
-  the desktop app, or with `--approve-for-me`, it holds for that session.
+  the desktop app, it holds for that session.
 - **A trusted repository's own Codex config** wins over this line (measured). It can already switch
   the sandbox and all approvals off (measured), so this is no new hole. `xreview` refuses to
   dispatch in a repository with a `.codex` entry.
+- **A start flag.** `--approve-for-me`, or `-c` naming the automatic reviewer, wins for the session
+  started with it, every time it is used. The `codex` launcher refuses `-c` for an interactive
+  session unless `--no-daemon` is given, and no script in this repository passes either flag.
 - **Connected apps.** Codex can hold an approver per connected app, which wins for that app's tools.
   Neither Mac's config has an `apps` table, and this change adds no rule for one.
 
@@ -121,9 +125,11 @@ Michael accepted these on 2026-12-30:
 
 Test first: extend section C, see both assertions fail against the unchanged template, then add the
 line and see the suite pass. The revert check is the same failure. Done-when 2 is run by hand before
-the PR: the installed Codex's `app-server` in a throwaway `CODEX_HOME`, one `thread/start` with
-sandbox `workspace-write` and approval policy `on-request`, reading `approvalsReviewer` in the
-answer. It makes no model call and does not touch the live `~/.codex`.
+the PR: for each of the two renders, the installed Codex's `app-server` in a throwaway `CODEX_HOME`
+and one `thread/start` with sandbox `workspace-write` and approval policy `on-request`, reading
+`approvalsReviewer` in the answer. Both renders start from the same file, so the result does not
+depend on what Codex's own default is that day. It makes no model call and does not touch the live
+`~/.codex`.
 
 ## Rollout
 
