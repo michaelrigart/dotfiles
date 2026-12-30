@@ -15,7 +15,8 @@
 set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$SRC/tests/run.sh"
-[ -f "$RUN" ] || { echo "missing script under test: $RUN" >&2; exit 2; }
+SECTIONS="$SRC/tests/section.sh"
+for f in "$RUN" "$SECTIONS"; do [ -f "$f" ] || { echo "missing script under test: $f" >&2; exit 2; }; done
 SUBJECTS="$SRC/tests/subjects"
 [ -d "$SUBJECTS" ] || { echo "missing subject map the drift checks read: $SUBJECTS" >&2; exit 2; }
 pass=0; fail=0
@@ -415,6 +416,132 @@ chmod 755 "$S"/*.sh
 orderrun 1 aa-short mm-mid zz-long bb-tie cc-tie dd-bare
 eq "S6: marked suites start by seconds descending, ties by name, a bare marker last" "zz-long bb-tie cc-tie mm-mid aa-short dd-bare" "$(printf '%s\n' "$order" | sed -n 's/^start //p' | tr '\n' ' ' | sed 's/ $//')"
 
+# A suite marked `# test-parts: <n>` runs as n parts side by side, reported as one suite. Bugs caught: a section
+# that no part runs, or two do; a part that fails, dies or asserts nothing unseen beside a green one. The
+# fixtures have their own directory and runner. Each section appends its name to $MARK/sections; a part
+# holds $MARK/part.<k> for a moment and records how many it saw.
+partstag="# test-parts"
+PD="$T/parts"; mkdir -p "$PD"
+cp "$RUN" "$PD/run.sh"; cp "$SECTIONS" "$PD/section.sh"
+# mkparts <name> <header line(s)>: a suite with that header whose sections come on stdin, between the source line and sections_done.
+mkparts() {
+  { printf '#!/usr/bin/env %s\n%s\n' "${PARTS_SHELL:-bash}" "$2"
+    printf 'fail=0\n. "${0%%/*}/section.sh"\n'
+    cat
+    printf 'sections_done\nexit $fail\n'
+  } > "$PD/$1.test.sh"
+  chmod 755 "$PD/$1.test.sh"
+}
+part_section() { # part_section <name> [assertion line]: one section that marks itself and asserts
+  printf 'if section; then\necho %s >> "$MARK/sections"\necho "%s"\nsection_end; fi\n' "$1" "${2:-  ok  section $1}"
+}
+sections3() { local s; for s in one two three; do part_section "$s"; done; }
+# partrun <jobs> <filter>...: sets parts_out, parts_rc and sections (the marks, sorted, on one line).
+partrun() {
+  local j=$1; shift
+  rm -f "$MARK/sections" "$MARK"/part.*
+  parts_out="$(RUN_JOBS=$j "$PD/run.sh" "$@" 2>&1)"; parts_rc=$?
+  sections="$(sort "$MARK/sections" 2>/dev/null | tr '\n' ' ')"
+}
+told='echo "part ${RUN_PART-unset}" >> "$MARK/sections"' # which part this is, as an outermost line
+every="one three two " whole="one part unset three two "
+{ printf '%s\n' "$told"; printf ': > "$MARK/part.${RUN_PART:-whole}"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${RUN_PART:-whole}"\nrm -f "$MARK/part.${RUN_PART:-whole}"\necho "  ok  outside the sections"\n'
+  sections3; } | mkparts zz-split "$partstag: 3  # because"
+rm -f "$MARK"/saw.*; partrun 3 zz-split; split3=$(printf '%s\n' "$parts_out" | untimed)
+eq "P1: each section runs once, what is outside them once in each part" "one part 1 part 2 part 3 three two " "$sections"
+ran "P1: one row holds the assertions of every part" yes '^  ok    zz-split +6/6$' "$parts_out"
+ran "P1: they count as one suite" yes '^all 1 suites passed \(6 assertions\)' "$parts_out"
+eq "P2: the parts overlap" 3 "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
+rm -f "$MARK"/saw.*; partrun 1 zz-split
+eq "P2: with RUN_JOBS=1 they do not" 1 "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
+eq "P2: and the report is the same" "$split3" "$(printf '%s\n' "$parts_out" | untimed)"
+{ part_section one; part_section two "  FAIL: two is wrong"; echo '[ "$RUN_PART" != 2 ] || fail=1'; part_section three; } | mkparts zz-red "$partstag: 3"
+partrun 3 zz-red
+ran "P3: one red part makes the suite red, with every part's assertions" yes '^  FAIL  zz-red +2/3 \(exit=1\)$' "$parts_out"
+ran "P3: its failure is shown" yes '^ +FAIL: two is wrong$' "$parts_out"
+eq "P3: and the run fails" 1 "$parts_rc"
+{ part_section one "  FAIL: one is wrong"; part_section two "  FAIL: two is wrong"; echo fail=1; } | mkparts zz-reds "$partstag: 2"
+partrun 2 zz-reds
+eq "P3: the failures of two parts are both shown" 2 "$(printf '%s\n' "$parts_out" | grep -c 'is wrong$')"
+{ part_section one; part_section two "nothing asserted"; } | mkparts zz-mute "$partstag: 2"
+partrun 2 zz-mute
+ran "P4: a part that runs its section but asserts nothing makes the suite ????" yes '^  \?\?\?\?  zz-mute +1/1 asserted but part 2 of 2: no assertions, exit=0' "$parts_out"
+eq "P4: and the run fails" 1 "$parts_rc"
+{ part_section one; part_section two; echo 'echo "  ok  outside the sections"'; } | mkparts zz-idle "$partstag: 3"
+partrun 3 zz-idle
+ran "P4: so does one without a section that passes assertions outside them" yes '^  \?\?\?\?  zz-idle +5/5 asserted but part 1 of 3: it counted 2 sections' "$parts_out"
+eq "P4: and the run fails" 1 "$parts_rc"
+sections3 | mkparts zz-over "$partstag: 2"
+partrun 2 zz-over
+ran "P4: and a section more than there are parts" yes '^  \?\?\?\?  zz-over +2/2 asserted but part 1 of 2: it counted 3 sections' "$parts_out"
+eq "P4: and the run fails" 1 "$parts_rc"
+# odd <name> <label> <pattern of the reason> <body>: a suite of two parts with that body, the second of which is odd.
+odd() {
+  printf '%s\n' "$4" | mkparts "$1" "$partstag: 2"
+  partrun 2 "$1"
+  ran "$2: the suite is ????, naming the part" yes "^  \?\?\?\?  $1 .*asserted but part 2 of 2: $3" "$parts_out"
+  eq "$2: and the run fails" 1 "$parts_rc"
+}
+two_sections="$(part_section one; part_section two)"
+odd zz-early "P5: a part that leaves before the end with status 0" 'it counted no sections' "$two_sections
+[ \"\$RUN_PART\" != 2 ] || exit 0"
+odd zz-dies "P5: a part that dies without a failure" '1/1 asserted but exit=3' "$two_sections
+[ \"\$RUN_PART\" != 2 ] || exit 3"
+odd zz-extra "P5: a section call that only one part meets" 'it counted 3 sections' "$two_sections
+[ \"\$RUN_PART\" = 1 ] || { if section; then echo '  ok  extra'; section_end; fi; }"
+odd zz-both "P5: a part that dies beside one that fails" '0/1 asserted but exit=0' "$(part_section one '  FAIL: one is wrong'; part_section two '  FAIL: two is wrong')
+[ \"\$RUN_PART\" != 1 ] || fail=1"
+ran "P5: the other part's failure is still shown" yes '^ +FAIL: one is wrong$' "$parts_out"
+printf '#!/usr/bin/env bash\n%s: 3\necho "missing file under test: /x/y" >&2\nexit 2\n' "$partstag" > "$PD/zz-guard.test.sh"; chmod 755 "$PD/zz-guard.test.sh"
+partrun 3 zz-guard
+ran "P6: every part stopped by its guard: one row" yes '^  \?\?\?\?  zz-guard +no assertions, exit=2$' "$parts_out"
+eq "P6: and the guard's line once" 1 "$(printf '%s\n' "$parts_out" | grep -c 'missing file under test: /x/y')"
+{ echo 'if section; then echo "  ok  one"; fi'; part_section two; } | mkparts zz-open "$partstag: 2"
+partrun 2 zz-open
+ran "P7: a section that stops before its end fails its part" yes '^ +FAIL: section 1 stopped before its end$' "$parts_out"
+eq "P7: and the run fails" 1 "$parts_rc"
+out="$("$PD/zz-open.test.sh" 2>&1)"; rc=$?
+ran "P7: and the suite started by itself" yes 'FAIL: section 1 stopped before its end' "$out"
+eq "P7: with exit 1" 1 "$rc"
+rm -f "$MARK/sections"; "$PD/zz-split.test.sh" > "$T/split.out" 2>&1
+eq "P8: started by itself, a suite runs every section" "$whole" "$(sort "$MARK/sections" | tr '\n' ' ')"
+{ echo "$told"; sections3; } | mkparts zz-alone "$partstag: 3
+# test-serial"
+partrun 3 zz-alone
+eq "P8: a serial suite runs whole, once" "$whole" "$sections"
+ran "P8: and is one row" yes '^  ok    zz-alone +3/3$' "$parts_out"
+{ echo "$told"; sections3; } | mkparts zz-live "$partstag: 3
+$tag: a live herdr"
+partrun 3 zz-live
+eq "P8: so does a suite gated on something live" "$whole" "$sections"
+sections3 | mkparts zz-heavy "$partstag: 3
+$tag: heavy"
+partrun 3 zz-heavy
+eq "P8: a heavy one runs in parts, each section once" "$every" "$sections"
+ran "P8: and keeps its tag in the row" yes '^  ok    zz-heavy +3/3  \[needs: heavy\]$' "$parts_out"
+printf '#!/usr/bin/env bash\necho "  ok  part ${RUN_PART-unset}" | tee "$MARK/plainpart"\n' > "$PD/zz-plain.test.sh"; chmod 755 "$PD/zz-plain.test.sh"
+RUN_PART=2 "$PD/run.sh" zz-plain >/dev/null 2>&1
+eq "P9: an outer part does not reach a suite that is not split" "  ok  part unset" "$(cat "$MARK/plainpart")"
+sections3 | sed 's/^echo \(.*\) >> .*/echo "split" >> "$MARK\/order"/' | mkparts aa-split "$partstag: 3
+$slowtag  # 50 s on 2026-12-30"
+printf '#!/usr/bin/env bash\n%s  # 10 s on 2026-12-30\necho short >> "$MARK/order"\necho "  ok  x"\n' "$slowtag" > "$PD/aa-short.test.sh"; chmod 755 "$PD/aa-short.test.sh"
+rm -f "$MARK/order"; partrun 1 aa-split aa-short
+eq "P11: every part takes the marker's place in the order" "split split split short " "$(tr '\n' ' ' < "$MARK/order")"
+for v in 0 1 x 100 ""; do
+  { echo "$told"; sections3; } | mkparts zz-value "$partstag: $v"
+  partrun 3 zz-value
+  eq "P12: the marker with '$v' runs the suite whole, once" "$whole/0" "$sections/$parts_rc"
+done
+sections3 | PARTS_SHELL=zsh mkparts zz-zsh "$partstag: 3"
+partrun 3 zz-zsh
+eq "P13: a zsh suite runs each section once" "$every" "$sections"
+ran "P13: and is one row" yes '^  ok    zz-zsh +3/3$' "$parts_out"
+{ printf 'echo "start $RUN_PART" >> "$MARK/order"\nsleep 0.5\necho "end $RUN_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
+rm -f "$MARK/order"; partrun 4 zz-last zz-plain
+eq "P14: last-alone: the last part starts after the others have ended" "start 3 end 3 " "$(tail -n 2 "$MARK/order" | tr '\n' ' ')"
+eq "P14: which overlap" "start start end end " "$(sed -n '1,4s/ .*//p' "$MARK/order" | tr '\n' ' ')"
+ran "P14: and the suite is one row" yes '^  ok    zz-last +3/3$' "$parts_out"
+
 # Locking. hold <tenths> [record] takes the lock in the background, waits until it is held
 # (and, when given, until its holder-record line is written to $L.holder), and releases it
 # after that long or when $T/release appears.
@@ -477,6 +604,10 @@ for _ in $(seq 100); do [ -e "$T/closing.held" ] && break; sleep 0.1; done
 out="$(closing zz-d)"; wait "$holder"
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
+cp "$SECTIONS" "$C/section.sh"
+printf '#!/bin/sh\n%s: 2\n. ./section.sh\nsleep $((RUN_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
+chmod 755 "$C/yy-uneven.test.sh"
+ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(closing yy-uneven zz-d)"
 ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
 printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/zz-c.test.sh"
 out="$(closing zz-b zz-c)"
