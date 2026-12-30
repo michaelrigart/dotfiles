@@ -189,14 +189,16 @@ case $cmd in
               print k "\t" v
             }'
         }
-        # By default macOS refuses to read a file that is only in iCloud (EDEADLK); this downloads it instead:
+        # By default macOS refuses to read a file that is only in iCloud (EDEADLK); this downloads it instead, and
+        # gives it to the command as stdin:
         # setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
         downloading=(/usr/bin/python3 -Ic 'import ctypes, os, sys
-ctypes.CDLL(None).setiopolicy_np(3, 0, 2); os.execvp(sys.argv[1], sys.argv[1:])')
+ctypes.CDLL(None).setiopolicy_np(3, 0, 2)
+os.dup2(os.open(sys.argv[1], os.O_RDONLY), 0); os.execvp(sys.argv[2], sys.argv[2:])')
         for note in "$qdir"/*.md; do
           [ -e "$note" ] || continue
           name=${note##*/}
-          if ! fm=$({ front <"$note" || front "${downloading[@]}" <"$note"; } 2>/dev/null); then
+          if ! fm=$({ front <"$note" || front "${downloading[@]}" "$note"; } 2>/dev/null); then
             printf 'mandate: cannot read the queue note %s; skipped\n' "$name" >&2
             continue
           fi

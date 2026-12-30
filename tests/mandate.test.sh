@@ -1053,7 +1053,8 @@ EOF
 chmod 755 "$ROOT/dataless/awk"
 qclear; qnote mine "$RR" doing
 M "$RR" start docs/s.md
-MENV=(PATH="$ROOT/dataless:$PATH"); M "$RR" end pr "$URL"
+MENV=(PATH="$ROOT/dataless:$PATH" /usr/bin/python3 -Ic 'import ctypes, os, sys
+ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execvp(sys.argv[1], sys.argv[1:])'); M "$RR" end pr "$URL"
 is "Q6b a doing note that is not downloaded yet refuses: exit 1" "$RC" 1
 has "Q6b names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
 
