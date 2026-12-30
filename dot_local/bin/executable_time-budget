@@ -1,0 +1,719 @@
+#!/usr/bin/python3 -I
+"""time-budget [weekly]
+
+Compares the time a change waits before it can merge with its limit: the pipelines of merge requests
+and their jobs on GitHub and GitLab, and the full local test runs in the agents' session logs, for
+every repository that lives on this Mac. The rules: the spec 2026-12-27-suite-time-budget.
+
+Without an argument it measures and prints, and writes nothing. `weekly`, which session-close.sh
+starts outside the sandbox when a session closes, does so once three days have passed since the last
+good pass, keeps the result in ~/.local/state/time-budget/last.txt and puts new notes in the queue
+folder (QUEUE_DIR, default the vault's MSB/Queue): one for each repository that is over a limit, one
+for the times that cannot be measured, and one when it has failed for 14 days. It changes no note.
+
+The limits are one line of ~/.config/agents/GLOBAL.md; a line in the AGENTS.md on a repository's
+default branch replaces them for that repository when it gives a reason.
+
+Its forge calls are reads: `gh api` and `glab api` with fixed paths and one fixed GraphQL query, each
+with a 30-second limit, without a shell. It runs no git and nothing inside a checkout. Of a log it uses
+times, test counts, folders and this repository's suite names, never a command or other output; names
+are cut down by `clean`.
+
+Exit 0 when done or not due, 1 when it could not measure, 2 for a wrong argument.
+Pinned to the system Python 3.9 (`/usr/bin/python3`), and nothing newer is used.
+"""
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from statistics import median
+from urllib.parse import quote
+
+HOME = os.path.expanduser("~")
+CODE = HOME + "/Code"
+DOTFILES = HOME + "/.local/share/chezmoi"
+LOGS = [HOME + "/.claude/projects", HOME + "/.codex/sessions", HOME + "/.codex/archived_sessions"]
+GLOBAL = HOME + "/.config/agents/GLOBAL.md"
+HOMES = HOME + "/.config/code/config.json"
+STATE = HOME + "/.local/state/time-budget"
+QUEUE = os.environ.get("QUEUE_DIR") or HOME + "/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/Queue"
+TIMEOUT = float(os.environ.get("TIME_BUDGET_TIMEOUT") or 30)
+BEGAN, LONGEST = time.monotonic(), int(os.environ.get("TIME_BUDGET_LONGEST") or 3600)
+DAY = 86400
+HERE = os.uname().nodename.split(".")[0].lower()
+NEWEST, ENOUGH = 20, 5
+FORGES = {"github": ("gh", "github.com"), "gitlab": ("glab", "gitlab.com")}
+
+Repo = namedtuple("Repo", "name path forge remote")
+Pipeline = namedtuple("Pipeline", "created passed hand jobs")
+Job = namedtuple("Job", "name passed start end wait")
+Result = namedtuple("Result", "name used over lost fine lines")
+
+
+class Failed(Exception):
+    """The pass cannot be done; its text is the reason."""
+
+
+class Unread(Exception):
+    """A forge gave no answer that can be used."""
+
+
+class Missing(Unread):
+    pass
+
+
+def say(text):
+    sys.stderr.write("time-budget: %s\n" % text)
+
+
+def clean(name):
+    return re.sub(r"[^A-Za-z0-9._:/ -]", "", re.sub(r"\s", " ", str(name)))[:60].strip()
+
+
+def label(name):
+    """A repository's name in what is printed and written: two that are cut down alike stay two."""
+    return name if clean(name) == name else "%s %s" % (clean(name), digest(name))
+
+
+def digest(name):
+    return hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:8]
+
+
+# The limits.
+
+PART = r"(?:pipeline|job|local) [1-9][0-9]{0,2} min"
+LIMITS = re.compile(r"^(?:- )?\*\*Time limits:\*\* (.*)$", re.M)
+SHAPE = re.compile(r"(%s(?:, %s)*)(?: \(`time-budget`\))?(?:\s*[—–-]+\s*(.*))?" % (PART, PART))
+
+
+def limits(text, own):
+    """The minutes by kind: all three from GLOBAL.md, any of them from a repository's `own` AGENTS.md,
+    or `flaw` with why such an exception does not count."""
+    line = LIMITS.search(text)
+    if own and not line:
+        return {}
+    shape = SHAPE.fullmatch(line.group(1).strip()) if line else None
+    got = {part.split()[0]: int(part.split()[1]) for part in shape.group(1).split(", ")} if shape else {}
+    if not own and len(got) < 3:
+        raise Failed("no readable Time limits line in ~/.config/agents/GLOBAL.md")
+    if own and not got:
+        return {"flaw": "exception cannot be read"}
+    if own and not re.search(r"\w", shape.group(2) or ""):
+        return {"flaw": "exception without a reason"}
+    return got
+
+
+# The repositories that live on this Mac.
+
+SEG = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}"
+REMOTE = re.compile(r"(?:https://|git@|ssh://git@)(?:(github)\.com[:/](%s/%s?)|(gitlab)\.com[:/](%s(?:/%s)*/%s?))(?:\.git)?/?"
+                    % ((SEG,) * 5), re.ASCII)
+
+
+def remote(path):
+    """(forge, path there) of origin, read as text; (None, why) for one it cannot ask about."""
+    try:
+        with open(path + "/.git/config", encoding="utf-8", errors="replace") as source:
+            config = source.read(1 << 20)
+    except OSError:
+        config = ""
+    section = re.search(r'^\[remote "origin"\][ \t]*$(.*?)(?=^\[|\Z)', config, re.M | re.S)
+    url = re.search(r"^[ \t]*url[ \t]*=[ \t]*(.*?)[ \t]*$", section.group(1), re.M) if section else None
+    if not url:
+        return None, "no remote"
+    found = REMOTE.fullmatch(url.group(1))
+    if not found:
+        return None, "another forge than GitHub or GitLab"
+    return (found.group(1), found.group(2)) if found.group(1) else (found.group(3), found.group(4))
+
+
+def folders(root):
+    try:
+        with os.scandir(root) as entries:
+            return sorted(entry.name for entry in entries if entry.is_dir(follow_symlinks=False) and entry.name[0] != ".")
+    except OSError:
+        return []
+
+
+def repositories():
+    """Those that live here, and the folders of those that live on another Mac."""
+    try:
+        with open(HOMES, encoding="utf-8") as source:
+            config = json.load(source)
+        default, homes = config["default_machine"].lower(), dict(config["projects"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Failed("~/.config/code/config.json cannot be read: no telling which repositories live here")
+    names = []
+    for top in folders(CODE):
+        if os.path.isdir("%s/%s/.git" % (CODE, top)):
+            names.append(top)
+        elif not os.path.lexists("%s/%s/.git" % (CODE, top)):
+            names += ["%s/%s" % (top, sub) for sub in folders(CODE + "/" + top)
+                      if os.path.isdir("%s/%s/%s/.git" % (CODE, top, sub))]
+    here = [name for name in names if homes.get(name, homes.get(name.split("/")[0], default)) == HERE]
+    found = [Repo(name, CODE + "/" + name, *remote(CODE + "/" + name)) for name in here]
+    if default == HERE and os.path.isdir(DOTFILES + "/.git"):
+        found.append(Repo("dotfiles", DOTFILES, *remote(DOTFILES)))
+    return found, [CODE + "/" + name for name in names if name not in here]
+
+
+# The session logs.
+
+NO = r"^[ \t]*(?:[0-9]+[:\t][ \t]*)?"  # the start of a line, with its number when it is read back from a file
+NUM = r"[0-9]{1,9}(?:\.[0-9]{1,9})?"
+SECS, COUNT = "(?P<s>%s)" % NUM, r"(?P<n>[0-9]{1,9})"
+MARKS = (b" passed", b"Finished in ", b"duration_ms")
+FORMS = [(form, re.compile(text.replace("PART", "[a-z0-9-]{1,60} [0-9]{1,6} s").replace("^", NO), re.M)) for form, text in (
+    ("minitest", r"^Finished in " + SECS + r"s, [0-9.]+ runs/s, [0-9.]+ assertions/s\.(?:\s|[0-9]+[:\t])*"
+                 + r"\b" + COUNT + r" runs, [0-9]+ assertions, 0 failures, 0 errors"),
+    ("pytest", r"^(?:=+ )?" + COUNT + r" passed(?:, [0-9]+ (?:skipped|deselected|xfailed|xpassed|warnings?|subtests passed))* in "
+               + SECS + r"s\b"),
+    ("swift", r"^(?:\S{1,3} +)?Test run with " + COUNT + r" tests?(?: in [0-9]+ suites?)? passed after " + SECS + " seconds"),
+    ("node", r"^[ℹ#] tests " + COUNT + r"\n(?:.*\n){0,2}?^[ℹ#] fail 0\n^[ℹ#] cancelled 0\n(?:.*\n){0,2}?^[ℹ#] duration_ms (?P<ms>" + NUM + ")$"),
+    ("run.sh", r"^(?:slowest: (?P<parts>PART(?:, PART){0,2})\n^)?all [0-9]+ suites passed \(" + COUNT + r" assertions\) in " + SECS + r" s, ended (?P<end>[0-9:]{8})$"),
+)]
+CARGO = re.compile(NO + r"test result: (ok|FAILED)\. ([0-9]{1,9}) passed; .*finished in (" + NUM + ")s", re.M)
+CWD, STAMP = re.compile(rb'"cwd":"([^"]*)"'), re.compile(rb'"timestamp":"([0-9T:.-]+)')
+CALL = re.compile(rb'"(?:id|call_id)":"((?:toolu|call)_[A-Za-z0-9_-]+)"')
+
+
+def closings(text):
+    """(form, seconds, tests, end, slowest parts) of each passed run whose closing lines are in `text`."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)  # colours
+    for form, pattern in FORMS:
+        for run in pattern.finditer(text):
+            got = run.groupdict()
+            yield form, float(got["ms"]) / 1000 if "ms" in got else float(got["s"]), int(got["n"]), got.get("end") or "", got.get("parts") or ""
+    for run in re.split(r"Finished .* target\(s\) in ", text):  # the build before each run, which prints a line for each test binary
+        crates = CARGO.findall(run)
+        if crates and all(state == "ok" for state, _, _ in crates):
+            yield "cargo", round(sum(float(secs) for _, _, secs in crates), 2), sum(int(n) for _, n, _ in crates), "", ""
+
+
+def outputs(event):
+    """(call, text) of each tool result in one record: Claude Code's `message`, Codex's `payload`."""
+    message, payload = event.get("message"), event.get("payload")
+    content = message.get("content") if isinstance(message, dict) else None
+    blocks = [(block.get("tool_use_id"), block.get("content")) for block in content
+              if isinstance(block, dict) and block.get("type") == "tool_result"] if isinstance(content, list) else []
+    if isinstance(payload, dict) and str(payload.get("type")).endswith("_call_output"):
+        blocks.append((payload.get("call_id"), payload.get("output")))
+    for made, inner in blocks:
+        for part in inner if isinstance(inner, list) else [{"text": inner}]:
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                yield str(made), part["text"]
+
+
+def unpack(path):
+    """The lines of one of Codex's compressed logs, none of a damaged one."""
+    try:
+        done = subprocess.run(["zstd", "-dcq", "--", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, cwd="/")
+    except OSError:
+        raise Failed("zstd does not run: the compressed logs cannot be read")
+    if done.returncode:
+        say("a compressed log is damaged and left out")
+        return []
+    return done.stdout.split(b"\n")
+
+
+def log_lines(now):
+    """The records of the newest 90 days; None where another log starts."""
+    for root in LOGS:
+        for folder, _, files in os.walk(root):
+            for file in files:
+                path = os.path.join(folder, file)
+                try:
+                    if not file.endswith((".jsonl", ".jsonl.zst")) or os.path.getmtime(path) < now - 90 * DAY:
+                        continue
+                    yield None
+                    if file.endswith(".zst"):
+                        yield from unpack(path)
+                        continue
+                    with open(path, "rb") as source:
+                        yield from source
+                except OSError:
+                    continue
+
+
+def read_logs(repos, away, now):
+    """({(repository, form): [(when, seconds, tests, end, parts, whether its call took that long)]},
+    {repository: its session days})."""
+    roots = [(repo.path, repo.name) for repo in repos] + [(path, None) for path in away]
+    roots = sorted(((os.path.realpath(path), name) for path, name in roots), key=lambda root: -len(root[0]))
+    runs, days, owners, calls, cwd = {}, {}, {None: None}, {}, None
+
+    def owner(cwd):
+        if cwd not in owners:  # `<repo>-<branch>` is a worktree of it, also once it is gone
+            owners[cwd] = next((name for path, name in roots if cwd == path or cwd.startswith((path + "/", path + "-"))), None)
+        return owners[cwd]
+
+    for line in log_lines(now):
+        if line is None:
+            calls, cwd = {}, None
+            continue
+        found, stamp = CWD.search(line), STAMP.search(line)
+        cwd = found.group(1).decode("utf-8", "replace") if found else cwd  # most of Codex's records have none
+        name = owner(cwd)
+        if not name or not stamp:
+            continue
+        stamp = stamp.group(1)
+        used = days.setdefault(name, set())
+        if stamp[:10] not in used and now - 60 * DAY <= (at(stamp.decode()) or 0) <= now:
+            used.add(stamp[:10])
+        result = b'"tool_result"' in line or b'_call_output"' in line
+        if not result and (b'"tool_use"' in line or b'_call"' in line):
+            calls.update((made.decode(), stamp) for made in CALL.findall(line))
+        if not result or not any(mark in line for mark in MARKS):
+            continue
+        try:  # whatever one record holds, the others count
+            event = json.loads(line)
+            when, name = at(event["timestamp"]), owner(event.get("cwd", cwd))
+            if name and now - 90 * DAY <= when <= now:
+                for made, text in outputs(event):
+                    took = when - (at(calls.get(made, b"").decode()) or when)
+                    for form, *run in closings(text):
+                        runs.setdefault((name, form), []).append((when, *run, took >= run[0]))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return runs, days
+
+
+def full(seen, now):
+    """The newest full runs, (when, seconds, tests, end, parts, ...), newest first."""
+    every, known = [], set()
+    for run in sorted(dict.fromkeys(seen), key=lambda run: run[0]):  # once each: a resumed session's log repeats the earlier one
+        if run[5] or run[1:4] not in known:  # else the same run, read back from a file
+            every.insert(0, run)
+        known.add(run[1:4])
+    recent = [run for run in every if run[0] >= now - 30 * DAY]
+    counts = sorted((run[2] for run in (recent if len(recent) >= 3 else every)), reverse=True)
+    return [run for run in every if len(counts) >= 3 and run[2] * 10 >= counts[2] * 9][:NEWEST]
+
+
+# The forges.
+
+QUERY = """query($p: ID!, $a: String, $j: String) { project(fullPath: $p) {
+  pipelines(source: "merge_request_event", first: 20, after: $a) { pageInfo { endCursor hasNextPage } nodes { iid createdAt status
+    jobs(first: 100, after: $j, retried: false) { pageInfo { endCursor hasNextPage } nodes {
+      name status manualJob startedAt finishedAt queuedDuration } } } } } }"""
+
+
+def call(forge, *args):
+    tool, host = FORGES[forge]
+    if time.monotonic() - BEGAN > LONGEST + 1:  # the alarm, which comes first, does not reach the threads
+        raise Unread("too late")
+    try:
+        done = subprocess.run([tool, "api", "--hostname", host, *args], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT, cwd="/")
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise Unread(type(err).__name__)
+    if done.returncode:
+        raise (Missing if b"HTTP 404" in done.stderr else Unread)("exit %d" % done.returncode)
+    return json.loads(done.stdout)
+
+
+def at(text):
+    """Epoch seconds of a forge's or a log's UTC time, None for anything else."""
+    found = re.match(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?", text if isinstance(text, str) else "")
+    try:
+        return datetime.fromisoformat(found.group(1) + "+00:00").timestamp() + float(found.group(2) or 0) if found else None
+    except ValueError:
+        return None
+
+
+def wall(pipeline):
+    """From its creation until its last job finished, in minutes."""
+    ends = [job.end for job in pipeline.jobs if job.end]
+    return (max(ends) - pipeline.created) / 60 if ends else 0
+
+
+def usable(pipelines):
+    return [one for one in pipelines if one.passed and not one.hand and wall(one) > 0]
+
+
+def gitlab(path, now):
+    def ask(**cursors):
+        extra = [arg for name, value in cursors.items() if value for arg in ("-f", "%s=%s" % (name, value))]
+        return call("gitlab", "graphql", "-f", "query=" + QUERY, "-f", "p=" + path, *extra)["data"]["project"]["pipelines"]
+
+    out, after = [], None
+    while True:
+        page = ask(a=after)
+        for node in page["nodes"]:
+            jobs, more = node["jobs"]["nodes"], node["jobs"]["pageInfo"]
+            while more["hasNextPage"]:  # over 100 jobs: the same pipelines again, with the next jobs
+                rest = {one["iid"]: one["jobs"] for one in ask(a=after, j=more["endCursor"])["nodes"]}[node["iid"]]
+                jobs, more = jobs + rest["nodes"], rest["pageInfo"]
+            hand = any(job["manualJob"] and job["startedAt"] for job in jobs)
+            out.append(Pipeline(at(node["createdAt"]) + 0, node["status"] == "SUCCESS", hand, [
+                Job(job["name"], job["status"] == "SUCCESS", at(job["startedAt"]), at(job["finishedAt"]), job["queuedDuration"] or 0)
+                for job in jobs]))
+        after = page["pageInfo"]["endCursor"]
+        if not page["pageInfo"]["hasNextPage"] or out[-1].created < now - 90 * DAY and len(usable(out)) >= NEWEST:
+            return out
+
+
+def commits(runs):
+    """GitHub's pipelines, newest first: the workflow runs one commit got within a minute, as
+    (created, whether it passed, whether somebody started it again, its runs)."""
+    groups, latest = [], {}
+    for run in sorted(runs, key=lambda run: run["created_at"], reverse=True):
+        group = latest.get(run["head_sha"])
+        if not group or at(group[0]["created_at"]) - at(run["created_at"]) > 60:
+            group = latest[run["head_sha"]] = []
+            groups.append(group)
+        group.append(run)
+    for group in groups:
+        ends = {run["conclusion"] for run in group}
+        yield (at(group[-1]["created_at"]), "success" in ends and ends <= {"success", "skipped", "neutral"},
+               any(run["run_attempt"] > 1 for run in group), group)
+
+
+def github(path, now):
+    runs, before, number = {}, None, 1
+    while True:
+        page = call("github", "repos/%s/actions/runs?event=pull_request&per_page=100&page=%d%s" % (
+            path, number, "&created=%3C%3D" + quote(before, safe="") if before else ""))["workflow_runs"]
+        fresh = [run for run in page if run["id"] not in runs]
+        runs.update((run["id"], run) for run in fresh)
+        groups = list(commits(runs.values()))
+        good = [group for _, passed, hand, group in groups if passed and not hand]
+        if len(page) < 100 or number > 1 and not fresh or groups[-1][0] < now - 90 * DAY and len(good) > NEWEST:
+            break
+        oldest = page[-1]["created_at"]
+        before, number = oldest, number + 1 if oldest == before else 1
+
+    def jobs(run):
+        out, number = [], 1
+        while True:
+            got = call("github", "repos/%s/actions/runs/%d/jobs?per_page=100&page=%d" % (path, run["id"], number))["jobs"]
+            # The NUL, which `clean` drops, keeps job `b/c` of workflow `a` apart from job `c` of `a/b`.
+            out += [Job("%s\0/%s" % (job["workflow_name"], job["name"]), job["conclusion"] == "success", at(job["started_at"]),
+                        at(job["completed_at"]), (at(job["started_at"]) or 0) - (at(job["created_at"]) or 0)) for job in got]
+            if len(got) < 100:
+                return out
+            number += 1
+
+    wanted = [run for created, _, _, group in groups if created >= now - 90 * DAY or group in good[:NEWEST] for run in group]
+    with ThreadPoolExecutor(8) as pool:
+        got = dict(zip((run["id"] for run in wanted), pool.map(jobs, wanted)))
+    return [Pipeline(created, passed, hand, [job for run in group for job in got.get(run["id"], ())])
+            for created, passed, hand, group in groups]
+
+
+def read_forge(repo, now):
+    """(the pipelines, newest first, and the exception of a repository); a text when they cannot be read."""
+    try:
+        pipelines = {"github": github, "gitlab": gitlab}[repo.forge](repo.remote, now)
+        where = {"github": "repos/%s/contents/AGENTS.md" % repo.remote,
+                 "gitlab": "projects/%s/repository/files/AGENTS.md?ref=HEAD" % quote(repo.remote, safe="")}[repo.forge]
+        try:
+            text = base64.b64decode(call(repo.forge, where)["content"]).decode("utf-8", "replace")
+        except Missing:
+            text = ""
+        return pipelines, limits(text, own=True)
+    except (Unread, KeyError, TypeError, ValueError, AttributeError, IndexError, RecursionError):
+        return "failed read"
+
+
+def down(forge):
+    """Whether the forge itself does not answer, as against one repository on it."""
+    try:
+        return not isinstance(call(forge, "user"), dict)
+    except (Unread, ValueError, RecursionError):
+        return True
+
+
+# Judging a repository.
+
+def by_job(pipelines):
+    """{name: (minutes of its newest passed runs, their waits)}"""
+    out = {}
+    ran = [job for one in pipelines for job in one.jobs if job.passed and job.start and job.end and job.end >= job.start]
+    for job in sorted(ran, key=lambda job: -job.end):
+        mins, waits = out.setdefault(str(job.name), ([], []))
+        if len(mins) < NEWEST:
+            mins.append((job.end - job.start) / 60)
+            waits.append(job.wait / 60)
+    return out
+
+
+def judge(repo, rules, got, runs, days, now):
+    out = Result(label(repo.name), False, [], [], [], [])
+    pipelines, own = got if isinstance(got, tuple) else ([], {})
+    if isinstance(got, tuple):
+        out.fine.extend(["use"] if "flaw" in own else ["use", "exception"])
+    unknown = repo.forge and not isinstance(got, tuple)
+    rules = dict(rules, **own)
+
+    def show(kind, mins, detail, marker, title):
+        out.fine.append(kind)
+        over = mins > rules[kind] and not unknown
+        text = "%.1f" % mins
+        while over and float(text) <= rules[kind] and len(text) < 12:  # 10.02 does not read as 10.0
+            text = "%.*f" % (len(text.split(".")[1]) + 1, mins)
+        flag = " OVER" if over else " (limit unknown)" if unknown else ""
+        out.lines.append("  %-9s %s min%s (%s)" % (kind, text, flag, detail))
+        if over:
+            out.over.append(("time-budget: %s %s" % (out.name, marker),
+                             "%s: %s min, limit %d min (%s)" % (title, text, rules[kind], detail)))
+
+    def lack(kind, why):
+        out.lines.append("  %-9s %s" % (kind, why))
+        lacks.append((kind, why))
+
+    lacks = []
+    good = usable(pipelines)[:NEWEST]
+    left = sum(one.passed and one.hand for one in pipelines if len(good) < NEWEST or one.created >= good[-1].created)
+    if len(good) >= ENOUGH:
+        jobs = by_job(good)
+        jobs = {name: times for name, times in jobs.items() if len(times[0]) * 2 >= len(good)} or jobs
+        detail = "%d runs" % len(good)
+        for text, which in (("runs longest", 0), ("waits longest", 1)):
+            if jobs:
+                name = max(jobs, key=lambda name: median(jobs[name][which]))
+                detail += "; %s: %s %.1f min" % (text, clean(name), median(jobs[name][which]))
+        detail += "; %d left out, started by hand" % left if left else ""
+        show("pipeline", median(wall(one) for one in good), detail, "pipeline", "Pipeline")
+    elif not isinstance(got, tuple):
+        lack("pipeline", got)
+    elif not pipelines:
+        lack("pipeline", "no merge-request pipeline")
+    elif left > len(good):
+        lack("pipeline", "jobs started by hand in nearly all (%d of %d)" % (left, left + len(good)))
+    else:
+        lack("pipeline", "too few runs (%d)" % len(good))
+
+    jobs = by_job(one for one in pipelines if one.created >= now - 90 * DAY)
+    timed = sorted(((median(mins), name) for name, (mins, _) in jobs.items() if len(mins) >= ENOUGH), reverse=True)
+    for n, (mins, name) in enumerate(timed):
+        if n == 0 or mins > rules["job"]:
+            mark = "job %s %s" % (clean(name), digest(name))
+            show("job", mins, "%s, %d runs" % (clean(name), len(jobs[name][0])), mark, "Job " + clean(name))
+    rare = ["%s %d" % (clean(name), len(mins)) for name, (mins, _) in sorted(jobs.items()) if len(mins) < ENOUGH]
+    if rare or not timed:
+        out.lines.append("  %-9s %s" % ("job", "too few runs: " + ", ".join(rare) if rare else "no job times"))
+
+    fulls = {form: full(seen, now) for (name, form), seen in sorted(runs.items()) if name == repo.name}
+    for form, found in fulls.items():
+        if len(found) >= ENOUGH:
+            detail = "%s, %d full runs of %d tests" % (form, len(found), found[0][2])
+            detail += "; slowest: " + found[0][4] if found[0][4] else "; it prints no times per test"
+            show("local", median(run[1] for run in found) / 60, detail, "local " + form, "Local suite")
+    few = ", ".join("%s %d" % (form, len(found)) for form, found in fulls.items() if 0 < len(found) < ENOUGH)
+    if "local" not in out.fine:
+        lack("local", "too few runs: " + few if few else "no full run seen")
+    elif few:
+        out.lines.append("  %-9s too few runs: %s" % ("local", few))
+
+    used = len(days.get(repo.name, ())) >= 5 or sum(one.created >= now - 60 * DAY for one in pipelines) >= 5
+    if used:
+        out.lost.extend(lacks)
+    elif not isinstance(got, tuple) and got != "no remote":
+        out.lost.append(("use", "use unknown: " + got))
+    if "flaw" in own:
+        out.lines.append("  %-9s %s" % ("limits", own["flaw"]))
+        out.lost.append(("exception", own["flaw"]))
+    return out._replace(used=used)
+
+
+def measure(now):
+    """The results by name, and the forges that do not answer."""
+    try:
+        with open(GLOBAL, encoding="utf-8") as source:
+            rules = limits(source.read(), own=False)
+    except (OSError, ValueError):
+        raise Failed("~/.config/agents/GLOBAL.md cannot be read")
+    repos, away = repositories()
+    with ThreadPoolExecutor(8) as pool:
+        asked = {repo.name: pool.submit(read_forge, repo, now) for repo in repos if repo.forge}
+        runs, days = read_logs(repos, away, now)
+        got = {repo.name: asked[repo.name].result() if repo.forge else repo.remote for repo in repos}
+        again = [repo for repo in repos if got[repo.name] == "failed read"]  # one lost call or a short outage
+        got.update(zip((repo.name for repo in again), pool.map(lambda repo: read_forge(repo, now), again)))
+    silent = {repo.forge for repo in repos if got[repo.name] == "failed read"}
+    results = [judge(repo, rules, got[repo.name], runs, days, now) for repo in sorted(repos)]
+    return rules, results, sorted(FORGES[forge][1] for forge in silent if down(forge))
+
+
+def render(rules, results):
+    lines = ["Limits: pipeline %(pipeline)d min, job %(job)d min, local %(local)d min; the median of the newest 20 runs" % rules]
+    for one in results:
+        lines += [one.name + ("" if one.used else " (quiet)")] + one.lines
+    return "\n".join(lines) + "\n"
+
+
+# The queue.
+
+MARKER = re.compile(r"^[-*` \t]*(time-budget: [^`\n]*?)[` \t]*$", re.M)
+
+
+def markers():
+    """{marker: whether a note that is not done holds it}, from every note in the queue folder."""
+    out, name = {}, ""
+    try:
+        for name in sorted(os.listdir(QUEUE)):
+            path = os.path.join(QUEUE, name)
+            if name.endswith(".md") and name[0] != "." and os.path.isfile(path):
+                with open(path, encoding="utf-8", errors="replace") as source:
+                    text = source.read()
+                block = text.split("\n---", 1)[0] if text.startswith("---") else ""
+                done = re.search(r"^State:[ \t]*[\"']?done\b", block, re.M)
+                for marker in MARKER.findall(text):
+                    out[marker] = out.get(marker, False) or not done
+    except OSError as err:
+        raise Failed("the queue folder cannot be read: %s %s" % (type(err).__name__, clean(name)))
+    return out
+
+
+def add_note(now, title, project, priority, size, action, body):
+    """A new note; one that is there already is never touched."""
+    fields = (("State", "todo"), ("Owner", "michael"), ("Kind", "fix"), ("Project", json.dumps(project)),
+              ("Machine", "none" if project == "dotfiles" else HERE), ("Priority", priority), ("Size", size),
+              ("Next", json.dumps(action)), ("Line", '""'), ("Item", '""'))
+    text = "---\n%s\n---\n\n%s\n" % ("\n".join("%s: %s" % field for field in fields), body)
+    stem = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(now)), re.sub("[/:]", "-", title))
+    for n in range(1, 100):
+        path, made = os.path.join(QUEUE, stem + (" (%d).md" % n if n > 1 else ".md")), False
+        try:
+            with open(path, "x", encoding="utf-8") as out:
+                made = True
+                out.write(text)
+            return
+        except FileExistsError:
+            continue
+        except OSError as err:
+            if made:
+                os.unlink(path)  # half a note has no marker
+            raise Failed("the queue folder cannot be written: %s" % type(err).__name__)
+    raise Failed("no free name for a note")
+
+
+def report(now, state, rules, results):
+    """Write the notes that are due and bring `state` up to date; how many."""
+    items, seen, wrote = state["items"], markers(), 0
+    for marker in set(items) | set(seen):
+        if seen.get(marker):
+            items[marker] = 0
+        elif not items.get(marker):
+            items[marker] = int(now)
+    for one in results:
+        over = [(marker, text) for marker, text in one.over
+                if marker not in items or items[marker] and now - items[marker] >= 28 * DAY]
+        if over:
+            add_note(now, "Time limit " + one.name, one.name, 2, "M",
+                     "Open a line for it, or raise the limit in that repository's AGENTS.md with the reason",
+                     "## Why\n\nOver its time limit, by the median of the newest runs:\n\n%s\n\n## Done when\n\n"
+                     "The median is within the limit, with every check still in place, or the limit is raised with this\n"
+                     "line in that repository's `AGENTS.md`: `**Time limits:** local 8 min — <reason>`.\n\n## Links\n\n"
+                     "The current times: run `time-budget` on %s.\n\n%s"
+                     % ("\n".join("- " + text for _, text in over), HERE, "\n".join(marker for marker, _ in over)))
+            items.update((marker, 0) for marker, _ in over)
+            wrote += 1
+    # What was listed stays so until it is measured, also while its repository is quiet.
+    held = set(state["lost"]) - {"%s %s" % (one.name, kind) for one in results for kind in one.fine}
+    known = {entry.rsplit(" ", 1)[0] for entry in held}
+    new = {"%s %s" % (one.name, kind) for one in results for kind, _ in one.lost if kind != "use" or one.name not in known}
+    if new - held:
+        rows = ["- %s: %s" % (one.name, "; ".join("%s: %s" % (kind, why) if kind in rules else why for kind, why in one.lost))
+                for one in results if one.lost]
+        add_note(now, "Not measured on " + HERE, "dotfiles", 3, "S",
+                 "Read the list; ask for a fix where a time is needed, else set this to done",
+                 "## Why\n\nThese repositories on %s are in use, but a time cannot be compared with its limit:\n\n%s\n\n"
+                 "## Done when\n\nEach one is measured, or you accept that it is not. A repository comes back only when\n"
+                 "another of its times is lost.\n\n## Links\n\nThe current times: run `time-budget` on %s."
+                 % (HERE, "\n".join(rows), HERE))
+        wrote += 1
+    state["lost"] = sorted(held | new)
+    return wrote
+
+
+def load():
+    state = {"good": 0, "tried": 0, "first": 0, "told": False, "items": {}, "lost": []}
+    try:
+        with open(STATE + "/state.json", encoding="utf-8") as source:
+            got = json.load(source)
+        return {key: got[key] if type(got.get(key)) is type(value) else value for key, value in state.items()}
+    except (OSError, ValueError, AttributeError):
+        return state
+
+
+def save(name, text):
+    made, path = tempfile.mkstemp(dir=STATE)
+    with os.fdopen(made, "w", encoding="utf-8") as out:
+        out.write(text)
+    os.replace(path, os.path.join(STATE, name))
+
+
+def late(*_):
+    raise Failed("it took too long")
+
+
+def weekly(now):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    held = open(STATE + "/lock", "a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0  # another pass is running
+    state = load()
+    if 0 <= now - state["good"] < 3 * DAY or 0 <= now - state["tried"] < DAY:
+        return 0
+    state.update(tried=int(now), first=state["first"] or int(now))
+    save("state.json", json.dumps(state))
+    signal.signal(signal.SIGALRM, late)  # a file that never answers would hold the lock for good
+    signal.alarm(LONGEST)
+    try:
+        rules, results, silent = measure(now)
+        if silent:
+            raise Failed("%s cannot be read" % " and ".join(silent))
+        wrote = report(now, state, rules, results)
+        save("last.txt", render(rules, results))
+        state.update(good=int(now), told=False)
+        say("%s measured %d repositories, %d new items" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), len(results), wrote))
+        return 0
+    except Exception as err:
+        why = str(err) if isinstance(err, Failed) else type(err).__name__
+        say("%s failed: %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), why))
+        if not state["told"] and now - (state["good"] or state["first"]) >= 14 * DAY and os.access(QUEUE, os.W_OK):
+            add_note(now, "Time check fails on " + HERE, "dotfiles", 2, "S", "Ask for a fix of `time-budget weekly` on " + HERE,
+                     "## Why\n\nThe check of the time limits has not finished on %s for 14 days or more. The last reason: %s.\n\n"
+                     "## Done when\n\n`~/.local/state/time-budget/last.txt` there is new again.\n\n## Links\n\n"
+                     "Its log: `~/.local/state/queue-merge/close.log` on that Mac." % (HERE, why))
+            state["told"] = True
+        return 1
+    finally:
+        save("state.json", json.dumps(state))
+
+
+def main(args):
+    now = float(os.environ.get("TIME_BUDGET_NOW") or time.time())
+    if args == ["weekly"]:
+        return weekly(now)
+    if args:
+        say("usage: time-budget [weekly]")
+        return 2
+    try:
+        rules, results, silent = measure(now)
+    except Failed as err:
+        say(str(err))
+        return 1
+    sys.stdout.write(render(rules, results))
+    for host in silent:
+        say("%s cannot be read" % host)
+    return int(bool(silent))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

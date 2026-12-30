@@ -1,0 +1,3 @@
+dot_local/bin/executable_time-budget	py	own,guard
+tests/run.sh	bash	guard
+.chezmoitemplates/agents/global.md	prose	guard
