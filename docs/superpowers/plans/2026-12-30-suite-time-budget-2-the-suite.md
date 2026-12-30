@@ -42,7 +42,7 @@ computing), the heavy suites by name 834 s (12 suites, 32 min, 25 min of computi
 | `wt-functions` (heavy) | 248 s | 78% | 3 |
 | `provision` | 232 s | 48% | 3 |
 | `git-forge-guard` (heavy) | 216 s | 80% | 3 |
-| `run` | 180 s | 40% | 2 |
+| `run` | 180 s | 40% | 3, the last alone |
 | `forge-protection`, `herdr-app`, `test-audit` (heavy), `codex-daemon`, `xreview-ledger` | 121 to 139 s | | not split |
 
 After the split no part should take over about 110 s in these conditions, which is below the longest
@@ -50,11 +50,12 @@ suite that stays whole. The number of parts is the starting point; Task 3 correc
 
 ## Decisions this plan takes
 
-- **The timing cases of `run` get a suite of their own.** The spec says `run` runs alone after all
-  others and that only its cases that measure time stay so. In fact it carries no `# test-serial` line
-  and runs beside the others, timing cases included. With more suites at a time that is no longer safe,
-  so those cases (the closing lines, with bounds of a few seconds) move unchanged to
-  `tests/run-times.test.sh`, a serial suite; the rest of `run` is split like the others.
+- **The timing cases of `run` are its last part, which runs alone.** The spec says `run` runs alone
+  after all others and that only its cases that measure time stay so. In fact it carries no
+  `# test-serial` line and runs beside the others, timing cases included. With more suites at a time
+  that is no longer safe, so those cases (the closing lines, with bounds of a few seconds) become the
+  last section, and `# test-parts: <n> last-alone` starts the last part after the parallel suites, as a
+  serial suite is.
 - **Few, large sections.** A suite gets about as many sections as parts, cut where the profile puts
   equal time, not one per heading: every boundary is a place where a later case could have leaned on an
   earlier one, so each has to be checked, and fewer is safer. Helpers that a later section needs stay
@@ -83,8 +84,7 @@ suite that stays whole. The number of parts is the starting point; Task 3 correc
 
 **Depends on:** none
 
-**Files:** create `tests/section.sh`, `tests/run-times.test.sh` (mode 755) and
-`tests/subjects/run-times.tsv`; modify `tests/run.sh`, `tests/run.test.sh`, `tests/AGENTS.md`,
+**Files:** create `tests/section.sh`; modify `tests/run.sh`, `tests/run.test.sh`, `tests/AGENTS.md`,
 `tests/subjects/run.tsv`.
 
 **Interfaces — produces**, for Task 2:
@@ -115,7 +115,8 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   output, exit status and time go to files named after the whole key.
 - Selection: a suite with `# test-parts: <n>` (n from 2 to 99) that is not serial and not gated on
   anything but `heavy` puts n keys in the list its `# test-slow` marker chooses, each with the
-  marker's seconds. Any other value of the marker counts as 1. The keys go in
+  marker's seconds. With ` last-alone` behind the number the last key goes to the serial suites
+  instead. Any other value of the marker counts as 1. The keys go in
   `$RUN_SH_WORK/<suite>.keys`, which the report reads, so both agree even when a suite file changes
   during the run.
 - Report: the outputs of the parts joined in order, counted and printed as one suite. The exit status
@@ -132,8 +133,8 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   2. with `RUN_JOBS=3` the parts overlap (markers, as `slowa` and `slowb` do), with `RUN_JOBS=1` they
      do not, and both print the same report;
   3. one part fails: `FAIL`, its line shown, exit 1; two parts fail: both lines shown;
-  4. more parts than sections: `????`, "part 3 of 3", both when that part asserts nothing and when it
-     passes assertions that stand outside the sections;
+  4. a part that runs its section and counts right but asserts nothing; a part that has no section and
+     passes assertions that stand outside the sections: each `????`, naming the part;
   5. a part that exits 0 before `sections_done`; one that exits 1 without a FAIL line; one that ends
      well, with assertions, but meets one `section` call more than part 1 because the call stands under
      a condition: each `????`, naming the part, and a FAIL line of another part still shown. Each of
@@ -143,12 +144,13 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   8. started by itself, the suite runs all sections; so does a serial one with the marker, once, and a
      live-gated one under `--all`;
   9. `RUN_PART=2 RUN_PARTS=3` in the runner's environment does not reach an unmarked suite;
-  10. the closing line names the suite once with its longest part's time (in `run-times`);
+  10. the closing line names the suite once with its longest part's time (among the timing cases);
   11. the order: a split suite with `# test-slow  # 50 s` starts all its parts before a `10 s` suite;
   12. `0`, `1`, `x` and `100` as the marker's value: whole, once;
-  13. the same fixture sourced by zsh.
+  13. the same fixture sourced by zsh;
+  14. `last-alone`: the last part starts after every parallel suite has ended, overlaps nothing, and
+      the suite is still one row.
 - [ ] **Step 2: Run `./tests/run.test.sh`** in the foreground; expected: these cases fail, the rest pass.
-  Then move the timing cases to `run-times`; the two suites together print every label `run` did.
 - [ ] **Step 3: Implement** in `run.sh` and `section.sh`, with the header text of `run.sh` and a
   section "A suite in parts" in `tests/AGENTS.md` (when to split, the three calls, what may stand
   outside a section, how to check a new boundary). `subjects/run.tsv` gains `tests/section.sh`, role `own`.
@@ -196,7 +198,7 @@ Every measurement is of both runs, the default one and the heavy suites by name,
 and after written down.
 
 - [ ] **Step 1: Measure** at 5 at a time. Correct the number of parts where one part is longer than the
-  longest whole suite.
+  longest whole suite, and measure again when that changed something.
 - [ ] **Step 2: Shorten waits the tests set,** only when Step 1 shows a suite whose waiting holds up
   the run, and only where the test chooses the time (a stub that sleeps, a limit it passes in). Each
   such case is seen failing once with its subject broken, in a copy, and listed for the PR. Measure
