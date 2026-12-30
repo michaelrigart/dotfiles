@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-slow  # 110 s on 2026-11-14
+# test-parts: 4 last-alone
 # Tests for tests/run.sh: the requirement gate (a suite tagged `# test-requires:` runs only
 # when named exactly or with --all; a substring filter must still skip it), the parallel
 # run, the serial tag, the per-machine lock and its holder record, and --changed (which heavy
@@ -7,7 +8,7 @@
 #
 # Runs a COPY of run.sh in a temp directory holding fake suites, and in throwaway git
 # repositories for --changed, so nothing here executes a real suite (and nothing recurses into
-# this one). The final sections read the real repository: the subject files must cover what the
+# this one). The --changed section ends on the real repository: the subject files must cover what the
 # heavy suites name (drift_check), be well-formed and consistent (map_lint), every heavy tag must
 # parse as `heavy`, and the runner must read the real subject files as well-formed.
 #
@@ -17,6 +18,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$SRC/tests/run.sh"
 SECTIONS="$SRC/tests/section.sh"
 for f in "$RUN" "$SECTIONS"; do [ -f "$f" ] || { echo "missing script under test: $f" >&2; exit 2; }; done
+. "$SECTIONS"
 SUBJECTS="$SRC/tests/subjects"
 [ -d "$SUBJECTS" ] || { echo "missing subject map the drift checks read: $SUBJECTS" >&2; exit 2; }
 pass=0; fail=0
@@ -171,6 +173,14 @@ ran() {
   if [ "$got" = "$2" ]; then _pass "$1"; else _fail "$1" "$(printf '%s' "$4" | tr '\n' '|')"; fi
 }
 
+# untimed: a report whose closing lines name no time and no suite, for the exact comparisons.
+untimed() { sed -E -e 's/^slowest: .*/slowest: S/' -e 's/ in [0-9]+ s, ended [0-9:]{8}$/ in N s, ended N/'; }
+# A runner that must take the lock starts with none of the variables a locked parent exports.
+FRESH=(env -u RUN_SH_LOCKED -u RUN_SH_LOCK_OWNER -u RUN_SH_LOCK_SINCE -u RUN_SH_LOCK_WAIT -u RUN_SH_LOCK_POLL)
+fresh() { "${FRESH[@]}" "$@"; }
+partstag="# test-parts"
+
+if section; then
 out="$("$T/run.sh" 2>&1)"
 ran "no filter: the gated suite is skipped"      no  'ok +gated-alpha' "$out"
 ran "no filter: the plain suite runs"            yes 'ok +plain-alpha' "$out"
@@ -231,9 +241,6 @@ out="$("$T/run.sh" guardbare 2>&1)"
 ran "no-assertions branch: a guard's reason is printed under its row" yes '^ +missing file under test: /x/subject.sh$' "$out"
 ran "no-assertions branch: and its exit is in the row"                yes '\?\?\?\? +guardbare +no assertions, exit=2' "$out"
 ran "no-assertions branch: a KEY=VALUE line is still not echoed"      no  'probe=SKIPPED' "$out"
-
-# untimed: a report whose closing lines name no time and no suite, for the exact comparisons.
-untimed() { sed -E -e 's/^slowest: .*/slowest: S/' -e 's/ in [0-9]+ s, ended [0-9:]{8}$/ in N s, ended N/'; }
 
 # Parallel run. Bug caught: parallel output differing from the sequential report.
 a="$(RUN_JOBS=1 env -u RUN_SH_LOCKED "$T/run.sh" 2>&1 | untimed)"
@@ -420,7 +427,6 @@ eq "S6: marked suites start by seconds descending, ties by name, a bare marker l
 # that no part runs, or two do; a part that fails, dies or asserts nothing unseen beside a green one. The
 # fixtures have their own directory and runner. Each section appends its name to $MARK/sections; a part
 # holds $MARK/part.<k> for a moment and records how many it saw.
-partstag="# test-parts"
 PD="$T/parts"; mkdir -p "$PD"
 cp "$RUN" "$PD/run.sh"; cp "$SECTIONS" "$PD/section.sh"
 # mkparts <name> <header line(s)>: a suite with that header whose sections come on stdin, between the source line and sections_done.
@@ -548,12 +554,14 @@ sections3 | PARTS_SHELL=zsh mkparts zz-zsh "$partstag: 3"
 partrun 3 zz-zsh
 eq "P13: a zsh suite runs each section once" "$every" "$sections"
 ran "P13: and is one row" yes '^  ok    zz-zsh +3/3$' "$parts_out"
-{ printf 'echo "start $SECTION_PART" >> "$MARK/order"\nsleep 0.5\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
+{ printf 'echo "start $SECTION_PART" >> "$MARK/order"\nsleep 1\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
 rm -f "$MARK/order"; partrun 4 zz-last zz-plain
 eq "P14: last-alone: the last part starts after the others have ended" "start 3 end 3 " "$(tail -n 2 "$MARK/order" | tr '\n' ' ')"
 eq "P14: which overlap" "start start end end " "$(sed -n '1,4s/ .*//p' "$MARK/order" | tr '\n' ' ')"
 ran "P14: and the suite is one row" yes '^  ok    zz-last +3/3$' "$parts_out"
+section_end; fi
 
+if section; then
 # Locking. hold <tenths> [record] takes the lock in the background, waits until it is held
 # (and, when given, until its holder-record line is written to $L.holder), and releases it
 # after that long or when $T/release appears.
@@ -598,33 +606,6 @@ kill "$nested" 2>/dev/null
 touch "$T/release"
 wait "$holder"
 
-# A runner that must take the lock starts with none of the variables a locked parent exports.
-FRESH=(env -u RUN_SH_LOCKED -u RUN_SH_LOCK_OWNER -u RUN_SH_LOCK_SINCE -u RUN_SH_LOCK_WAIT -u RUN_SH_LOCK_POLL)
-fresh() { "${FRESH[@]}" "$@"; }
-
-# The closing lines give the run's time and its slowest suites; time-budget reads them from logs.
-C="$T/closing"; mkdir "$C"; cp "$RUN" "$C/run.sh"
-for n in a:3 b:1 c:0 d:0; do printf '#!/bin/sh\nsleep %s\necho "  ok  x"\n' "${n#*:}" > "$C/zz-${n%:*}.test.sh"; done
-chmod 755 "$C"/*.sh
-closing() { RUN_JOBS=4 RUN_SH_LOCK="$T/closing.lock" fresh "$C/run.sh" "$@" 2>&1; }
-out="$(closing)"
-ran "the closing lines name the three slowest suites, longest first" yes '^slowest: zz-a [3-9] s, zz-b [1-9] s, zz-[cd] [0-9] s$' "$out"
-ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 assertions\) in [3-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$' "$out"
-rm -f "$T/closing.held"
-lockf -k "$T/closing.lock" sh -c ': > "$1"; sleep 4' sh "$T/closing.held" & holder=$!
-for _ in $(seq 100); do [ -e "$T/closing.held" ] && break; sleep 0.1; done
-out="$(closing zz-d)"; wait "$holder"
-ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
-ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
-cp "$SECTIONS" "$C/section.sh"
-printf '#!/bin/sh\n%s: 2\n. ./section.sh\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
-chmod 755 "$C/yy-uneven.test.sh"
-ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(closing yy-uneven zz-d)"
-ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
-printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/zz-c.test.sh"
-out="$(closing zz-b zz-c)"
-ran "a failing run names its slowest suites too" yes '^slowest: zz-b ' "$out"
-ran "and no total that reads as a pass" no '^all ' "$out"
 cat > "$T/nestedrun.test.sh" <<'SUITE'
 #!/usr/bin/env bash
 d=$(cd "$(dirname "$0")" && pwd)
@@ -862,6 +843,10 @@ if [ "$rc" = 2 ]; then _pass "an expansion error in the lock block exits 2"; els
 ran "and no suite runs unlocked" no 'ok +|suites' "$out"
 rm -f "$T/run-inject.sh"
 
+unset HOLDER_DONE
+section_end; fi
+
+if section; then
 # Changed-subject selection (--changed). The fixture is a git repository holding a copy of
 # run.sh, two heavy suites, a live-gated one and a plain one, a subject file per heavy suite and
 # the files they name. Every case starts from the same state: HEAD on `work`, equal to `main`.
@@ -1426,6 +1411,34 @@ for n in "${real[@]}"; do
   printf '%s\n' "$out" | grep -Eq "skip +$n +needs: heavy \(no subject changed since [0-9a-f]+\)$" || bad="$bad $n"
 done
 if [ -z "$bad" ]; then _pass "and every real suite is skipped as unchanged"; else _fail "and every real suite is skipped as unchanged" "not skipped:$bad"; fi
-unset HOLDER_DONE
+section_end; fi
+
+if section; then
+# The closing lines give the run's time and its slowest suites; time-budget reads them from logs.
+C="$T/closing"; mkdir "$C"; cp "$RUN" "$C/run.sh"
+for n in a:3 b:1 c:0 d:0; do printf '#!/bin/sh\nsleep %s\necho "  ok  x"\n' "${n#*:}" > "$C/zz-${n%:*}.test.sh"; done
+chmod 755 "$C"/*.sh
+closing() { RUN_JOBS=4 RUN_SH_LOCK="$T/closing.lock" fresh "$C/run.sh" "$@" 2>&1; }
+out="$(closing)"
+ran "the closing lines name the three slowest suites, longest first" yes '^slowest: zz-a [3-9] s, zz-b [1-9] s, zz-[cd] [0-9] s$' "$out"
+ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 assertions\) in [3-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$' "$out"
+rm -f "$T/closing.held"
+lockf -k "$T/closing.lock" sh -c ': > "$1"; sleep 4' sh "$T/closing.held" & holder=$!
+for _ in $(seq 100); do [ -e "$T/closing.held" ] && break; sleep 0.1; done
+out="$(closing zz-d)"; wait "$holder"
+ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
+ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
+cp "$SECTIONS" "$C/section.sh"
+printf '#!/bin/sh\n%s: 2\n. ./section.sh\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
+chmod 755 "$C/yy-uneven.test.sh"
+ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(closing yy-uneven zz-d)"
+ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
+printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/zz-c.test.sh"
+out="$(closing zz-b zz-c)"
+ran "a failing run names its slowest suites too" yes '^slowest: zz-b ' "$out"
+ran "and no total that reads as a pass" no '^all ' "$out"
+section_end; fi
+sections_done
+
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
