@@ -27,6 +27,8 @@ A spec whose estimate is over about 500 lines has an `## Increments` section. Ea
 
 Work that needs several pieces before anything works is still split: the early increments merge unreferenced, never behind a feature flag, and the feature is released after the last one has merged. The spec names the increment that turns it on.
 
+Where a merge to the default branch itself deploys, each merge is a release. An increment there is complete by itself, with nothing half-finished in front of users, or it changes nothing that runs until the increment that turns the feature on. Pieces that can be neither merge together, as one increment. In every repository, removing what a feature leaves behind, such as an old column, may follow as a later increment in a later release.
+
 The spec covers the whole change; a plan covers one increment and lists its tasks. Later increments may be planned after earlier ones have merged, because the earlier ones show the real shape. A plan is still committed before its execution starts, and Codex still reviews every plan.
 
 If an increment's real size passes its estimate by half, or passes the ceiling, the line stops and reports it with a proposed split. That is a spec change, so it goes to Michael. Under a mandate the line makes the split itself and records it as a decision made without him. Where the signed spec records that the increment cannot be split, passing the ceiling does not stop the line; passing its estimate by half still does.
