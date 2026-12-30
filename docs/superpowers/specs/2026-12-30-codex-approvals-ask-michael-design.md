@@ -108,6 +108,8 @@ Michael accepted these on 2026-12-30:
 - **A trusted repository's own Codex config** wins over this line (measured). It can already switch
   the sandbox and all approvals off (measured), so this is no new hole. `xreview` refuses to
   dispatch in a repository with a `.codex` entry.
+- **Connected apps.** Codex can hold an approver per connected app, which wins for that app's tools.
+  Neither Mac's config has an `apps` table, and this change adds no rule for one.
 
 ## Risk
 
