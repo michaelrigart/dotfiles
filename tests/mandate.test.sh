@@ -1059,6 +1059,10 @@ ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execvp(sys.argv[1], sys.argv[1:])'
 is "Q6b a doing note that is not downloaded yet refuses: exit 1" "$RC" 1
 has "Q6b names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
 is "Q6b read it once, with downloads on" "$(<"$ROOT/dataless/log")" 2
+qclear
+M "$RR" start docs/s.md
+MENV=(DEVELOPER_DIR=/nonexistent); M "$RR" end pr "$URL"
+is "Q6c without Apple's command line tools, and so without python3, it still ends" "$RC $(field .state)" "0 ended"
 
 QD=$ROOT/no-such-queue
 qend q7 pr "$URL"
