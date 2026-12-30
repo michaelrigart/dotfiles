@@ -20,7 +20,8 @@
   plan's boxes and the spec's Status line.
 - The key is `approvals_reviewer`, the value `"user"`, at the top level of the rendered file.
 - No other key gains or loses a rule: not `approval_policy`, `sandbox_mode`, `features.*` or `apps`.
-- The live `~/.codex` is not touched before the merge.
+- The live `~/.codex` is neither read nor changed before the merge, so no `chezmoi cat` or dry run of
+  the config: step 6 renders from its own file instead.
 - No client name in any file, and no tool named as author in a commit.
 
 ## Review Focus
@@ -77,8 +78,6 @@
   that file in a throwaway `CODEX_HOME`, sends one `thread/start` (sandbox `workspace-write`,
   approval policy `on-request`), and prints `approvalsReviewer` from the answer. Expected: `user`
   for this branch, `auto_review` for `main`. Both lines and the Codex version go in the PR.
-- [ ] **Step 7: as Michael will get it.** `command chezmoi --source <checkout> cat
-  ~/.codex/config.toml | rg '^approvals_reviewer'` prints `approvals_reviewer = "user"`.
 
 ## Finish
 
