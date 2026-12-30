@@ -101,22 +101,25 @@ echo "A3. every TUI puts its thread id first in its title"
 emit 'tui.terminal_title = ["current-dir"]'
 has '^\s*terminal_title = \["thread-id", "thread-title", "current-dir"\]' "terminal_title pinned with thread-id first"
 
-echo "C. the reviewer's model and effort are enforced; tier and plan-mode effort are seeded"
+echo "C. the reviewer's model and effort and the approver are enforced; tier and plan-mode effort are seeded"
 # The Codex panes are reviewers: a /model or /effort change must not survive an apply.
 # Fast-mode and plan-mode effort changes still persist.
 emit 'model = "gpt-5.9-custom"
 model_reasoning_effort = "xhigh"
+approvals_reviewer = "auto_review"
 service_tier = "flex"
 plan_mode_reasoning_effort = "low"
 '
 tq 'd["model"]' "'gpt-6.3-astra'"              "model forced over a runtime value"
 tq 'd["model_reasoning_effort"]' "'medium'"    "effort forced over a runtime value"
+tq 'd["approvals_reviewer"]' "'user'"          "approvals go to Michael over a live auto_review"
 tq 'd["service_tier"]' "'flex'"                "runtime service_tier kept"
 tq 'd["plan_mode_reasoning_effort"]' "'low'"   "runtime plan-mode effort kept"
 
 emit ''
 tq 'd["model"]' "'gpt-6.3-astra'"              "model set when absent"
 tq 'd["model_reasoning_effort"]' "'medium'"    "effort set when absent"
+tq 'd["approvals_reviewer"]' "'user'"          "approvals go to Michael when no approver is named"
 tq 'd["service_tier"]' "'default'"             "service_tier seeded when absent"
 tq 'd["plan_mode_reasoning_effort"]' "'high'"  "plan-mode effort seeded when absent"
 
