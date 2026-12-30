@@ -371,28 +371,32 @@ jq_is '.autoContinueAtUsageLimit == null' true "autoContinueAtUsageLimit not inv
 
 # Opus 5.5 and later ignore the top-level effortLevel; /effort saves to modelSettings.<id>.
 # Default-only like effortLevel: a fresh machine starts at xhigh, a runtime value persists.
-emit '{}'
-jq_is '.modelSettings["claude-opus-5-5"].effortLevel' 'xhigh' "opus-5-5 effort seeded to xhigh when absent"
-# Default-only: render a fresh file, apply the runtime /effort change to the rendered
-# output, render again; the changed value must survive the second apply.
-seeded=$(printf '%s' "$OUT" | jq -r '.modelSettings["claude-opus-5-5"].effortLevel' 2>&1)
-emit "$(printf '%s' "$OUT" | jq -c '.modelSettings["claude-opus-5-5"].effortLevel = "medium"')"
-jq_is '"'"$seeded"'" + ">" + .modelSettings["claude-opus-5-5"].effortLevel' 'xhigh>medium' "opus-5-5 effort: seeded xhigh, then a runtime change to medium persists"
-# Both halves in one comparison: the seed lands AND the sibling entry and sibling key survive.
-emit '{"modelSettings":{"other-model":{"effortLevel":"low"},"claude-opus-5-5":{"autoCompactWindow":123}}}'
-want='{"other-model":{"effortLevel":"low"},"claude-opus-5-5":{"autoCompactWindow":123,"effortLevel":"xhigh"}}'
+emit '{}'; fresh=$OUT
+for id in claude-opus-5-5 claude-opus-5-6; do
+  OUT=$fresh
+  jq_is ".modelSettings[\"$id\"].effortLevel" 'xhigh' "$id effort seeded to xhigh when absent"
+  # Default-only: render a fresh file, apply the runtime /effort change to the rendered
+  # output, render again; the changed value must survive the second apply.
+  seeded=$(printf '%s' "$fresh" | jq -r ".modelSettings[\"$id\"].effortLevel" 2>&1)
+  emit "$(printf '%s' "$fresh" | jq -c ".modelSettings[\"$id\"].effortLevel = \"medium\"")"
+  jq_is "\"$seeded>\" + .modelSettings[\"$id\"].effortLevel" 'xhigh>medium' "$id effort: seeded xhigh, then a runtime change to medium persists"
+done
+# Both halves in one comparison: the seeds land AND the sibling entry and sibling keys survive.
+emit '{"modelSettings":{"other-model":{"effortLevel":"low"},"claude-opus-5-5":{"autoCompactWindow":123},"claude-opus-5-6":{"autoCompactWindow":456}}}'
+want='{"other-model":{"effortLevel":"low"},"claude-opus-5-5":{"autoCompactWindow":123,"effortLevel":"xhigh"},"claude-opus-5-6":{"autoCompactWindow":456,"effortLevel":"xhigh"}}'
 got=$(printf '%s' "$OUT" | jq -S -c '.modelSettings' 2>&1)
 if [ "$got" = "$(printf '%s' "$want" | jq -S -c .)" ]; then _pass "modelSettings is seeded and otherwise kept whole"
 else _fail "modelSettings is seeded and otherwise kept whole" "$got"; fi
 # A runtime-written map of the wrong type must not stop the apply (jq exit 5, no output):
 # it is replaced by an object, like the other guarded maps.
+seeds='[.modelSettings["claude-opus-5-5", "claude-opus-5-6"].effortLevel] | join(" ")'
 for bad in '"x"' '[]' '5' 'false'; do
   if OUT=$(printf '%s' "{\"modelSettings\":$bad}" | HOME="$HOME" /bin/bash "$MOD"); then rc=0; else rc=$?; fi
-  jq_is '.modelSettings["claude-opus-5-5"].effortLevel' 'xhigh' "modelSettings $bad renders (exit $rc) and seeds xhigh"
+  jq_is "$seeds" 'xhigh xhigh' "modelSettings $bad renders (exit $rc) and seeds xhigh"
 done
 for bad in '"x"' '[1]' '7' 'false'; do
-  if OUT=$(printf '%s' "{\"modelSettings\":{\"claude-opus-5-5\":$bad}}" | HOME="$HOME" /bin/bash "$MOD"); then rc=0; else rc=$?; fi
-  jq_is '.modelSettings["claude-opus-5-5"].effortLevel' 'xhigh' "opus-5-5 entry $bad renders (exit $rc) and seeds xhigh"
+  if OUT=$(printf '%s' "{\"modelSettings\":{\"claude-opus-5-5\":$bad,\"claude-opus-5-6\":$bad}}" | HOME="$HOME" /bin/bash "$MOD"); then rc=0; else rc=$?; fi
+  jq_is "$seeds" 'xhigh xhigh' "Opus entries $bad render (exit $rc) and seed xhigh"
 done
 
 echo "E2. the merge starts from the live file: owned keys win, everything else survives"
