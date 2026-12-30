@@ -2,6 +2,7 @@
 {{- /* Manage ~/.codex/config.toml declaratively.                             */ -}}
 {{- /* Parse the live file so Codex-managed state is preserved, then:         */ -}}
 {{- /*   - enforce the reviewer's model and effort,                           */ -}}
+{{- /*   - enforce Michael as the approver,                                   */ -}}
 {{- /*   - seed service tier and plan-mode effort ONLY when absent (so        */ -}}
 {{- /*     fast-mode and plan-mode changes persist),                          */ -}}
 {{- /*   - enforce UI / keybindings / notify / prevent_idle_sleep,            */ -}}
@@ -21,6 +22,12 @@
        approval fell with it. Change the reviewer here, never in a pane.               */ -}}
 {{- $config = setValueAtPath "model" "gpt-6.3-astra" $config -}}
 {{- $config = setValueAtPath "model_reasoning_effort" "medium" $config -}}
+
+{{- /* Approvals go to Michael. With no approver named, Codex 0.180.0 and later let an automatic
+       reviewer answer when a workspace-write session asks to leave its sandbox (spec
+       2026-12-30-codex-approvals-ask-michael). Enforced, not seeded: Codex's permissions menu
+       writes this same key.                                                             */ -}}
+{{- $config = setValueAtPath "approvals_reviewer" "user" $config -}}
 
 {{- /* Seed the remaining model preferences only when absent */ -}}
 {{- if not (hasKey $config "service_tier") -}}
