@@ -33,6 +33,12 @@ VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
        else true end)'
 
 cmd=${1:-}
+# `end` reads queue notes, and by default macOS refuses to read a file that is only in iCloud (EDEADLK). So it starts
+# itself again with downloads on: setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
+if [ "$cmd" = end ] && [ -z "${MANDATE_DOWNLOADS:-}" ] && /usr/bin/python3 -Ic 'import ctypes' 2>/dev/null; then
+  MANDATE_DOWNLOADS=on exec /usr/bin/python3 -Ic 'import ctypes, os, sys
+ctypes.CDLL(None).setiopolicy_np(3, 0, 2); os.execv(sys.argv[1], sys.argv[1:])' "$BASH" "$0" "$@"
+fi
 case $cmd in
   start) [ "$#" -eq 2 ] && [ -n "$2" ] || usage ;;
   status) [ "$#" -eq 1 ] || usage ;;
