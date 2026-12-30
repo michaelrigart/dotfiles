@@ -1046,7 +1046,8 @@ mkdir "$ROOT/dataless" || die "cannot make the awk stub"
 cat >"$ROOT/dataless/awk" <<'EOF'
 #!/bin/sh
 case $1 in *'(Line|State|Machine)'*)
-  [ "$(/usr/bin/python3 -Ic 'import ctypes; print(ctypes.CDLL(None).getiopolicy_np(3, 0))')" = 2 ] || exit 2 ;;
+  policy=$(/usr/bin/python3 -Ic 'import ctypes; print(ctypes.CDLL(None).getiopolicy_np(3, 0))')
+  echo "$policy" >>"${0%/*}/log"; [ "$policy" = 2 ] || exit 2 ;;
 esac
 exec /usr/bin/awk "$@"
 EOF
@@ -1057,6 +1058,7 @@ MENV=(PATH="$ROOT/dataless:$PATH" /usr/bin/python3 -Ic 'import ctypes, os, sys
 ctypes.CDLL(None).setiopolicy_np(3, 0, 1); os.execvp(sys.argv[1], sys.argv[1:])'); M "$RR" end pr "$URL"
 is "Q6b a doing note that is not downloaded yet refuses: exit 1" "$RC" 1
 has "Q6b names the note" "$ERR" "the queue note mine.md for this checkout still says doing"
+is "Q6b read it once, with downloads on" "$(<"$ROOT/dataless/log")" 2
 
 QD=$ROOT/no-such-queue
 qend q7 pr "$URL"

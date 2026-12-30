@@ -33,6 +33,12 @@ VALID='type == "object" and .version == 1 and (.state | IN("active", "ended"))
        else true end)'
 
 cmd=${1:-}
+# `end` reads queue notes, and by default macOS refuses to read a file that is only in iCloud (EDEADLK). So it starts
+# itself again with downloads on: setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
+if [ "$cmd" = end ] && [ -z "${MANDATE_DOWNLOADS:-}" ] && [ -x /usr/bin/python3 ]; then
+  MANDATE_DOWNLOADS=on exec /usr/bin/python3 -Ic 'import ctypes, os, sys
+ctypes.CDLL(None).setiopolicy_np(3, 0, 2); os.execv(sys.argv[1], sys.argv[1:])' "$BASH" "$0" "$@"
+fi
 case $cmd in
   start) [ "$#" -eq 2 ] && [ -n "$2" ] || usage ;;
   status) [ "$#" -eq 1 ] || usage ;;
@@ -170,9 +176,11 @@ case $cmd in
       elif [ ! -r "$qdir" ] || [ ! -x "$qdir" ]; then
         printf 'mandate: cannot read the queue folder %s; the queue note was not checked\n' "$qdir" >&2
       else
-        # The first front matter block: Line, State and Machine; a quoted value is decoded, a bare one is not.
-        front() {
-          LC_ALL=C "$@" awk '
+        for note in "$qdir"/*.md; do
+          [ -e "$note" ] || continue
+          name=${note##*/}
+          # The first front matter block: Line, State and Machine; a quoted value is decoded, a bare one is not.
+          if ! fm=$(LC_ALL=C awk '
             NR == 1 && $0 != "---" { exit }
             NR > 1 && $0 == "---" { exit }
             NR > 1 && /^(Line|State|Machine):/ {
@@ -187,18 +195,7 @@ case $cmd in
                 v = o
               }
               print k "\t" v
-            }'
-        }
-        # By default macOS refuses to read a file that is only in iCloud (EDEADLK); this downloads it instead, and
-        # gives it to the command as stdin:
-        # setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, ..._ON)
-        downloading=(/usr/bin/python3 -Ic 'import ctypes, os, sys
-ctypes.CDLL(None).setiopolicy_np(3, 0, 2)
-os.dup2(os.open(sys.argv[1], os.O_RDONLY), 0); os.execvp(sys.argv[2], sys.argv[2:])')
-        for note in "$qdir"/*.md; do
-          [ -e "$note" ] || continue
-          name=${note##*/}
-          if ! fm=$({ front <"$note" || front "${downloading[@]}" "$note"; } 2>/dev/null); then
+            }' 2>/dev/null <"$note") 2>/dev/null; then
             printf 'mandate: cannot read the queue note %s; skipped\n' "$name" >&2
             continue
           fi
