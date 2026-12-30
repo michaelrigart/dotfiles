@@ -683,6 +683,7 @@ w.run("weekly", now=NOW + 3 * DAY)
 check("a note that is gone counts as closed", (sorted(w.notes()), len(at_day(w, 30)), len(at_day(w, 31))), (sorted([DOTNOTE, LOSTNOTE]), 0, 1))
 w = over_world()
 w.put("queue/2026-11-01 By hand.md", "---\nState: waiting-on-michael\n---\n\nState: done\n\n- time-budget: Org/slow pipeline\n- `%s`\n\ntime-budget: Org/slow local minitest\n" % marks[1])
+os.mkfifo(w.queue + "/pipe.md")  # not a note: it would hang the pass
 w.put("queue/2026-11-02 Closed.md", "---\nState: done\n---\n\ntime-budget: Org/slow pipeline\n")
 w.put("queue/" + DOTNOTE, "somebody's own note\n" * 2 + "\n" * 150000)
 os.mkdir(w.queue + "/folder.md")

@@ -30,6 +30,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -566,7 +567,7 @@ def markers():
     try:
         for name in sorted(os.listdir(QUEUE)):
             path = os.path.join(QUEUE, name)
-            if name.endswith(".md") and name[0] != "." and not os.path.isdir(path):
+            if name.endswith(".md") and name[0] != "." and stat.S_ISREG(os.stat(path).st_mode):
                 with open(path, encoding="utf-8", errors="replace") as source:
                     text = source.read()
                 block = text.split("\n---", 1)[0] if text.startswith("---") else ""
