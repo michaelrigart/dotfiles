@@ -168,8 +168,9 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
        then stdin is copied to it. Exit codes keep today's meaning (exists, cannot create, write
        failed);
     3. `probe`: `f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1`, then
-       `trap 'rm -f -- "$f"' EXIT`, then `rm -f -- "$f" || exit 3`. A removal that fails is tried
-       once more by that trap as the subshell ends, from the same working folder, so it can only
+       `trap 'rm -f -- "$f"' EXIT`, then `rm -f -- "$f" || exit 3`, then `trap - EXIT` at once:
+       the trap stays armed only for a removal that failed or was interrupted. Such a removal is
+       tried once more by that trap as the subshell ends, from the same working folder, so it can only
        remove the file this subshell made, also when the folder was renamed or replaced meanwhile.
     `takes_new_file <folder>` is `vault_create "$1" probe`. The script's `probe` variable and its
     line in `cleanup` go: the subshell cleans up after itself, and the parent handles a signal, as
@@ -188,7 +189,8 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
   changed.
 - [ ] **Step 5: revert checks,** each failure observed by case name: create by full path (the
   note and the queue-item swap cases, separately, and the probe case); remove the probe by full
-  path (the probe case); drop the physical-path comparison (the link cases, before and during the
+  path (the probe swap case: the probe stays in the moved-aside folder, since the trap is disarmed
+  after a removal that reports success); drop the physical-path comparison (the link cases, before and during the
   model stub); the old title and the old tag order; `vault inbox` in `--status`. Restore.
 
 Commit (by the controller): `weekly-research: file the run in its vault folder, one helper for
