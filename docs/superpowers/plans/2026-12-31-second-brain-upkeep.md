@@ -70,7 +70,8 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   opening it would exit 2; no match prints nothing and exits 0; an unreadable note exits 2, names
   the note on stderr, and still prints the other matches; an entry without a project exits 2 and
   names the note; a checkout outside the two roots exits 2; a note with no frontmatter or no
-  `describes:` is skipped silently; a diff path with a space and one with a newline; an unknown
+  `describes:` is skipped silently; a diff path with a space and one with a newline; `?` and `[ab]` in a glob; a `describes:` that
+  follows 100 kB of other frontmatter still matches; an unknown
   option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
 - [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
 - [ ] **Step 3: the command.** `#!/usr/bin/python3 -I`, standard library only, usage
@@ -83,25 +84,29 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`; a
     ref git cannot resolve: exit 2.
   - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, split on NUL.
-  - walk: from the vault's descriptor, `os.scandir(fd)`; an entry is taken only when
-    `is_dir(follow_symlinks=False)` or `is_file(follow_symlinks=False)`, and then opened with
-    `os.open(name, O_RDONLY | O_NOFOLLOW [| O_DIRECTORY], dir_fd=parent)`; `ELOOP`/`ENOTDIR` from
-    that open (an entry swapped for a link since the listing) skips it like a link. No path is ever
+  - walk: from the vault's descriptor, `os.scandir(fd)` gives names. There is no check before an
+    open: a name ending in `.md` is opened with `os.open(name, O_RDONLY | O_NOFOLLOW,
+    dir_fd=parent)`, and every other entry that is not a regular file by its directory-entry type
+    (so a folder or a link, never an attachment, which is not opened at all) with `O_RDONLY |
+    O_DIRECTORY | O_NOFOLLOW`. `ELOOP`, `ENOTDIR` or `EMLINK` from that open is a link or not a
+    folder: skipped silently. The open's flag is the only link protection, so the static link
+    fixtures fail when it is removed. No path is ever
     opened from the vault's root by name. The three top-level folders `Queue`, `templates` and
     `.obsidian` are not entered. Only names ending in `.md` are read.
-  - per note: `os.fstat` must say regular file; read at most the frontmatter (first line `---` to
-    the next `---`, capped at 64 kB). Any other `OSError` (errno 11 for an iCloud placeholder)
+  - per note: `os.fstat` must say regular file; read line by line, only the frontmatter (first line `---`
+    through the next `---`, no size cap); a non-regular file is skipped. Any other `OSError` (errno 11 for an iCloud placeholder)
     records the note as unreadable and goes on. `describes:` is an inline list `[a, b]` or a block
     list of `- a` lines; entries may be quoted with `"` or `'`. No YAML library: the two forms are
     parsed by hand. Split an entry at its first `:`; an empty project or glob records the note as
     bad.
-  - match: entries of this project, with `fnmatch.fnmatchcase(file, glob)` (`*` crosses `/`). The
+  - match: entries of this project, with `fnmatch.fnmatchcase(file, glob)` (`*` crosses `/`;
+    `?` and `[seq]`; no POSIX classes, as the spec says). The
     first matching entry per note is printed, one line per note, in sorted path order.
   - exit 2 when any note was unreadable or bad, each on stderr as `vault-stale: cannot read
     <path>` or `vault-stale: entry without a project in <path>`; else 0.
 - [ ] **Step 4: see it pass.**
-- [ ] **Step 5: revert checks,** each failure observed by case name: follow links in the walk (the
-  link cases); drop `--no-renames` (the rename case); ignore `--base` (the stacked case); enter
+- [ ] **Step 5: revert checks,** each failure observed by case name: `O_NOFOLLOW` removed from the
+  note open (the linked-note case) and, separately, from the folder open (the linked-folder case); drop `--no-renames` (the rename case); ignore `--base` (the stacked case); enter
   `Queue/` (the excluded-folder case); swallow read errors (the unreadable case); accept an entry
   without a project; match with `*` stopping at `/`; match other projects' entries. Restore.
 
