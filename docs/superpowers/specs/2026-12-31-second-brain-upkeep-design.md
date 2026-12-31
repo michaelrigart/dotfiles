@@ -152,10 +152,12 @@ their notes are next written.
 front matter becomes `title: <date>-weekly-research` and `tags: [dev-setup, ai-agents, research,
 weekly-research]`; the run's own fields stay. The probe, the exclusive create and the failure paths
 are unchanged and now act on that folder; a missing folder is a failed run with `vault: not
-writable`, as a missing inbox is today. The path is four folders deeper, so every vault
-operation (the probe and each create, in the note folder and in the queue) runs in a subshell that
-enters the folder, requires its physical path (`pwd -P`) to be the expected one under the vault's
-own resolved root, and then creates by bare filename. The subshell's working folder is fixed once
+writable`, as a missing inbox is today. The path is four folders deeper, so one helper
+owns every vault create (the probe's file, the note, the queue items) and no other code creates a
+vault file: it takes a folder and a bare filename, and in a subshell enters the folder, requires
+its physical path to be the expected one under the vault's own resolved root, and creates
+exclusively by that filename. The physical path is read with the `pwd` command from `PATH`, not
+the builtin, so the suite can act between the check and the create. The subshell's working folder is fixed once
 entered, so a folder swapped for a link, before or during the run, fails the run with `vault: not
 writable` and never takes a file outside the vault. The state folder's copy keeps its name. `--status` says
 `vault folder` where it said `vault inbox`. The live suite and `AGENTS.md` follow.
@@ -197,11 +199,10 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
   first tag are asserted; a missing folder fails before the model starts; with `Dev Setup` (and, in
   a second case, `Queue`) a link to a folder outside the vault, the run fails before the model
   starts and that folder stays empty; the same swap made while the model stub runs fails the run
-  after it, with that folder empty. One case swaps after the check and before the create: the
-  suite's `mktemp` stub, which the probe calls once it has entered and checked the folder, replaces
-  the folder with a link and then creates its file; the outside folder must stay empty, which
-  holds only when the create is by bare filename from inside the entered folder. The probe and
-  both creates go through one helper for the enter-and-check, so this case covers all three.
+  after it, with that folder empty. Three cases swap after the check and before the create,
+  one each for the probe, the note and the queue item: the suite's `pwd` stub answers with the
+  real path and then replaces the folder with a link to an outside folder; that folder must stay
+  empty, which holds only when the create is by bare filename from inside the entered folder.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
   one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
   `g-second-brain` follow the new text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
