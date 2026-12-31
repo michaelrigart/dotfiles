@@ -1441,27 +1441,36 @@ if [ -z "$bad" ]; then _pass "and every real suite is skipped as unchanged"; els
 section_end; fi
 
 if section; then
-# The closing lines give the run's time and its slowest suites; time-budget reads them from logs.
-C="$T/closing"; mkdir "$C"; cp "$RUN" "$C/run.sh"
-for n in a:3 b:1 c:0 d:0; do printf '#!/bin/sh\nsleep %s\necho "  ok  x"\n' "${n#*:}" > "$C/zz-${n%:*}.test.sh"; done
-chmod 755 "$C"/*.sh
-closing() { RUN_JOBS=4 RUN_SH_LOCK="$T/closing.lock" fresh "$C/run.sh" "$@" 2>&1; }
-out="$(closing)"
+# The closing lines give the run's time and its slowest suites; time-budget reads them from logs. The runs mostly
+# sleep, so they go at the same time, each in a folder of its own with its own lock.
+sleeper() { printf '#!/bin/sh\nsleep %s\necho "  ok  x"\n' "$2" > "$C/$1/$3.test.sh"; } # sleeper <folder> <seconds> <suite>
+closing() { local d=$C/$1; shift; RUN_JOBS=4 RUN_SH_LOCK="$d/lock" fresh "$d/run.sh" "$@" 2>&1; }
+C="$T/closing"
+for d in all lock parts none red; do mkdir -p "$C/$d"; cp "$RUN" "$C/$d/run.sh"; sleeper $d 0 zz-d; done
+sleeper all 3 zz-a; sleeper all 1 zz-b; sleeper all 0 zz-c; sleeper red 1 zz-b
+cp "$SECTIONS" "$C/parts/section.sh"
+printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/parts/yy-uneven.test.sh"
+printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/red/zz-c.test.sh"
+chmod 755 "$C"/*/*.sh
+lockf -k "$C/lock/lock" sh -c ': > "$1"; sleep 4' sh "$C/lock/held" &
+for _ in $(seq 100); do [ -e "$C/lock/held" ] && break; sleep 0.1; done
+closing lock zz-d > "$C/lock/out" &
+closing all > "$C/all/out" &
+closing parts yy-uneven zz-d > "$C/parts/out" &
+closing none nothing-here > "$C/none/out" &
+closing red zz-b zz-c > "$C/red/out" &
+wait
+out=$(<"$C/all/out")
 ran "the closing lines name the three slowest suites, longest first" yes '^slowest: zz-a [3-9] s, zz-b [1-9] s, zz-[cd] [0-9] s$' "$out"
 ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 assertions\) in [3-9] s, ended [0-2][0-9]:[0-5][0-9]:[0-5][0-9]$' "$out"
-rm -f "$T/closing.held"
-lockf -k "$T/closing.lock" sh -c ': > "$1"; sleep 4' sh "$T/closing.held" & holder=$!
-for _ in $(seq 100); do [ -e "$T/closing.held" ] && break; sleep 0.1; done
-out="$(closing zz-d)"; wait "$holder"
+out=$(<"$C/lock/out")
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
-cp "$SECTIONS" "$C/section.sh"
-printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
-chmod 755 "$C/yy-uneven.test.sh"
-ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(closing yy-uneven zz-d)"
-ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
-printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/zz-c.test.sh"
-out="$(closing zz-b zz-c)"
+ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(<"$C/parts/out")"
+out=$(<"$C/none/out")
+ran "a filter that matches no suite says so" yes '^no suites matched$' "$out"
+ran "no suite matched: nothing is slowest" no '^slowest:' "$out"
+out=$(<"$C/red/out")
 ran "a failing run names its slowest suites too" yes '^slowest: zz-b ' "$out"
 ran "and no total that reads as a pass" no '^all ' "$out"
 section_end; fi
