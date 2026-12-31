@@ -467,13 +467,13 @@ sections3() { local s; for s in one two three; do part_section "$s"; done; }
 # partrun <jobs> <filter>...: sets parts_out, parts_rc and sections (the marks, sorted, on one line).
 partrun() {
   local j=$1; shift
-  rm -f "$MARK/sections" "$MARK"/part.*
+  rm -f "$MARK/sections" "$MARK"/part.* "$MARK"/began.*
   parts_out="$(RUN_JOBS=$j "$PD/run.sh" "$@" 2>&1)"; parts_rc=$?
   sections="$(sort "$MARK/sections" 2>/dev/null | tr '\n' ' ')"
 }
 told='echo "part ${SECTION_PART:-unset}" >> "$MARK/sections"' # which part this is, as an outermost line
 every="one three two " whole="one part unset three two "
-{ printf '%s\n' "$told"; printf ': > "$MARK/part.${SECTION_PART:-whole}"\n"$MEET_CMD" "^part[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
+{ printf '%s\n' "$told"; printf ': > "$MARK/part.${SECTION_PART:-whole}"\n: > "$MARK/began.${SECTION_PART:-whole}"\n"$MEET_CMD" "^began[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
   sections3; } | mkparts zz-split "$partstag: 3  # because"
 rm -f "$MARK"/saw.*; MEET=3 partrun 3 zz-split; split3=$(printf '%s\n' "$parts_out" | untimed)
 eq "P1: each section runs once, what is outside them once in each part" "one part 1 part 2 part 3 three two " "$sections"
