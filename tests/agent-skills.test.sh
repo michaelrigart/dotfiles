@@ -273,7 +273,8 @@ exec "$REAL_CHEZMOI" "\$@"
 STUB
 chmod 755 "$T/stub/chezmoi"
 for suite in codex-config claude-settings live-feedback-skill; do
-  PATH="$T/stub:$PATH" "$SRC/tests/$suite.test.sh" >"$T/$suite.out" 2>"$T/$suite.err"
+  part=; [ "$suite" != claude-settings ] || part=2 # its section that asks chezmoi
+  RUN_PART=$part PATH="$T/stub:$PATH" "$SRC/tests/$suite.test.sh" >"$T/$suite.out" 2>"$T/$suite.err"
   rc=$?
   if [ "$rc" -eq 2 ]; then _pass "$suite: exits 2 on a failing chezmoi managed"
   else _fail "$suite: exits 2 on a failing chezmoi managed" "exit $rc"; fi

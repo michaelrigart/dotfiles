@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-slow  # 34 s on 2026-12-31
+# test-parts: 2
 # Feeds fixtures through dot_claude/modify_private_settings.json and asserts the emitted
 # settings JSON. The modify script is a pure stdin->stdout filter, so this needs no chezmoi
 # run and touches no deployed file. Run: ./tests/claude-settings.test.sh
@@ -10,6 +11,9 @@ MOD="$SRC/dot_claude/modify_private_settings.json"
 for f in "$MOD" "$SRC/dot_config/agents/plugins.conf"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
+SECTIONS="$SRC/tests/section.sh"
+[ -f "$SECTIONS" ] || { echo "missing the section helper: $SECTIONS" >&2; exit 2; }
+. "$SECTIONS"
 pass=0; fail=0; OUT=""
 
 _pass() { echo "  PASS: $1"; pass=$((pass + 1)); }
@@ -52,6 +56,7 @@ mkdir "$OPD/noop"; ln -s "$OPD/jq" "$OPD/noop/jq"
 PATH="$OPD:$PATH"
 unset OP_ITEMS OP_DOWN OP_READ_FAIL OP_GH OP_GL
 
+if section; then
 echo "A. layer 1 — permission rules match the approved set exactly"
 emit '{}'
 
@@ -1183,59 +1188,6 @@ emit '{"autoMode":{"allow":"junk","environment":["e"]}}'
 jq_is ".autoMode == {\"allow\": [\"\$defaults\", $(jq -n --arg r "$RULE" '$r'), $(jq -n --arg l "$LS_RULE" '$l')], \"environment\": [\"e\"]}" true \
       "a live allow that is not a list is replaced, the rest carried"
 
-echo "X. every wired hook script is actually managed by chezmoi"
-# A hook wired to an unmanaged path never deploys and fails open — silently inert.
-# This is what a `.chezmoiignore` allowlist omission (task-3 fix-round-1) looks like:
-# 41 guard tests, 83 settings tests, and three task reviews all stayed green while the
-# hook pointed at a file chezmoi never deployed. Derive the hook list from the emitted
-# settings rather than hardcoding it, so a future third hook is covered automatically.
-if command -v chezmoi >/dev/null 2>&1; then
-  MT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings.XXXXXX")"
-  if ! managed=$(chezmoi --source "$SRC" managed 2>"$MT/managed.err"); then
-    printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$MT/managed.err" | grep . || echo '(no stderr)')" "$SRC" >&2
-    exit 2
-  fi
-  hooks=$(printf '%s' "$OUT" | jq -r '[.hooks[]?[]?.hooks[]?.command] | .[]' \
-             | grep -o '\.claude/[A-Za-z0-9._/-]*\.sh' | sort -u)
-  # An empty $hooks would make the loop below assert nothing at all — a silent
-  # pass in the exact section that exists to catch a silently-inert hook wiring.
-  # Fail loudly instead of skipping.
-  if [ -z "$hooks" ]; then
-    _fail "at least one PreToolUse hook script is wired" "no .claude/*.sh command found in emitted settings"
-  else
-    for f in $hooks; do
-      case "$managed" in
-        *"$f"*) _pass "hook script $f is chezmoi-managed" ;;
-        *)      _fail "hook script $f is chezmoi-managed" "not in \`chezmoi managed\`" ;;
-      esac
-    done
-  fi
-  # The pre-merge gate's Python halves deploy beside its shell front, each through its own
-  # .chezmoiignore allowlist entry. Without one the file never deploys: the gate then refuses
-  # every gated command, and xreview cannot dispatch.
-  for f in .claude/xreview-guard.py .claude/xreview-ledger.py .claude/shell_words.py; do
-    case "$managed" in
-      *"$f"*) _pass "helper $f is chezmoi-managed" ;;
-      *)      _fail "helper $f is chezmoi-managed" "not in \`chezmoi managed\`" ;;
-    esac
-  done
-  # An agent file chezmoi does not manage never deploys, and its type is then "not found".
-  for a in "$SRC"/dot_claude/agents/*.md; do
-    [ -e "$a" ] || continue
-    f=".claude/agents/$(basename "$a")"
-    if printf '%s\n' "$managed" | grep -qxF -- "$f"; then _pass "agent $f is chezmoi-managed"
-    else _fail "agent $f is chezmoi-managed" "not in \`chezmoi managed\`"; fi
-  done
-  # A skill without its .chezmoiignore re-include never deploys, and its rules silently stop applying.
-  for s in "$SRC"/dot_claude/skills/*/SKILL.md; do
-    [ -e "$s" ] || continue
-    f=".claude/skills/$(basename "$(dirname "$s")")/SKILL.md"
-    if printf '%s\n' "$managed" | grep -qxF -- "$f"; then _pass "skill $f is chezmoi-managed"
-    else _fail "skill $f is chezmoi-managed" "not in \`chezmoi managed\`"; fi
-  done
-else
-  echo "  SKIP: chezmoi absent — hook-script management unverified"
-fi
 # An unquoted ": " inside a description breaks the frontmatter YAML and the agent fails to load.
 desc_yaml_ok() { # desc_yaml_ok <file>: true unless the description has an unquoted ": "
   awk '/^---$/{n++; next} n==1 && /^description:/{sub(/^description:[[:space:]]*/,""); d=$0; exit}
@@ -1429,6 +1381,66 @@ for agent in "$SRC"/dot_claude/agents/*.md; do
     fi ;;
   esac
 done
+section_end; fi
+
+# agent-skills starts this section by itself, as the one that asks chezmoi
+if section; then
+echo "X. every wired hook script is actually managed by chezmoi"
+emit '{}'
+# A hook wired to an unmanaged path never deploys and fails open — silently inert.
+# This is what a `.chezmoiignore` allowlist omission (task-3 fix-round-1) looks like:
+# 41 guard tests, 83 settings tests, and three task reviews all stayed green while the
+# hook pointed at a file chezmoi never deployed. Derive the hook list from the emitted
+# settings rather than hardcoding it, so a future third hook is covered automatically.
+if command -v chezmoi >/dev/null 2>&1; then
+  MT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings.XXXXXX")"
+  if ! managed=$(chezmoi --source "$SRC" managed 2>"$MT/managed.err"); then
+    printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$MT/managed.err" | grep . || echo '(no stderr)')" "$SRC" >&2
+    exit 2
+  fi
+  hooks=$(printf '%s' "$OUT" | jq -r '[.hooks[]?[]?.hooks[]?.command] | .[]' \
+             | grep -o '\.claude/[A-Za-z0-9._/-]*\.sh' | sort -u)
+  # An empty $hooks would make the loop below assert nothing at all — a silent
+  # pass in the exact section that exists to catch a silently-inert hook wiring.
+  # Fail loudly instead of skipping.
+  if [ -z "$hooks" ]; then
+    _fail "at least one PreToolUse hook script is wired" "no .claude/*.sh command found in emitted settings"
+  else
+    for f in $hooks; do
+      case "$managed" in
+        *"$f"*) _pass "hook script $f is chezmoi-managed" ;;
+        *)      _fail "hook script $f is chezmoi-managed" "not in \`chezmoi managed\`" ;;
+      esac
+    done
+  fi
+  # The pre-merge gate's Python halves deploy beside its shell front, each through its own
+  # .chezmoiignore allowlist entry. Without one the file never deploys: the gate then refuses
+  # every gated command, and xreview cannot dispatch.
+  for f in .claude/xreview-guard.py .claude/xreview-ledger.py .claude/shell_words.py; do
+    case "$managed" in
+      *"$f"*) _pass "helper $f is chezmoi-managed" ;;
+      *)      _fail "helper $f is chezmoi-managed" "not in \`chezmoi managed\`" ;;
+    esac
+  done
+  # An agent file chezmoi does not manage never deploys, and its type is then "not found".
+  for a in "$SRC"/dot_claude/agents/*.md; do
+    [ -e "$a" ] || continue
+    f=".claude/agents/$(basename "$a")"
+    if printf '%s\n' "$managed" | grep -qxF -- "$f"; then _pass "agent $f is chezmoi-managed"
+    else _fail "agent $f is chezmoi-managed" "not in \`chezmoi managed\`"; fi
+  done
+  # A skill without its .chezmoiignore re-include never deploys, and its rules silently stop applying.
+  for s in "$SRC"/dot_claude/skills/*/SKILL.md; do
+    [ -e "$s" ] || continue
+    f=".claude/skills/$(basename "$(dirname "$s")")/SKILL.md"
+    if printf '%s\n' "$managed" | grep -qxF -- "$f"; then _pass "skill $f is chezmoi-managed"
+    else _fail "skill $f is chezmoi-managed" "not in \`chezmoi managed\`"; fi
+  done
+else
+  echo "  SKIP: chezmoi absent — hook-script management unverified"
+fi
+section_end; fi
+sections_done
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
