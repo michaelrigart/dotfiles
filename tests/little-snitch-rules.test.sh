@@ -200,7 +200,8 @@ runb() {
 }
 lsr() { runb 30 "$@"; }     # ls <copy> <args...>
 # lsr_long: the same 30 s, counted as the command's own processor time, for one that needs a good part of them: by
-# the clock, suites running beside it use them up. 90 s by the clock end a hang.
+# the clock, suites running beside it use them up. 90 s by the clock end a hang. A command that waits is caught by
+# the cases near the size limit that keep the 30 s by the clock.
 lsr_long() { CPU_BOUND=30 runb 90 "$@"; }
 # until_true <bound-seconds> <command...>: poll every 0.1 s
 until_true() { local bound=$1 i=0; shift; while ! "$@" 2>/dev/null; do sleep 0.1; i=$((i + 1)); [ "$i" -ge $((bound * 10)) ] && return 1; done; return 0; }
@@ -538,19 +539,19 @@ check "a saved temporary deny, hercules: no helper restore" eq "$(inputs_n)" 0
 check "a saved temporary deny, hercules: rollback-failed, not rolled-back" state_is 1 rollback-failed
 check "a saved temporary deny, hercules: the message has the count" grep -q 'the rollback failed (1 saved temporary rule(s) that are not allow rules' "$C/err"
 check "a saved temporary deny, hercules: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
-# biglegacy rules|text|numbers: restore 1, open, whose compact old-rules.json is 10 bytes under the size limit and
-# holds one temporary allow; the rest is many small rules (any spacing added would pass the limit), one rule with
-# a long text that is not ASCII (escaped, it would pass the limit), or one rule with numbers written shorter than
-# Python writes them (sent, they do pass the limit)
+# biglegacy rules|text|numbers [<how many rules>]: restore 1, open, whose compact old-rules.json is 10 bytes under
+# the size limit and holds one temporary allow; the rest is small rules, as many as fit (any spacing added would pass
+# the limit), one rule with a long text that is not ASCII (escaped, it would pass the limit), or one rule with
+# numbers written shorter than Python writes them (sent, they do pass the limit)
 biglegacy() {
   legacy 60
-  "$PY" - "$CST/restores/1/old-rules.json" "$1" <<'PYEOF'
+  "$PY" - "$CST/restores/1/old-rules.json" "$1" "${2:-0}" <<'PYEOF'
 import sys
 limit = 20971520 - 10
 head = b'[{"process":"/usr/bin/temp-a","action":"allow","lifetime":"untilQuit"}'
 if sys.argv[2] == "rules":
     rule = b',{"process":"/usr/bin/p","action":"allow"}'
-    body = head + rule * ((limit - len(head) - 60) // len(rule))
+    body = head + rule * (int(sys.argv[3]) or (limit - len(head) - 60) // len(rule))
     body += b',{"process":"/usr/bin/p","action":"allow","notes":"' + b"x" * (limit - len(body) - 54) + b'"}]'
 elif sys.argv[2] == "text":
     body = head + b',{"process":"/usr/bin/big","action":"allow","notes":"'
@@ -564,6 +565,10 @@ assert len(body) == limit, len(body)
 open(sys.argv[1], "wb").write(body)
 PYEOF
 }
+newcase; biglegacy rules 100000
+lsr herc rollback 1
+check "100,000 saved rules in a list near the size limit: rollback exits 0 within 30 s" rc_is 0
+check "100,000 saved rules in a list near the size limit: what is sent is within the limit" test "$(wc -c < "$C/in.tmp" | tr -d ' ')" -le 20971520
 newcase; biglegacy rules
 lsr_long herc rollback 1 # 487,000 rules take it 12 s
 check "saved rules near the size limit, one temporary allow: rollback exits 0" rc_is 0
