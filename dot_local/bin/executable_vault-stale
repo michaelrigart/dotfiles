@@ -10,7 +10,7 @@ that names no commit, or a vault, folder or note it cannot read or whose entry n
 each on stderr with the matches among the other notes still printed.
 It writes nothing and runs nothing a note names. No symbolic link is followed: every folder and
 note is opened relative to its parent's descriptor with O_NOFOLLOW, from the vault's root down.
-Queue/, templates/ and .obsidian/ at the top are not read. VAULT_STALE_VAULT overrides the vault.
+Queue/, templates/, .obsidian/ and .trash/ at the top are not read. VAULT_STALE_VAULT overrides the vault.
 Python and git are pinned as in change-facts, and git runs in an environment built from scratch.
 """
 import errno
@@ -31,7 +31,8 @@ GIT = ["/usr/bin/git", "--no-pager", "--no-replace-objects", "--no-lazy-fetch", 
 DIFF = ["diff", "--name-only", "--no-renames", "--no-relative", "--ignore-submodules=none", "-z"]
 USAGE = "usage: vault-stale [--base <ref>]"
 VAULT = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB"
-SKIPPED = ("Queue", "templates", ".obsidian")
+SKIPPED = ("Queue", "templates", ".obsidian", ".trash")
+LONGEST = 1024
 FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
 NOTE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 LINK = (errno.ELOOP, errno.ENOTDIR, errno.EMLINK)
@@ -105,6 +106,8 @@ def code(char):
 
 def bracket(glob, i):
     """(expression, end) for the bracket expression opening at glob[i], None if it never closes."""
+    if glob.find("]", i + 1) < 0:
+        return None
     i += 1
     negated = glob[i:i + 1] in ("!", "^")
     start = i = i + negated
@@ -210,7 +213,7 @@ def describes(lines):
                 return None
             entries.append(entry)
         elif line.strip() and not line.lstrip().startswith("#"):
-            if line[0] in " \t":
+            if line[0] in " \t-":
                 return None
             break
     return entries
@@ -229,13 +232,14 @@ def frontmatter(stream):
     return []
 
 
-def notes(folder, prefix, unreadable):
-    """(path below the vault, frontmatter lines) of every note under the open folder."""
+def notes(folder, prefix):
+    """(path below the vault, frontmatter lines) of every note under the open folder, and (path,
+    None) for what cannot be read."""
     try:
         with os.scandir(folder) as scan:
             entries = list(scan)
     except OSError:
-        unreadable.append(prefix.rstrip("/"))
+        yield prefix.rstrip("/"), None
         return
     for entry in entries:
         if not prefix and entry.name in SKIPPED:
@@ -243,46 +247,45 @@ def notes(folder, prefix, unreadable):
         path = prefix + entry.name
         named = entry.name.endswith(".md")
         try:
-            if not named and entry.is_file(follow_symlinks=False):
-                continue
             child = os.open(entry.name, NOTE if named else FOLDER, dir_fd=folder)
         except OSError as err:
             if err.errno not in LINK:
-                unreadable.append(path)
+                yield path, None
             continue
         try:
             mode = os.fstat(child).st_mode
             if stat.S_ISDIR(mode):
-                yield from notes(child, path + "/", unreadable)
+                yield from notes(child, path + "/")
             elif stat.S_ISREG(mode):
                 with os.fdopen(child, "rb", closefd=False) as stream:
                     yield path, frontmatter(stream)
         except OSError:
-            unreadable.append(path)
+            yield path, None
         finally:
             os.close(child)
 
 
 def stale(root, name, changed):
     """(matches, problems), each a list of (path below the vault, entry or complaint)."""
-    matches, problems, unreadable = [], [], []
-    for path, lines in notes(root, "", unreadable):
-        entries = describes(lines)
+    matches, problems = [], []
+    for path, lines in notes(root, ""):
+        entries = None if lines is None else describes(lines)
         if entries is None:
-            unreadable.append(path)
+            problems.append((path, "cannot read"))
             continue
         match = None
         for entry in entries:
             of, _, glob = entry.partition(":")
             if not of or not glob:
                 problems.append((path, "entry without a project in"))
+            elif of != of.strip() or glob != glob.strip() or of[0] == "[" or len(os.fsencode(glob)) > LONGEST:
+                problems.append((path, "cannot read"))
             elif match is None and of == name:
                 pattern = re.compile(translate(glob), re.DOTALL)
                 if any(pattern.fullmatch(p) for p in changed):
                     match = entry
         if match is not None:
             matches.append((path, match))
-    problems.extend((path, "cannot read") for path in unreadable)
     return sorted(matches), sorted(set(problems))
 
 

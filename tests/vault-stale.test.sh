@@ -46,7 +46,7 @@ runin() {
 run() { runin "$R" "$@"; }
 # watched: run under a 10 s alarm, which the command inherits.
 watched() {
-  ( CDPATH= cd -- "$R" && HOME="$T" VAULT_STALE_VAULT="$V" perl -e 'alarm 10; exec @ARGV' "$VS" ) \
+  ( CDPATH= cd -- "$R" && HOME="${HOMEDIR:-$T}" VAULT_STALE_VAULT="$V" perl -e 'alarm 10; exec @ARGV' "$VS" ) \
     >"$T/out" 2>"$T/err"; rc=$?
 }
 got() { printf 'rc=%s out=[%s] err=[%s]' "$rc" "$(cat "$T/out")" "$(cat "$T/err")"; }
@@ -136,8 +136,8 @@ git -C "$R" config --unset diff.relative
 
 # --- which notes are read ----------------------------------------------------------------------
 vault
-for p in Queue/q.md templates/t.md .obsidian/o.md Area/Queue/deeper.md; do note "$p" 'Org/repo:gone.txt'; done
-run; is "Queue, templates and .obsidian at the top are not read" 0 "$(hit Area/Queue/deeper.md Org/repo:gone.txt)"
+for p in Queue/q.md templates/t.md .obsidian/o.md .trash/d.md Area/Queue/deeper.md; do note "$p" 'Org/repo:gone.txt'; done
+run; is "Queue, templates, .obsidian and .trash at the top are not read" 0 "$(hit Area/Queue/deeper.md Org/repo:gone.txt)"
 
 vault
 note Guides.md/inside.md 'Org/repo:gone.txt'
@@ -174,7 +174,7 @@ vault
 printf 'x' | nf image.png
 chmod 000 "$V/image.png"
 printf -- '---\ndescribes: [Org/repo:gone.txt]\n---\n' | nf attachment.txt
-run; is "only .md files are read, and an attachment is not opened" 0
+run; is "only .md files are read" 0
 
 vault
 note real.md 'Org/repo:gone.txt'
@@ -217,11 +217,13 @@ done
 
 for form in 'describes: Org/repo:gone.txt' 'describes: [Org/repo:gone.txt,' \
   'describes: ["Org/repo:gone.txt" x]' $'describes:\n  [Org/repo:gone.txt]' \
-  $'describes:\n  - "Org/repo:gone.txt" x'; do
+  $'describes:\n  - "Org/repo:gone.txt" x' $'describes:\n  - Org/repo:nothing\n-Org/repo:gone.txt' \
+  $'describes:\n  - [Org/repo:gone.txt]' $'describes:\n  - Org/repo: gone.txt' \
+  'describes: ["Org/repo:gone.txt "]' 'describes: [" Org/repo:gone.txt"]' 'describes: ["Org/repo :gone.txt"]'; do
   vault
   printf -- '---\n%s\n---\n' "$form" | nf form.md
-  run; is "a describes: it cannot parse exits 2: ${form//$'\n'/ }" 2
-  says "a describes: it cannot parse names the note: ${form//$'\n'/ }" "vault-stale: cannot read $V/form.md"
+  run; is "a malformed describes: exits 2: ${form//$'\n'/ }" 2
+  says "a malformed describes: names the note: ${form//$'\n'/ }" "vault-stale: cannot read $V/form.md"
 done
 
 vault
@@ -248,6 +250,11 @@ gm '[ab]' 'g/s[ab].x' g/sa.x g/sc.x
 gm '[!a]' 'g/n[!a].x' g/nb.x g/na.x
 gm '[^a]' 'g/n[^a].x' g/nb.x g/na.x
 gm 'a range' 'g/r[0-4].x' g/r3.x g/r7.x
+gm '[\]]' 'g/k[\]].x' 'g/k].x' 'g/k\.x'
+gm '[a-]' 'g/h[a-].x' g/h-.x g/hb.x
+vault
+note g.md 'Org/repo:g/v[z-a].x'
+only g/va.x; HOMEDIR="$T/glob" grun; is "a reversed range matches nothing" 0
 gm 'a leading ] in a bracket' 'g/k[]a].x' 'g/k].x' g/kb.x
 gm '[[:alnum:]]' 'g/c[[:alnum:]].x' g/c7.x g/c_.x
 gm '[[:alpha:]]' 'g/c[[:alpha:]].x' g/cq.x g/c7.x
@@ -274,9 +281,18 @@ is "a doubled backslash in double quotes is one" 0 "$(hit g.md 'Org/repo:g/e\*.x
 vault
 note g.md "Org/repo:g/$(printf '*a%.0s' {1..30})*b"
 only "g/$(printf 'a%.0s' {1..200})"
-( CDPATH= cd -- "$R" && HOME="$T/glob" VAULT_STALE_VAULT="$V" perl -e 'alarm 10; exec @ARGV' "$VS" ) \
-  >"$T/out" 2>"$T/err"; rc=$?
-is "a glob of many stars returns" 0
+HOMEDIR="$T/glob" watched; is "a glob of many stars returns" 0
+
+vault
+note g.md "Org/repo:$(printf '[%.0s' {1..12000})" 'Org/repo:g/*'
+HOMEDIR="$T/glob" watched; is "a glob over 1024 bytes exits 2 and the good entry still matches" 2 "$(hit g.md 'Org/repo:g/*')"
+says "a glob over 1024 bytes names the note" "vault-stale: cannot read $V/g.md"
+
+vault
+open=$(printf '[%.0s' {1..1000})
+{ printf -- '---\ndescribes:\n'; for _ in {1..100}; do printf "  - 'Org/repo:%s'\n" "$open"; done
+  printf -- '---\n'; } | nf g.md
+HOMEDIR="$T/glob" watched; is "many unclosed [ return" 0
 
 # --- the project -------------------------------------------------------------------------------
 repo "$T/.local/share/chezmoi"
@@ -290,6 +306,9 @@ printf 'x\n' >> "$T/.local/share/chezmoi-line/zshrc"
 git -C "$T/.local/share/chezmoi-line" commit -q -am line
 runin "$T/.local/share/chezmoi-line"
 is "a sibling worktree takes its main checkout's project" 0 "$(hit dot.md dotfiles:zshrc)"
+export GIT_DIR="$T/Code/Org/repo/.git"
+run; is "an exported GIT_DIR does not change the result" 0 "$(hit dot.md dotfiles:zshrc)"
+unset GIT_DIR
 
 vault
 note out.md 'Org/repo:f' 'dotfiles:f'
