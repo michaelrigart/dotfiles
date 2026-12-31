@@ -1567,9 +1567,10 @@ else
 fi
 section_end; fi
 
-# Section 2 leaves OTHER naming a second checkout, which section 3's cases point git at.
+# Section 2 leaves OTHER naming a second checkout, which section 3's cases point git at. It is not on the
+# default branch: the guard denies that one for a reason of its own, which would hide a broken check.
 if [ ! -d "$TMP/delother" ]; then
-  OTHER="$TMP/delother"; git clone -q "$REMOTES/origin.git" "$OTHER" 2>/dev/null
+  OTHER="$TMP/delother"; git clone -q "$REMOTES/origin.git" "$OTHER" 2>/dev/null; git -C "$OTHER" switch -q -c done
 fi
 
 if section; then
