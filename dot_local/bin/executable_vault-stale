@@ -306,7 +306,7 @@ def main(argv):
         base = base_commit(argv[1] if argv else None)
         changed = [os.fsdecode(p) for p in git(*DIFF, base + "...HEAD", "--").split(b"\0") if p]
         vault = os.environ.get("VAULT_STALE_VAULT") or os.path.expanduser(VAULT)
-        vault = vault.rstrip("/") or "/"
+        vault = os.path.normpath(vault)
         try:
             root = os.open(vault, FOLDER)
         except OSError:

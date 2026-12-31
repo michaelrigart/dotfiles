@@ -237,8 +237,12 @@ mkdir "$T/elsewhere"; ln -s "$T/elsewhere" "$V"
 run; is "a vault that is a link exits 2" 2
 says "a vault it cannot open is named" "vault-stale: cannot read $V"
 printf -- "---\ndescribes: ['Org/repo:gone.txt']\n---\n" > "$T/elsewhere/n.md"
-SAVED=$V; V="$V//"; run; V=$SAVED
-is "a vault that is a link, named with trailing slashes, exits 2 and reads nothing" 2
+SAVED=$V
+for tail in // /. /./ /x/..; do
+  V="$SAVED$tail"; run
+  is "a vault that is a link, named with a trailing $tail, exits 2 and reads nothing" 2
+done
+V=$SAVED
 rm "$V"
 
 # --- globs, as shell case reads them -----------------------------------------------------------
