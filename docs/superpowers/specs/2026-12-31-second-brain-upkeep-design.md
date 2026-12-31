@@ -2,7 +2,7 @@
 
 **Status:** Approved
 
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-31: "go"
 
 **Size:** about 250 lines of non-test code: the new `vault-stale` command 130 (it rests on
 `change-facts`, 10 kB, which reads a diff the same way), `weekly-research` 20, skill and instruction
