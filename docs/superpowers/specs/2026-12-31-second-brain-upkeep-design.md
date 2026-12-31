@@ -159,8 +159,8 @@ writable`, as a missing inbox is today. The path is four folders deeper, so one 
 owns every vault create (the probe's file, the note, the queue items) and no other code creates a
 vault file: it takes a folder and a bare filename, and in a subshell enters the folder, requires
 its physical path to be the expected one under the vault's own resolved root, and creates
-exclusively by that filename. The physical path is read with the `pwd` command from `PATH`, not
-the builtin, so the suite can act between the check and the create. The subshell's working folder is fixed once
+exclusively by that filename. The physical path comes from the shell's own `pwd -P` and is tied to the entered
+folder by comparing device and inode (`stat`), which reads no folder (decision 7). The subshell's working folder is fixed once
 entered, so no file is ever created outside the vault. A folder that is a link when the helper
 enters it fails the run with `vault: not writable`. A folder renamed away after the check still
 receives the file, in its new place, and the run reports ok: the helper does not look again after
@@ -237,6 +237,15 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    is taken as signed; see Increments. Options not taken: trim the command (the reviewer of its
    commit found 15 to 20 removable lines, not 195); one PR over the limit. To reverse: merge the
    second PR into the first before merging either.
+7. **The folder check reads no vault folder; the probe changed** (2026-12-31, the final review).
+   `/bin/pwd -P` must open the folder or its parents for reading, which the job on main never
+   did; macOS already refuses the launchd job an overwrite in the vault, and a refused read would
+   fail every scheduled run before the model starts, with only a notification on the research
+   host. Options: keep it and prove it under launchd before merging; the builtin `pwd -P` plus a
+   device-and-inode comparison by `stat`. Taken: the second, with a suite case on folders that
+   accept a new file and refuse a read. Section 3 also said the probe is unchanged: it now makes
+   and removes its file inside the entered folder and ignores INT, TERM and HUP meanwhile (the
+   task review: Ctrl-C could leave the file). To reverse: restore `env pwd -P`.
 
 ## Increments
 
