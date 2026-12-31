@@ -118,8 +118,7 @@ sentence naming the same step; the skill holds the rule once.
 
 A note's frontmatter may carry `describes:`, a YAML list (inline or block) of `<project>:<glob>`
 entries. `<project>` is `dotfiles` or `<Org>/<repo>` as under `~/Code`; the glob is matched against
-repository paths as a whole: `*` (which crosses `/`), `?` and `[seq]`, case-sensitive. POSIX
-classes such as `[[:alpha:]]` are not supported.
+repository paths with shell `case` semantics, so `*` crosses `/`.
 
 ```yaml
 describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills/wt-line/*"]
@@ -199,9 +198,9 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    keep bash and accept the gap; bash with a folder check per note (the last path component stays
    open to the swap); Python opening each component with `O_NOFOLLOW` from the vault's descriptor.
    Taken: Python, as `change-facts` already is, because the open itself then refuses a link and no
-   test hook is needed. Behaviour, options, output and exit codes are as section 2 says, with one
-   narrowing: a glob is `*`, `?` and `[seq]` (Python's `fnmatchcase`), where bash `case` also took
-   POSIX classes; no note carries the field yet, so nothing existing changes. To reverse:
+   test hook is needed. Behaviour, options, output and exit codes are as section 2 says; the
+   command translates a glob itself (`*`, `?`, bracket expressions with `!`/`^` and the POSIX
+   classes, backslash for a literal character), so matching stays what `case` does. To reverse:
    rewrite the one file in bash; the suite drives the command only from outside.
 
 ## Tests

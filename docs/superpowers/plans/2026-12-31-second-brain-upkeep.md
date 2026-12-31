@@ -70,7 +70,9 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   opening it would exit 2; no match prints nothing and exits 0; an unreadable note exits 2, names
   the note on stderr, and still prints the other matches; an entry without a project exits 2 and
   names the note; a checkout outside the two roots exits 2; a note with no frontmatter or no
-  `describes:` is skipped silently; a diff path with a space and one with a newline; `?` and `[ab]` in a glob; a `describes:` that
+  `describes:` is skipped silently; a diff path with a space and one with a newline; `?`, `[ab]`, `[!a]`, `[[:alpha:]]` and `\*` in a glob, each with a path that matches and one
+  that does not; a matching note under a folder named `Guides.md`; a FIFO named `Pending.md` is
+  skipped and the command returns (run under a 10-second watchdog); a `describes:` that
   follows 100 kB of other frontmatter still matches; an unknown
   option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
 - [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
@@ -85,22 +87,27 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
     ref git cannot resolve: exit 2.
   - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, split on NUL.
   - walk: from the vault's descriptor, `os.scandir(fd)` gives names. There is no check before an
-    open: a name ending in `.md` is opened with `os.open(name, O_RDONLY | O_NOFOLLOW,
-    dir_fd=parent)`, and every other entry that is not a regular file by its directory-entry type
-    (so a folder or a link, never an attachment, which is not opened at all) with `O_RDONLY |
-    O_DIRECTORY | O_NOFOLLOW`. `ELOOP`, `ENOTDIR` or `EMLINK` from that open is a link or not a
-    folder: skipped silently. The open's flag is the only link protection, so the static link
+    open: a name ending in `.md` is opened with `os.open(name, O_RDONLY | O_NOFOLLOW |
+    O_NONBLOCK, dir_fd=parent)` and dispatched on `os.fstat` of the descriptor: a folder is
+    entered, a regular file is read, anything else (a FIFO, a device) is skipped. Every other
+    entry that is not a regular file by its directory-entry type (so a folder or a link, never an
+    attachment, which is not opened at all) is opened with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
+    O_NONBLOCK`. `ELOOP`, `ENOTDIR` or `EMLINK` from an open is a link or not a folder: skipped
+    silently. The open's flag is the only link protection, so the static link
     fixtures fail when it is removed. No path is ever
     opened from the vault's root by name. The three top-level folders `Queue`, `templates` and
     `.obsidian` are not entered. Only names ending in `.md` are read.
-  - per note: `os.fstat` must say regular file; read line by line, only the frontmatter (first line `---`
-    through the next `---`, no size cap); a non-regular file is skipped. Any other `OSError` (errno 11 for an iCloud placeholder)
+  - per note: read line by line, only the frontmatter (first line `---`
+    through the next `---`, no size cap). Any other `OSError` (errno 11 for an iCloud placeholder)
     records the note as unreadable and goes on. `describes:` is an inline list `[a, b]` or a block
     list of `- a` lines; entries may be quoted with `"` or `'`. No YAML library: the two forms are
     parsed by hand. Split an entry at its first `:`; an empty project or glob records the note as
     bad.
-  - match: entries of this project, with `fnmatch.fnmatchcase(file, glob)` (`*` crosses `/`;
-    `?` and `[seq]`; no POSIX classes, as the spec says). The
+  - match: entries of this project. One function translates a glob to an anchored regular
+    expression with `case` semantics: `*` (crosses `/`), `?`, a bracket expression with `!` or `^`
+    negation, ranges and the POSIX classes (`alpha digit alnum upper lower space punct xdigit`),
+    `\x` for a literal `x`; an unclosed `[` is a literal. Not `fnmatch`, which lacks the classes
+    and the escape. The
     first matching entry per note is printed, one line per note, in sorted path order.
   - exit 2 when any note was unreadable or bad, each on stderr as `vault-stale: cannot read
     <path>` or `vault-stale: entry without a project in <path>`; else 0.
