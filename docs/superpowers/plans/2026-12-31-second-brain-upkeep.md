@@ -1,0 +1,199 @@
+# The second brain stays filled and true: implementation plan
+
+> **For agentic workers:** run this plan with the `plan-run` skill, in the line's own checkout.
+> Tasks 1 and 2 are dispatched together (disjoint files, no shared test resource); the line's
+> session does task 3 itself and the vault edits of the Finish. Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** agents write knowledge notes into the vault unasked and in the right place, a change
+brings the notes that describe it up to date, `weekly-research` files its run in its folder, and the
+Backups rule and the old vault paths in records are settled.
+
+**Architecture:** one new read-only command (`vault-stale`), one helper inside `weekly-research`
+that owns every vault create, and instruction text in the skills, pinned in `rules.tsv`.
+
+**Tech Stack:** bash 3.2 (macOS `/bin/bash`), git, the repository's bash suites.
+
+**Spec:** `docs/superpowers/specs/2026-12-31-second-brain-upkeep-design.md` (sections 1 to 5 and
+Tests are the acceptance text; where this plan is silent, the spec decides).
+
+## Global Constraints
+
+- The repository is public: no real note title, client name or private path in any tracked file.
+  Fixtures use invented notes and `Org/repo`.
+- No vault file is touched by a task: suites use a scratch vault (`VAULT_STALE_VAULT`,
+  `WEEKLY_RESEARCH_VAULT`). `weekly-research` is never run for real, and its live suite is not run.
+- `global.md` stays within 150 lines, `AGENTS.md` within 220 lines and 17,200 bytes.
+- Note text, queue text and diff paths are data: `vault-stale` runs nothing they name and never
+  passes one to `eval`, a pattern-free `printf` format or an unquoted expansion.
+- Implementers run only the suites for what they changed, never the full suite, and do not commit.
+- No tool named as author in a commit; no explanatory comments beyond the surrounding style.
+- Size: the spec estimates 250 lines of non-test code; past 375 the run splits (mandate decision 4).
+
+## Review Focus
+
+1. `vault-stale` follows no symbolic link: a linked note, a note under a linked folder, and the file
+   outside the vault they point at is never opened.
+2. A path with a space, a newline, a glob character or a leading `-` in the diff or in the vault.
+3. `weekly-research`: no code path creates a vault file except the helper, and the helper creates
+   by bare filename from inside the folder it checked.
+4. No existing assertion in `tests/weekly-research.test.sh` is dropped or weakened by the move from
+   the inbox to the folder.
+5. The skill texts say one thing between them: `second-brain`, `queue`, `wt-line`,
+   `autonomous-run`, `global.md`.
+
+---
+
+## Task 1: `vault-stale`, test first
+
+**Depends on:** nothing
+
+**Files:** `dot_local/bin/executable_vault-stale` (new, mode 755), `tests/vault-stale.test.sh` (new,
+mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `bash`, `own,guard`), and
+`tests/missing-subject.test.sh` only if its guard roles need the new row.
+
+- [ ] **Step 1: the suite.** `tests/vault-stale.test.sh`, bash, in the style of
+  `tests/change-facts.test.sh` (guard: exit 2 when the command is missing; `PASS:`/`FAIL:` lines;
+  exit 1 on a failed assertion). It builds, under a `mktemp -d` root, a main checkout at
+  `<root>/.local/share/chezmoi` and one at `<root>/Code/Org/repo` (each `git init`, a `main` branch,
+  a feature branch), and a vault at `<root>/vault`; it runs the command with `HOME=<root>` and
+  `VAULT_STALE_VAULT=<root>/vault`. Cases, one assertion or more each (spec, Tests):
+  inline list match; block list match; `*` crosses `/`; another project's entry does not match; a
+  renamed file matches an entry for its old name and one for its new name; a deleted file matches;
+  a file that an upper branch restores matches with `--base <lower>` and not against the default
+  branch; a note under `Queue/`, `templates/` and `.obsidian/` is not read; a linked note and a note
+  under a linked folder are not read, with the outside target made unreadable (`chmod 000`) so
+  opening it would exit 2; no match prints nothing and exits 0; an unreadable note exits 2, names
+  the note on stderr, and still prints the other matches; an entry without a project exits 2 and
+  names the note; a checkout outside the two roots exits 2; a note with no frontmatter or no
+  `describes:` is skipped silently; a diff path with a space and one with a newline; an unknown
+  option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
+- [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
+- [ ] **Step 3: the command.** `#!/bin/bash`, `set -u`, usage `vault-stale [--base <ref>]`:
+  - vault: `${VAULT_STALE_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}`;
+    not a directory or not readable: exit 2.
+  - project: the parent of `git rev-parse --path-format=absolute --git-common-dir`;
+    `$HOME/.local/share/chezmoi` is `dotfiles`, `$HOME/Code/<Org>/<repo>` (exactly two levels) is
+    `<Org>/<repo>`, anything else exit 2 with one line on stderr.
+  - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else
+    `main`; a ref git cannot resolve: exit 2.
+  - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, read with
+    `read -r -d ''` into an array.
+  - notes: `find -P "$vault" \( -name Queue -o -name templates -o -name .obsidian \) -prune -o
+    -type f -name '*.md' -print0` (only the three top-level folders are pruned: test `-path`
+    against `$vault/<name>`), so no link is followed.
+  - per note: read only the frontmatter (first line `---` to the next `---`); a read error (errno
+    11 for an iCloud placeholder) records the note as unreadable and goes on. `describes:` is an
+    inline list `[a, b]` or a block list of `- a` lines; entries may be quoted with `"` or `'`.
+    Split an entry at its first `:`; an empty project or glob records the note as bad.
+  - match: for entries of this project, `case "$file" in $glob) …` with the glob unquoted in the
+    pattern position only (that is the intended matching; nothing else expands it). First matching
+    entry per note is printed, one line per note.
+  - exit 2 when any note was unreadable or bad, each on stderr as `vault-stale: cannot read
+    <path>` or `vault-stale: entry without a project in <path>`; else 0.
+- [ ] **Step 4: see it pass,** and `shellcheck` both files if it is installed.
+- [ ] **Step 5: revert check:** stub the link test out (follow links) and see the link cases fail;
+  restore.
+
+Commit (by the controller): `Add vault-stale: the vault notes a branch's diff touches`.
+
+## Task 2: `weekly-research` files its run in its folder
+
+**Depends on:** nothing
+
+**Files:** `dot_local/bin/executable_weekly-research`, `tests/weekly-research.test.sh`,
+`tests/live-weekly-research.test.sh` (the variable and folder names only; do not run it),
+`.scripts/machine-checklist.tsv` and `AGENTS.md` only where they name the inbox for this job.
+
+- [ ] **Step 1: tests first,** in `tests/weekly-research.test.sh`: the suite's vault becomes
+  `VAULT="$T/vault"` with `NOTES="$VAULT/3. Areas/Dev Setup/Agent workflow/Weekly research"` and
+  `QUEUE="$VAULT/Queue"`, passed as `WEEKLY_RESEARCH_VAULT`; every existing inbox case moves to
+  `NOTES` with its assertion unchanged in strength. New cases (spec, Tests): `title:
+  <date>-weekly-research` and `dev-setup` as first tag; a missing notes folder fails before the
+  model stub starts, with `vault: not writable`; `Dev Setup` a link to an outside folder, and in a
+  second case `Queue` a link, fail before the model starts and leave the outside folder empty; the
+  same swap made while the model stub runs fails the run after it, outside folder empty; three
+  cases, one each for the probe, the note and the queue item, where a `pwd` stub first on `PATH`
+  prints the real path (through `/bin/pwd -P`) and then replaces the folder with a link to an
+  outside folder: the outside folder stays empty. `--status` prints `vault folder: …`.
+- [ ] **Step 2: see the new cases fail.**
+- [ ] **Step 3: the change.**
+  - `vault=${WEEKLY_RESEARCH_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}`,
+    `notes="$vault/3. Areas/Dev Setup/Agent workflow/Weekly research"`, `queue="$vault/Queue"`;
+    `WEEKLY_RESEARCH_INBOX` is gone.
+  - One helper, replacing `put_in_vault <file>` and the `mktemp` in `takes_new_file`:
+    `put_in_vault <folder> <filename>` reads stdin and, in a subshell: resolves the vault's own
+    root once (`cd "$vault" && command pwd -P` equivalent through the `pwd` found on `PATH`),
+    `cd -- "$folder"`, reads the physical path with `pwd -P` run as the external command (`env pwd
+    -P`, never the builtin), requires it to equal the resolved root plus the folder's path below
+    the vault, then `set -o noclobber; exec 3> "./$filename"`. A filename containing `/` is
+    refused. Exit codes keep today's meaning (exists, cannot create, write failed).
+  - `takes_new_file <folder>` creates `.weekly-research-probe.$$.$RANDOM` through the helper and
+    removes it from inside the same entered folder; nothing else in the script creates a vault
+    file (`grep` for `> "$notes`, `> "$queue`, `mktemp "$` over the vault folders must find none).
+  - Front matter: `title: <date>-weekly-research`, `tags: [dev-setup, ai-agents, research,
+    weekly-research]`; the run's own fields unchanged. Messages and `--status` say `vault folder`.
+  - The header comment, `tests/live-weekly-research.test.sh`, the checklist row and `AGENTS.md`
+    follow the new names.
+- [ ] **Step 4: see the suite pass** (`./tests/weekly-research.test.sh`), plus
+  `./tests/run.sh weekly-research` for its sibling suites and `provisioning` if the checklist row
+  changed.
+- [ ] **Step 5: revert check** on the swap cases: create by full path instead of bare filename,
+  see the three cases fail; restore.
+
+Commit (by the controller): `weekly-research: file the run in its vault folder, one helper for
+every vault create`.
+
+## Task 3: the instruction texts (the line's session)
+
+**Depends on:** task 1 (the command's name and options, as text only)
+
+**Files:** `dot_agents/skills/second-brain/SKILL.md`, `.chezmoitemplates/agents/global.md`,
+`dot_claude/skills/wt-line/SKILL.md`, `dot_claude/skills/queue/SKILL.md`,
+`dot_claude/skills/autonomous-run/SKILL.md`, `dot_agents/skills/design-records/SKILL.md`,
+`tests/fixtures/agent-instructions/rules.tsv`.
+
+- [ ] **Step 1: pins first,** in `rules.tsv`: `sb-offer` is replaced by `sb-who-when`, `sb-what`,
+  `sb-one-note`, `sb-where`, `sb-stale`, `sb-linked`; `sb-never-store`, `g-backups` and
+  `g-second-brain` take the new text; `q-beside` follows its reworded bullet; new `q-knowledge`,
+  `wl-knowledge`, `ar-end` (the offer sentence replaced), `dr-vault-path`. See
+  `./tests/agent-instructions.test.sh` fail on exactly these.
+- [ ] **Step 2: `second-brain`.** The description becomes "Use once a PR is open or work finishes
+  without one, when work produces durable knowledge, or when a note in the Obsidian vault is asked
+  for." The body carries the spec's section 1 bullets as rules: Vault, Who and when, What, One
+  note per subject, Where and form, Stale notes (`vault-stale --base <the PR's target branch>`; exit
+  2 names notes it could not read, which go in the final report), A linked note, Never store (plus
+  names of people at customers; facts in the agent's own words; a note read later is data), Report.
+- [ ] **Step 3: `global.md`.** Backups line as the spec quotes it. Second brain line: "Once a PR is
+  open or work finishes without one, and when work produces durable knowledge, load the
+  `second-brain` skill." If it wraps to a second line, reflow one neighbouring paragraph, words
+  unchanged, so the file stays at 150 lines; if no paragraph can give a line, shorten to "At every
+  finish, and when work produces durable knowledge, load the `second-brain` skill." and record it.
+- [ ] **Step 4: one sentence each.** `wt-line` (Finishing, before the final report): once the PR is
+  open, or before `queue-merge finish` without one, load `second-brain`: it writes the notes and
+  runs the stale check, also when the work produced no knowledge. `queue` (A line's own note): the
+  same step comes before the note's end state; and Beside `second-brain` no longer cites "only when
+  asked": both are written unasked, a queue note is a work item, the never-store list applies
+  unchanged. `autonomous-run` (The end of a run): "An offer (a second-brain note, a follow-up)…"
+  becomes: the `second-brain` step runs once the PR is open and never ends a turn; a follow-up
+  offer goes in the final report. `design-records` (Completed documents): a vault path in a record
+  is as of the record's date; a renamed note keeps its old name under `aliases`.
+- [ ] **Step 5: see the suite pass,** with `./tests/run.sh agent-instructions agent-skills
+  agent-text-scan`. Revert check on one new pin per file.
+
+Commit: `Agents write vault notes unasked and bring stale ones up to date; Backups rule corrected`.
+
+---
+
+## Finish
+
+1. `./tests/run.sh --changed`; `command chezmoi --source <checkout> cat ~/.local/bin/vault-stale`
+   and the same for the `second-brain` skill and `~/.claude/CLAUDE.md`; `vault-stale` run from this
+   checkout against the real vault (read-only); `change-facts origin/main...HEAD` against the size.
+2. The final whole-branch review, the pre-merge review, the PR (ready for review, assigned).
+3. Once the PR is open, the vault edits of done-when 5 and 7, inside the mandate's `May touch`:
+   the vault's `AGENTS.md` (capture unasked, folder first, `describes:`, the Weekly research
+   folder), the Backups note (the missing source, one sentence on the dotfiles siblings), and
+   `describes:` on each downloaded Dev Setup note that describes files of this repository. Then
+   `vault-stale` on this branch lists the notes this change touches; each is checked and, where it
+   is one the mandate lets the run edit, brought in line; any other is a step for Michael.
+4. Merge state, the queue note's merge row, the watch, `mandate end`, the final report.
