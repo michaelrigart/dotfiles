@@ -227,6 +227,28 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    other people's merged files, so the skill fetches first. It also says which exit 2 means the
    check did not run, and that an existing note without `describes:` gets it when next updated.
 
+6. **The work is split in two increments** (2026-12-31, the size check after the build). Measured
+   with `change-facts`: 413 lines of non-test code against the estimate of 250 and its limit of
+   375; `vault-stale` is 325 of them (estimated 130: decision 1 and the review rounds gave it its
+   own link-safe walk and glob matcher). Mandate decision 4 named this case and its split, and it
+   is taken as signed; see Increments. Options not taken: trim the command (the reviewer of its
+   commit found 15 to 20 removable lines, not 195); one PR over the limit. To reverse: merge the
+   second PR into the first before merging either.
+
+## Increments
+
+1. **The parts nothing refers to yet** (branch `feat/second-brain-upkeep`): `vault-stale` and its
+   suite, `weekly-research` filing into its folder, the Backups line of `global.md`, the
+   `design-records` sentence, this spec and its plan. About 415 lines of non-test code, measured.
+   The default branch works with it alone: the command is installed and no instruction calls it,
+   and the job writes to a folder that exists in the vault today.
+2. **The workflow turned on** (branch `feat/second-brain-upkeep-2`, stacked on the first): the
+   `second-brain` skill, the sentences in `queue`, `wt-line` and `autonomous-run`, the Second
+   brain line of `global.md`, their pins, and once its PR is open the vault edits (the vault's
+   `AGENTS.md`, the Backups note, `describes:` on the Dev Setup notes). No code; about 130 lines
+   of instruction text and pins, written and reviewed on the first branch and then taken out of
+   it by one commit that the second branch reverts. This increment turns the feature on.
+
 ## Tests
 
 - `tests/vault-stale.test.sh` (new, with `tests/subjects/vault-stale.tsv`): a fixture vault and a
