@@ -490,13 +490,6 @@ run(){ local ans=$1; shift
     ${EXPORT_AZ_EXT_DIR+"AZURE_EXTENSION_DIR=$EXPORT_AZ_EXT_DIR"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
-# The trap for the Little Snitch installer of section G's copy of .scripts, which says what points into it,
-# and the check that nothing reached it. Here, since every part makes the check at the end of the suite.
-LSTRAP="$T/ls-trap"; mkdir -m 755 "$LSTRAP" "$LSTRAP/h" "$LSTRAP/s"
-assert_ls_trap(){ [ ! -e "$LSTRAP/sudo-calls" ] && [ ! -e "$LSTRAP/visudo-calls" ] \
-    && [ -z "$(/bin/ls -A "$LSTRAP/h")" ] && [ -z "$(/bin/ls -A "$LSTRAP/s")" ] \
-    && _pass "$1" || _fail "$1"; }
-
 if section; then
 echo "A. containment"
 REAL_HOME="$HOME"
@@ -764,6 +757,10 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # and fails, empty folders, and a visudo that records and fails any call without -f and a path
 # under $T (the test mode's whole check always has both and runs the real one). If the first barrier were lost, the
 # installer would meet the trap and not the machine; assert_ls_trap checks that nothing reached it.
+LSTRAP="$T/ls-trap"; mkdir -m 755 "$LSTRAP" "$LSTRAP/h" "$LSTRAP/s"
+assert_ls_trap(){ [ ! -e "$LSTRAP/sudo-calls" ] && [ ! -e "$LSTRAP/visudo-calls" ] \
+    && [ -z "$(/bin/ls -A "$LSTRAP/h")" ] && [ -z "$(/bin/ls -A "$LSTRAP/s")" ] \
+    && _pass "$1" || _fail "$1"; }
 printf '#!/bin/bash\necho "$*" >> "%s/sudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/sudo"
 printf '#!/bin/bash\nprev=""; for a in "$@"; do\n  if [ "$prev" = -f ]; then case $a in "%s"/*) exec /usr/sbin/visudo "$@" ;; esac; fi\n  prev=$a\ndone\necho "$*" >> "%s/visudo-calls"\nexit 1\n' "$T" "$LSTRAP" > "$LSTRAP/visudo"
 chmod 755 "$LSTRAP/sudo" "$LSTRAP/visudo"
@@ -1093,6 +1090,9 @@ reset; : > "$T/fail-nvim"; run 'hercules\ny\n'
 rm -f "$T/fail-nvim"
 rc_is 0 "a failing Neovim install does not end the run"
 has "neovim: not everything installed" "and it warns"
+
+# Only this section runs the copy of .scripts that holds the trap.
+assert_ls_trap "at the end: the trap sudo recorded nothing and the trap folders are as they were"
 section_end; fi
 
 if section; then
@@ -1766,8 +1766,6 @@ warns=$(printf '%s\n' "$OUT" | grep '⚠' | sed 's/^[[:space:]]*//')
 rm -f "$T/fast-sleep" "$T/config.z"
 section_end; fi
 sections_done
-
-assert_ls_trap "at the end: the trap sudo recorded nothing and the trap folders are as they were"
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
