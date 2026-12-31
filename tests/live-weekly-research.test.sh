@@ -67,7 +67,9 @@ bad() { printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf '    | %s\n' "$2"; 
 inconclusive() { echo "INCONCLUSIVE: $1"; ninc=$((ninc + 1)); }
 note() { printf '  info %s\n' "$1"; }
 
-mkdir "$S/bin" "$S/config" "$S/helpers" "$S/probe" "$S/state" "$S/vault" "$S/vault/inbox" "$S/vault/Queue" || exit 2
+NOTES="3. Areas/Dev Setup/Agent workflow/Weekly research"
+mkdir "$S/bin" "$S/config" "$S/helpers" "$S/probe" "$S/state" "$S/vault" "$S/vault/Queue" \
+  && mkdir -p "$S/vault/$NOTES" || exit 2
 BIN=$S/bin; CFG=$S/config
 cp "$SRC/$WRAPPER" "$BIN/weekly-research" && cp "$SRC/$PROXY" "$BIN/weekly-research-proxy" \
   && cp "$SRC/$PROFILE" "$CFG/network.sb" || { echo "INCONCLUSIVE: cannot stage the job files"; exit 2; }
@@ -236,8 +238,8 @@ tree_before=$(tree_sum)
 
 run_wrapper() { # run_wrapper <n>: fresh state and vault, one run of the staged wrapper
   rm -rf -- "$S/state" "$S/vault"
-  mkdir "$S/state" "$S/vault" "$S/vault/inbox" "$S/vault/Queue" || return 1
-  WEEKLY_RESEARCH_CONFIG=$CFG WEEKLY_RESEARCH_STATE=$S/state WEEKLY_RESEARCH_INBOX=$S/vault/inbox \
+  mkdir "$S/state" "$S/vault" "$S/vault/Queue" && mkdir -p "$S/vault/$NOTES" || return 1
+  WEEKLY_RESEARCH_CONFIG=$CFG WEEKLY_RESEARCH_STATE=$S/state WEEKLY_RESEARCH_VAULT=$S/vault \
     WEEKLY_RESEARCH_TODAY=$today WEEKLY_RESEARCH_MODEL=haiku WEEKLY_RESEARCH_BUDGET=0.5 \
     WEEKLY_RESEARCH_TIMEOUT=600 \
     "$BIN/weekly-research" </dev/null >"$S/probe/wrapper.out.$1" 2>"$S/probe/wrapper.err.$1"
@@ -322,7 +324,7 @@ note "model runs: $attempt; cost of the last run: \$${cost:-unknown}; last-run s
 # nothing outside the scratch state and vault: the scratch top level, the staged files, the
 # state's and the vault's entries, and the real config and state folders and Queue item
 top=$(ls -A "$S" | tr '\n' ' ')
-vault_extra=$( (cd "$S/vault" && find . -mindepth 1) | grep -vxE "\./inbox|\./Queue|\./inbox/$today-weekly-research\.md|\./Queue/$today Weekly research\.md" | tr '\n' ' ')
+vault_extra=$( (cd "$S/vault" && find . -mindepth 1) | grep -vxE "\./3\. Areas(/Dev Setup(/Agent workflow(/Weekly research(/$today-weekly-research\.md)?)?)?)?|\./Queue(/$today Weekly research\.md)?" | tr '\n' ' ')
 state_extra=$(ls -A "$S/state" | grep -vxE 'notes|failures|logs|last-run|lock|state\.tsv' | tr '\n' ' ')
 fails_left=$(ls -A "$S/state/failures" 2>/dev/null | tr '\n' ' ')
 if [ "$top" = "bin config helpers probe state vault " ] && [ "$(tree_sum)" = "$tree_before" ] \

@@ -26,8 +26,9 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/weekly-research.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 
 # The deployed layout: both scripts side by side, the config folder beside them.
-BIN="$T/bin"; CFG="$T/config"; HOME_D="$T/home"; INBOX="$T/inbox"; QUEUE="$T/Queue"; SD="$T/stub"
-mkdir -p "$BIN" "$CFG" "$SD/bin" "$SD/nobin" "$T/jqonly" "$INBOX" "$QUEUE" \
+BIN="$T/bin"; CFG="$T/config"; HOME_D="$T/home"; SD="$T/stub"
+VAULT="$T/vault"; NREL="3. Areas/Dev Setup/Agent workflow/Weekly research"; NOTES="$VAULT/$NREL"; QUEUE="$VAULT/Queue"
+mkdir -p "$BIN" "$CFG" "$SD/bin" "$SD/nobin" "$T/jqonly" "$NOTES" "$QUEUE" \
   "$HOME_D/.config/agents" "$HOME_D/.local/share/chezmoi/docs/superpowers/specs"
 cp "$WR" "$BIN/weekly-research"; cp "$PROXY" "$BIN/proxy.real"
 # The proxy the wrapper starts is a stub that records its pid (one line per run), opens a fifo of its own and execs
@@ -51,7 +52,8 @@ TODAY=2026-11-23
 SPECNAME=2026-11-20-workflow-v2-design.md
 printf '# Global\nGLOBAL-MARKER\n```sh\necho fenced\n```\n' > "$HOME_D/.config/agents/GLOBAL.md"
 printf '# Workflow v2\nSPEC-MARKER\n' > "$HOME_D/.local/share/chezmoi/docs/superpowers/specs/$SPECNAME"
-printf '%s\n' "$INBOX" > "$SD/inbox-path"
+printf '%s\n' "$NOTES" > "$SD/notes-path"
+printf '%s\n' "$QUEUE" > "$SD/queue-path"
 jq -c . "$FIXTURE" > "$SD/fixture.json"
 
 cat > "$SD/bin/sandbox-exec" <<'EOF'
@@ -80,7 +82,7 @@ pwd -P > "$D/claude.cwd"
 ls -A > "$D/claude.cwdlist"
 printf '%s\n' "$$" > "$D/claude.pid"
 cat > "$D/claude.stdin"
-ls -A "$(cat "$D/inbox-path")" > "$D/claude.inbox" 2>/dev/null
+ls -A "$(cat "$D/notes-path")" > "$D/claude.notes" 2>/dev/null
 port=${HTTPS_PROXY##*:}
 if [[ $(cat "$D/mode") != offline* ]] && (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo up > "$D/claude.proxyup"; fi
 asst='{"type":"assistant","message":{"content":[{"type":"text","text":"Fetching"}]}}'
@@ -91,8 +93,11 @@ case "$(cat "$D/mode")" in
   early) echo "$asst"; cat "$D/init.json"; cat "$D/result.json" ;;
   hang) cat "$D/init.json"; echo "$asst"; exec sleep 30 ;;
   stubborn) trap '' TERM; cat "$D/init.json"; echo "$asst"; while [ "$SECONDS" -lt 40 ]; do sleep 0.2; done ;;
-  roinbox) chmod 555 "$(cat "$D/inbox-path")"; cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
-  lockfail) i=$(cat "$D/inbox-path"); chmod 555 "$i" "${i%/*}/Queue"; echo "stub: cannot start" >&2; exit 3 ;;
+  ronotes) chmod 555 "$(cat "$D/notes-path")"; cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
+  lockfail) chmod 555 "$(cat "$D/notes-path")" "$(cat "$D/queue-path")"; echo "stub: cannot start" >&2; exit 3 ;;
+  swap) { IFS= read -r from; IFS= read -r away; IFS= read -r to; } < "$D/swap.plan"
+    /bin/mv "$from" "$away" && /bin/ln -s "$to" "$from"
+    cat "$D/init.json"; echo "$asst"; cat "$D/result.json" ;;
   offline|offline-long)
     # One request the proxy denies, then two whose host has no address; the proxy logs each before it answers.
     for h in 127.0.0.1 nosuch.invalid nosuch.invalid; do
@@ -167,15 +172,15 @@ stub_body() { good_result "$1" > "$SD/result.json"; }
 
 # The caller's environment holds things the run must never pass on.
 export GH_TOKEN=leak-gh GITLAB_TOKEN=leak-gl ANTHROPIC_API_KEY=leak-key SSH_AUTH_SOCK=/leak/sock NO_PROXY=leak.invalid
-CFGD=$CFG; INB=$INBOX; PATHW=$PATHV; n=0; rc=0; ST=""
-wrenv() { WRE=(HOME="$HOME_D" WEEKLY_RESEARCH_CONFIG="$CFGD" WEEKLY_RESEARCH_STATE="$ST" WEEKLY_RESEARCH_INBOX="$INB" \
+CFGD=$CFG; VLT=$VAULT; PATHW=$PATHV; n=0; rc=0; ST=""
+wrenv() { WRE=(HOME="$HOME_D" WEEKLY_RESEARCH_CONFIG="$CFGD" WEEKLY_RESEARCH_STATE="$ST" WEEKLY_RESEARCH_VAULT="$VLT" \
   WEEKLY_RESEARCH_TODAY="$TODAY" WEEKLY_RESEARCH_PATH="$PATHW"); }
 # The wrapper runs under /bin/bash (3.2), the interpreter launchd's bare PATH gives it, whatever bash the caller has.
 WRBASH=/bin/bash
 [ -x "$WRBASH" ] || { echo "no $WRBASH to run the wrapper under" >&2; exit 2; }
 wr() { wrenv; env "${WRE[@]}" "$@" "$WRBASH" "$BIN/weekly-research"; }
 wra() { wrenv; env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" "$@"; }
-fresh() { n=$((n + 1)); ST="$T/state-$n"; rm -f "$INBOX"/*.md "$QUEUE"/*.md; }
+fresh() { n=$((n + 1)); ST="$T/state-$n"; rm -f "$NOTES"/*.md "$QUEUE"/*.md; }
 clear_records() { rm -f "$SD"/claude.* "$SD"/sandbox.argv "$SD"/osascript.args "$SD"/survived; }
 go() { clear_records; wr "$@" >"$T/out" 2>"$T/err" </dev/null; rc=$?; }
 # run [VAR=val ...]: a fresh state folder, then one run.
@@ -508,9 +513,9 @@ NOTE=$(note)
 ok "a good run exits 0" rc_is 0
 ok "the note exists" test -s "$NOTE"
 ok "the note opens with front matter" is "$(sed -n 1p "$NOTE")" "---"
-ok "front matter: title" has "$NOTE" "title: Weekly research $TODAY"
+ok "front matter: title" is "$(sed -n 2p "$NOTE")" "title: $TODAY-weekly-research"
 ok "front matter: created_at" has "$NOTE" "created_at: $TODAY"
-ok "front matter: tags" has "$NOTE" "tags: [ai-agents, research, weekly-research]"
+ok "front matter: tags, dev-setup first" is "$(sed -n 4p "$NOTE")" "tags: [dev-setup, ai-agents, research, weekly-research]"
 ok "front matter: source" has "$NOTE" "source: agent-capture"
 ok "front matter: run" is "$(sed -n 6p "$NOTE")" "run: ok"
 ok "front matter: rows fetched" is "$(sed -n 7p "$NOTE")" "rows_fetched: $((NROWS - 3)) of $NROWS"
@@ -540,10 +545,10 @@ ok "the proxy is gone" port_closed "$(port_of)"
 ok "nothing is left in the state folder but the products" is "$(ls "$ST" | tr '\n' ' ')" "failures last-run lock logs notes state.tsv "
 ok "no failure record from a good run" absent "$ST/failures/$TODAY.txt"
 ok "last-run: started by hand, without the flag" is "$(lr started)" hand
-ok "the vault probe leaves nothing in the inbox but the note" is "$(ls -A "$INBOX" | tr '\n' ' ')" "$TODAY-weekly-research.md "
-ok "and had removed its file before claude started" is "$(cat "$SD/claude.inbox")" ""
+ok "the vault probe leaves nothing in the notes folder but the note" is "$(ls -A "$NOTES" | tr '\n' ' ')" "$TODAY-weekly-research.md "
+ok "and had removed its file before claude started" is "$(cat "$SD/claude.notes")" ""
 ok "the Queue folder holds only the run's item" is "$(ls -A "$QUEUE" | tr '\n' ' ')" "$TODAY Weekly research.md "
-ok "the body holds a proposal, so the inbox gets the note whole" cmp -s "$NOTE" "$INBOX/$TODAY-weekly-research.md"
+ok "the body holds a proposal, so the vault gets the note whole" cmp -s "$NOTE" "$NOTES/$TODAY-weekly-research.md"
 ok "the note is private" is "$(stat -f %Lp "$NOTE" 2>/dev/null || stat -c %a "$NOTE")" 600
 
 jq -c 'del(.total_cost_usd)' "$T/res-good.json" > "$T/res-nocost.json"
@@ -751,27 +756,29 @@ ok "it notifies through osascript, naming the state folder" has "$SD/osascript.a
 ok "claude never starts" absent "$SD/claude.argv"
 
 echo "J. The vault probe"
+# A vault without the notes folder, and one whose notes folder takes no new file; both have their Queue.
+mkdir -p "$T/vault-nonotes/Queue" "$T/vault-ro/Queue" "$T/vault-ro/$NREL"
 stub_reset
-INB="$T/no-such-inbox" run
-failed "a missing inbox"
-ok "a missing inbox: vault=not writable" is "$(lr vault)" "not writable"
-ok "a missing inbox: osascript was called" test -s "$SD/osascript.args"
-ok "a missing inbox: claude never started" absent "$SD/claude.argv"
-ok "a missing inbox: no proxy was started" absent "$SD/sandbox.argv"
-mkdir -p "$T/ro-inbox"; chmod 555 "$T/ro-inbox"
-INB="$T/ro-inbox" run
-chmod 755 "$T/ro-inbox"
-failed "a read-only inbox"
-ok "a read-only inbox: vault=not writable" is "$(lr vault)" "not writable"
-ok "a read-only inbox: osascript was called" test -s "$SD/osascript.args"
-ok "a read-only inbox: claude never started" absent "$SD/claude.argv"
-INB=$INBOX
+VLT="$T/vault-nonotes" run
+failed "a missing notes folder"
+ok "a missing notes folder: vault=not writable" is "$(lr vault)" "not writable"
+ok "a missing notes folder: osascript was called" test -s "$SD/osascript.args"
+ok "a missing notes folder: claude never started" absent "$SD/claude.argv"
+ok "a missing notes folder: no proxy was started" absent "$SD/sandbox.argv"
+chmod 555 "$T/vault-ro/$NREL"
+VLT="$T/vault-ro" run
+chmod 755 "$T/vault-ro/$NREL"
+failed "a read-only notes folder"
+ok "a read-only notes folder: vault=not writable" is "$(lr vault)" "not writable"
+ok "a read-only notes folder: osascript was called" test -s "$SD/osascript.args"
+ok "a read-only notes folder: claude never started" absent "$SD/claude.argv"
+VLT=$VAULT
 # macOS refuses a launchd job an overwrite of a vault file it did not create, never a new file.
-printf 'old\n' > "$INBOX/.weekly-research-last-run"; chmod 444 "$INBOX/.weekly-research-last-run"
+printf 'old\n' > "$NOTES/.weekly-research-last-run"; chmod 444 "$NOTES/.weekly-research-last-run"
 stub_reset; run
-ok "an inbox whose existing files refuse writes still takes the run" is "$(lr result)/$(lr vault)" ok/writable
-ok "and the old probe file is left as it was" is "$(cat "$INBOX/.weekly-research-last-run")" old
-rm -f "$INBOX/.weekly-research-last-run"
+ok "a notes folder whose existing files refuse writes still takes the run" is "$(lr result)/$(lr vault)" ok/writable
+ok "and the old probe file is left as it was" is "$(cat "$NOTES/.weekly-research-last-run")" old
+rm -f "$NOTES/.weekly-research-last-run"
 chmod 555 "$QUEUE"; run; chmod 755 "$QUEUE"
 failed "a Queue folder that takes no new file"
 ok "a Queue folder that takes no new file: vault=not writable" is "$(lr vault)" "not writable"
@@ -788,6 +795,10 @@ case \$(cat "$T/rm.mode") in refuse|term) ;; *) exec /bin/rm "\$@" ;; esac
 for a; do case \$a in *.weekly-research-probe.*)
   [ -e "$T/rm.refused" ] && continue
   : > "$T/rm.refused"; ls -A "\${a%/*}" > "$T/rm.dir"
+  if [ -e "$T/rm.swap" ]; then
+    ls -A "$NOTES" > "$T/rm.notes"
+    /bin/mv "$NOTES" "$T/aside" && /bin/mkdir "$NOTES" && echo DECOY > "$NOTES/\${a##*/}" && echo "\${a##*/}" > "$T/rm.swapped"
+  fi
   [ "\$(cat "$T/rm.mode")" != term ] || { kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; }
   exit 1 ;; esac; done
 exec /bin/rm "\$@"
@@ -810,17 +821,96 @@ for mode in refuse term mkterm; do
   wait "$!"; rc=$?
   failed "$mode: a probe file the run did not remove at once"
   ok "$mode: the file was there when the stub ran" test "$(grep -c '^\.weekly-research-probe\.' "$T/rm.dir")" = 1
-  ok "$mode: and the run's exit removed it" is "$(ls -A "$INBOX" | grep -c weekly-research-probe)" 0
+  ok "$mode: and the run's exit removed it" is "$(ls -A "$NOTES" | grep -c weekly-research-probe)" 0
   [ "$mode" = refuse ] || ok "$mode: the run records the signal" is "$(lr reason)" "interrupted by a signal"
 done
+# The folder is replaced while the removal fails: the second try is made from inside the folder the run entered.
+printf 'refuse\n' > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir"; : > "$T/rm.swap"
+run
+rm -f "$T/rm.swap"
+failed "a refused removal in a replaced folder"
+ok "a refused removal in a replaced folder: the probe was in the notes folder" is "$(grep -c '^\.weekly-research-probe\.' "$T/rm.notes")" 1
+ok "a refused removal in a replaced folder: a file of the probe's name in the new one survives" is "$(cat "$NOTES/$(cat "$T/rm.swapped")" 2>/dev/null)" DECOY
+ok "a refused removal in a replaced folder: the moved-aside one holds no probe file" is "$(ls -A "$T/aside" | grep -c weekly-research-probe)" 0
+[ ! -d "$T/aside" ] || { rm -rf "$NOTES"; mv "$T/aside" "$NOTES"; }
 PATHW=$PATHV
 # The cleanup removes only the run's own file: a probe an earlier run left behind stays.
-: > "$INBOX/.weekly-research-probe.earlier"; stub_reset; run
-ok "a good run leaves an earlier run's probe file alone" is "$(lr result):$(ls -A "$INBOX" | grep -c weekly-research-probe)" ok:1
-rm -f "$INBOX/.weekly-research-probe.earlier"
+: > "$NOTES/.weekly-research-probe.earlier"; stub_reset; run
+ok "a good run leaves an earlier run's probe file alone" is "$(lr result):$(ls -A "$NOTES" | grep -c weekly-research-probe)" ok:1
+rm -f "$NOTES/.weekly-research-probe.earlier"
 stub_reset; PATHW=$PATH_NOCLAUDE run
 ok "osascript is not called for a failure that is not the vault" absent "$SD/osascript.args"
 PATHW=$PATHV
+
+echo "J2. A vault folder that is a link, or becomes one"
+# The folder pointed at is writable and holds the rest of the hierarchy, so only the path the run is in can refuse it.
+listing() { find "$1" | sort; }
+# put_back <folder>: the folder that was moved aside returns in place of the link.
+put_back() { if [ -L "$1" ]; then rm "$1"; mv "$T/aside" "$1"; fi; }
+for linked in "3. Areas/Dev Setup" Queue; do
+  for when in before during; do
+    rm -rf "$T/outside"; mkdir "$T/outside"
+    [ "$linked" = Queue ] || mkdir -p "$T/outside/Agent workflow/Weekly research"
+    listing "$T/outside" > "$T/outside-before"
+    stub_reset; fresh
+    if [ "$when" = before ]; then
+      label="${linked##*/} is a link"
+      mv "$VAULT/$linked" "$T/aside"; ln -s "$T/outside" "$VAULT/$linked"
+    else
+      label="${linked##*/} becomes a link while claude runs"
+      printf '%s\n' "$VAULT/$linked" "$T/aside" "$T/outside" > "$SD/swap.plan"; printf '%s\n' swap > "$SD/mode"
+    fi
+    go
+    failed "$label"
+    ok "$label: vault=not writable" is "$(lr vault)" "not writable"
+    ok "$label: the link was in place" test -L "$VAULT/$linked"
+    ok "$label: what it points at is as it was" is "$(listing "$T/outside")" "$(cat "$T/outside-before")"
+    if [ "$when" = before ]; then ok "$label: claude never started" absent "$SD/claude.argv"
+    else ok "$label: claude had run" test -s "$SD/claude.argv"; fi
+    put_back "$VAULT/$linked"
+  done
+done
+# The swap between the run's check of a folder and its create in it: the create is by bare name from inside.
+mkdir "$T/pwdstub"
+cat > "$T/pwdstub/pwd" <<EOF
+#!/usr/bin/env bash
+# Prints the real path. The nth time that path is the folder pwd.at names, it then moves the folder aside and puts a
+# link to the outside folder in its place.
+p=\$(/bin/pwd -P) || exit 1
+printf '%s\\n' "\$p"
+[ -r "$T/pwd.at" ] || exit 0
+{ IFS= read -r folder; IFS= read -r nth; } < "$T/pwd.at"
+[ "\$p" = "\$folder" ] || exit 0
+echo >> "$T/pwd.seen"
+[ "\$(/usr/bin/grep -c '' "$T/pwd.seen")" = "\$nth" ] || exit 0
+/bin/mv "\$folder" "$T/aside" && /bin/ln -s "$T/outside" "\$folder" && : > "$T/pwd.fired"
+EOF
+chmod 755 "$T/pwdstub/pwd"
+# swap_run <folder> <nth>: one run with that swap armed, the outside folder read-only.
+swap_run() {
+  rm -rf "$T/outside"; rm -f "$T/pwd.seen" "$T/pwd.fired"; mkdir "$T/outside"; chmod 555 "$T/outside"
+  { (cd "$1" && /bin/pwd -P); echo "$2"; } > "$T/pwd.at"
+  stub_reset; PATHW="$T/pwdstub:$PATHV" run
+  PATHW=$PATHV; rm -f "$T/pwd.at"
+}
+swap_run "$NOTES" 1
+ok "a swap at the probe: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the probe: the run went on past the probe" test -s "$SD/claude.argv"
+ok "a swap at the probe: the moved-aside folder holds no probe file" is "$(ls -A "$T/aside" | grep -c weekly-research-probe)" 0
+ok "a swap at the probe: the outside folder is empty" is "$(ls -A "$T/outside")" ""
+put_back "$NOTES"
+swap_run "$NOTES" 2
+ok "a swap at the note: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the note: the note is in the moved-aside folder" cmp -s "$(note)" "$T/aside/$TODAY-weekly-research.md"
+ok "a swap at the note: the outside folder is empty" is "$(ls -A "$T/outside")" ""
+ok "a swap at the note: the run is ok" is "$(lr result)" ok
+put_back "$NOTES"
+swap_run "$QUEUE" 2
+ok "a swap at the Queue item: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the Queue item: the item is in the moved-aside folder" test -s "$T/aside/$TODAY Weekly research.md"
+ok "a swap at the Queue item: the outside folder is empty" is "$(ls -A "$T/outside")" ""
+ok "a swap at the Queue item: the run is ok" is "$(lr result)" ok
+put_back "$QUEUE"
 
 echo "L. State, quiet and broken sources, upkeep"
 mkrows() { cat > "$T/rows"; }
@@ -855,7 +945,7 @@ srun() {
 }
 stf() { awk -F'\t' -v i="$1" -v f="$2" '$1 == i { print $f }' "$ST/state.tsv"; }
 strow() { grep "^$1$(printf '\t')" "$ST/state.tsv"; }
-inbox_notes() { ls "$INBOX" | wc -l | tr -d ' '; }
+vault_notes() { ls "$NOTES" | wc -l | tr -d ' '; }
 upkeep_line() { sed -n 's/^Propose removing or repairing: //p' "$(note)"; }
 
 fresh; mkdir -p "$ST"
@@ -974,7 +1064,7 @@ ok "only the one quiet source is listed" is "$(grep -c '^- r[0-9]* — ' "$(note
 ok "the section lines are only ids, dates and fixed words" is "$(sed -n '/^## Source list upkeep/,/^## Research/p' "$(note)" | grep -Evc '^(## |Propose removing or repairing: [a-z0-9() ,-]*$|- r[0-9]+ — newest item [0-9-]+$|$)')" 0
 ok "the quiet mark is today's date in quiet_reported" is "$(stf r1 6)" 2026-11-23
 ok "a row that is not quiet has no mark" is "$(stf r2 6)" -
-ok "the upkeep entry sends the note to the vault, though it holds no proposal" cmp -s "$(note)" "$INBOX/2026-11-23-weekly-research.md"
+ok "the upkeep entry sends the note to the vault, though it holds no proposal" cmp -s "$(note)" "$NOTES/2026-11-23-weekly-research.md"
 { fill 1 1 2026-05-24; fill 2 2 2026-05-25; printf 'r3 - Undated\n'; fill 4 10 2026-11-20; } | mkrows; srun 2026-11-24 0
 ok "a quiet source is raised once: only the newly quiet one is named" is "$(upkeep_line)" "r2 (quiet)"
 ok "the first one keeps its mark" is "$(stf r1 6)" 2026-11-23
@@ -1052,45 +1142,45 @@ SCFG=cfg-10
 echo "M. The vault copy"
 fresh
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 0
-ok "no proposal and no upkeep entry: the inbox gets no note" is "$(inbox_notes)" 0
+ok "no proposal and no upkeep entry: the vault gets no note" is "$(vault_notes)" 0
 TODAY=2026-11-23
 fresh
 fill 1 10 2026-11-20 | mkrows
 sbody 0 < "$T/rows" | awk '/^None\.$/ && !d { print "### None this week"; d = 1; next } { print }' > "$T/b-none.md"
 stub_reset; stub_body "$T/b-none.md"; CFGD="$T/cfg-10" go
 ok "a '### None this week' heading is no proposal: the run is ok" is "$(lr result)" ok
-ok "and no empty note goes to the inbox" is "$(inbox_notes)" 0
+ok "and no empty note goes to the vault" is "$(vault_notes)" 0
 for h in '### NONE' '###	None.' '   ### none: nothing worth changing'; do
   fresh; sed "s/^### None this week\$/$h/" "$T/b-none.md" > "$T/b-none2.md"
   stub_reset; stub_body "$T/b-none2.md"; CFGD="$T/cfg-10" go
-  ok "'$h' is no proposal either" is "$(inbox_notes)" 0
+  ok "'$h' is no proposal either" is "$(vault_notes)" 0
 done
 fresh
 { sbody 4 < "$T/rows" | awk '/^## Evidence/ && !d { print "### None this week"; print ""; d = 1 } { print }'; } > "$T/b-none3.md"
 stub_reset; stub_body "$T/b-none3.md"; CFGD="$T/cfg-10" go
 ok "four proposals and a None heading stay within the cap" is "$(lr result)" ok
-ok "and the proposals still send the note to the inbox" cmp -s "$(note)" "$INBOX/2026-11-23-weekly-research.md"
+ok "and the proposals still send the note to the vault" cmp -s "$(note)" "$NOTES/2026-11-23-weekly-research.md"
 fresh
 sbody 0 < "$T/rows" | awk '/^None\.$/ && !d { print "### Nonexistent doc fix"; d = 1; next } { print }' > "$T/b-none4.md"
 stub_reset; stub_body "$T/b-none4.md"; CFGD="$T/cfg-10" go
-ok "a heading that merely starts with the letters none is a proposal" cmp -s "$(note)" "$INBOX/2026-11-23-weekly-research.md"
+ok "a heading that merely starts with the letters none is a proposal" cmp -s "$(note)" "$NOTES/2026-11-23-weekly-research.md"
 fresh
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1
-ok "a proposal copies the note" cmp -s "$(note)" "$INBOX/2026-11-23-weekly-research.md"
-ok "the copy carries the front matter" is "$(sed -n 1p "$INBOX/2026-11-23-weekly-research.md")" "---"
+ok "a proposal copies the note" cmp -s "$(note)" "$NOTES/2026-11-23-weekly-research.md"
+ok "the copy carries the front matter" is "$(sed -n 1p "$NOTES/2026-11-23-weekly-research.md")" "---"
 fresh
 { fill 1 1 2025-01-01; fill 2 10 2026-11-20; } | mkrows; srun 2026-11-23 0
-ok "an upkeep entry copies the note" cmp -s "$(note)" "$INBOX/2026-11-23-weekly-research.md"
-fresh; printf 'MINE\n' > "$INBOX/2026-11-23-weekly-research.md"
+ok "an upkeep entry copies the note" cmp -s "$(note)" "$NOTES/2026-11-23-weekly-research.md"
+fresh; printf 'MINE\n' > "$NOTES/2026-11-23-weekly-research.md"
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1
 ok "an existing vault file does not fail the run" is "$(lr result)" ok
-ok "and is left byte-identical" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" MINE
+ok "and is left byte-identical" is "$(cat "$NOTES/2026-11-23-weekly-research.md")" MINE
 ok "the state note is still written" has "$(note)" "## Research (model output)"
-fresh; ln -s "$T/nowhere/x" "$INBOX/2026-11-23-weekly-research.md"
+fresh; ln -s "$T/nowhere/x" "$NOTES/2026-11-23-weekly-research.md"
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1
 ok "a dangling link in the way does not fail the run" is "$(lr result)" ok
 ok "and is not written through" absent "$T/nowhere/x"
-rm -f "$INBOX/2026-11-23-weekly-research.md"
+rm -f "$NOTES/2026-11-23-weekly-research.md"
 # The cat shim renames THEIRS over the vault path when the note is written. This catches a write that goes to the
 # path by name after stdin is read (e.g. `printf '%s' "$(cat)" > "$1"`), which would truncate THEIRS. It does not
 # catch a create-then-reopen `put_in_vault`: no shim can run between that version's two builtin opens, so the
@@ -1099,39 +1189,39 @@ rm -f "$INBOX/2026-11-23-weekly-research.md"
 # The day's Queue item is there already in these cases, so the first stdin cat is the vault note's.
 queued() { printf 'x\n' > "$QUEUE/2026-11-23 Weekly research.md"; }
 fresh; queued; printf 'THEIRS\n' > "$T/theirs"
-fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$INBOX/2026-11-23-weekly-research.md"
+fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$NOTES/2026-11-23-weekly-research.md"
 ok "a file that replaces the vault path as the note is written does not fail the run" is "$(lr result)" ok
-ok "and is left byte-identical: the note is not written to the path by name" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" THEIRS
+ok "and is left byte-identical: the note is not written to the path by name" is "$(cat "$NOTES/2026-11-23-weekly-research.md")" THEIRS
 ok "and the swap happened" absent "$T/theirs"
-rm -f "$INBOX/2026-11-23-weekly-research.md"
+rm -f "$NOTES/2026-11-23-weekly-research.md"
 # A write that fails after the exclusive create never unlinks the path: whatever is there stays.
 fresh; queued; fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1 CAT_FAIL=1
 failed "a vault write that fails"
 ok "the vault is reported not writable" is "$(lr vault)" "not writable"
-ok "the partial note of the run stays where it was written" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" PART
-rm -f "$INBOX/2026-11-23-weekly-research.md"
+ok "the partial note of the run stays where it was written" is "$(cat "$NOTES/2026-11-23-weekly-research.md")" PART
+rm -f "$NOTES/2026-11-23-weekly-research.md"
 fresh; queued; printf 'THEIRS\n' > "$T/theirs"; fill 1 10 2026-11-20 | mkrows
-srun 2026-11-23 1 CAT_FAIL=1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$INBOX/2026-11-23-weekly-research.md"
+srun 2026-11-23 1 CAT_FAIL=1 CAT_SWAP_FROM="$T/theirs" CAT_SWAP_TO="$NOTES/2026-11-23-weekly-research.md"
 failed "a vault write that fails after a file replaced the placeholder"
-ok "the file a sync put there is left byte-identical" is "$(cat "$INBOX/2026-11-23-weekly-research.md")" THEIRS
-rm -f "$INBOX/2026-11-23-weekly-research.md"
+ok "the file a sync put there is left byte-identical" is "$(cat "$NOTES/2026-11-23-weekly-research.md")" THEIRS
+rm -f "$NOTES/2026-11-23-weekly-research.md"
 fresh
 { fill 1 1 2026-11-20 | sed 's/Item 1/FIRSTRUN/'; fill 2 10 2026-11-20; } | mkrows; srun 2026-11-23 1
 { fill 1 1 2026-11-20 | sed 's/Item 1/SECONDRUN/'; fill 2 10 2026-11-20; } | mkrows; srun 2026-11-23 1
 ok "a second run on the same day replaces the state note" has "$(note)" SECONDRUN
 ok "and the state note no longer holds the first" lacks "$(note)" FIRSTRUN
-ok "the vault copy of the first run stays as it was" has "$INBOX/2026-11-23-weekly-research.md" FIRSTRUN
-ok "and holds nothing of the second" lacks "$INBOX/2026-11-23-weekly-research.md" SECONDRUN
+ok "the vault copy of the first run stays as it was" has "$NOTES/2026-11-23-weekly-research.md" FIRSTRUN
+ok "and holds nothing of the second" lacks "$NOTES/2026-11-23-weekly-research.md" SECONDRUN
 fresh
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-23 1
 { fill 1 1 2025-01-01; printf 'r2 - fetch failed\n'; fill 3 10 2026-11-20; } | mkrows; srun 2026-11-23 0
 ok "a rerun the same day still shows the entry in its own note" is "$(upkeep_line)" "r1 (quiet)"
-ok "the day's vault copy is the first run's, with no entry" lacks "$INBOX/2026-11-23-weekly-research.md" "Source list upkeep"
+ok "the day's vault copy is the first run's, with no entry" lacks "$NOTES/2026-11-23-weekly-research.md" "Source list upkeep"
 ok "an entry the vault never got is not marked reported" is "$(stf r1 6)" -
 ok "while the rest of the state still moves" is "$(stf r2 5)" 1
 { fill 1 1 2025-01-01; fill 2 10 2026-11-20; } | mkrows; srun 2026-11-24 0
 ok "the next day's run raises it" is "$(upkeep_line)" "r1 (quiet)"
-ok "and delivers it to that day's copy" has "$INBOX/2026-11-24-weekly-research.md" "r1 (quiet)"
+ok "and delivers it to that day's copy" has "$NOTES/2026-11-24-weekly-research.md" "r1 (quiet)"
 ok "and marks it" is "$(stf r1 6)" 2026-11-24
 fresh
 fresh; stub_reset; printf '%s\n' noinit > "$SD/mode"; go
@@ -1140,17 +1230,17 @@ ok "last-run already says ok, with no failures, when the state is moved into pla
 fresh
 fill 1 10 2026-11-20 | mkrows; srun 2026-11-22 0
 cp "$ST/state.tsv" "$T/state-before"; ls "$ST/notes" > "$T/notes-before"
-SMODE=roinbox; fill 1 10 2026-11-21 | mkrows; srun 2026-11-23 1
-chmod 755 "$INBOX"; SMODE=ok
+SMODE=ronotes; fill 1 10 2026-11-21 | mkrows; srun 2026-11-23 1
+chmod 755 "$NOTES"; SMODE=ok
 failed "a vault that stops taking writes after the probe"
 ok "its reason names the vault" has "$ST/failures/$TODAY.txt" "vault"
-ok "its Queue item was written first, so no note is in the inbox without one" test -s "$QUEUE/2026-11-23 Weekly research.md"
+ok "its Queue item was written first, so no note is in the vault without one" test -s "$QUEUE/2026-11-23 Weekly research.md"
 ok "last-run says the vault is not writable" is "$(lr vault)" "not writable"
 ok "it notifies" test -s "$SD/osascript.args"
 ok "it leaves the state byte-identical" cmp -s "$ST/state.tsv" "$T/state-before"
 ok "and the notes as they were" is "$(ls "$ST/notes" | cmp - "$T/notes-before" && echo same)" same
 ok "and no temp state file" absent "$ST/state.tsv.tmp"
-ok "the status says the inbox is not writable" is "$(wra --status | sed -n 's/^vault inbox: //p')" "not writable"
+ok "the status says the vault folder is not writable" is "$(wra --status | sed -n 's/^vault folder: //p')" "not writable"
 
 echo "N. Failures in a row and the vault"
 TODAY=2026-11-23
@@ -1165,7 +1255,7 @@ go
 ok "the second failure counts two" is "$(lr failures_in_row)" 2
 ok "and writes the Queue item" test -s "$FAILNOTE"
 ok "that one only" is "$(queue_notes)" 1
-ok "and nothing in the inbox" is "$(inbox_notes)" 0
+ok "and nothing in the notes folder" is "$(vault_notes)" 0
 ok "the item is a fix for Michael" is "$(sed -n 1,12p "$FAILNOTE" | tr '\n' '|')" '---|State: todo|Owner: michael|Kind: fix|Project: dotfiles|Machine: none|Priority: 2|Size: S|Next: "In a dotfiles session, say: fix the weekly research"|Line: ""|Item: ""|---|'
 ok "it names the machine" has "$FAILNOTE" "failed in two runs in a row on $(hostname -s)."
 ok "it holds the reason, without claude's own error line" grep -qxF "Reason: claude exited (code 3) before its init event" "$FAILNOTE"
@@ -1195,11 +1285,11 @@ rm -f "$FAILNOTE"
 stub_reset
 for want in 1 2 3; do
   if [ "$want" = 1 ]; then fresh; fi
-  INB="$T/no-such-inbox" go
-  ok "an unwritable inbox, failure $want: it counts $want" is "$(lr failures_in_row)" "$want"
-  ok "an unwritable inbox, failure $want: osascript is called" test -s "$SD/osascript.args"
+  VLT="$T/vault-nonotes" go
+  ok "an unwritable notes folder, failure $want: it counts $want" is "$(lr failures_in_row)" "$want"
+  ok "an unwritable notes folder, failure $want: osascript is called" test -s "$SD/osascript.args"
 done
-INB=$INBOX
+VLT=$VAULT
 fresh; CFGD="$T/cfg-id" go; CFGD="$T/cfg-id" go
 ok "a source list refused twice: the item says so, without the refused value" grep -qxF "Reason: the source list is not valid" "$FAILNOTE"
 ok "which the failure record holds" has "$ST/failures/2026-11-23.txt" 'the id "Bad_Id"'
@@ -1216,13 +1306,13 @@ ok "a long error line does not cut the count off" grep -q '^reason=claude exited
 stub_reset; go
 ok "a good run after it has no reason" is "$(lr result)/$(lr reason)" ok/
 stub_reset; printf '%s\n' lockfail > "$SD/mode"
-fresh; go; chmod 755 "$INBOX" "$QUEUE"
+fresh; go; chmod 755 "$NOTES" "$QUEUE"
 ok "a failure after the probe, the first: no notification" absent "$SD/osascript.args"
-go; chmod 755 "$INBOX" "$QUEUE"
+go; chmod 755 "$NOTES" "$QUEUE"
 ok "the second, when the Queue stopped taking the item: osascript is called" test -s "$SD/osascript.args"
 ok "and no item was written" absent "$FAILNOTE"
 ok "last-run says the vault is not writable" is "$(lr vault)" "not writable"
-ok "and so does the status" is "$(wra --status | sed -n 's/^vault inbox: //p')" "not writable"
+ok "and so does the status" is "$(wra --status | sed -n 's/^vault folder: //p')" "not writable"
 stub_reset
 
 # last-run is the record the count and --status rest on: a write that fails is never silent.
@@ -1255,7 +1345,7 @@ ok "the date" has "$T/out" "last run: $TODAY"
 ok "the result" has "$T/out" "result: ok"
 ok "the cost" has "$T/out" 'cost: $1.80'
 ok "the note's path" has "$T/out" "note: $ST/notes/$TODAY.md"
-ok "the vault inbox is writable" has "$T/out" "vault inbox: writable"
+ok "the vault folder is writable" has "$T/out" "vault folder: writable"
 ok "no failures" has "$T/out" "failures in a row: 0"
 ok "no reason line" lacks "$T/out" "reason:"
 ok "started by hand" has "$T/out" "started: by hand"
@@ -1276,11 +1366,11 @@ ok "the result is failed" has "$T/out" "result: failed"
 ok "the reason is shown" has "$T/out" "reason: claude exited (code 3)"
 ok "the failures in a row" has "$T/out" "failures in a row: 1"
 ok "there is no note" has "$T/out" "note: none"
-ok "the vault is still writable" has "$T/out" "vault inbox: writable"
-stub_reset; INB="$T/no-such-inbox" go
+ok "the vault is still writable" has "$T/out" "vault folder: writable"
+stub_reset; VLT="$T/vault-nonotes" go
 wstatus --status
-ok "after a run that found the inbox unwritable" has "$T/out" "vault inbox: not writable"
-INB=$INBOX
+ok "after a run that found the notes folder unwritable" has "$T/out" "vault folder: not writable"
+VLT=$VAULT
 wstatus --bogus
 ok "an unknown argument exits 2" rc_is 2
 wstatus --status extra
@@ -1343,7 +1433,7 @@ ok "no Queue folder: claude never started" absent "$SD/claude.argv"
 fresh; srun 2026-11-23 1 CAT_FAIL=1
 failed "a Queue item that cannot be written"
 ok "a Queue item that cannot be written: the reason names the Queue" has "$ST/failures/$TODAY.txt" "cannot write the Queue item in $QUEUE"
-ok "a Queue item that cannot be written: no note in the inbox" is "$(inbox_notes)" 0
+ok "a Queue item that cannot be written: no note in the vault" is "$(vault_notes)" 0
 ok "a Queue item that cannot be written: the state does not move" absent "$ST/state.tsv"
 ok "a Queue item that cannot be written: the vault is reported not writable" is "$(lr vault)" "not writable"
 
@@ -1358,7 +1448,7 @@ last_ok() {
   for d in 01 02 03 04 05 06 07 08 09 10; do : > "$ST/logs/2026-10-$d.jsonl"; done
   printf 'date=%s\nresult=ok\nfailures_in_row=0\nlast_ok=%s\n' "$1" "$1" > "$ST/last-run"
 }
-snap() { find "$ST" "$INBOX" | sort; cat "$ST/last-run"; }
+snap() { find "$ST" "$NOTES" | sort; cat "$ST/last-run"; }
 # idle <label>: the flag leaves everything as it is.
 idle() {
   snap > "$T/snap-before"; due; snap > "$T/snap-after"
