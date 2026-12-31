@@ -547,6 +547,9 @@ partrun 2 zz-openlast
 ran "P7: also when it is the last section" yes '^ +FAIL: section 2 stopped before its end$' "$parts_out"
 rm -f "$MARK/sections"; "$PD/zz-split.test.sh" > "$T/split.out" 2>&1
 eq "P8: started by itself, a suite runs every section" "$whole" "$(sort "$MARK/sections" | tr '\n' ' ')"
+out="$(RUN_PART=4 "$PD/zz-over.test.sh" 2>&1)"; rc=$?
+eq "P8: started by itself for a part it does not have, it exits 2" 2 "$rc"
+ran "P8: and says how many there are" yes '^RUN_PART=4 names none of the 3 sections of this suite$' "$out"
 { echo "$told"; sections3; } | mkparts zz-alone "$partstag: 3
 # test-serial"
 partrun 3 zz-alone
@@ -1449,7 +1452,7 @@ C="$T/closing"
 for d in all lock parts none red; do mkdir -p "$C/$d"; cp "$RUN" "$C/$d/run.sh"; sleeper $d 0 zz-d; done
 sleeper all 3 zz-a; sleeper all 1 zz-b; sleeper all 0 zz-c; sleeper red 1 zz-b
 cp "$SECTIONS" "$C/parts/section.sh"
-printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/parts/yy-uneven.test.sh"
+printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART + 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/parts/yy-uneven.test.sh"
 printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/red/zz-c.test.sh"
 chmod 755 "$C"/*/*.sh
 lockf -k "$C/lock/lock" sh -c ': > "$1"; sleep 4' sh "$C/lock/held" &
@@ -1466,7 +1469,8 @@ ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 
 out=$(<"$C/lock/out")
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
-ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(<"$C/parts/out")"
+# The parts take 3 and 4 s: 7 would be their sum.
+ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [4-6] s, zz-d [0-9] s$' "$(<"$C/parts/out")"
 out=$(<"$C/none/out")
 ran "a filter that matches no suite says so" yes '^no suites matched$' "$out"
 ran "no suite matched: nothing is slowest" no '^slowest:' "$out"
