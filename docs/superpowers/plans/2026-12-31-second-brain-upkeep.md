@@ -74,7 +74,7 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   that matches and one that does not; a matching note under a folder named `Guides.md`; a FIFO named `Pending.md` is
   skipped and the command returns (run under a 10-second watchdog); a `describes:` that
   follows 100 kB of other frontmatter still matches; an unknown
-  option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
+  option exits 2 with usage; `--base --output=<file>` exits 2 and creates no file. Output format asserted exactly: `<note path>\t<entry>\n`.
 - [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
 - [ ] **Step 3: the command.** `#!/usr/bin/python3 -I`, standard library only, usage
   `vault-stale [--base <ref>]`:
@@ -83,9 +83,11 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   - project: the parent of `git rev-parse --path-format=absolute --git-common-dir`;
     `$HOME/.local/share/chezmoi` is `dotfiles`, `$HOME/Code/<Org>/<repo>` (exactly two levels) is
     `<Org>/<repo>`, anything else exit 2 with one line on stderr.
-  - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`; a
-    ref git cannot resolve: exit 2.
-  - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, split on NUL.
+  - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`.
+    It is resolved first with `git rev-parse --verify --quiet --end-of-options <ref>^{commit}`, so
+    an option-shaped value is never read as an option; no commit: exit 2.
+  - changed files: `git diff --name-only --no-renames -z <base commit id>...HEAD --`, split on
+    NUL. Only the resolved 40-character id reaches `git diff`.
   - walk: from the vault's descriptor, `os.scandir(fd)` gives names. There is no check before an
     open: a name ending in `.md` is opened with `os.open(name, O_RDONLY | O_NOFOLLOW |
     O_NONBLOCK, dir_fd=parent)` and dispatched on `os.fstat` of the descriptor: a folder is
@@ -136,8 +138,10 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
   `NOTES` with its assertion unchanged in strength. New cases (spec, Tests): `title:
   <date>-weekly-research` and `dev-setup` as first tag; a missing notes folder fails before the
   model stub starts, with `vault: not writable`; `Dev Setup` a link to an outside folder, and in a
-  second case `Queue` a link, fail before the model starts and leave the outside folder empty; the
-  same swap made while the model stub runs fails the run after it, outside folder empty; three
+  second case `Queue` a link, fail before the model starts; the same swap made while the model stub
+  runs fails the run after it. In each of these the outside target is writable and holds the rest
+  of the hierarchy (`Agent workflow/Weekly research` under it), so only the physical-path
+  comparison can refuse it, and its listing (`find`, sorted) is the same before and after the run; three
   cases, one each for the probe, the note and the queue item, where a `pwd` stub first on `PATH`
   prints the real path (through `/bin/pwd -P`), then moves the folder aside and puts a link to an
   outside folder in its place, and writes a marker that it fired. The outside folder is mode 555,
@@ -158,9 +162,20 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
     -P`, never the builtin), requires it to equal the resolved root plus the folder's path below
     the vault, then `set -o noclobber; exec 3> "./$filename"`. A filename containing `/` is
     refused. Exit codes keep today's meaning (exists, cannot create, write failed).
-  - `takes_new_file <folder>` creates `.weekly-research-probe.$$.$RANDOM` through the helper and
-    removes it from inside the same entered folder; nothing else in the script creates a vault
-    file (`grep` for `> "$notes`, `> "$queue`, `mktemp "$` over the vault folders must find none).
+  - The enter-and-check part is a function of its own (`enter_vault_folder <folder>`, for use
+    inside a subshell); `put_in_vault` and the probe's removal both go through it, and nothing
+    else in the script creates or removes a vault file (`grep` for `> "$notes`, `> "$queue`,
+    `mktemp "$` over the vault folders must find none).
+  - `takes_new_file <folder>` keeps today's signal contract with one assignment that records the
+    probe only once it exists: `probe_dir=$1; probe=$(name=.weekly-research-probe.$$.$RANDOM;
+    put_in_vault "$1" "$name" </dev/null && printf %s "$name") || { probe=""; return 1; }`, then
+    the removal `( enter_vault_folder "$probe_dir" && rm -f -- "./$probe" ) && probe=""`.
+    `cleanup` removes a recorded probe the same way, so after a signal the file is removed, and a
+    file the run did not make never is.
+  - The suite's three probe cases keep their assertions: `refuse` and `term` through the `rm`
+    stub as today; `mkterm` (a signal while the probe is made) now sends the TERM from the `pwd`
+    stub, which the helper calls between entering the folder and the create, in place of the
+    `mktemp` stub the probe no longer calls.
   - Front matter: `title: <date>-weekly-research`, `tags: [dev-setup, ai-agents, research,
     weekly-research]`; the run's own fields unchanged. Messages and `--status` say `vault folder`.
   - The header comment, `tests/live-weekly-research.test.sh`, the checklist row and `AGENTS.md`
