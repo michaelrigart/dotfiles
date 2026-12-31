@@ -250,7 +250,10 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    It keeps the job inside the vault when a vault folder, or the vault's root, is a link or is
    replaced once during a run: the root is worked out once at the start, as its parent's
    physical path plus its own name and never by following it, and every create is held to it,
-   so a root that is a link is refused. It does not defend against a process that swaps folders several times in step with
+   so a root that is a link is refused. The folder that receives a file is the one the job
+   entered, which was inside the vault at that moment; where it is moved to afterwards, during
+   the rest of the check or after it, is not followed (section 3: no verification after the
+   create). It does not defend against a process that swaps folders several times in step with
    the check, or that replaces the probe's randomly named file between its create and its
    removal. Such a process already writes as Michael wherever the job can, so the job gives it
    nothing; main has no check at all and removes its probe the same way. Section 3's "no file
@@ -292,8 +295,8 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
   a second case, `Queue`) a link to a folder outside the vault, the run fails before the model
   starts and that folder stays empty; the same swap made while the model stub runs fails the run
   after it, with that folder empty. Three cases swap after the check and before the create,
-  one each for the probe, the note and the queue item: the suite's `pwd` stub answers with the
-  real path and then replaces the folder with a link to an outside folder; that folder must stay
+  one each for the probe, the note and the queue item: the suite's `stat` stub answers the check's last
+  call (decision 7) truthfully and then replaces the folder with a link to an outside folder; that folder must stay
   empty, which holds only when the create is by bare filename from inside the entered folder.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
   one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
