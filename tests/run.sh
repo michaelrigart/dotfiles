@@ -24,8 +24,8 @@
 # A suite may declare arguments with `# test-args:` (`{repo}` = this repo's root).
 # Each suite starts in an empty folder of its own, outside the checkout, which goes when the run ends.
 #
-# Suites run concurrently, RUN_JOBS at a time (default: half the online CPUs, at least 2;
-# 4 when the count cannot be read). RUN_JOBS=1 restores sequential order. Each suite's
+# Suites run concurrently, RUN_JOBS at a time (default: one and a half times the online CPUs, because many
+# suites mostly wait; at least 2; 4 when the count cannot be read). RUN_JOBS=1 restores sequential order. Each suite's
 # output is buffered and printed in name order, so the verdicts are the same either way (a
 # load-sensitive suite's assertion count may differ). A suite that cannot share the
 # machine (timing assertions, fixed ports, shared state) carries a `# test-serial` line and
@@ -356,7 +356,7 @@ if [ -z "$jobs" ]; then
   cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null)
   case "$cpus" in
     ''|*[!0-9]*) jobs=4 ;;
-    *) jobs=$((cpus / 2)); [ "$jobs" -lt 2 ] && jobs=2 ;;
+    *) jobs=$((cpus * 3 / 2)); [ "$jobs" -lt 2 ] && jobs=2 ;;
   esac
 fi
 

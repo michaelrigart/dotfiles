@@ -483,6 +483,11 @@ eq "P2: the parts overlap" 3 "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
 rm -f "$MARK"/saw.*; partrun 1 zz-split
 eq "P2: with RUN_JOBS=1 they do not" 1 "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
 eq "P2: and the report is the same" "$split3" "$(printf '%s\n' "$parts_out" | untimed)"
+mkdir -p "$T/cpus"; printf '#!/bin/sh\necho "$CPUS"\n' > "$T/cpus/getconf"; chmod 755 "$T/cpus/getconf"
+for c in 2:3 1:2; do
+  rm -f "$MARK"/saw.*; CPUS=${c%:*} MEET=${c#*:} PATH="$T/cpus:$PATH" partrun "" zz-split
+  eq "P2: without RUN_JOBS, ${c#*:} at a time where getconf counts ${c%:*}" "${c#*:}" "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
+done
 { part_section one; part_section two "  FAIL: two is wrong"; echo '[ "$SECTION_PART" != 2 ] || fail=1'; part_section three; } | mkparts zz-red "$partstag: 3"
 partrun 3 zz-red
 ran "P3: one red part makes the suite red, with every part's assertions" yes '^  FAIL  zz-red +2/3 \(exit=1\)$' "$parts_out"
