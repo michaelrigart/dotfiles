@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** In progress
+**Status:** Completed; what differs from it is under "How it ended"
 
 **Goal:** `./tests/run.sh`, and a run of the four heavy suites by name, each take at most 5 minutes
 three times in a row, with every assertion kept.
@@ -125,7 +125,7 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   anything, the row is today's "no assertions" with each different line once.
 - Closing lines: unchanged in form, one entry per suite, the time of its longest part.
 
-- [ ] **Step 1: Write the cases in `run.test.sh`, failing.** Fixture suites of their own directory and
+- [x] **Step 1: Write the cases in `run.test.sh`, failing.** Fixture suites of their own directory and
   runner, as `closing` has:
   1. three sections in three parts: each section leaves its mark exactly once, the code outside them
      runs three times, one `ok` row with the sum, `1 suites run`;
@@ -150,12 +150,12 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
   13. the same fixture sourced by zsh;
   14. `last-alone`: the last part starts after every parallel suite has ended, overlaps nothing, and
       the suite is still one row.
-- [ ] **Step 2: Run `./tests/run.test.sh`** in the foreground; expected: these cases fail, the rest pass.
-- [ ] **Step 3: Implement** in `run.sh` and `section.sh`, with the header text of `run.sh` and a
+- [x] **Step 2: Run `./tests/run.test.sh`** in the foreground; expected: these cases fail, the rest pass.
+- [x] **Step 3: Implement** in `run.sh` and `section.sh`, with the header text of `run.sh` and a
   section "A suite in parts" in `tests/AGENTS.md` (when to split, the three calls, what may stand
   outside a section, how to check a new boundary). `subjects/run.tsv` gains `tests/section.sh`, role `own`.
-- [ ] **Step 4: Run `./tests/run.test.sh` and `./tests/time-budget.test.sh`**; expected: all pass.
-- [ ] **Step 5: Commit.**
+- [x] **Step 4: Run `./tests/run.test.sh` and `./tests/time-budget.test.sh`**; expected: all pass.
+- [x] **Step 5: Commit.**
 
 ### Task 2: The nine longest suites run in parts
 
@@ -166,15 +166,15 @@ after its last section. Started by itself it has no `RUN_PART`, so every section
 
 For each suite, one commit:
 
-- [ ] **Step 1: Read it for what two copies would share:** fixed paths outside its `mktemp` folder,
+- [x] **Step 1: Read it for what two copies would share:** fixed paths outside its `mktemp` folder,
   ports, locks, process names it counts or kills. Where there is one, make it the suite's own.
-- [ ] **Step 2: Cut it** at the headings where the profile puts equal time. Add the marker, the file
+- [x] **Step 2: Cut it** at the headings where the profile puts equal time. Add the marker, the file
   in the suite's missing-file guard, the line that sources it, and the calls. Bodies are not
   re-indented. A helper or fixture used by a later section moves in front of the first section that
   needs it, or stays between two sections. A check over everything the suite did (`little-snitch-rules`
   "no rule text in any message" and "nothing left running", `weekly-research` K, `forge-protection`
   style "no write") stays outside the sections, so each part checks what it did itself.
-- [ ] **Step 3: Compare what each section starts from and does,** alone and in a whole run.
+- [x] **Step 3: Compare what each section starts from and does,** alone and in a whole run.
   `RUN_PART=<k>` runs section k alone; the hooks and traces for this are temporary and not committed.
   1. *What it starts from:* at its first line, the files under the suite's temporary folder (path, kind,
      mode, checksum), the shell's variables and functions, and the working directory. What differs was
@@ -185,9 +185,9 @@ For each suite, one commit:
      are made equal.
   3. *Checks that something is absent, unchanged or not called,* in a section with a difference in 1
      that it could rest on: seen failing with the subject broken in a copy, running that section alone.
-- [ ] **Step 4: Compare the assertions:** the labels printed by the parts, taken together, hold every
+- [x] **Step 4: Compare the assertions:** the labels printed by the parts, taken together, hold every
   label of the whole run before the change, each at least as often. Write down before and after.
-- [ ] **Step 5: Run the suite** through the runner and by itself; both pass.
+- [x] **Step 5: Run the suite** through the runner and by itself; both pass.
 
 ### Task 3: Measure, then the number at a time
 
@@ -196,34 +196,34 @@ For each suite, one commit:
 Every measurement is of both runs, the default one and the heavy suites by name, with the load before
 and after written down.
 
-- [ ] **Step 1: Measure** at 5 at a time. Cut a suite again, by Task 2's steps, where one part is longer
+- [x] **Step 1: Measure** at 5 at a time. Cut a suite again, by Task 2's steps, where one part is longer
   than the longest whole suite, and measure again when that changed something.
-- [ ] **Step 2: Shorten waits the tests set,** only when Step 1 shows a suite whose waiting holds up
+- [x] **Step 2: Shorten waits the tests set,** only when Step 1 shows a suite whose waiting holds up
   the run, and only where the test chooses the time (a stub that sleeps, a limit it passes in). Each
   such case is seen failing once with its subject broken, in a copy, and listed for the PR. Measure
   again at 5 at a time.
-- [ ] **Step 3: Try more at a time:** processors − 1, then 12, then 15 (one and a half times). Take the
+- [x] **Step 3: Try more at a time:** processors − 1, then 12, then 15 (one and a half times). Take the
   lowest number at which both runs stay within 5 minutes, and set `run.sh`'s default to that rule.
   Its header and `--help` say it. A suite that fails only at the higher number gets its cause fixed in
   the test (a fixed wait where it should wait for a sign), never a longer limit that hides it, or the
   number goes down.
-- [ ] **Step 4: `# test-slow` markers:** every suite that takes 20 s or more, or that is split, carries
+- [x] **Step 4: `# test-slow` markers:** every suite that takes 20 s or more, or that is split, carries
   one with the time and date measured at that number; the others lose theirs. (60 s when this plan was
   approved: at 15 at a time the run ends on unmarked suites of 20 to 60 s that started last.)
-- [ ] **Step 5: Commit** each change on its own.
+- [x] **Step 5: Commit** each change on its own.
 
 ### Task 4: Documents and the deciding runs
 
 **Depends on:** Task 3
 
-- [ ] **Step 1: `AGENTS.md`:** the `heavy` row's times and the "at least 15 min" of `--all`, within its
+- [x] **Step 1: `AGENTS.md`:** the `heavy` row's times and the "at least 15 min" of `--all`, within its
   size limit; `./tests/run.sh agent-instructions` passes.
-- [ ] **Step 2: `./tests/run.sh --changed`** on the final code: every suite passes; its time is noted.
-- [ ] **Step 3: The deciding runs:** three in a row of the default run and three in a row of the heavy
+- [x] **Step 2: `./tests/run.sh --changed`** on the final code: every suite passes; its time is noted.
+- [x] **Step 3: The deciding runs:** three in a row of the default run and three in a row of the heavy
   suites by name, on the code that goes to review, with no other suite running: each within 300 s,
   every suite passing. Any later change to the runner, a marker, a number of parts or a suite's waits
   makes them again.
-- [ ] **Step 4: Records:** this plan `Completed`, the spec's Status, after the reviews.
+- [x] **Step 4: Records:** this plan `Completed`, the spec's Status, after the reviews.
 
 If 5 minutes is not reached with every check kept, the limit stays as it is: the PR says done-when 5 is
 not met and what is left, and a queue item asks Michael (the mandate, decision 3).
@@ -234,3 +234,31 @@ Cold review of the whole branch by `sp-architect`, then Codex's pre-merge review
 `origin/main...feat/suite-time-budget-2`. The PR lists the assertion count of each changed suite before
 and after, each case whose wait changed with how it was seen failing, and the six deciding runs with
 their load.
+
+## How it ended
+
+Deciding runs of 2026-12-31 at 15 at a time, in a row, on a Mac with 10 processors on which other
+programs used about 3 of them; every suite passed in each:
+
+| Run | Time | Load before and after |
+|---|---|---|
+| default, 85 suites, 16,297 assertions | 287, 288, 286 s | 3 → 60, 44 → 62, 47 → 58 |
+| heavy by name, 12 suites, 6,557 assertions | 247, 246, 246 s | 43 → 69, 52 → 59, 44 → 60 |
+
+`./tests/run.sh --changed` with all four heavy suites selected: 89 suites, 20,406 assertions, 468 s,
+within the 7 to 8 min the spec expects of it.
+
+What differs from the tasks above:
+
+- **15 at a time, the highest number the spec allows.** At 12 the default run took 303 s.
+- **`run` has four parts and `little-snitch-rules` four, the last one alone.** Its case with 487,000
+  rules needs 12 s of the 30 it has, and beside other suites it took 31.
+- **`claude-settings` is a tenth suite in parts** (two), so that `agent-skills`, which checks how it
+  ends when `chezmoi managed` fails, starts only the part that asks `chezmoi`.
+- **Every suite starts in an empty folder outside the checkout.** macOS's bash writes the files of its
+  here-documents in the current folder when the sandbox closes `/tmp`; `chezmoi` walks the whole
+  checkout and stopped when one vanished under it. More suites at a time showed it more often.
+- **Work done twice is gone** from `xreview-guard` (the same question to the guard for each phrase in
+  its answer), `xreview-packet` (20,000 object files for one commit), `write-boundary-probe` (two runs
+  with the same arguments) and `provisioning` (13,000 greps). Before the first three, the default run
+  with the last part above took 302 s.

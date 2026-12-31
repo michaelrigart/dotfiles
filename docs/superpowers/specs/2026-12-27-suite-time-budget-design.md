@@ -1,7 +1,7 @@
 # A time limit for every suite and pipeline
 
-**Status:** In progress — increment 1 merged as PR #133, increment 2 on branch
-`feat/suite-time-budget-2`
+**Status:** Implemented (increment 1: PR #133; increment 2: the pull request of branch
+`feat/suite-time-budget-2`)
 
 **Sign-off:** Michael, 2026-12-27: "ok, go"
 

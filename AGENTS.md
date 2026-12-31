@@ -154,7 +154,7 @@ alone). A substring filter to `./tests/run.sh` keeps that gate; only an exact su
 
 | Suite | Needs | Why |
 |---|---|---|
-| `xreview`, `git-forge-guard`, `wt-functions`, `test-audit` | `heavy`: together about 5 min | Before every pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed against main, and runs it whenever it cannot tell. After a tool upgrade that could reach them (`brew upgrade`), run all four by name, since no diff shows that: `./tests/run.sh xreview git-forge-guard wt-functions test-audit` |
+| `xreview`, `git-forge-guard`, `wt-functions`, `test-audit` | `heavy`: together about 4 min | Before every pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed against main, and runs it whenever it cannot tell. After a tool upgrade that could reach them (`brew upgrade`), run all four by name, since no diff shows that: `./tests/run.sh xreview git-forge-guard wt-functions test-audit` |
 | `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | unsandboxed | sandboxed, each exits 2 rather than green |
 | `live-codex-daemon` | unsandboxed + the Herdr app + clean daemon | drives the real Codex daemon and a scratch app tab; the canary for Codex protocol changes. Run from a terminal of the app after `chezmoi apply`, when no review is active |
 | `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | unsandboxed + model | spend model calls. Run after each Claude Code upgrade |
