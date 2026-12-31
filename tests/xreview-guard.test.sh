@@ -1822,28 +1822,30 @@ is "V10 and a sync with one-digit descriptors" \
    "$(decision "$W" 'git merge --ff-only origin/main 2>&1') $(decision "$W" 'git merge --ff-only origin/main >/dev/null 2>&1')" "allow allow"
 section_end; fi
 
-# Section 2 leaves main moved on and feature rebased onto it, and the forge stubs answering for that head.
-if [ -z "${REBASED:-}" ]; then
-  printf 'm\n' > "$W/m.txt"; git -C "$W" add m.txt; git -C "$W" commit -q -m "main moves on, elsewhere"; publish main
-  git -C "$FW" rebase -q main; publish feature
-  REBASED="$(git -C "$W" rev-parse refs/remotes/origin/feature)"
-  export MR_SHA="$REBASED" PR_SHA="$REBASED"
-fi
-
+# What sections 3 and 4 start from, built by the first of them that runs. Section 2 leaves main moved on and
+# feature rebased onto it, and the forge stubs answering for that head.
 # AZ: a checkout whose origin is an Azure DevOps SSH URL, reached through insteadOf like W's.
 # develop is the destination, feat one change ahead; AZ stays on feat. Every az row names the
 # bug it catches: the first nine ids follow the spec's table (section 9), A1-A10.
-AZURL='git@ssh.dev.azure.com:v3/acme/Proj/Repo'
-AZORIGIN="$ROOT/remotes/az.git"; AZ="$ROOT/work/az"
-git init -q --bare "$AZORIGIN"
-mkdir -p "$AZ" && git -C "$AZ" init -q
-printf 'one\n' > "$AZ/a.txt"; git -C "$AZ" add a.txt && git -C "$AZ" commit -q -m init
-git -C "$AZ" remote add origin "$AZURL"
-git -C "$AZ" config "url.$AZORIGIN.insteadOf" "$AZURL"
-git -C "$AZ" branch develop && git -C "$AZ" switch -q -c feat
-printf 'two\n' >> "$AZ/a.txt"; git -C "$AZ" commit -q -am "edit a"
-for b in main develop feat; do git -C "$AZORIGIN" fetch -q "$AZ" "+refs/heads/$b:refs/heads/$b"; done
-git -C "$AZ" fetch -q origin
+before_3() {
+  if [ -z "${REBASED:-}" ]; then
+    printf 'm\n' > "$W/m.txt"; git -C "$W" add m.txt; git -C "$W" commit -q -m "main moves on, elsewhere"; publish main
+    git -C "$FW" rebase -q main; publish feature
+    REBASED="$(git -C "$W" rev-parse refs/remotes/origin/feature)"
+    export MR_SHA="$REBASED" PR_SHA="$REBASED"
+  fi
+  AZURL='git@ssh.dev.azure.com:v3/acme/Proj/Repo'
+  AZORIGIN="$ROOT/remotes/az.git"; AZ="$ROOT/work/az"
+  git init -q --bare "$AZORIGIN"
+  mkdir -p "$AZ" && git -C "$AZ" init -q
+  printf 'one\n' > "$AZ/a.txt"; git -C "$AZ" add a.txt && git -C "$AZ" commit -q -m init
+  git -C "$AZ" remote add origin "$AZURL"
+  git -C "$AZ" config "url.$AZORIGIN.insteadOf" "$AZURL"
+  git -C "$AZ" branch develop && git -C "$AZ" switch -q -c feat
+  printf 'two\n' >> "$AZ/a.txt"; git -C "$AZ" commit -q -am "edit a"
+  for b in main develop feat; do git -C "$AZORIGIN" fetch -q "$AZ" "+refs/heads/$b:refs/heads/$b"; done
+  git -C "$AZ" fetch -q origin
+}
 
 MK='[no Codex review]'
 ok() { "$@" >/dev/null 2>&1 || _fail "fixture: $*" refused; }
@@ -1881,6 +1883,7 @@ shellcase() { # shellcase <cwd> <command> <message part>: deny/names the draft/n
 QUOTEW='backticks in double quotes'
 
 if section; then
+before_3
 echo "Z. Azure PRs: creation is gated"
 AZC='az repos pr create --organization https://dev.azure.com/acme --project Proj --repository Repo --source-branch feat --target-branch develop --draft true --title T --description D'
 AZN='az repos pr create --source-branch feat --target-branch develop --draft true --title T --description D'
@@ -2101,16 +2104,16 @@ is "AA14 glab with --draft: a brace, glob, bracket, any other substitution, or o
    "$AAS" " deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1 deny/1/1"
 section_end; fi
 
+if section; then
 # Section 3 leaves AZ's change approved, AA's branches published, and an outage over feature and over ob1.
 if [ -z "${NEW:-}" ]; then
+  before_3
   review "$AZ" origin/develop...feat approve
   for b in ob1 ob25 obch obmv obnone obrest obrestap; do ok obranch "$b"; done
   ok outage "$W" origin/main...feature
   ok outage "$W" origin/main...ob1
   NEW='creation passes only as a draft'
 fi
-
-if section; then
 is "AA14b glab with --draft: a word that is no flag's value is denied, naming the draft and the reason" \
    "$(shellcase "$W" "$GLC --draft extra" "$STRAYW") $(shellcase "$W" "$GLC --draft --description d extra" "$STRAYW")" "deny/1/1 deny/1/1"
 DESC_OK="$ROOT/desc-ok.txt"; DESC_RDY="$ROOT/desc-ready.txt"; DESC_SP="$ROOT/desc-space.txt"
