@@ -254,8 +254,9 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    entered, which was inside the vault at that moment; where it is moved to afterwards, during
    the rest of the check or after it, is not followed (section 3: no verification after the
    create). It does not defend against a process that swaps folders several times in step with
-   the check, or that replaces the probe's randomly named file between its create and its
-   removal. Such a process already writes as Michael wherever the job can, so the job gives it
+   the check, that replaces the probe's randomly named file between its create and its
+   removal, or that puts a pipe or device at the note's name in the instant before the create
+   (bash's `noclobber` refuses an existing regular file or link, as on main, not those). Such a process already writes as Michael wherever the job can, so the job gives it
    nothing; main has no check at all and removes its probe the same way. Section 3's "no file
    is ever created outside the vault" is to be read with this limit. Options: a helper in
    another language that holds folder descriptors, as `vault-stale` does; this limit. Taken:
