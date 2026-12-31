@@ -290,7 +290,7 @@ says "a glob over 1024 bytes names the note" "vault-stale: cannot read $V/g.md"
 
 vault
 open=$(printf '[%.0s' {1..1000})
-{ printf -- '---\ndescribes:\n'; for _ in {1..100}; do printf "  - 'Org/repo:%s'\n" "$open"; done
+{ printf -- '---\ndescribes:\n'; for _ in {1..300}; do printf "  - 'Org/repo:%s'\n" "$open"; done
   printf -- '---\n'; } | nf g.md
 HOMEDIR="$T/glob" watched; is "many unclosed [ return" 0
 

@@ -92,13 +92,12 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
     open: a name ending in `.md` is opened with `os.open(name, O_RDONLY | O_NOFOLLOW |
     O_NONBLOCK, dir_fd=parent)` and dispatched on `os.fstat` of the descriptor: a folder is
     entered, a regular file is read, anything else (a FIFO, a device) is skipped. Every other
-    entry that is not a regular file by its directory-entry type (so a folder or a link, never an
-    attachment, which is not opened at all) is opened with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
+    entry (a folder, a link, or an attachment, which this open refuses) is opened with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
     O_NONBLOCK`. `ELOOP`, `ENOTDIR` or `EMLINK` from an open is a link or not a folder: skipped
     silently. The open's flag is the only link protection, so the static link
     fixtures fail when it is removed. No path is ever
-    opened from the vault's root by name. The three top-level folders `Queue`, `templates` and
-    `.obsidian` are not entered. Only names ending in `.md` are read.
+    opened from the vault's root by name. The four top-level folders `Queue`, `templates`,
+    `.obsidian` and `.trash` are not entered. Only names ending in `.md` are read.
   - per note: read line by line, only the frontmatter (first line `---`
     through the next `---`, no size cap). Any other `OSError` (errno 11 for an iCloud placeholder)
     records the note as unreadable and goes on. `describes:` is an inline list `[a, b]` or a block

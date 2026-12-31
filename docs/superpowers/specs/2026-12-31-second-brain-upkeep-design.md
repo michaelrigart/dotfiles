@@ -134,7 +134,7 @@ describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills
   as its old and its new path, and a path with a newline stays one path; `<base>` defaults to the
   remote's default branch.
 - It reads the frontmatter of every regular `.md` file under the vault except `Queue/`,
-  `templates/` and `.obsidian/`, following no symbolic link (a linked file or folder is skipped),
+  `templates/`, `.obsidian/` and `.trash/`, following no symbolic link (a linked file or folder is skipped),
   and prints one line per match: the note's path, a tab, the entry that matched. Every folder and
   note is opened relative to its parent's open descriptor with `O_NOFOLLOW`, starting at the
   vault's root, so there is no check before the open that a swapped link could pass.
@@ -227,6 +227,9 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    other people's merged files, so the skill fetches first. It also says which exit 2 means the
    check did not run, and that an existing note without `describes:` gets it when next updated.
 
+   The build added two limits (the review of the command's commit): `.trash/` is not read, so a
+   deleted note is never listed; and a `describes:` it cannot parse, with a malformed entry or a
+   glob over 1,024 bytes, names the note and exits 2 like an unreadable one.
 6. **The work is split in two increments** (2026-12-31, the size check after the build). Measured
    with `change-facts`: 413 lines of non-test code against the estimate of 250 and its limit of
    375; `vault-stale` is 325 of them (estimated 130: decision 1 and the review rounds gave it its
