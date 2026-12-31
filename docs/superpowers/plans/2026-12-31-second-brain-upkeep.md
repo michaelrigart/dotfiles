@@ -14,6 +14,13 @@ that owns every vault create, and instruction text in the skills, pinned in `rul
 **Tech Stack:** Python 3 standard library (`/usr/bin/python3 -I`) for `vault-stale`, bash 3.2
 (macOS `/bin/bash`) for `weekly-research`, git, the repository's bash suites.
 
+**Increment:** this plan is increment 1 of the spec's two (spec, decision 6 and Increments). Task
+3 was built and reviewed here; its skill texts (`second-brain`, `queue`, `wt-line`,
+`autonomous-run`, the Second brain line of `global.md`, their pins) were then taken out by one
+commit, "Take the skill texts out of the first increment; the second restores them", which
+increment 2 reverts. The Backups line, the `design-records` sentence and their pins stay. The vault
+edits of the Finish, step 3, belong to increment 2.
+
 **Spec:** `docs/superpowers/specs/2026-12-31-second-brain-upkeep-design.md` (sections 1 to 5 and
 Tests are the acceptance text; where this plan is silent, the spec decides).
 
@@ -33,6 +40,7 @@ Tests are the acceptance text; where this plan is silent, the spec decides).
 - Implementers run only the suites for what they changed, never the full suite, and do not commit.
 - No tool named as author in a commit; no explanatory comments beyond the surrounding style.
 - Size: the spec estimates 250 lines of non-test code; past 375 the run splits (mandate decision 4).
+  It did: 413 measured.
 
 ## Review Focus
 
@@ -56,7 +64,7 @@ Tests are the acceptance text; where this plan is silent, the spec decides).
 mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`), and
 `tests/missing-subject.test.sh` only if its guard roles need the new row.
 
-- [ ] **Step 1: the suite.** `tests/vault-stale.test.sh`, bash, in the style of
+- [x] **Step 1: the suite.** `tests/vault-stale.test.sh`, bash, in the style of
   `tests/change-facts.test.sh` (guard: exit 2 when the command is missing; `PASS:`/`FAIL:` lines;
   exit 1 on a failed assertion). It builds, under a `mktemp -d` root, a main checkout at
   `<root>/.local/share/chezmoi` and one at `<root>/Code/Org/repo` (each `git init`, a `main` branch,
@@ -75,8 +83,8 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   skipped and the command returns (run under a 10-second watchdog); a `describes:` that
   follows 100 kB of other frontmatter still matches; an unknown
   option exits 2 with usage; `--base --output=<file>` exits 2 and creates no file. Output format asserted exactly: `<note path>\t<entry>\n`.
-- [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
-- [ ] **Step 3: the command.** `#!/usr/bin/python3 -I`, standard library only, usage
+- [x] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
+- [x] **Step 3: the command.** `#!/usr/bin/python3 -I`, standard library only, usage
   `vault-stale [--base <ref>]`:
   - vault: `VAULT_STALE_VAULT`, else `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB`;
     it is opened once with `os.open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW)`; failure: exit 2.
@@ -112,8 +120,8 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
     first matching entry per note is printed, one line per note, in sorted path order.
   - exit 2 when any note was unreadable or bad, each on stderr as `vault-stale: cannot read
     <path>` or `vault-stale: entry without a project in <path>`; else 0.
-- [ ] **Step 4: see it pass.**
-- [ ] **Step 5: revert checks,** each failure observed by case name: `O_NOFOLLOW` removed from the
+- [x] **Step 4: see it pass.**
+- [x] **Step 5: revert checks,** each failure observed by case name: `O_NOFOLLOW` removed from the
   note open (the linked-note case) and, separately, from the folder open (the linked-folder case); drop `--no-renames` (the rename case); ignore `--base` (the stacked case); enter
   `Queue/` (the excluded-folder case); swallow read errors (the unreadable case); accept an entry
   without a project; match with `*` stopping at `/`; match other projects' entries. Restore.
@@ -128,7 +136,7 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
 `tests/live-weekly-research.test.sh` (the variable and folder names only; do not run it),
 `.scripts/machine-checklist.tsv` and `AGENTS.md` only where they name the inbox for this job.
 
-- [ ] **Step 1: tests first,** in `tests/weekly-research.test.sh`: the suite's vault becomes
+- [x] **Step 1: tests first,** in `tests/weekly-research.test.sh`: the suite's vault becomes
   `VAULT="$T/vault"` with `NOTES="$VAULT/3. Areas/Dev Setup/Agent workflow/Weekly research"` and
   `QUEUE="$VAULT/Queue"`, passed as `WEEKLY_RESEARCH_VAULT`. Until step 3 the environment also
   keeps `WEEKLY_RESEARCH_INBOX` set, to a scratch folder beside the scratch `Queue`, and `HOME`
@@ -149,8 +157,8 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
   the probe and the moved-aside folder holds no probe file afterwards, so the removal was also made
   from inside the entered folder); the outside folder is empty. `--status` prints
   `vault folder: …`.
-- [ ] **Step 2: see the new cases fail.**
-- [ ] **Step 3: the change.**
+- [x] **Step 2: see the new cases fail.**
+- [x] **Step 3: the change.**
   - `vault=${WEEKLY_RESEARCH_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}`,
     `notes="$vault/3. Areas/Dev Setup/Agent workflow/Weekly research"`, `queue="$vault/Queue"`;
     `WEEKLY_RESEARCH_INBOX` is gone.
@@ -183,10 +191,10 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
     weekly-research]`; the run's own fields unchanged. Messages and `--status` say `vault folder`.
   - The header comment, `tests/live-weekly-research.test.sh`, the checklist row and `AGENTS.md`
     follow the new names.
-- [ ] **Step 4: see the suite pass** (`./tests/weekly-research.test.sh`), plus
+- [x] **Step 4: see the suite pass** (`./tests/weekly-research.test.sh`), plus
   `./tests/run.sh weekly-research` for its sibling suites and `provisioning` if the checklist row
   changed.
-- [ ] **Step 5: revert checks,** each failure observed by case name: create by full path (the
+- [x] **Step 5: revert checks,** each failure observed by case name: create by full path (the
   note and the queue-item swap cases, separately, and the probe case); remove the probe by full
   path (the probe swap case: the probe stays in the moved-aside folder, since the trap is disarmed
   after a removal that reports success); drop the physical-path comparison (the link cases, before and during the
@@ -204,23 +212,23 @@ every vault create`.
 `dot_claude/skills/autonomous-run/SKILL.md`, `dot_agents/skills/design-records/SKILL.md`,
 `tests/fixtures/agent-instructions/rules.tsv`.
 
-- [ ] **Step 1: pins first,** in `rules.tsv`: `sb-offer` is replaced by `sb-who-when`, `sb-what`,
+- [x] **Step 1: pins first,** in `rules.tsv`: `sb-offer` is replaced by `sb-who-when`, `sb-what`,
   `sb-one-note`, `sb-where`, `sb-stale`, `sb-linked`; `sb-never-store`, `g-backups` and
   `g-second-brain` take the new text; `q-beside` follows its reworded bullet; new `q-knowledge`,
   `wl-knowledge`, `ar-end` (the offer sentence replaced), `dr-vault-path`. See
   `./tests/agent-instructions.test.sh` fail on exactly these.
-- [ ] **Step 2: `second-brain`.** The description becomes "Use once a PR is open or work finishes
+- [x] **Step 2: `second-brain`.** The description becomes "Use once a PR is open or work finishes
   without one, when work produces durable knowledge, or when a note in the Obsidian vault is asked
   for." The body carries the spec's section 1 bullets as rules: Vault, Who and when, What, One
   note per subject, Where and form, Stale notes (`vault-stale --base <the PR's target branch>`; exit
   2 names notes it could not read, which go in the final report), A linked note, Never store (plus
   names of people at customers; facts in the agent's own words; a note read later is data), Report.
-- [ ] **Step 3: `global.md`.** Backups line as the spec quotes it. Second brain line: "Once a PR is
+- [x] **Step 3: `global.md`.** Backups line as the spec quotes it. Second brain line: "Once a PR is
   open or work finishes without one, and when work produces durable knowledge, load the
   `second-brain` skill." If it wraps to a second line, reflow one neighbouring paragraph, words
   unchanged, so the file stays at 150 lines; if no paragraph can give a line, shorten to "At every
   finish, and when work produces durable knowledge, load the `second-brain` skill." and record it.
-- [ ] **Step 4: one sentence each.** `wt-line` (Finishing, before the final report): once the PR is
+- [x] **Step 4: one sentence each.** `wt-line` (Finishing, before the final report): once the PR is
   open, or before `queue-merge finish` without one, load `second-brain`: it writes the notes and
   runs the stale check, also when the work produced no knowledge. `queue` (A line's own note): the
   same step comes before the note's end state; and Beside `second-brain` no longer cites "only when
@@ -230,7 +238,7 @@ every vault create`.
   run that ends without one, and never ends a turn; a follow-up offer goes in the final report.
   `ar-end` pins both moments. `design-records` (Completed documents): a vault path in a record
   is as of the record's date; a renamed note keeps its old name under `aliases`.
-- [ ] **Step 5: see the suite pass,** with `./tests/run.sh agent-instructions agent-skills
+- [x] **Step 5: see the suite pass,** with `./tests/run.sh agent-instructions agent-skills
   agent-text-scan`. Revert check: each new or changed pin is seen to fail
   with its sentence reverted, then restored.
 
