@@ -80,13 +80,20 @@ run_guard() { local p; p="$(payload "$1" "$2")"; printf '%s' "$p" | PINNED_PATH=
 # decision <cwd> <command>: allow (silence), deny, or what else the guard printed. A guard that
 # exits non-zero prints "exit <rc>": the settings run it with onFailure block, so such an exit
 # would block the tool call.
-decision() {
-  local out rc; out="$(run_guard "$1" "$2")" && rc=0 || rc=$?
-  [ "$rc" -eq 0 ] || { printf 'exit %s' "$rc"; return; }
-  [ -n "$out" ] || { printf 'allow'; return; }
-  printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "malformed"' 2>/dev/null || printf 'malformed'
+decision() { judged "$1" "$2"; }
+# judged <cwd> <command> [<phrase>...]: the decision, then for each phrase /1 when the reason holds it and /0 when
+# not, all read from one answer of the guard.
+judged() {
+  local out rc why; out="$(run_guard "$1" "$2")" && rc=0 || rc=$?; shift 2
+  if [ "$rc" -ne 0 ]; then printf 'exit %s' "$rc"
+  elif [ -z "$out" ]; then printf 'allow'
+  else printf '%s' "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "malformed"' 2>/dev/null || printf 'malformed')"; fi
+  [ $# -gt 0 ] || return 0
+  why="$(printf '%s' "$out" | reason_in)"
+  while [ $# -gt 0 ]; do printf '/%s' "$(grep -c -F -- "$1" <<<"$why")"; shift; done
 }
-reason() { run_guard "$1" "$2" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null; }
+reason_in() { jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null; }
+reason() { run_guard "$1" "$2" | reason_in; }
 # review <repo> <range> <verdict|pending> [checkpoint]: one review of <range> on record, as
 # xreview writes it - a pending entry, then (unless pending) its receipt.
 NREV=0
@@ -1869,7 +1876,7 @@ mergeall() {
 SHELLW='may expand or split'; STRAYW='not the value of any flag'
 CATQ='"$(cat f)"'
 shellcase() { # shellcase <cwd> <command> <message part>: deny/names the draft/names the reason
-  printf '%s/%s/%s' "$(decision "$1" "$2")" "$(denies "$1" "$2" "$NEW")" "$(denies "$1" "$2" "$3")"
+  judged "$1" "$2" "$NEW" "$3"
 }
 QUOTEW='backticks in double quotes'
 
@@ -2040,23 +2047,23 @@ is "AA2d an unquoted title with its spaces escaped and --draft: the title no lon
    "$(decision "$W" "$GHC --draft --title Add\\ x")" allow
 AAD=''
 for t in 'Add x' 'Add x [no Codex review]' '[no Codex review] x'; do
-  AAD="$AAD $(decision "$W" "$GHC --title '$t'")/$(denies "$W" "$GHC --title '$t'" "$NEW")"
-  AAD="$AAD $(decision "$W" "$GLC --title '$t'")/$(denies "$W" "$GLC --title '$t'" "$NEW")"
+  AAD="$AAD $(judged "$W" "$GHC --title '$t'" "$NEW")"
+  AAD="$AAD $(judged "$W" "$GLC --title '$t'" "$NEW")"
 done
 is "AA3 gh and glab with a title and no draft flag, the old marker title included: denied, naming the draft" \
    "$AAD" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
 is "AA4 no draft flag: denied, naming the draft, for gh, glab and gh --fill" \
-   "$(decision "$W" "$GHC")/$(denies "$W" "$GHC" "$NEW") $(decision "$W" "$GLC")/$(denies "$W" "$GLC" "$NEW") $(decision "$W" "$GHC --fill")/$(denies "$W" "$GHC --fill" "$NEW")" \
+   "$(judged "$W" "$GHC" "$NEW") $(judged "$W" "$GLC" "$NEW") $(judged "$W" "$GHC --fill" "$NEW")" \
    "deny/1 deny/1 deny/1"
 AAG=''
 for c in "$GHC --draft=false" "$GHC --draft=0" "$GHC -d --draft" "$GHC --draft --draft" "$GHC -dd" "$GHC --draft=true" "$GHC -d=true" "$GHC --editor --draft" "$GHC -e -d" "$GHC -de" "$GHC --draft --title '$MK x' --editor"; do
-  AAG="$AAG $(decision "$W" "$c")/$(denies "$W" "$c" "$NEW")"
+  AAG="$AAG $(judged "$W" "$c" "$NEW")"
 done
 is "AA5 gh: --draft=false, =0, =true, -d --draft, --draft twice, -dd, and --editor with a draft: denied, naming the draft" \
    "$AAG" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
 AAL=''
 for c in "$GLC -d d" "$GLC --description d" "$GLC --draft=false" "$GLC --draft --draft" "$GLC --wip" "$GLC --draft --wip" "$GLC --wip --draft" "$GLC --draft=true"; do
-  AAL="$AAL $(decision "$W" "$c")/$(denies "$W" "$c" "$NEW")"
+  AAL="$AAL $(judged "$W" "$c" "$NEW")"
 done
 is "AA5b glab: -d is the description, --draft=false and =true, --draft twice, --wip alone or with --draft: denied, naming the draft" \
    "$AAL" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
@@ -2064,7 +2071,7 @@ is "AA5c a draft flag in a variable or with a substitution: denied" \
    "$(decision "$W" "$GHC --draft=\"\$D\"") $(decision "$W" "$GHC --draft=\"\$(x)\"") $(decision "$W" "$GLC --draft=\"\$D\"")" \
    "deny deny deny"
 is "AA6 --editor and -e with a draft: denied, naming --editor and the draft" \
-   "$(decision "$W" "$GHC --draft --editor")/$(denies "$W" "$GHC --draft --editor" '--editor')/$(denies "$W" "$GHC --draft --editor" "$NEW") $(decision "$W" "$GHC --draft -e")/$(denies "$W" "$GHC --draft -e" '--editor')/$(denies "$W" "$GHC --draft -e" "$NEW")" \
+   "$(judged "$W" "$GHC --draft --editor" '--editor' "$NEW") $(judged "$W" "$GHC --draft -e" '--editor' "$NEW")" \
    "deny/1/1 deny/1/1"
 # A word the shell may expand or split can hide a flag the gate never sees: gate the draft on
 # words that are what the program receives.
@@ -2152,7 +2159,7 @@ is "AA14g glab --fill and -f with the checkout on the source branch: denied, nam
    "$(shellcase "$OBW" "$GLC --draft --fill" "$QUICK") $(shellcase "$OBW" "$GLC --draft -f" "$QUICK") $(decision "$OBW" "$GLC --draft")" "deny/1/1 deny/1/1 allow"
 printf '/ready\n' > "$W/desc-rel.txt"
 is "AA14f a relative path is read from the command's directory" \
-   "$(decision "$W" "$GLC --draft --description \"\$(cat desc-rel.txt)\"")/$(denies "$W" "$GLC --draft --description \"\$(cat desc-rel.txt)\"" 'has a line starting with /')" "deny/1"
+   "$(judged "$W" "$GLC --draft --description \"\$(cat desc-rel.txt)\"" 'has a line starting with /')" "deny/1"
 rm -f "$W/desc-rel.txt"
 is "AA7 no merge passes on an outage: each is not an approval" \
    "$(mergeall)/$(PR_SHA=$REBASED denies "$W" "gh pr merge 9 --merge --match-head-commit $REBASED" 'not an approval')$(MR_SHA=$REBASED denies "$W" "glab mr merge 7 --sha $REBASED --auto-merge=false" 'not an approval')$(denies "$W" 'git merge feature' 'not an approval')" \
@@ -2161,28 +2168,28 @@ ok outage "$W" origin/main...obrest
 RGL="glab api -X POST projects/acme%2Fapp/merge_requests -f source_branch=obrest -f target_branch=main"
 RGH="gh api repos/acme/app/pulls -f head=obrest -f base=main"
 is "AA8 the REST creates with draft=true are not an approval, and are denied" \
-   "$(decision "$W" "$RGL -f draft=true")/$(denies "$W" "$RGL -f draft=true" 'not an approval') $(decision "$W" "$RGH -f draft=true")/$(denies "$W" "$RGH -f draft=true" 'not an approval')" \
+   "$(judged "$W" "$RGL -f draft=true" 'not an approval') $(judged "$W" "$RGH -f draft=true" 'not an approval')" \
    "deny/1 deny/1"
 ok review "$W" origin/main...obrestap approve
 is "AA8b with an approving receipt instead they pass" \
    "$(decision "$W" "${RGL//obrest/obrestap} -f draft=true") $(decision "$W" "${RGH//obrest/obrestap} -f draft=true")" "allow allow"
 ok outage "$W" origin/main...ob25 25
 is "AA9 an outage dispatched 25 hours ago opens nothing" \
-   "$(decision "$W" "${GHC/ob1/ob25} --draft")/$(denies "$W" "${GHC/ob1/ob25} --draft" 'not within the last 24 hours')" "deny/1"
+   "$(judged "$W" "${GHC/ob1/ob25} --draft" 'not within the last 24 hours')" "deny/1"
 ok review "$W" origin/main...obch changes
 ok outage "$W" origin/main...obch
 is "AA9b nor does one after a changes receipt" \
-   "$(decision "$W" "${GHC/ob1/obch} --draft")/$(denies "$W" "${GHC/ob1/obch} --draft" 'the latest verdict on this change is')" "deny/1"
+   "$(judged "$W" "${GHC/ob1/obch} --draft" 'the latest verdict on this change is')" "deny/1"
 ok outage "$W" origin/main...obmv
 ok git -C "$W" switch -q obmv; printf 'moved\n' >> "$W/obmv.txt"; ok git -C "$W" commit -q -am moved; ok git -C "$W" switch -q main; ok publish obmv
 is "AA9c nor does one once the branch head moved after the dispatch" \
-   "$(decision "$W" "${GHC/ob1/obmv} --draft")/$(denies "$W" "${GHC/ob1/obmv} --draft" 'no full-range pre-merge review of this change is on record')" "deny/1"
+   "$(judged "$W" "${GHC/ob1/obmv} --draft" 'no full-range pre-merge review of this change is on record')" "deny/1"
 NOREC='no full-range pre-merge review of this change is on record'
 is "AA10 no entry at all: denied with today's reason, and no draft advice" \
-   "$(decision "$W" "${GHC/ob1/obnone} --draft")/$(denies "$W" "${GHC/ob1/obnone} --draft" "$NOREC")/$(denies "$W" "${GHC/ob1/obnone} --draft" "$NEW")" \
+   "$(judged "$W" "${GHC/ob1/obnone} --draft" "$NOREC" "$NEW")" \
    "deny/1/0"
 is "AA10b the same for glab and az: a draft without an outage is denied with today's reason" \
-   "$(decision "$W" "${GLC/ob1/obnone} --draft")/$(denies "$W" "${GLC/ob1/obnone} --draft" "$NOREC")/$(denies "$W" "${GLC/ob1/obnone} --draft" "$NEW") $(decision "$AZ" "az repos pr create --source-branch feat --target-branch main --draft")/$(denies "$AZ" "az repos pr create --source-branch feat --target-branch main --draft" "$NOREC")/$(denies "$AZ" "az repos pr create --source-branch feat --target-branch main --draft" "$NEW")" \
+   "$(judged "$W" "${GLC/ob1/obnone} --draft" "$NOREC" "$NEW") $(judged "$AZ" "az repos pr create --source-branch feat --target-branch main --draft" "$NOREC" "$NEW")" \
    "deny/1/0 deny/1/0"
 
 AZB=feat2
@@ -2195,7 +2202,7 @@ is "AA12 az repos pr create --draft opens, as does --draft true in either case a
    "allow allow allow allow allow allow"
 AAZ=''
 for c in "$AZO" "$AZO --title 'Add x'" "$AZO --title '$MK x'" "$AZO -d '$MK x'" "$AZO --description d" "$AZO --draft false" "$AZO --draft=false" "$AZO --draft --draft" "$AZO --draft true --draft" "$AZO --draft yes" "$AZO --draft 1" "$AZO --draft=" "$AZO --draft true true"; do
-  AAZ="$AAZ $(decision "$AZ" "$c")/$(denies "$AZ" "$c" "$NEW")"
+  AAZ="$AAZ $(judged "$AZ" "$c" "$NEW")"
 done
 is "AA12b az: no draft flag (a marked title or -d, the description, alone included), --draft false, =false, twice, yes, 1, empty, two values: denied, naming the draft" \
    "$AAZ" " deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1 deny/1"
