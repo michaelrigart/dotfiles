@@ -24,7 +24,7 @@ copy; Michael applies it once merged. Project rules live only in `AGENTS.md`, ne
   `using-git-worktrees` takes `wt` as declared, without asking. Load the `wt-line` skill before
   opening, briefing, stacking or finishing a line, asking for sign-off or a final report. Never
   run `wt-rm` or `git worktree remove`. Harness worktrees follow their tool's lifecycle.
-- **Backups:** Borg skips uncommitted `wt` work (the vault's Backups note); commit at checkpoints.
+- **Backups:** on fenrir Borg holds `~/Code` but no dotfiles `wt` checkout; commit at checkpoints.
 
 ## Design records
 
@@ -66,7 +66,7 @@ live, what is tracked and when each is committed never vary per repository.
   agent attribution (session links, `Claude-Session:` trailers, `Co-authored-by:` agent lines,
   "Generated with…" footers, naming the tool) in commits, MR/PR titles and bodies, issues or
   review comments. The published record is Michael's.
-- **Second brain.** When work produces durable knowledge, load the `second-brain` skill.
+- **Second brain.** PR open, work finished or durable knowledge: load the `second-brain` skill.
 
 ## Engineering judgement
 

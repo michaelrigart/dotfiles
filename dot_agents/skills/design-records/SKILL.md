@@ -96,7 +96,7 @@ An abandoned spec is marked `Abandoned` and merged on its own. Legacy records ke
 
 Mark a completed plan so it is not run again; its execution banners bind that run only, never repository policy. Durable lessons go in the spec, plan, ADR or MR description, never in raw run files.
 
-Don't rewrite point-in-time facts.
+Don't rewrite point-in-time facts. A vault path in a record is as of the record's date; a renamed note keeps its old name under `aliases`.
 
 ## Cross-repo work
 
