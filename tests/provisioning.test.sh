@@ -121,7 +121,7 @@ lint(){
     /bin/zsh -f -n -c "$verify" >/dev/null 2>&1 || p "verify does not parse (zsh -n)"
     i=0
     while [ "$i" -lt "${#F_NAME[@]}" ]; do
-      printf '%s' "$verify" | grep -Eq -- "${F_RE[$i]}" && p "verify contains ${F_NAME[$i]}"
+      [[ $verify =~ ${F_RE[$i]} ]] && p "verify contains ${F_NAME[$i]}"
       i=$((i + 1))
     done
     # Every sqlite3 opens its database read-only: a bare one can create or journal a file.
