@@ -158,8 +158,10 @@ vault file: it takes a folder and a bare filename, and in a subshell enters the 
 its physical path to be the expected one under the vault's own resolved root, and creates
 exclusively by that filename. The physical path is read with the `pwd` command from `PATH`, not
 the builtin, so the suite can act between the check and the create. The subshell's working folder is fixed once
-entered, so a folder swapped for a link, before or during the run, fails the run with `vault: not
-writable` and never takes a file outside the vault. The state folder's copy keeps its name. `--status` says
+entered, so no file is ever created outside the vault. A folder that is a link when the helper
+enters it fails the run with `vault: not writable`. A folder renamed away after the check still
+receives the file, in its new place, and the run reports ok: the helper does not look again after
+the create (that check would have the same gap), and only Michael renames vault folders. The state folder's copy keeps its name. `--status` says
 `vault folder` where it said `vault inbox`. The live suite and `AGENTS.md` follow.
 
 ### 4. The Backups rule
