@@ -94,8 +94,9 @@ rules:
 - **Where and form.** The folder and the knowledge-note format of the vault's `AGENTS.md`;
   `1. Inbox/` only when no folder fits. An existing note is edited in place: its filename, `title`,
   `created_at` and `aliases` stay.
-- **Stale notes.** At the same moment, run `vault-stale` and bring each note it prints in line
-  with the change. `describes:` keeps covering what the note describes: a renamed or moved file's
+- **Stale notes.** At the same moment, run `vault-stale --base <the PR's target branch>` (a
+  stacked increment's lower branch, not the default) and bring each note it prints in line with the
+  change. `describes:` keeps covering what the note describes: a renamed or moved file's
   entry is replaced by its new path, and an entry is dropped only when the file is gone or the note
   no longer covers it. A new note about files of a repository lists them in `describes:`.
 - **Never store** stays as it is, plus names of people at customers. A note states facts in the
@@ -140,10 +141,9 @@ describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills
 - `VAULT_STALE_VAULT` overrides the vault's path for the suite. It writes nothing and runs no
   command a note names: note text is data.
 
-Rejected: a scheduled model audit (credits and a new job, for a problem the diff already shows);
-matching notes by searching their body for paths (false matches, and no way to say "not covered").
-Limit: a note without the field is never listed. The run adds the field to the Dev Setup notes;
-other areas get it as their notes are next written.
+Rejected: a scheduled model audit; matching notes by searching their body for paths. Limit: a note
+without the field is never listed. The run adds it to the Dev Setup notes; other areas get it as
+their notes are next written.
 
 ### 3. `weekly-research`
 
@@ -154,8 +154,9 @@ weekly-research]`; the run's own fields stay. The probe, the exclusive create an
 are unchanged and now act on that folder; a missing folder is a failed run with `vault: not
 writable`, as a missing inbox is today. The path is four folders deeper, so before the probe the
 job resolves the note folder and the queue folder (`pwd -P`) and refuses the run, the same way,
-unless each is the expected path under the vault's own resolved root: a linked folder on the way
-never takes a file outside the vault. The state folder's copy keeps its name. `--status` says
+unless each is the expected path under the vault's own resolved root. It resolves both again
+right before the vault writes, after the model has finished, and fails the run the same way. What
+is left is the instant between that check and the create (see Risks). The state folder's copy keeps its name. `--status` says
 `vault folder` where it said `vault inbox`. The live suite and `AGENTS.md` follow.
 
 ### 4. The Backups rule
@@ -186,14 +187,16 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
 - `tests/vault-stale.test.sh` (new, with `tests/subjects/vault-stale.tsv`): a fixture vault and a
   scratch repository; a match on an inline list and on a block list; `*` across `/`; another
   project's entry does not match; a renamed file matches under its old and its new name, a deleted
-  one under its name; a `Queue/` note is not read; a linked note and a note under a linked folder
+  one under its name; a file an upper branch restores matches with `--base <lower>` and not against
+  the default branch; a `Queue/` note is not read; a linked note and a note under a linked folder
   are not read, and the file outside the vault they point at is not opened; no match prints nothing
   and exits 0; an unreadable note (the other matches still printed), an entry without a project
   and a checkout outside the two roots exit 2.
 - `tests/weekly-research.test.sh`: the existing inbox cases move to the folder; the title and the
   first tag are asserted; a missing folder fails before the model starts; with `Dev Setup` (and, in
   a second case, `Queue`) a link to a folder outside the vault, the run fails before the model
-  starts and that folder stays empty.
+  starts and that folder stays empty; the same swap made while the model stub runs fails the run
+  after it, with that folder empty.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
   one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
   `g-second-brain` follow the new text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
@@ -203,7 +206,10 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
 
 - **Customer data in the vault.** Unasked writes from client projects raise the chance. Caught by
   the never-store rule, pinned, and by the final report listing every note written.
-- **Noise.** Notes that record work, not knowledge. Caught by the "what" rule and by one note per
-  subject; the report's list lets Michael see it in a week.
+- **Noise.** Notes that record work, not knowledge. Caught by the "what" rule, one note per
+  subject, and the report's list.
 - **A dropped PR** leaves a note ahead of reality; the line that drops it corrects the note.
 - **The vault has no git.** An edit is undone from the hourly Borg archive.
+- **A folder swapped for a link in the instant before a `weekly-research` write.** Not closed: bash
+  cannot hold a folder open across the create. Only Michael's account and iCloud write the vault,
+  the model's process has no filesystem access, and today's inbox write has the same property.
