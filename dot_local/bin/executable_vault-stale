@@ -1,0 +1,325 @@
+#!/usr/bin/python3 -I
+"""vault-stale [--base <ref>]
+
+Print the vault notes that describe a file this branch changed, added, removed or renamed (both
+names): one line per note, its path, a tab and the first of its describes: entries that matched.
+An entry is <project>:<glob>, the project `dotfiles` or `<Org>/<repo>` as under ~/Code, the glob
+read as shell `case` reads it. The base is --base, else the remote's default branch, else main.
+Exit 0 with or without matches; 2 for a usage error, a checkout outside those two roots, a base
+that names no commit, or a vault, folder or note it cannot read or whose entry names no project,
+each on stderr with the matches among the other notes still printed.
+It writes nothing and runs nothing a note names. No symbolic link is followed: every folder and
+note is opened relative to its parent's descriptor with O_NOFOLLOW, from the vault's root down.
+Queue/, templates/ and .obsidian/ at the top are not read. VAULT_STALE_VAULT overrides the vault.
+Python and git are pinned as in change-facts, and git runs in an environment built from scratch.
+"""
+import errno
+import os
+import re
+import stat
+import subprocess
+import sys
+import unicodedata
+
+ENV = {
+    "PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_GRAFT_FILE": os.devnull,
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+}
+if "HOME" in os.environ:
+    ENV["HOME"] = os.environ["HOME"]
+GIT = ["/usr/bin/git", "--no-pager", "--no-replace-objects", "--no-lazy-fetch", "-c", "core.fsmonitor=false"]
+DIFF = ["diff", "--name-only", "--no-renames", "--no-relative", "--ignore-submodules=none", "-z"]
+USAGE = "usage: vault-stale [--base <ref>]"
+VAULT = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB"
+SKIPPED = ("Queue", "templates", ".obsidian")
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+NOTE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+LINK = (errno.ELOOP, errno.ENOTDIR, errno.EMLINK)
+ITEM = re.compile(r"[ \t]*-(?:[ \t]+(.*))?$")
+QUOTED = re.compile(r""""((?:\\.|[^"\\])*)"|'((?:''|[^'])*)'""")
+PLAIN = re.compile(r"""[^\[\]{},"'#][^,\]]*""")
+COMMENT = re.compile(r"\s+#")
+CLASS = re.compile(r"\[:([a-z]+):\]")
+CLASSES = {
+    "alnum": ("09", "AZ", "az"), "alpha": ("AZ", "az"), "blank": ("\t\t", "  "),
+    "cntrl": ("\x00\x1f", "\x7f\x7f"), "digit": ("09",), "graph": ("!~",), "lower": ("az",),
+    "print": (" ~",), "punct": ("!/", ":@", "[`", "{~"), "space": ("\t\r", "  "), "upper": ("AZ",),
+    "xdigit": ("09", "AF", "af"),
+}
+
+
+class Fail(Exception):
+    pass
+
+
+def git(*args):
+    try:
+        done = subprocess.run(
+            GIT + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, env=ENV,
+        )
+    except OSError:
+        raise Fail("cannot run git")
+    if done.returncode:
+        raise Fail("git %s failed" % args[0])
+    return done.stdout
+
+
+def project():
+    """The checkout's project name, from where its main worktree lies."""
+    try:
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    except Fail:
+        raise Fail("not a git repository")
+    main_tree = os.path.realpath(os.path.dirname(os.fsdecode(common.rstrip(b"\n"))))
+    home = os.path.expanduser("~")
+    if main_tree == os.path.realpath(os.path.join(home, ".local/share/chezmoi")):
+        return "dotfiles"
+    parts = os.path.relpath(main_tree, os.path.realpath(os.path.join(home, "Code"))).split(os.sep)
+    if len(parts) == 2 and parts[0] != "..":
+        return "/".join(parts)
+    raise Fail("not a checkout under ~/Code or the dotfiles")
+
+
+def base_commit(ref):
+    if ref is None:
+        try:
+            ref = os.fsdecode(git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").strip())
+        except Fail:
+            ref = "main"
+    try:
+        return git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").strip().decode()
+    except Fail:
+        raise Fail("no commit named %r" % ref)
+
+
+def literal(glob, i):
+    if glob[i] == "\\" and i + 1 < len(glob):
+        return glob[i + 1], i + 2
+    return glob[i], i + 1
+
+
+def code(char):
+    return "\\U%08x" % ord(char)
+
+
+def bracket(glob, i):
+    """(expression, end) for the bracket expression opening at glob[i], None if it never closes."""
+    i += 1
+    negated = glob[i:i + 1] in ("!", "^")
+    start = i = i + negated
+    ranges = []
+    while i < len(glob) and (i == start or glob[i] != "]"):
+        named = CLASS.match(glob, i)
+        if named:
+            ranges.extend(CLASSES.get(named.group(1), ()))
+            i = named.end()
+            continue
+        low, i = literal(glob, i)
+        high = low
+        if glob[i:i + 1] == "-" and glob[i + 1:i + 2] not in ("", "]"):
+            high, i = literal(glob, i + 1)
+        if low <= high:
+            ranges.append(low + high)
+    if i >= len(glob):
+        return None
+    body = "".join(code(low) + "-" + code(high) for low, high in ranges)
+    if not body:
+        return "." if negated else "(?!)", i + 1
+    return "[%s%s]" % ("^" if negated else "", body), i + 1
+
+
+def translate(glob):
+    """The expression that matches as shell `case` does. The fixed-width run between two stars is
+    taken where it first occurs and never tried again, so many stars cannot stall the match."""
+    runs, i = [""], 0
+    while i < len(glob):
+        if glob[i] == "*":
+            runs.append("")
+            i += 1
+            continue
+        found = bracket(glob, i) if glob[i] == "[" else None
+        if found:
+            piece, i = found
+        elif glob[i] == "?":
+            piece, i = ".", i + 1
+        else:
+            char, i = literal(glob, i)
+            piece = code(char)
+        runs[-1] += piece
+    if len(runs) == 1:
+        return runs[0]
+    middle = "".join("(?=(?P<r%d>.*?%s))(?P=r%d)" % (n, run, n) for n, run in enumerate(runs[1:-1]))
+    return runs[0] + middle + ".*" + runs[-1]
+
+
+def unquote(match):
+    if match.group(1) is not None:
+        return re.sub(r'\\([\\"])', r"\1", match.group(1))
+    return match.group(2).replace("''", "'")
+
+
+def ends(rest):
+    return not rest.strip() or COMMENT.match(rest) is not None
+
+
+def block_item(text):
+    text = text.strip()
+    match = QUOTED.match(text)
+    if match:
+        return unquote(match) if ends(text[match.end():]) else None
+    if text.startswith(('"', "'")):
+        return None
+    return re.split(r"(?:^|\s)#", text)[0].rstrip()
+
+
+def inline_list(value):
+    entries, rest = [], value[1:].lstrip()
+    while not rest.startswith("]"):
+        quoted = QUOTED.match(rest)
+        match = quoted or PLAIN.match(rest)
+        if not match:
+            return None
+        entries.append(unquote(quoted) if quoted else match.group().rstrip())
+        rest = rest[match.end():].lstrip()
+        if rest.startswith(","):
+            rest = rest[1:].lstrip()
+        elif not rest.startswith("]"):
+            return None
+    return entries if ends(rest[1:]) else None
+
+
+def describes(lines):
+    """The entries of the frontmatter's describes:, None for a form this cannot read."""
+    for n, line in enumerate(lines):
+        if line.startswith("describes:"):
+            break
+    else:
+        return []
+    value = line[len("describes:"):].strip()
+    if value.startswith("["):
+        return inline_list(value)
+    if value and not value.startswith("#"):
+        return None
+    entries = []
+    for line in lines[n + 1:]:
+        item = ITEM.match(line)
+        if item:
+            entry = block_item(item.group(1) or "")
+            if entry is None:
+                return None
+            entries.append(entry)
+        elif line.strip() and not line.lstrip().startswith("#"):
+            if line[0] in " \t":
+                return None
+            break
+    return entries
+
+
+def frontmatter(stream):
+    """The lines between a first line `---` and the next one, reading no further."""
+    lines = (raw.decode("utf-8", "surrogateescape").rstrip("\r\n") for raw in stream)
+    if next(lines, "").rstrip() != "---":
+        return []
+    found = []
+    for line in lines:
+        if line.rstrip() == "---":
+            return found
+        found.append(line)
+    return []
+
+
+def notes(folder, prefix, unreadable):
+    """(path below the vault, frontmatter lines) of every note under the open folder."""
+    try:
+        with os.scandir(folder) as scan:
+            entries = list(scan)
+    except OSError:
+        unreadable.append(prefix.rstrip("/"))
+        return
+    for entry in entries:
+        if not prefix and entry.name in SKIPPED:
+            continue
+        path = prefix + entry.name
+        named = entry.name.endswith(".md")
+        try:
+            if not named and entry.is_file(follow_symlinks=False):
+                continue
+            child = os.open(entry.name, NOTE if named else FOLDER, dir_fd=folder)
+        except OSError as err:
+            if err.errno not in LINK:
+                unreadable.append(path)
+            continue
+        try:
+            mode = os.fstat(child).st_mode
+            if stat.S_ISDIR(mode):
+                yield from notes(child, path + "/", unreadable)
+            elif stat.S_ISREG(mode):
+                with os.fdopen(child, "rb", closefd=False) as stream:
+                    yield path, frontmatter(stream)
+        except OSError:
+            unreadable.append(path)
+        finally:
+            os.close(child)
+
+
+def stale(root, name, changed):
+    """(matches, problems), each a list of (path below the vault, entry or complaint)."""
+    matches, problems, unreadable = [], [], []
+    for path, lines in notes(root, "", unreadable):
+        entries = describes(lines)
+        if entries is None:
+            unreadable.append(path)
+            continue
+        match = None
+        for entry in entries:
+            of, _, glob = entry.partition(":")
+            if not of or not glob:
+                problems.append((path, "entry without a project in"))
+            elif match is None and of == name:
+                pattern = re.compile(translate(glob), re.DOTALL)
+                if any(pattern.fullmatch(p) for p in changed):
+                    match = entry
+        if match is not None:
+            matches.append((path, match))
+    problems.extend((path, "cannot read") for path in unreadable)
+    return sorted(matches), sorted(set(problems))
+
+
+def printable(text):
+    """The text with every control character and every byte that is not UTF-8 shown as ?."""
+    return "".join(
+        "?" if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch for ch in text
+    ).encode("utf-8")
+
+
+def main(argv):
+    try:
+        if argv and (len(argv) != 2 or argv[0] != "--base"):
+            raise Fail(USAGE)
+        name = project()
+        base = base_commit(argv[1] if argv else None)
+        changed = [os.fsdecode(p) for p in git(*DIFF, base + "...HEAD", "--").split(b"\0") if p]
+        vault = os.environ.get("VAULT_STALE_VAULT") or os.path.expanduser(VAULT)
+        try:
+            root = os.open(vault, FOLDER)
+        except OSError:
+            raise Fail("cannot read %s" % vault)
+    except Fail as err:
+        sys.stderr.buffer.write(b"vault-stale: " + printable(str(err)) + b"\n")
+        return 2
+    matches, problems = stale(root, name, changed)
+    for path, complaint in problems:
+        where = os.path.join(vault, path) if path else vault
+        sys.stderr.buffer.write(b"vault-stale: " + complaint.encode() + b" " + printable(where) + b"\n")
+    try:
+        for path, entry in matches:
+            sys.stdout.buffer.write(printable(os.path.join(vault, path)) + b"\t" + printable(entry) + b"\n")
+        sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return 2 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
