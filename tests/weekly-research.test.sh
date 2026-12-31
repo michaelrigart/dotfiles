@@ -1295,6 +1295,12 @@ echo "N. Failures in a row and the vault"
 TODAY=2026-11-23
 FAILNOTE="$QUEUE/2026-11-23 Weekly research is failing.md"
 queue_notes() { ls "$QUEUE" | wc -l | tr -d ' '; }
+# A second failure that comes before the vault is probed (the state folders cannot be made) still files its item.
+stub_reset; printf '%s\n' noinit > "$SD/mode"
+fresh; go
+rm -rf "$ST/logs"; : > "$ST/logs"; go; rm -f "$ST/logs"
+ok "a second failure before the vault probe writes the Queue item" test -s "$FAILNOTE"
+ok "and does not blame the vault" is "$(lr vault)" unknown
 stub_reset; printf '%s\n' noinit > "$SD/mode"
 fresh; go
 ok "the first failure counts one" is "$(lr failures_in_row)" 1

@@ -149,8 +149,8 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
   runs fails the run after it. In each of these the outside target is writable and holds the rest
   of the hierarchy (`Agent workflow/Weekly research` under it), so only the physical-path
   comparison can refuse it, and its listing (`find`, sorted) is the same before and after the run; three
-  cases, one each for the probe, the note and the queue item, where a `pwd` stub first on `PATH`
-  prints the real path (through `/bin/pwd -P`), then moves the folder aside and puts a link to an
+  cases, one each for the probe, the note and the queue item, where a `stat` stub first on `PATH`
+  answers the check's last call truthfully (spec, decision 7), then moves the folder aside and puts a link to an
   outside folder in its place, and writes a marker that it fired. The outside folder is mode 555,
   so a create or a removal by full path fails there. Each case asserts: the marker exists (the swap
   fired at that create); the file is in the moved-aside folder (for the probe: the run went on past
@@ -177,8 +177,8 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
     2. `file`: a filename containing `/` is refused; `set -o noclobber; exec 3> "./$filename"`,
        then stdin is copied to it. Exit codes keep today's meaning (exists, cannot create, write
        failed);
-    3. `probe`: `f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1`, then
-       `trap '' INT TERM HUP` first, so a signal to the whole process group cannot end the
+    3. `probe`: `trap '' INT TERM HUP` first, then
+       `f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1`, so a signal to the whole process group cannot end the
        subshell between the create and the removal (the task review), then
        `trap 'rm -f -- "$f"' EXIT`, then `rm -f -- "$f" || exit 3`, then `trap - EXIT` at once:
        the trap stays armed only for a removal that failed or was interrupted. Such a removal is
