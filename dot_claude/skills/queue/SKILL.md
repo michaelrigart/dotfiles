@@ -67,15 +67,15 @@ One list of work items, independent of any client, plus whatever waits on Michae
   without a PR: `queue-merge finish <note>` at the final report, so `closing`. Not finished and
   without a PR (a parked step, an owed review, a restart that did not converge):
   `waiting-on-michael`, by hand. Moved to a restart line whose note exists by then, or dropped by
-  Michael: `done`, by hand. Before that end state the line does the `second-brain` step (its notes
-  and the stale-note check): once the PR is open, or before `queue-merge finish`. The item's last
-  open line (every other line's note `closing` or `done`, and no increment, restart line or parent
-  line still to finish) gives `--last` right after `set` or `finish`, which sets the item note to
-  `closing` too, unless that waits on Michael; otherwise the item note's `Next` names what follows.
-  With other lines on the item, a line runs the command first, reads their notes after, and runs it
-  again with `--last` once it is the last. It changes only the item note's properties it sets, never
-  writing the note back from an earlier read, and after each write to it reads the other lines'
-  notes again.
+  Michael: `done`, by hand. Before `queue-merge set` or `queue-merge finish` the line does the
+  `second-brain` step (its notes and the stale-note check); a line that ends unfinished skips it.
+  The item's last open line (every other line's note `closing` or `done`, and no increment, restart
+  line or parent line still to finish) gives `--last` right after `set` or `finish`, which sets the
+  item note to `closing` too, unless that waits on Michael; otherwise the item note's `Next` names
+  what follows. With other lines on the item, a line runs the command first, reads their notes
+  after, and runs it again with `--last` once it is the last. It changes only the item note's
+  properties it sets, never writing the note back from an earlier read, and after each write to it
+  reads the other lines' notes again.
 - **Finished work closes by itself.** When Michael closes a session, a pass sets each finished
   `closing` note to `done`: one with a PR once that merged, one without once its own session closed.
   It moves the note's `Card` to Done with the last open note that names it. No agent sets a note

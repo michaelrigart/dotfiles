@@ -24,7 +24,7 @@ copy; Michael applies it once merged. Project rules live only in `AGENTS.md`, ne
   `using-git-worktrees` takes `wt` as declared, without asking. Load the `wt-line` skill before
   opening, briefing, stacking or finishing a line, asking for sign-off or a final report. Never
   run `wt-rm` or `git worktree remove`. Harness worktrees follow their tool's lifecycle.
-- **Backups:** on fenrir Borg holds `~/Code` but no dotfiles `wt` checkout; commit at checkpoints.
+- **Backups:** on fenrir Borg reads `~/Code` but no dotfiles `wt` checkout; commit at checkpoints.
 
 ## Design records
 

@@ -203,6 +203,28 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    classes, backslash for a literal character), so matching stays what `case` does. To reverse:
    rewrite the one file in bash; the suite drives the command only from outside.
 
+2. **The vault step is a standing instruction, not a stop** (2026-12-31, the review of the skill
+   texts). `autonomous-run` parks any action that takes effect outside the branch and any path
+   outside a mandate's `May touch`; read that way, a run in another project would park every note,
+   against "unasked, in every project". Options: leave it and have each spec name the vault in its
+   `May touch`; say once in `autonomous-run` that the step is Michael's standing instruction.
+   Taken: the second, limited to what the `second-brain` skill allows (knowledge notes and their
+   `describes:` field, nothing else in the vault), as the Basecamp card already is in `queue`.
+   This run itself stays inside its own `May touch`. To reverse: delete the sentence and its pin
+   term in `ar-end`.
+3. **Unfinished work writes nothing, and a dropped PR's notes are corrected** (same review). The
+   skills now say that a run that ends unfinished skips the step, and that the line that drops a
+   PR brings the notes it changed back in line (the Risks section already said so). To reverse:
+   delete those sentences.
+4. **The two `global.md` lines are shorter than quoted above** (2026-12-31). The file is at 150
+   lines of at most 100 columns and no paragraph could give a line. They read: "on fenrir Borg
+   reads `~/Code` but no dotfiles `wt` checkout; commit at checkpoints." and "PR open, work
+   finished or durable knowledge: load the `second-brain` skill." The pointer to the vault's
+   Backups note is dropped from the first. To reverse: restore the quoted sentences and free two
+   lines elsewhere.
+5. **`--base` takes `origin/<target>`** (same review): a local branch behind origin would list
+   other people's merged files. The skill also says which exit 2 means the check did not run.
+
 ## Tests
 
 - `tests/vault-stale.test.sh` (new, with `tests/subjects/vault-stale.tsv`): a fixture vault and a
