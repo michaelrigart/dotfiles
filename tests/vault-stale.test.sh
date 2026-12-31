@@ -12,7 +12,8 @@ pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/vault-stale.XXXXXX")"
+T="$(mktemp -d "${TMPDIR:-/tmp}/vault-stale.XXXXXX")" && [ -d "$T" ] || { echo "cannot make a scratch folder" >&2; exit 2; }
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
 trap 'chmod -R u+rwX "$T" 2>/dev/null; rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
 printf '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n' > "$GIT_CONFIG_GLOBAL"
@@ -153,7 +154,9 @@ run; is "note names with a space, a leading dash and glob characters" 0 \
 
 vault
 note $'two\nlines\tx.md' 'Org/repo:gone.txt'
-run; is "a note name with a newline or a tab cannot forge a line" 0 "$(hit 'two?lines?x.md' Org/repo:gone.txt)"
+note 'two?lines?x.md' 'Org/repo:nothing'
+run; is "a note name with a newline or a tab prints no line" 2
+says "a note name with a newline or a tab is named, not passed off as another note" "vault-stale: cannot read $V/two?lines?x.md"
 
 vault
 note Dev/real.md 'Org/repo:gone.txt'
@@ -219,7 +222,8 @@ for form in 'describes: Org/repo:gone.txt' 'describes: [Org/repo:gone.txt,' \
   'describes: ["Org/repo:gone.txt" x]' $'describes:\n  [Org/repo:gone.txt]' \
   $'describes:\n  - "Org/repo:gone.txt" x' $'describes:\n  - Org/repo:nothing\n-Org/repo:gone.txt' \
   $'describes:\n  - [Org/repo:gone.txt]' $'describes:\n  - Org/repo: gone.txt' \
-  'describes: ["Org/repo:gone.txt "]' 'describes: [" Org/repo:gone.txt"]' 'describes: ["Org/repo :gone.txt"]'; do
+  'describes: ["Org/repo:gone.txt "]' 'describes: [" Org/repo:gone.txt"]' 'describes: ["Org/repo :gone.txt"]' \
+  'describes: ["Org/repo:gone\n.txt"]' $'describes:\n  - "Org/repo:gone\\x2etxt"'; do
   vault
   printf -- '---\n%s\n---\n' "$form" | nf form.md
   run; is "a malformed describes: exits 2: ${form//$'\n'/ }" 2

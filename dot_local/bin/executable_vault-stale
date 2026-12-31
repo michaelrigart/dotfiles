@@ -37,7 +37,7 @@ FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
 NOTE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 LINK = (errno.ELOOP, errno.ENOTDIR, errno.EMLINK)
 ITEM = re.compile(r"[ \t]*-(?:[ \t]+(.*))?$")
-QUOTED = re.compile(r""""((?:\\.|[^"\\])*)"|'((?:''|[^'])*)'""")
+QUOTED = re.compile(r""""((?:\\[\\"]|[^"\\])*)"|'((?:''|[^'])*)'""")
 PLAIN = re.compile(r"""[^\[\]{},"'#][^,\]]*""")
 COMMENT = re.compile(r"\s+#")
 CLASS = re.compile(r"\[:([a-z]+):\]")
@@ -284,7 +284,9 @@ def stale(root, name, changed):
                 pattern = re.compile(translate(glob), re.DOTALL)
                 if any(pattern.fullmatch(p) for p in changed):
                     match = entry
-        if match is not None:
+        if match is not None and printable(path) != os.fsencode(path):
+            problems.append((path, "cannot read"))
+        elif match is not None:
             matches.append((path, match))
     return sorted(matches), sorted(set(problems))
 

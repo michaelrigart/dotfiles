@@ -248,8 +248,8 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    task review: Ctrl-C could leave the file). To reverse: restore `env pwd -P`.
 8. **What the folder check is for, and what it is not** (2026-12-31, the review of decision 7).
    It keeps the job inside the vault when a vault folder, or the vault's root, is a link or is
-   replaced once during a run: the root is resolved once at the start and every create is held
-   to it. It does not defend against a process that swaps folders several times in step with
+   replaced once during a run: a root that is a link is refused, the root is resolved once at
+   the start and every create is held to it. It does not defend against a process that swaps folders several times in step with
    the check, or that replaces the probe's randomly named file between its create and its
    removal. Such a process already writes as Michael wherever the job can, so the job gives it
    nothing; main has no check at all and removes its probe the same way. Section 3's "no file

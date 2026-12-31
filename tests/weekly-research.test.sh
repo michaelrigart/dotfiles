@@ -885,6 +885,16 @@ for linked in "3. Areas/Dev Setup" Queue; do
     put_back "$VAULT/$linked"
   done
 done
+# The vault's root is a link before the run starts, to a tree that holds both folders.
+rm -rf "$T/outside"; mkdir -p "$T/outside/$NREL" "$T/outside/Queue"; listing "$T/outside" > "$T/outside-before"
+stub_reset; fresh
+mv "$VAULT" "$T/aside"; ln -s "$T/outside" "$VAULT"
+go
+failed "the vault is a link"
+ok "the vault is a link: vault=not writable" is "$(lr vault)" "not writable"
+ok "the vault is a link: what it points at is as it was" is "$(listing "$T/outside")" "$(cat "$T/outside-before")"
+ok "the vault is a link: claude never started" absent "$SD/claude.argv"
+put_back "$VAULT"
 # The vault's root itself becomes a link while claude runs, to a tree that holds both folders: the root the run
 # resolved at its start is the one every create is held to.
 rm -rf "$T/outside"; mkdir -p "$T/outside/$NREL" "$T/outside/Queue"; listing "$T/outside" > "$T/outside-before"
