@@ -220,7 +220,7 @@ def describes(lines):
 
 
 def frontmatter(stream):
-    """The lines between a first line `---` and the next one, reading no further."""
+    """The lines between a first line `---` and the next one; nothing after them is looked at."""
     lines = (raw.decode("utf-8", "surrogateescape").rstrip("\r\n") for raw in stream)
     if next(lines, "").rstrip() != "---":
         return []
@@ -306,6 +306,7 @@ def main(argv):
         base = base_commit(argv[1] if argv else None)
         changed = [os.fsdecode(p) for p in git(*DIFF, base + "...HEAD", "--").split(b"\0") if p]
         vault = os.environ.get("VAULT_STALE_VAULT") or os.path.expanduser(VAULT)
+        vault = vault.rstrip("/") or "/"
         try:
             root = os.open(vault, FOLDER)
         except OSError:

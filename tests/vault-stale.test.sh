@@ -236,6 +236,9 @@ run; is "a missing vault exits 2" 2
 mkdir "$T/elsewhere"; ln -s "$T/elsewhere" "$V"
 run; is "a vault that is a link exits 2" 2
 says "a vault it cannot open is named" "vault-stale: cannot read $V"
+printf -- "---\ndescribes: ['Org/repo:gone.txt']\n---\n" > "$T/elsewhere/n.md"
+SAVED=$V; V="$V//"; run; V=$SAVED
+is "a vault that is a link, named with trailing slashes, exits 2 and reads nothing" 2
 rm "$V"
 
 # --- globs, as shell case reads them -----------------------------------------------------------
