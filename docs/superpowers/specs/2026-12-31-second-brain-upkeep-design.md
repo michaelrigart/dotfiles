@@ -248,6 +248,9 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    `AGENTS.md`, the Backups note, `describes:` on the Dev Setup notes). No code; about 130 lines
    of instruction text and pins, written and reviewed on the first branch and then taken out of
    it by one commit that the second branch reverts. This increment turns the feature on.
+   Its stale-note check, made once the notes carry `describes:`, covers both increments: it runs
+   with `--base 983e65b930dc5d09c2f075d5700e79831010e88a`, the commit the first increment started from, whether or not the first has
+   merged by then.
 
 ## Tests
 
