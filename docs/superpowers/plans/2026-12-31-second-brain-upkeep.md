@@ -70,8 +70,8 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
   opening it would exit 2; no match prints nothing and exits 0; an unreadable note exits 2, names
   the note on stderr, and still prints the other matches; an entry without a project exits 2 and
   names the note; a checkout outside the two roots exits 2; a note with no frontmatter or no
-  `describes:` is skipped silently; a diff path with a space and one with a newline; `?`, `[ab]`, `[!a]`, `[[:alpha:]]` and `\*` in a glob, each with a path that matches and one
-  that does not; a matching note under a folder named `Guides.md`; a FIFO named `Pending.md` is
+  `describes:` is skipped silently; a diff path with a space and one with a newline; `?`, `[ab]`, `[!a]`, each of the twelve POSIX classes and `\*` in a glob, each with a path
+  that matches and one that does not; a matching note under a folder named `Guides.md`; a FIFO named `Pending.md` is
   skipped and the command returns (run under a 10-second watchdog); a `describes:` that
   follows 100 kB of other frontmatter still matches; an unknown
   option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
@@ -105,7 +105,7 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`
     bad.
   - match: entries of this project. One function translates a glob to an anchored regular
     expression with `case` semantics: `*` (crosses `/`), `?`, a bracket expression with `!` or `^`
-    negation, ranges and the POSIX classes (`alpha digit alnum upper lower space punct xdigit`),
+    negation, ranges and the POSIX classes (all twelve: `alnum alpha blank cntrl digit graph lower print punct space upper xdigit`),
     `\x` for a literal `x`; an unclosed `[` is a literal. Not `fnmatch`, which lacks the classes
     and the escape. The
     first matching entry per note is printed, one line per note, in sorted path order.
