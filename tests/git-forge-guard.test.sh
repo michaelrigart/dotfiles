@@ -2254,7 +2254,7 @@ echo "== the helper deploys beside the guard =="
 # The guard looks for git-push-guard.py next to itself. A helper chezmoi never deploys
 # would leave rule 4 denying every push. .chezmoiignore is an allowlist for ~/.claude.
 if command -v chezmoi >/dev/null 2>&1 \
-   && grep -qx '.claude/git-push-guard.py' <<<"$(chezmoi --source "$SRC" managed 2>/dev/null)"; then
+   && managed=$(chezmoi --source "$SRC" managed 2>/dev/null) && grep -qx '.claude/git-push-guard.py' <<<"$managed"; then
   pass=$((pass + 1)); printf '  ok   %s\n' "git-push-guard.py is chezmoi-managed"
 else
   fail=$((fail + 1)); printf '  FAIL %s\n' "git-push-guard.py is chezmoi-managed"
