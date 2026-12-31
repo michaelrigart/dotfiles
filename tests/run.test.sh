@@ -123,11 +123,21 @@ echo "missing file under test: /x/subject.sh" >&2
 echo "probe=SKIPPED"
 exit 2
 SUITE
+# meet <pattern>: waits until $MEET files in $MARK have a matching name (unset: one), at most 10 s. What must
+# overlap waits for the others to start: on a busy machine that can take longer than any fixed pause.
+export MEET_CMD="$T/meet"
+cat > "$MEET_CMD" <<'MEET_SCRIPT'
+#!/bin/sh
+i=0
+while [ "$(ls "$MARK" | grep -c "$1")" -lt "${MEET:-1}" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+MEET_SCRIPT
+chmod 755 "$MEET_CMD"
 # Slow fixtures hold a marker for a second, then record how many markers they saw.
 for n in slowa slowb; do
   cat > "$T/$n.test.sh" <<SUITE
 #!/usr/bin/env bash
 : > "\$MARK/$n.running"
+"\$MEET_CMD" '[.]running\$'
 sleep 1
 ls "\$MARK" | grep -c '\.running\$' > "\$MARK/$n.saw"
 rm -f "\$MARK/$n.running"
@@ -252,7 +262,7 @@ ran "a nested runner (RUN_SH_LOCKED) reaches suites" yes 'ok +lockenv' "$b"
 # Bug caught: RUN_JOBS ignored, so suites never overlap (or always do).
 saw() { cat "$MARK/slowa.saw" "$MARK/slowb.saw" | sort -n | tail -1; }
 rm -f "$MARK"/*.saw
-RUN_JOBS=2 "$T/run.sh" slow >/dev/null 2>&1
+MEET=2 RUN_JOBS=2 "$T/run.sh" slow >/dev/null 2>&1
 if [ "$(saw)" = 2 ]; then _pass "RUN_JOBS=2 runs two suites at the same time"; else _fail "RUN_JOBS=2 runs two suites at the same time" "peak $(saw)"; fi
 rm -f "$MARK"/*.saw
 RUN_JOBS=1 "$T/run.sh" slow >/dev/null 2>&1
@@ -451,9 +461,9 @@ partrun() {
 }
 told='echo "part ${SECTION_PART:-unset}" >> "$MARK/sections"' # which part this is, as an outermost line
 every="one three two " whole="one part unset three two "
-{ printf '%s\n' "$told"; printf ': > "$MARK/part.${SECTION_PART:-whole}"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
+{ printf '%s\n' "$told"; printf ': > "$MARK/part.${SECTION_PART:-whole}"\n"$MEET_CMD" "^part[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
   sections3; } | mkparts zz-split "$partstag: 3  # because"
-rm -f "$MARK"/saw.*; partrun 3 zz-split; split3=$(printf '%s\n' "$parts_out" | untimed)
+rm -f "$MARK"/saw.*; MEET=3 partrun 3 zz-split; split3=$(printf '%s\n' "$parts_out" | untimed)
 eq "P1: each section runs once, what is outside them once in each part" "one part 1 part 2 part 3 three two " "$sections"
 ran "P1: one row holds the assertions of every part" yes '^  ok    zz-split +6/6$' "$parts_out"
 ran "P1: they count as one suite" yes '^all 1 suites passed \(6 assertions\)' "$parts_out"
@@ -554,8 +564,8 @@ sections3 | PARTS_SHELL=zsh mkparts zz-zsh "$partstag: 3"
 partrun 3 zz-zsh
 eq "P13: a zsh suite runs each section once" "$every" "$sections"
 ran "P13: and is one row" yes '^  ok    zz-zsh +3/3$' "$parts_out"
-{ printf 'echo "start $SECTION_PART" >> "$MARK/order"\nsleep 1\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
-rm -f "$MARK/order"; partrun 4 zz-last zz-plain
+{ printf 'echo "start $SECTION_PART" >> "$MARK/order"\n: > "$MARK/part.$SECTION_PART"\n"$MEET_CMD" "^part[.]"\nsleep 1\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
+rm -f "$MARK/order"; MEET=2 partrun 4 zz-last zz-plain
 eq "P14: last-alone: the last part starts after the others have ended" "start 3 end 3 " "$(tail -n 2 "$MARK/order" | tr '\n' ' ')"
 eq "P14: which overlap" "start start end end " "$(sed -n '1,4s/ .*//p' "$MARK/order" | tr '\n' ' ')"
 ran "P14: and the suite is one row" yes '^  ok    zz-last +3/3$' "$parts_out"
