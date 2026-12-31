@@ -246,6 +246,18 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    accept a new file and refuse a read. Section 3 also said the probe is unchanged: it now makes
    and removes its file inside the entered folder and ignores INT, TERM and HUP meanwhile (the
    task review: Ctrl-C could leave the file). To reverse: restore `env pwd -P`.
+8. **What the folder check is for, and what it is not** (2026-12-31, the review of decision 7).
+   It keeps the job inside the vault when a vault folder, or the vault's root, is a link or is
+   replaced once during a run: the root is resolved once at the start and every create is held
+   to it. It does not defend against a process that swaps folders several times in step with
+   the check, or that replaces the probe's randomly named file between its create and its
+   removal. Such a process already writes as Michael wherever the job can, so the job gives it
+   nothing; main has no check at all and removes its probe the same way. Section 3's "no file
+   is ever created outside the vault" is to be read with this limit. Options: a helper in
+   another language that holds folder descriptors, as `vault-stale` does; this limit. Taken:
+   the limit, because the job only creates one note and two Queue items, in bash, and the
+   descriptor helper would be a second implementation to keep. To reverse: move the creates
+   into a small Python helper that opens each folder with `O_NOFOLLOW`.
 
 ## Increments
 

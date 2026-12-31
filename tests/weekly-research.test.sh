@@ -780,7 +780,7 @@ ok "a notes folder whose existing files refuse writes still takes the run" is "$
 ok "and the old probe file is left as it was" is "$(cat "$NOTES/.weekly-research-last-run")" old
 rm -f "$NOTES/.weekly-research-last-run"
 # macOS may let the job create in a vault folder it may not read, so the run reads none. Restored right after.
-NOREAD=("$VAULT/3. Areas" "$VAULT/3. Areas/Dev Setup" "$VAULT/3. Areas/Dev Setup/Agent workflow" "$NOTES" "$QUEUE")
+NOREAD=("$VAULT" "$VAULT/3. Areas" "$VAULT/3. Areas/Dev Setup" "$VAULT/3. Areas/Dev Setup/Agent workflow" "$NOTES" "$QUEUE")
 stub_reset; fresh
 chmod 311 "${NOREAD[@]}"; go; chmod 755 "${NOREAD[@]}"
 ok "vault folders that cannot be read: the run is ok" is "$(lr result)/$(lr vault)" ok/writable
@@ -885,6 +885,18 @@ for linked in "3. Areas/Dev Setup" Queue; do
     put_back "$VAULT/$linked"
   done
 done
+# The vault's root itself becomes a link while claude runs, to a tree that holds both folders: the root the run
+# resolved at its start is the one every create is held to.
+rm -rf "$T/outside"; mkdir -p "$T/outside/$NREL" "$T/outside/Queue"; listing "$T/outside" > "$T/outside-before"
+stub_reset; fresh
+printf '%s\n' "$VAULT" "$T/aside" "$T/outside" > "$SD/swap.plan"; printf '%s\n' swap > "$SD/mode"
+go
+failed "the vault becomes a link while claude runs"
+ok "the vault becomes a link while claude runs: vault=not writable" is "$(lr vault)" "not writable"
+ok "the vault becomes a link while claude runs: the link was in place" test -L "$VAULT"
+ok "the vault becomes a link while claude runs: what it points at is as it was" is "$(listing "$T/outside")" "$(cat "$T/outside-before")"
+ok "the vault becomes a link while claude runs: claude had run" test -s "$SD/claude.argv"
+put_back "$VAULT"
 # The swap between the run's check of a folder and its create in it: the create is by bare name from inside.
 mkdir "$T/statstub"
 cat > "$T/statstub/stat" <<EOF

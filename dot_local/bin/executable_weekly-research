@@ -61,7 +61,7 @@ proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
 run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
-vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
+vault_root=""; vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
 fetched=0; nrows=0
 
 sanitize() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '[:cntrl:]' | cut -c1-300; }
@@ -113,7 +113,7 @@ notify() {
 # note of this run, which a later run the same day sees and leaves alone).
 vault_create() {
   (
-    root=$(cd -- "$vault" && pwd -P) || exit 1
+    root=$vault_root; [ -n "$root" ] || exit 1
     cd -- "$1" || exit 1
     p=$(pwd -P) || exit 1
     [ "$p" = "$root${1#"$vault"}" ] || exit 1
@@ -374,6 +374,9 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # the two; the run handles its own once the subshell has ended. A removal that failed is tried once more by the
 # subshell's EXIT trap, from the same folder, so it can only remove that file.
 takes_new_file() { vault_create "$1" probe; }
+# The vault's root is resolved once, here: every later create is held to this one answer, so a root replaced
+# during the run is refused.
+vault_root=$(cd -- "$vault" 2>/dev/null && pwd -P) || vault_root=""
 takes_new_file "$notes" || { vault_state="not writable"; fail_run "the vault folder is not writable: $notes"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
 takes_new_file "$queue" || { vault_state="not writable"; fail_run "the vault's Queue folder is not writable: $queue"; }
