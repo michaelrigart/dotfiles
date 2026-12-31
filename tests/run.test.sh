@@ -585,8 +585,9 @@ partrun 3 zz-zsh
 eq "P13: a zsh suite runs each section once" "$every" "$sections"
 ran "P13: and is one row" yes '^  ok    zz-zsh +3/3$' "$parts_out"
 { printf 'echo "start $SECTION_PART" >> "$MARK/order"\n: > "$MARK/part.$SECTION_PART"\n"$MEET_CMD" "^part[.]"\nsleep 1\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
-rm -f "$MARK/order"; MEET=2 partrun 4 zz-last zz-plain
-eq "P14: last-alone: the last part starts after the others have ended" "start 3 end 3 " "$(tail -n 2 "$MARK/order" | tr '\n' ' ')"
+printf '#!/usr/bin/env bash\n: > "$MARK/part.other"\n"$MEET_CMD" "^part[.]"\nsleep 3\necho "end other" >> "$MARK/order"\necho "  ok  x"\n' > "$PD/zz-other.test.sh"; chmod 755 "$PD/zz-other.test.sh"
+rm -f "$MARK/order"; MEET=3 partrun 4 zz-last zz-other
+eq "P14: last-alone: the last part starts after its siblings and a longer suite beside them have ended" "end other start 3 end 3 " "$(tail -n 3 "$MARK/order" | tr '\n' ' ')"
 eq "P14: which overlap" "start start end end " "$(sed -n '1,4s/ .*//p' "$MARK/order" | tr '\n' ' ')"
 ran "P14: and the suite is one row" yes '^  ok    zz-last +3/3$' "$parts_out"
 section_end; fi
