@@ -197,7 +197,11 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
   first tag are asserted; a missing folder fails before the model starts; with `Dev Setup` (and, in
   a second case, `Queue`) a link to a folder outside the vault, the run fails before the model
   starts and that folder stays empty; the same swap made while the model stub runs fails the run
-  after it, with that folder empty.
+  after it, with that folder empty. One case swaps after the check and before the create: the
+  suite's `mktemp` stub, which the probe calls once it has entered and checked the folder, replaces
+  the folder with a link and then creates its file; the outside folder must stay empty, which
+  holds only when the create is by bare filename from inside the entered folder. The probe and
+  both creates go through one helper for the enter-and-check, so this case covers all three.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
   one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
   `g-second-brain` follow the new text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
