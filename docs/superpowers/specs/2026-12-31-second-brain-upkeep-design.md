@@ -124,7 +124,8 @@ repository paths with shell `case` semantics, so `*` crosses `/`.
 describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills/wt-line/*"]
 ```
 
-`vault-stale [--base <ref>]` (`dot_local/bin/executable_vault-stale`, bash 3.2, read-only):
+`vault-stale [--base <ref>]` (`dot_local/bin/executable_vault-stale`, Python 3 from
+`/usr/bin/python3 -I` like `change-facts`, standard library only, read-only):
 
 - The project is taken from the main worktree's path (the parent of `git rev-parse
   --git-common-dir`): `~/.local/share/chezmoi` is `dotfiles`, `~/Code/<Org>/<repo>` is
@@ -134,7 +135,9 @@ describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills
   remote's default branch.
 - It reads the frontmatter of every regular `.md` file under the vault except `Queue/`,
   `templates/` and `.obsidian/`, following no symbolic link (a linked file or folder is skipped),
-  and prints one line per match: the note's path, a tab, the entry that matched.
+  and prints one line per match: the note's path, a tab, the entry that matched. Every folder and
+  note is opened relative to its parent's open descriptor with `O_NOFOLLOW`, starting at the
+  vault's root, so there is no check before the open that a swapped link could pass.
 - Exit 0 with or without matches. Exit 2 when the vault or a note cannot be read (an iCloud
   placeholder fails with errno 11) or a `describes:` entry has no project: each such path goes to
   stderr, and the matches among the notes it could read are still printed.
@@ -186,6 +189,17 @@ Nine finished records name `1. Inbox/…` paths. They are point-in-time and stay
 (Completed documents) gets one sentence: a vault path in a record is as of the record's date; a
 renamed note keeps its old name under `aliases`. The `queue` and `merge-request` skills' path
 `3. Areas/Viu More/Basecamp projects.md` is current and stays.
+
+## Decisions made without you
+
+1. **`vault-stale` is Python, not bash** (2026-12-31, the plan review). The plan's bash version
+   found notes with `find` and then opened them by path; a note or folder replaced by a link
+   between the two would be opened outside the vault, against "following no symbolic link". Options:
+   keep bash and accept the gap; bash with a folder check per note (the last path component stays
+   open to the swap); Python opening each component with `O_NOFOLLOW` from the vault's descriptor.
+   Taken: Python, as `change-facts` already is, because the open itself then refuses a link and no
+   test hook is needed. Behaviour, options, output and exit codes are as section 2 says. To reverse:
+   rewrite the one file in bash; the suite drives the command only from outside.
 
 ## Tests
 
