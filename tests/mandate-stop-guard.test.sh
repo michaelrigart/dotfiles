@@ -348,7 +348,7 @@ after=$(snapshot "$C2" "$ROOT/b21other")
 is "B21 and neither directory's files nor the marker's bytes change" "$after" "$before"
 
 code=$(grep -v '^[[:space:]]*#' "$HOOK")
-if printf '%s\n' "$code" | grep -Eq '(^|[;&|(`[:space:]])git[[:space:]]'; then _fail "B22 the hook runs no git command" "$(printf '%s\n' "$code" | grep -En '(^|[;&|(`[:space:]])git[[:space:]]')"
+if grep -Eq '(^|[;&|(`[:space:]])git[[:space:]]' <<<"$code"; then _fail "B22 the hook runs no git command" "$(printf '%s\n' "$code" | grep -En '(^|[;&|(`[:space:]])git[[:space:]]')"
 else _pass "B22 the hook runs no git command"; fi
 redir=$(printf '%s\n' "$code" | sed -E 's#[0-9]*>&[0-9]##g; s#[0-9]*>[[:space:]]*/dev/null##g' | grep -E '>>?[[:space:]]*[^[:space:]&|>]')
 is "B22 and writes to no file (only >&2 and /dev/null)" "$redir" ""

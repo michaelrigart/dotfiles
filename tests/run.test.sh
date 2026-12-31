@@ -169,7 +169,7 @@ chmod 755 "$T"/*.sh
 # suite it ran and `skip  <suite>` for one it skipped.
 ran() {
   local got=no
-  printf '%s\n' "$4" | grep -Eq "$3" && got=yes
+  grep -Eq "$3" <<<"$4" && got=yes
   if [ "$got" = "$2" ]; then _pass "$1"; else _fail "$1" "$(printf '%s' "$4" | tr '\n' '|')"; fi
 }
 
@@ -896,23 +896,23 @@ on_main() { G switch -q main && commit "$1" && G switch -q -C work; }
 # both <label> <reason regex> <output>: both heavy suites ran, each carrying the reason.
 both() {
   local a=no b=no
-  printf '%s\n' "$3" | grep -Eq "ok +heavya .*\[needs: heavy; $2\]" && a=yes
-  printf '%s\n' "$3" | grep -Eq "ok +heavyb .*\[needs: heavy; $2\]" && b=yes
+  grep -Eq "ok +heavya .*\[needs: heavy; $2\]" <<<"$3" && a=yes
+  grep -Eq "ok +heavyb .*\[needs: heavy; $2\]" <<<"$3" && b=yes
   if [ "$a$b" = yesyes ]; then _pass "$1"; else _fail "$1" "$(printf '%s' "$3" | tr '\n' '|')"; fi
 }
 # only_a <label> <reason regex> <output>: heavya ran carrying the reason; heavyb, which has
 # nothing wrong, was left out for want of a changed subject.
 only_a() {
   local a=no b=no
-  printf '%s\n' "$3" | grep -Eq "ok +heavya .*\[needs: heavy; $2\]" && a=yes
-  printf '%s\n' "$3" | grep -Eq 'skip +heavyb +needs: heavy \(no subject changed since [0-9a-f]+\)$' && b=yes
+  grep -Eq "ok +heavya .*\[needs: heavy; $2\]" <<<"$3" && a=yes
+  grep -Eq 'skip +heavyb +needs: heavy \(no subject changed since [0-9a-f]+\)$' <<<"$3" && b=yes
   if [ "$a$b" = yesyes ]; then _pass "$1"; else _fail "$1" "$(printf '%s' "$3" | tr '\n' '|')"; fi
 }
 # neither <label> <output>: both heavy suites were left out for want of a changed subject.
 neither() {
   local a=no b=no
-  printf '%s\n' "$2" | grep -Eq 'skip +heavya +needs: heavy \(no subject changed since [0-9a-f]+\)$' && a=yes
-  printf '%s\n' "$2" | grep -Eq 'skip +heavyb +needs: heavy \(no subject changed since [0-9a-f]+\)$' && b=yes
+  grep -Eq 'skip +heavya +needs: heavy \(no subject changed since [0-9a-f]+\)$' <<<"$2" && a=yes
+  grep -Eq 'skip +heavyb +needs: heavy \(no subject changed since [0-9a-f]+\)$' <<<"$2" && b=yes
   if [ "$a$b" = yesyes ]; then _pass "$1"; else _fail "$1" "$(printf '%s' "$2" | tr '\n' '|')"; fi
 }
 
@@ -1408,7 +1408,7 @@ out="$(rr --changed)"
 ran "the runner reads no real subject file as malformed or unreadable" no 'subject map (at [0-9a-f]+ )?(malformed|unreadable)' "$out"
 bad=
 for n in "${real[@]}"; do
-  printf '%s\n' "$out" | grep -Eq "skip +$n +needs: heavy \(no subject changed since [0-9a-f]+\)$" || bad="$bad $n"
+  grep -Eq "skip +$n +needs: heavy \(no subject changed since [0-9a-f]+\)$" <<<"$out" || bad="$bad $n"
 done
 if [ -z "$bad" ]; then _pass "and every real suite is skipped as unchanged"; else _fail "and every real suite is skipped as unchanged" "not skipped:$bad"; fi
 section_end; fi

@@ -54,7 +54,7 @@ touched="$(printf '%s\n' "$diff_out" | sed -n 's|^diff --git a/\(.*\) b/.*|\1|p'
 for p in .codex/hooks.json .codex/hooks .codex/agents .codex/memories/extensions/external_agent_import \
     .codex/memories_v2/extensions/external_agent_import .agents/skills/imported-one \
     .agents/skills/merge-request/extra.md .agents/skills/merge-request/scripts; do
-  if printf '%s\n' "$touched" | grep -qxF "$p"; then _pass "the dry run removes $p"
+  if grep -qxF "$p" <<<"$touched"; then _pass "the dry run removes $p"
   else _fail "the dry run removes $p" "not in the diff"; fi
 done
 for p in $keep; do

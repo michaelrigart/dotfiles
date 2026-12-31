@@ -40,11 +40,11 @@ emit() {
 
 # has <regex> <label> — the emitted TOML must contain it
 has() {
-  if printf '%s' "$OUT" | grep -Eq "$1"; then _pass "$2"
+  if grep -Eq "$1" <<<"$OUT"; then _pass "$2"
   else _fail "$2" "$(printf '%s' "$OUT" | head -c 200)"; fi
 }
 hasnt() {
-  if printf '%s' "$OUT" | grep -Eq "$1"; then _fail "$2" "$(printf '%s' "$OUT" | grep -E "$1" | head -2)"
+  if grep -Eq "$1" <<<"$OUT"; then _fail "$2" "$(printf '%s' "$OUT" | grep -E "$1" | head -2)"
   else _pass "$2"; fi
 }
 

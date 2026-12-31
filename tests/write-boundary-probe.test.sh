@@ -102,7 +102,7 @@ if [ "$rc" -eq "$n" ]; then _pass "the exit status equals the number of failed k
 # The sibling probe. value <output> <key>: the key's value, or <none>.
 value() { local v; v=$(printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1); printf '%s' "${v:-<none>}"; }
 # has_line <output> <ERE>: whether some line matches.
-has_line() { printf '%s\n' "$1" | grep -Eq "$2"; }
+has_line() { grep -Eq "$2" <<<"$1"; }
 shared="$H/.local/share"
 sw="$shared/chezmoi-wt"
 

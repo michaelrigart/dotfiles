@@ -481,7 +481,7 @@ else _pass "the acting range ends at its anchor"; fi
 for rule in 'Fix the class, not the instance.' 'One cause, one fix.' \
             'Check each fix against its failure scenario.' \
             'Re-read what depends on the changed text.' 'One dispatch per round.'; do
-  if printf '%s\n' "$acting" | grep -qF "**$rule**"; then
+  if grep -qF "**$rule**" <<<"$acting"; then
     _pass "the fix-round rule '$rule' is under Acting on findings"
   else _fail "the fix-round rule '$rule' is under Acting on findings" "missing"; fi
 done

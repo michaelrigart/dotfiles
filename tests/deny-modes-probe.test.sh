@@ -86,7 +86,7 @@ run_suite() {
 }
 # has <fixed string> <description>
 has() {
-  if printf '%s\n' "$out" | grep -qF -- "$1"; then _pass "$2"; else _fail "$2" "$out"; fi
+  if grep -qF -- "$1" <<<"$out"; then _pass "$2"; else _fail "$2" "$out"; fi
 }
 # count <regex> <want> <description>
 count() {

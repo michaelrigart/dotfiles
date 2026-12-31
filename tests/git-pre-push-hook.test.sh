@@ -196,7 +196,7 @@ else
   got=$LAST_ERR
   # The suite's gitconfig carries a format.pretty like Michael's, which once made gitleaks report
   # findings with no commit. The fingerprint must be commit-bound.
-  if printf '%s\n' "$got" | grep -Eq '\(fingerprint [0-9a-f]{40}:creds\.txt:aws-access-token:1\)'; then
+  if grep -Eq '\(fingerprint [0-9a-f]{40}:creds\.txt:aws-access-token:1\)' <<<"$got"; then
     ok "the fingerprint is bound to the commit, despite format.pretty"
   else bad "the fingerprint is bound to the commit, despite format.pretty ($got)"; fi
   # The directory the push is run from is not the repository that is scanned: the same push, two
@@ -886,7 +886,7 @@ if ! managed=$(chezmoi --source "$SRC" managed 2>"$TMP/managed.err"); then
   exit 2
 fi
 for f in .config/git/hooks/pre-push .config/git/hooks/secret-scan; do
-  if printf '%s\n' "$managed" | grep -qx "$f"; then ok "chezmoi manages $f"; else bad "chezmoi manages $f"; fi
+  if grep -qx "$f" <<<"$managed"; then ok "chezmoi manages $f"; else bad "chezmoi manages $f"; fi
 done
 
 echo

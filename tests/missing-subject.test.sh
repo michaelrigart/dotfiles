@@ -43,7 +43,7 @@ bounded() {
 verdict() {
   local passed named=no
   passed=$(printf '%s\n' "$OUT" | grep -cE '^[[:space:]]*(ok|PASS)([[:space:]]|:)')
-  printf '%s\n' "$OUT" | grep -qF -- "$2" && named=yes
+  grep -qF -- "$2" <<<"$OUT" && named=yes
   if [ "$RC" -eq 2 ] && [ "$passed" -eq 0 ] && [ "$named" = yes ]; then _pass "$1"
   else _fail "$1" "exit=$RC, $passed assertions passed, names $2: $named"; fi
 }
