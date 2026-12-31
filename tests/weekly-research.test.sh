@@ -22,7 +22,7 @@ pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/weekly-research.XXXXXX")"
+T="$(mktemp -d "${TMPDIR:-/tmp}/weekly-research.XXXXXX")" && [ -d "$T" ] || { echo "cannot make a scratch folder" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
 # The deployed layout: both scripts side by side, the config folder beside them.

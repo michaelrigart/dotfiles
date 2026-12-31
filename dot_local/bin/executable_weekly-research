@@ -374,9 +374,9 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # the two; the run handles its own once the subshell has ended. A removal that failed is tried once more by the
 # subshell's EXIT trap, from the same folder, so it can only remove that file.
 takes_new_file() { vault_create "$1" probe; }
-# The vault's root is resolved once, here: every later create is held to this one answer, so a root replaced
-# during the run is refused, and so is a root that is a link.
-if [ -L "$vault" ]; then vault_root=""; else vault_root=$(cd -- "$vault" 2>/dev/null && pwd -P) || vault_root=""; fi
+# The vault's root is worked out once, here, as its parent's physical path plus its own name, never by following
+# it: every later create is held to this one answer, so a root that is a link, now or later in the run, is refused.
+vault_root=$(cd -- "$(dirname -- "$vault")" 2>/dev/null && pwd -P) && vault_root=${vault_root%/}/$(basename -- "$vault") || vault_root=""
 takes_new_file "$notes" || { vault_state="not writable"; fail_run "the vault folder is not writable: $notes"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
 takes_new_file "$queue" || { vault_state="not writable"; fail_run "the vault's Queue folder is not writable: $queue"; }
