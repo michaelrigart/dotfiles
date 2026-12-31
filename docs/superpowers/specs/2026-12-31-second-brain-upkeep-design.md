@@ -161,7 +161,7 @@ vault file: it takes a folder and a bare filename, and in a subshell enters the 
 its physical path to be the expected one under the vault's own resolved root, and creates
 exclusively by that filename. The physical path comes from the shell's own `pwd -P` and is tied to the entered
 folder by comparing device and inode (`stat`), which reads no folder (decision 7). The subshell's working folder is fixed once
-entered, so no file is ever created outside the vault. A folder that is a link when the helper
+entered, so no file is created outside the vault (within the limit decision 8 states). A folder that is a link when the helper
 enters it fails the run with `vault: not writable`. A folder renamed away after the check still
 receives the file, in its new place, and the run reports ok: the helper does not look again after
 the create (that check would have the same gap), and only Michael renames vault folders. The state folder's copy keeps its name. `--status` says
