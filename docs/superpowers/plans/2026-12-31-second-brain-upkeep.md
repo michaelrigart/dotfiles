@@ -175,6 +175,8 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
        then stdin is copied to it. Exit codes keep today's meaning (exists, cannot create, write
        failed);
     3. `probe`: `f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1`, then
+       `trap '' INT TERM HUP` first, so a signal to the whole process group cannot end the
+       subshell between the create and the removal (the task review), then
        `trap 'rm -f -- "$f"' EXIT`, then `rm -f -- "$f" || exit 3`, then `trap - EXIT` at once:
        the trap stays armed only for a removal that failed or was interrupted. Such a removal is
        tried once more by that trap as the subshell ends, from the same working folder, so it can only
