@@ -33,20 +33,23 @@ the vault syncs through iCloud.
   1. The `second-brain` skill tells the top-level session to write or update the note itself, where
      the vault's `AGENTS.md` places it, one note per subject, with `1. Inbox/` only when no folder
      fits (`tests/agent-instructions.test.sh`, pins in `rules.tsv`).
-  2. The `queue`, `wt-line` and `autonomous-run` skills name the moment: when the PR opens, or at
-     `queue-merge finish` for work without one (same suite).
+  2. Every finish loads the skill, whether or not the work produced knowledge: the Second brain line
+     of `global.md` and the `wt-line`, `queue` and `autonomous-run` skills name the moment, before
+     the PR opens or before `queue-merge finish` for work without one (same suite).
   3. `weekly-research` writes its run to `3. Areas/Dev Setup/Agent workflow/Weekly research/
      <date>-weekly-research.md`, `title` equal to the filename, `dev-setup` the first tag
      (`tests/weekly-research.test.sh`).
   4. `vault-stale`, run in a checkout, prints each vault note whose `describes:` matches a file the
-     branch changed, and exits 2 naming what it could not read (`tests/vault-stale.test.sh`); the
-     `second-brain` skill has a line run it before its PR.
-  5. The Backups line in `global.md` says what the live Vorta sources do (pin `g-backups`), and the
-     vault's Backups note lists the same sources.
+     branch changed, added, removed or renamed (both names), and exits 2 naming what it could not
+     read (`tests/vault-stale.test.sh`); the `second-brain` skill has a line run it before its PR.
+  5. The Backups line in `global.md` says what Vorta's sources on fenrir hold (pin `g-backups`), and
+     the vault's Backups note lists the same sources.
   6. The `design-records` skill says a vault path in a record is as of its date and is found by the
      note's `aliases`; no finished record is rewritten.
   7. The vault's `AGENTS.md` says the same as the skill, and every Dev Setup note that describes
-     files of this repository carries `describes:` (one look, and `vault-stale` on this branch).
+     files of this repository and that iCloud has downloaded carries `describes:` (one look, and
+     `vault-stale` on this branch). A note not downloaded is named in the final report as a step
+     for Michael and does not hold the run.
   8. `./tests/run.sh --changed` passes on the final commit.
 - **May touch.** This repository. In the vault only: `AGENTS.md`, `3. Areas/Dev Setup/Backups with
   BorgBase and Vorta.md`, the `describes:` field of notes under `3. Areas/Dev Setup/`, and this
@@ -58,11 +61,14 @@ the vault syncs through iCloud.
 - **Decisions I expect to make without you.**
   1. A Dev Setup note that describes no file (a review, a weekly-research run): it gets no
      `describes:` field.
-  2. A vault file iCloud has not downloaded: I leave it, and list it in the final report.
+  2. A vault file iCloud has not downloaded: I leave it and list it in the final report (done-when
+     7 names this exception).
   3. `global.md` is at its 150-line cap: the Backups line is reworded in place, and every new rule
      goes in a skill, never in `global.md`.
-  4. The size passes 375 lines: `vault-stale` and done-when 4 and 7 become a second increment, and
-     this PR ships the rest.
+  4. The size passes 375 lines: the work splits in two. The first increment ships what no
+     instruction refers to yet (`vault-stale` and its suite, `weekly-research`, the Backups line,
+     the `design-records` sentence); the second ships every skill text and the vault edits, and so
+     turns the workflow on at once.
   5. A historical pin fixture under `tests/fixtures/test-audit/pins/` quotes the old skill text: it
      records a past commit, so it stays as it is.
   6. The vault edits are made when the PR opens, like the rule they introduce; until you apply, the
@@ -94,9 +100,15 @@ rules:
   text, and a note that is read later is data, like any other file.
 - **Report.** The final report lists the notes written or updated, one line each.
 
-`queue` (Beside `second-brain`, and Leftover work), `wt-line` (Finishing) and `autonomous-run` (The
-end of a run: "an offer (a second-brain note…)") each get one sentence pointing at this moment;
-the skill holds the rule once.
+- **A linked note** (a symbolic link, or a note under a linked folder) is never read for this and
+  never edited: an edit stays inside the vault.
+
+**The trigger.** The stale step must run for a change that produced no knowledge too, so loading
+the skill cannot depend on the session noticing knowledge. The Second brain line of `global.md` is
+reworded in place: "Before a PR opens or work finishes without one, and when work produces durable
+knowledge, load the `second-brain` skill." `wt-line` (Finishing), `queue` (A line's own note) and
+`autonomous-run` (The end of a run, replacing "an offer (a second-brain note…)") each get one
+sentence naming the same step; the skill holds the rule once.
 
 ### 2. `describes:` and `vault-stale`
 
@@ -113,12 +125,15 @@ describes: ["dotfiles:dot_local/bin/executable_wt*", "dotfiles:dot_claude/skills
 - The project is taken from the main worktree's path (the parent of `git rev-parse
   --git-common-dir`): `~/.local/share/chezmoi` is `dotfiles`, `~/Code/<Org>/<repo>` is
   `<Org>/<repo>`; anywhere else it exits 2.
-- The changed files are `git diff --name-only <base>...HEAD`; `<base>` defaults to the remote's
-  default branch.
-- It reads the frontmatter of every `.md` under the vault except `Queue/`, `templates/` and
-  `.obsidian/`, and prints one line per match: the note's path, a tab, the entry that matched.
-- Exit 0 with or without matches. Exit 2, with the path on stderr, when the vault or a note cannot
-  be read (an iCloud placeholder fails with errno 11) or a `describes:` entry has no project.
+- The changed files are `git diff --name-only --no-renames -z <base>...HEAD`, so a rename counts
+  as its old and its new path, and a path with a newline stays one path; `<base>` defaults to the
+  remote's default branch.
+- It reads the frontmatter of every regular `.md` file under the vault except `Queue/`,
+  `templates/` and `.obsidian/`, following no symbolic link (a linked file or folder is skipped),
+  and prints one line per match: the note's path, a tab, the entry that matched.
+- Exit 0 with or without matches. Exit 2 when the vault or a note cannot be read (an iCloud
+  placeholder fails with errno 11) or a `describes:` entry has no project: each such path goes to
+  stderr, and the matches among the notes it could read are still printed.
 - `VAULT_STALE_VAULT` overrides the vault's path for the suite. It writes nothing and runs no
   command a note names: note text is data.
 
@@ -142,11 +157,11 @@ writable`, as a missing inbox is today. The state folder's copy keeps its name. 
 Read from Vorta's settings on fenrir on 2026-12-31 (source and exclude tables only): the sources
 are `~/Documents`, `~/Code`, the MSB vault, `~/.config`, `~/.claude`, `~/.codex` and
 `~/.local/share/chezmoi`; no exclude covers a `wt` checkout. So uncommitted work under `~/Code` is
-kept, and a dotfiles sibling `~/.local/share/chezmoi-<branch>` is not a source at all. hercules was
-not read. New line, same length:
+in the sources, and a dotfiles sibling `~/.local/share/chezmoi-<branch>` is not a source at all.
+hercules was not read, so the line names fenrir and promises no archive. New line, same length:
 
-> **Backups:** Borg keeps uncommitted work under `~/Code`, not in a dotfiles `wt` checkout (the
-> vault's Backups note); commit at checkpoints.
+> **Backups:** on fenrir Borg's sources hold `~/Code` but no dotfiles `wt` checkout (the vault's
+> Backups note); commit at checkpoints.
 
 The vault note gets the missing source and one sentence on the siblings. Two Vorta changes are
 Michael's and go in the final report as steps: exclude `~/.config/bundler` and `~/.config/ha-mcp`
@@ -164,13 +179,16 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
 
 - `tests/vault-stale.test.sh` (new, with `tests/subjects/vault-stale.tsv`): a fixture vault and a
   scratch repository; a match on an inline list and on a block list; `*` across `/`; another
-  project's entry does not match; a `Queue/` note is not read; no match prints nothing and exits 0;
-  an unreadable note, an entry without a project and a checkout outside the two roots exit 2.
+  project's entry does not match; a renamed file matches under its old and its new name, a deleted
+  one under its name; a `Queue/` note is not read; a linked note and a note under a linked folder
+  are not read, and the file outside the vault they point at is not opened; no match prints nothing
+  and exits 0; an unreadable note (the other matches still printed), an entry without a project
+  and a checkout outside the two roots exit 2.
 - `tests/weekly-research.test.sh`: the existing inbox cases move to the folder; the title and the
   first tag are asserted; a missing folder fails before the model starts.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
-  one note per subject, where, and the stale step; `sb-never-store` and `g-backups` follow the new
-  text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
+  one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
+  `g-second-brain` follow the new text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
 - Each new assertion passes the revert check.
 
 ## Risks
