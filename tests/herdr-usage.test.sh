@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 44 s on 2026-12-31
 # Tests for dot_config/herdr-app/executable_usage.sh: the usage segments the Herdr app's usage
 # mod asks for, one a call.
 #

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 121 s on 2026-12-31
 # Tests for the chezmoi_top_git_module_hooks probe, the sibling probe and the failed_keys line of
 # tests/live-write-boundary.test.sh, without measuring a sandbox.
 #

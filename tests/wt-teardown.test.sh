@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 20 s on 2026-12-31
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SUBJECT="$ROOT/dot_local/bin/executable_wt-teardown"

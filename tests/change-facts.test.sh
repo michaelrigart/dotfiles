@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 63 s on 2026-12-31
 # Tests for dot_local/bin/executable_change-facts: it prints the measured facts of the change
 # since the merge base of two commits (lines per class, the 2000 ceiling, test lines deleted, CI
 # workflow files, dependency lines), judges nothing, and reads only the two commits' history.

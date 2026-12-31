@@ -86,6 +86,7 @@
 #    macOS tail and head read -N as -n N; head -0 fails as head -n 0 does.
 
 # test-requires: heavy  # 142 s on 2026-11-15
+# test-slow  # 111 s on 2026-12-31
 # test-parts: 3
 set -uo pipefail
 

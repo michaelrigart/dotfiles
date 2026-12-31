@@ -1,4 +1,5 @@
 #!/bin/zsh
+# test-slow  # 161 s on 2026-12-31
 # Tests for bin/checkout-spaces, bin/retire, wt-app --prompt and open-space (--no-focus), and for what
 # `chezmoi add` leaves alone in the app's folder, on dot_config/herdr-app as chezmoi renders it. Run:
 # ./tests/herdr-app.test.sh

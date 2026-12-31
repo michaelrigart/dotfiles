@@ -3,6 +3,7 @@
 # Isolation is not optional: provision.sh deletes files under $HOME and rewrites macOS
 # defaults, so every run gets a temporary HOME and every temporary XDG root, plus the
 # two override points. Run: ./tests/provision.test.sh
+# test-slow  # 154 s on 2026-12-31
 # test-parts: 3
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"

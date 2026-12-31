@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 110 s on 2026-11-14
+# test-slow  # 112 s on 2026-12-31
 # test-parts: 4 last-alone
 # Tests for tests/run.sh: the requirement gate (a suite tagged `# test-requires:` runs only
 # when named exactly or with --all; a substring filter must still skip it), the parallel

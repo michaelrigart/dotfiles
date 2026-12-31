@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 95 s on 2026-12-31
 # Tests for dot_local/bin/executable_time-budget: the times it measures from stub forges and fixture
 # session logs, what it judges over its limit or not measured, and the queue notes `weekly` writes.
 #

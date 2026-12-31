@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 70 s on 2026-12-31
 # Test for the provisioning checklist .scripts/machine-checklist.tsv (spec 2026-11-22-complete-
 # provisioning, section 5). Section 1: the checklist is well-formed and every verify command stays
 # read-only. The lint runs against the real list and against throwaway lists, one negative fixture

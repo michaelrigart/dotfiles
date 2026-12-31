@@ -207,8 +207,9 @@ and after written down.
   Its header and `--help` say it. A suite that fails only at the higher number gets its cause fixed in
   the test (a fixed wait where it should wait for a sign), never a longer limit that hides it, or the
   number goes down.
-- [ ] **Step 4: `# test-slow` markers:** every suite that takes 60 s or more, or that is split, carries
-  one with the time and date measured at that number; the others lose theirs.
+- [ ] **Step 4: `# test-slow` markers:** every suite that takes 20 s or more, or that is split, carries
+  one with the time and date measured at that number; the others lose theirs. (60 s when this plan was
+  approved: at 15 at a time the run ends on unmarked suites of 20 to 60 s that started last.)
 - [ ] **Step 5: Commit** each change on its own.
 
 ### Task 4: Documents and the deciding runs

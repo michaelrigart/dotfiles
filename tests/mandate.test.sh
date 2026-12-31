@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 48 s on 2026-12-31
 # Tests for dot_local/bin/executable_mandate, the command that starts and ends an autonomous
 # run's mandate marker (<git directory>/mandate.json; spec 2026-12-01-autonomous-runs-design,
 # "The stop-guard" and entry 4 of "Decisions made without you"; plan

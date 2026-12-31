@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 140 s on 2026-11-21
+# test-slow  # 112 s on 2026-12-31
 # test-parts: 5
 # Tests for dot_local/bin/executable_weekly-research, the weekly research job's wrapper: it
 # validates the source list, builds the prompt, starts the fetch proxy, runs claude inside

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 34 s on 2026-12-31
 # Feeds fixtures through dot_claude/modify_private_settings.json and asserts the emitted
 # settings JSON. The modify script is a pure stdin->stdout filter, so this needs no chezmoi
 # run and touches no deployed file. Run: ./tests/claude-settings.test.sh

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 127 s on 2026-12-31
 # Tests dot_local/bin/executable_codex-daemon and the LaunchAgent that starts the daemon.
 #
 # `check` passes only a daemon that answers and whose pid is a Codex app-server process;

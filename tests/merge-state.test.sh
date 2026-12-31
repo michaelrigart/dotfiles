@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 97 s on 2026-12-31
 # Tests for dot_local/bin/executable_merge-state: it prints the first three fields of the merge
 # state. One case per row of its condition table, each in a fixture repository with a stub review
 # ledger; `safe to merge` only with every row clear; hold; every required option missing in turn;

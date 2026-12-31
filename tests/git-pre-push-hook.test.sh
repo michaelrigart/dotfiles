@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 92 s on 2026-12-31
 # The global pre-push hook and the secret scan beside it (dot_config/git/hooks/, spec
 # 2026-11-12-forge-push-protection-design.md, section 5). Every row is a dry-run push through a
 # real git with core.hooksPath pointing at copies of the two source files: git runs pre-push for

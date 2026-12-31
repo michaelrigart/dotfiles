@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 99 s on 2026-11-14
+# test-slow  # 145 s on 2026-12-31
 # test-parts: 4
 # Tests for the pre-merge gate: dot_claude/executable_xreview-guard.sh (the shell front and its
 # fast path) and dot_claude/xreview-guard.py (the grammar and the checks), which decides through

@@ -8,6 +8,7 @@
 # helper, or writes outside the scratch folder. Fixtures hold invented rules and hosts only.
 #
 #   ./tests/little-snitch-rules.test.sh   (sandboxed is fine)
+# test-slow  # 103 s on 2026-12-31
 # test-parts: 3
 set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
