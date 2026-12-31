@@ -214,7 +214,8 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    term in `ar-end`.
 3. **Unfinished work writes nothing, and a dropped PR's notes are corrected** (same review). The
    skills now say that a run that ends unfinished skips the step, and that the line that drops a
-   PR brings the notes it changed back in line (the Risks section already said so). To reverse:
+   PR brings the notes it changed back in line before its queue note is `done` (the Risks section
+   already said so). To reverse:
    delete those sentences.
 4. **The two `global.md` lines are shorter than quoted above** (2026-12-31). The file is at 150
    lines of at most 100 columns and no paragraph could give a line. They read: "on fenrir Borg
@@ -223,7 +224,8 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    Backups note is dropped from the first. To reverse: restore the quoted sentences and free two
    lines elsewhere.
 5. **`--base` takes `origin/<target>`** (same review): a local branch behind origin would list
-   other people's merged files. The skill also says which exit 2 means the check did not run.
+   other people's merged files, so the skill fetches first. It also says which exit 2 means the
+   check did not run, and that an existing note without `describes:` gets it when next updated.
 
 ## Tests
 
