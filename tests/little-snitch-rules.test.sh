@@ -189,7 +189,7 @@ newcase() {
 # runb <bound-seconds> <copy> <args...>: $C/out, $C/err and rc (124 past the bound)
 runb() {
   local bound=$1 copy=$2 pid i=0; shift 2
-  ( HOME="$C/home" XDG_STATE_HOME="$C/state" LS_CASE="$C" exec "$T/cmd-$copy" "$@" >"$C/out" 2>"$C/err" </dev/null ) &
+  ( [ -z "${CPU_BOUND-}" ] || ulimit -t "$CPU_BOUND"; HOME="$C/home" XDG_STATE_HOME="$C/state" LS_CASE="$C" exec "$T/cmd-$copy" "$@" >"$C/out" 2>"$C/err" </dev/null ) &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 0.1; i=$((i + 1))
@@ -199,6 +199,9 @@ runb() {
   cat "$C/out" "$C/err" >> "$T/alloutput"
 }
 lsr() { runb 30 "$@"; }     # ls <copy> <args...>
+# lsr_long: the same 30 s, counted as the command's own processor time, for one that needs a good part of them: by
+# the clock, suites running beside it use them up. 90 s by the clock end a hang.
+lsr_long() { CPU_BOUND=30 runb 90 "$@"; }
 # until_true <bound-seconds> <command...>: poll every 0.1 s
 until_true() { local bound=$1 i=0; shift; while ! "$@" 2>/dev/null; do sleep 0.1; i=$((i + 1)); [ "$i" -ge $((bound * 10)) ] && return 1; done; return 0; }
 check() { local label=$1; shift; if "$@"; then _pass "$label"; else _fail "$label" "rc=$rc out: $(head -c 300 "$C/out" 2>/dev/null) err: $(head -c 300 "$C/err" 2>/dev/null)"; fi; }
@@ -562,7 +565,7 @@ open(sys.argv[1], "wb").write(body)
 PYEOF
 }
 newcase; biglegacy rules
-runb 90 herc rollback 1 # 487,000 rules: 12 s on a free processor, which 30 s beside other suites can cut off
+lsr_long herc rollback 1 # 487,000 rules take it 12 s
 check "saved rules near the size limit, one temporary allow: rollback exits 0" rc_is 0
 check "saved rules near the size limit, one temporary allow: what is sent is within the limit" test "$(wc -c < "$C/in.tmp" | tr -d ' ')" -le 20971520
 newcase; biglegacy text
