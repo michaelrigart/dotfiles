@@ -34,8 +34,8 @@ description: Use once a PR is open or work finishes without one, when work produ
   file's entry is replaced by the new path, an entry is dropped only when the file is gone or the
   note no longer covers it, and a note about files of a repository lists them: a new note when it is
   written, an existing note without the field when it is next updated.
-- **A PR closed unmerged.** Before its queue note is set to `done`, the line that drops the work
-  brings the notes it changed for it back in line with what is merged.
+- **A PR dropped unmerged,** open or already closed. Before its queue note is set to `done`, the
+  line that drops the work brings the notes it changed for it back in line with what is merged.
 - **A linked note** (a symbolic link, or a note under a linked folder) is never read for this and
   never edited: an edit stays inside the vault.
 - **Never store** secrets, credentials, customer data, names of people at customers, raw
