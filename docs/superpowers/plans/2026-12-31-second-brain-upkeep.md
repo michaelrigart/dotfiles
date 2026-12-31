@@ -162,20 +162,25 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
     -P`, never the builtin), requires it to equal the resolved root plus the folder's path below
     the vault, then `set -o noclobber; exec 3> "./$filename"`. A filename containing `/` is
     refused. Exit codes keep today's meaning (exists, cannot create, write failed).
-  - The enter-and-check part is a function of its own (`enter_vault_folder <folder>`, for use
-    inside a subshell); `put_in_vault` and the probe's removal both go through it, and nothing
-    else in the script creates or removes a vault file (`grep` for `> "$notes`, `> "$queue`,
-    `mktemp "$` over the vault folders must find none).
-  - `takes_new_file <folder>` keeps today's signal contract with one assignment that records the
-    probe only once it exists: `probe_dir=$1; probe=$(name=.weekly-research-probe.$$.$RANDOM;
-    put_in_vault "$1" "$name" </dev/null && printf %s "$name") || { probe=""; return 1; }`, then
-    the removal `( enter_vault_folder "$probe_dir" && rm -f -- "./$probe" ) && probe=""`.
-    `cleanup` removes a recorded probe the same way, so after a signal the file is removed, and a
-    file the run did not make never is.
-  - The suite's three probe cases keep their assertions: `refuse` and `term` through the `rm`
-    stub as today; `mkterm` (a signal while the probe is made) now sends the TERM from the `pwd`
-    stub, which the helper calls between entering the folder and the create, in place of the
-    `mktemp` stub the probe no longer calls.
+  - The enter-and-check part is a function of its own, `enter_vault_folder <folder>`, called only
+    inside a subshell: it is the one gate to the vault. `put_in_vault` creates through it, and
+    nothing else in the script creates or removes a vault file except the probe below (`grep` for
+    `> "$notes`, `> "$queue` and `mktemp "$` over the vault folders must find none).
+  - The probe keeps `mktemp` and `rm`, so the suite's `refuse`, `term` and `mkterm` cases and their
+    stubs stay as they are apart from the folder's name. Create and removal happen in one subshell
+    that has entered the folder, by relative name, so both act on the folder that was checked even
+    when it is renamed meanwhile:
+    `probe_dir=$1; probe=$( enter_vault_folder "$1" || exit 1; f=$(mktemp ./.weekly-research-probe.XXXXXX)
+    || exit 1; rm -f -- "$f" || { printf %s "$f"; exit 3; } )`. Status 0: the folder takes a new
+    file. Status 1: it does not (`probe=""`). Status 3: the file was made and not removed, and the
+    one assignment has recorded its name, so `cleanup` removes it with `( enter_vault_folder
+    "$probe_dir" && rm -f -- "$probe" )`, and never a file the run did not make. A signal is
+    handled, as today, once that one command has completed. Ruling: the spec's "one helper owns
+    every vault create" is met by the gate; the probe's `mktemp` with a relative template is an
+    exclusive create by bare name inside it.
+  - A probe left behind and a folder renamed in the same run: the cleanup re-enters by path, is
+    refused, and the empty probe file stays in the renamed folder. Nothing is touched outside the
+    vault. Accepted.
   - Front matter: `title: <date>-weekly-research`, `tags: [dev-setup, ai-agents, research,
     weekly-research]`; the run's own fields unchanged. Messages and `--status` say `vault folder`.
   - The header comment, `tests/live-weekly-research.test.sh`, the checklist row and `AGENTS.md`
