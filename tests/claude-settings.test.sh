@@ -32,7 +32,7 @@ jq_is() { # jq_is <filter> <expected> <label>
 # a command line would show in the log.
 # The first jq that is not a mise shim: a shim exec-ed through the logging shim resolves back to it.
 REAL_JQ=$(type -ap jq | grep -v '/shims/' | head -1); REAL_JQ=${REAL_JQ:-/usr/bin/jq}
-OPD="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-op.XXXXXX")"; trap 'rm -rf "$OPD" "${MT:-}"' EXIT
+OPD="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-op.XXXXXX")"; trap 'rm -rf "$OPD"' EXIT
 export OP_LOG="$OPD/op.log" JQ_LOG="$OPD/jq.log"
 : > "$OP_LOG"; : > "$JQ_LOG"
 cat > "$OPD/op" <<'STUB'
@@ -1386,16 +1386,15 @@ section_end; fi
 # agent-skills starts this section by itself, as the one that asks chezmoi
 if section; then
 echo "X. every wired hook script is actually managed by chezmoi"
-emit '{}'
+emit '{"autoMode":{"allow":"junk","environment":["e"]}}'
 # A hook wired to an unmanaged path never deploys and fails open — silently inert.
 # This is what a `.chezmoiignore` allowlist omission (task-3 fix-round-1) looks like:
 # 41 guard tests, 83 settings tests, and three task reviews all stayed green while the
 # hook pointed at a file chezmoi never deployed. Derive the hook list from the emitted
 # settings rather than hardcoding it, so a future third hook is covered automatically.
 if command -v chezmoi >/dev/null 2>&1; then
-  MT="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings.XXXXXX")"
-  if ! managed=$(chezmoi --source "$SRC" managed 2>"$MT/managed.err"); then
-    printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$MT/managed.err" | grep . || echo '(no stderr)')" "$SRC" >&2
+  if ! managed=$(chezmoi --source "$SRC" managed 2>"$OPD/managed.err"); then
+    printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$OPD/managed.err" | grep . || echo '(no stderr)')" "$SRC" >&2
     exit 2
   fi
   hooks=$(printf '%s' "$OUT" | jq -r '[.hooks[]?[]?.hooks[]?.command] | .[]' \
