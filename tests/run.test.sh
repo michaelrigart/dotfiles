@@ -473,8 +473,12 @@ partrun() {
 }
 told='echo "part ${SECTION_PART:-unset}" >> "$MARK/sections"' # which part this is, as an outermost line
 every="one three two " whole="one part unset three two "
-{ printf '%s\n' "$told"; printf ': > "$MARK/part.${SECTION_PART:-whole}"\n: > "$MARK/began.${SECTION_PART:-whole}"\n"$MEET_CMD" "^began[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
-  sections3; } | mkparts zz-split "$partstag: 3  # because"
+meeting() { # outermost lines: each part waits for others to begin, then counts the parts still running
+  printf '%s\n' "$told"
+  printf ': > "$MARK/part.${SECTION_PART:-whole}"\n: > "$MARK/began.${SECTION_PART:-whole}"\n"$MEET_CMD" "^began[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
+}
+{ meeting; sections3; } | mkparts zz-split "$partstag: 3  # because"
+{ meeting; sections3; part_section four; } | mkparts zz-four "$partstag: 4"
 rm -f "$MARK"/saw.*; MEET=3 partrun 3 zz-split; split3=$(printf '%s\n' "$parts_out" | untimed)
 eq "P1: each section runs once, what is outside them once in each part" "one part 1 part 2 part 3 three two " "$sections"
 ran "P1: one row holds the assertions of every part" yes '^  ok    zz-split +6/6$' "$parts_out"
@@ -485,7 +489,7 @@ eq "P2: with RUN_JOBS=1 they do not" 1 "$(cat "$MARK"/saw.* | sort -n | tail -n 
 eq "P2: and the report is the same" "$split3" "$(printf '%s\n' "$parts_out" | untimed)"
 mkdir -p "$T/cpus"; printf '#!/bin/sh\necho "$CPUS"\n' > "$T/cpus/getconf"; chmod 755 "$T/cpus/getconf"
 for c in 2:3 1:2; do
-  rm -f "$MARK"/saw.*; CPUS=${c%:*} MEET=${c#*:} PATH="$T/cpus:$PATH" partrun "" zz-split
+  rm -f "$MARK"/saw.*; CPUS=${c%:*} MEET=${c#*:} PATH="$T/cpus:$PATH" partrun "" zz-four
   eq "P2: without RUN_JOBS, ${c#*:} at a time where getconf counts ${c%:*}" "${c#*:}" "$(cat "$MARK"/saw.* | sort -n | tail -n 1)"
 done
 { part_section one; part_section two "  FAIL: two is wrong"; echo '[ "$SECTION_PART" != 2 ] || fail=1'; part_section three; } | mkparts zz-red "$partstag: 3"
