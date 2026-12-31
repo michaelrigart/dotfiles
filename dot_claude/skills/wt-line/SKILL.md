@@ -193,11 +193,6 @@ close the line's queue notes as the `queue` skill says (its own with `queue-merg
 line; unfinished without a PR, it waits on Michael; a parked-step note stays open until its step is
 done). Work left for after the merge is an item of its own before the PR opens.
 
-**Vault notes.** Once the PR is open, or before `queue-merge finish` for finished work without one,
-load the `second-brain` skill: it writes the line's knowledge notes and runs the stale-note check,
-also when the work produced no knowledge. Work that ends unfinished writes none. The final report
-lists the notes written or updated.
-
 **Fresh sessions.** A final report ends in this order: the numbered steps for Michael, one line
 suggesting `/clear` with a paste-ready prompt (checkout, branch, artifact paths, next step, and
 while the PR is open this skill and the watch to start again), and last the one state line. At spec
