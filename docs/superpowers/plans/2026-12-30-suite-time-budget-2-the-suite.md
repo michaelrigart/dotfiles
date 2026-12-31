@@ -237,19 +237,15 @@ their load.
 
 ## How it ended
 
-Deciding runs of 2026-12-31 at 15 at a time, in a row, on a Mac with 10 processors on which other
-programs used about 3 of them; every suite passed in each:
-
-| Run | Time | Load before and after |
-|---|---|---|
-| default, 85 suites, 16,297 assertions | 287, 288, 286 s | 3 → 60, 44 → 62, 47 → 58 |
-| heavy by name, 12 suites, 6,557 assertions | 247, 246, 246 s | 43 → 69, 52 → 59, 44 → 60 |
-
-`./tests/run.sh --changed` with all four heavy suites selected: 89 suites, 20,406 assertions, 468 s,
-within the 7 to 8 min the spec expects of it.
+At 15 at a time, on a Mac with 10 processors of which other programs used about 3, the default run
+took 286 to 288 s and the heavy suites by name 246 to 247 s, three runs of each in a row on
+2026-12-31. A `--changed` run that selected all four heavy suites took 468 s, within the 7 to 8 min
+the spec expects of it. The deciding runs on the final code, with their load, are in the pull request.
 
 What differs from the tasks above:
 
+- **167 lines of non-test code instead of about 110;** the spec's second decision says why it is not
+  split.
 - **15 at a time, the highest number the spec allows.** At 12 the default run took 303 s.
 - **`run` has four parts and `little-snitch-rules` four, the last one alone.** Its case with 487,000
   rules needs 12 s of the 30 it has, and beside other suites it took 31.

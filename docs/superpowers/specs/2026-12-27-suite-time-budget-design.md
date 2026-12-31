@@ -255,3 +255,16 @@ result on each Mac and opens increment 2.
      nothing.
    - *To reverse.* Ask GitLab for the retried jobs too and leave out a pipeline that has one; read
      the folder out of each test command.
+
+2. **Increment 2 is larger than estimated and stays one piece** (2026-12-31, from the review before
+   the merge).
+   - *What came up.* The runner's change is 167 lines added and removed, 139 in `tests/run.sh` and 28
+     in the new `tests/section.sh`, against an estimate of 110. A split is due from half over the
+     estimate, 165.
+   - *Options.* Give the number of suites at a time and the folder each suite starts in, about 15
+     lines, an increment of their own; drop some of the runner's checks on a suite in parts; or keep
+     one increment.
+   - *Taken.* Keep one. The extra lines are those checks: they name the part that asserted nothing,
+     contradicts its exit status or left out a section, and done-when 6 rests on them. A split would
+     leave about 150 lines in one increment and need the reviews and the timed runs twice.
+   - *To reverse.* Revert the pull request: it changes only tests and their documentation.
