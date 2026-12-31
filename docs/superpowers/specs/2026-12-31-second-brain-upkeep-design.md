@@ -152,11 +152,12 @@ their notes are next written.
 front matter becomes `title: <date>-weekly-research` and `tags: [dev-setup, ai-agents, research,
 weekly-research]`; the run's own fields stay. The probe, the exclusive create and the failure paths
 are unchanged and now act on that folder; a missing folder is a failed run with `vault: not
-writable`, as a missing inbox is today. The path is four folders deeper, so before the probe the
-job resolves the note folder and the queue folder (`pwd -P`) and refuses the run, the same way,
-unless each is the expected path under the vault's own resolved root. It resolves both again
-right before the vault writes, after the model has finished, and fails the run the same way. What
-is left is the instant between that check and the create (see Risks). The state folder's copy keeps its name. `--status` says
+writable`, as a missing inbox is today. The path is four folders deeper, so every vault
+operation (the probe and each create, in the note folder and in the queue) runs in a subshell that
+enters the folder, requires its physical path (`pwd -P`) to be the expected one under the vault's
+own resolved root, and then creates by bare filename. The subshell's working folder is fixed once
+entered, so a folder swapped for a link, before or during the run, fails the run with `vault: not
+writable` and never takes a file outside the vault. The state folder's copy keeps its name. `--status` says
 `vault folder` where it said `vault inbox`. The live suite and `AGENTS.md` follow.
 
 ### 4. The Backups rule
@@ -210,6 +211,3 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
   subject, and the report's list.
 - **A dropped PR** leaves a note ahead of reality; the line that drops it corrects the note.
 - **The vault has no git.** An edit is undone from the hourly Borg archive.
-- **A folder swapped for a link in the instant before a `weekly-research` write.** Not closed: bash
-  cannot hold a folder open across the create. Only Michael's account and iCloud write the vault,
-  the model's process has no filesystem access, and today's inbox write has the same property.
