@@ -779,6 +779,13 @@ stub_reset; run
 ok "a notes folder whose existing files refuse writes still takes the run" is "$(lr result)/$(lr vault)" ok/writable
 ok "and the old probe file is left as it was" is "$(cat "$NOTES/.weekly-research-last-run")" old
 rm -f "$NOTES/.weekly-research-last-run"
+# macOS may let the job create in a vault folder it may not read, so the run reads none. Restored right after.
+NOREAD=("$VAULT/3. Areas" "$VAULT/3. Areas/Dev Setup" "$VAULT/3. Areas/Dev Setup/Agent workflow" "$NOTES" "$QUEUE")
+stub_reset; fresh
+chmod 311 "${NOREAD[@]}"; go; chmod 755 "${NOREAD[@]}"
+ok "vault folders that cannot be read: the run is ok" is "$(lr result)/$(lr vault)" ok/writable
+ok "vault folders that cannot be read: the note is there" cmp -s "$(note)" "$NOTES/$TODAY-weekly-research.md"
+ok "vault folders that cannot be read: the Queue item is there" test -s "$QUEUE/$TODAY Weekly research.md"
 chmod 555 "$QUEUE"; run; chmod 755 "$QUEUE"
 failed "a Queue folder that takes no new file"
 ok "a Queue folder that takes no new file: vault=not writable" is "$(lr vault)" "not writable"
@@ -879,46 +886,58 @@ for linked in "3. Areas/Dev Setup" Queue; do
   done
 done
 # The swap between the run's check of a folder and its create in it: the create is by bare name from inside.
-mkdir "$T/pwdstub"
-cat > "$T/pwdstub/pwd" <<EOF
+mkdir "$T/statstub"
+cat > "$T/statstub/stat" <<EOF
 #!/usr/bin/env bash
-# Prints the real path. The nth time that path is the folder pwd.at names, it then moves the folder aside and puts a
-# link to the outside folder in its place.
-p=\$(/bin/pwd -P) || exit 1
-printf '%s\\n' "\$p"
-[ -r "$T/pwd.at" ] || exit 0
-{ IFS= read -r folder; IFS= read -r nth; } < "$T/pwd.at"
-[ "\$p" = "\$folder" ] || exit 0
-echo >> "$T/pwd.seen"
-[ "\$(/usr/bin/grep -c '' "$T/pwd.seen")" = "\$nth" ] || exit 0
-/bin/mv "\$folder" "$T/aside" && /bin/ln -s "$T/outside" "\$folder" && : > "$T/pwd.fired"
+# Answers as stat does. The nth time it is asked about the folder stat.at names by that path, which ends the run's
+# check of the folder, it then moves the folder aside and puts a link to the outside folder in its place. With a
+# third line in stat.at it counts the check's first call instead, on "." in that folder, and puts an ordinary folder
+# there, so the second call names another folder than the one entered.
+/usr/bin/stat "\$@" || exit
+[ -r "$T/stat.at" ] || exit 0
+{ IFS= read -r folder; IFS= read -r nth; IFS= read -r midway; } < "$T/stat.at"
+if [ -n "\$midway" ]; then [ "\${!#}" = . ] && [ "\$(/bin/pwd -P)" = "\$folder" ] || exit 0
+else [ "\${!#}" = "\$folder" ] || exit 0; fi
+echo >> "$T/stat.seen"
+[ "\$(/usr/bin/grep -c '' "$T/stat.seen")" = "\$nth" ] || exit 0
+/bin/mv "\$folder" "$T/aside" || exit 0
+if [ -n "\$midway" ]; then /bin/mkdir "\$folder"; else /bin/ln -s "$T/outside" "\$folder"; fi && : > "$T/stat.fired"
 EOF
-chmod 755 "$T/pwdstub/pwd"
-# swap_run <folder> <nth>: one run with that swap armed, the outside folder read-only.
+chmod 755 "$T/statstub/stat"
+# swap_run <folder> <nth> [midway]: one run with that swap armed, the outside folder read-only.
 swap_run() {
-  rm -rf "$T/outside"; rm -f "$T/pwd.seen" "$T/pwd.fired"; mkdir "$T/outside"; chmod 555 "$T/outside"
-  { (cd "$1" && /bin/pwd -P); echo "$2"; } > "$T/pwd.at"
-  stub_reset; PATHW="$T/pwdstub:$PATHV" run
-  PATHW=$PATHV; rm -f "$T/pwd.at"
+  rm -rf "$T/outside"; rm -f "$T/stat.seen" "$T/stat.fired"; mkdir "$T/outside"; chmod 555 "$T/outside"
+  { (cd "$1" && /bin/pwd -P); echo "$2"; echo "${3:-}"; } > "$T/stat.at"
+  stub_reset; PATHW="$T/statstub:$PATHV" run
+  PATHW=$PATHV; rm -f "$T/stat.at"
 }
 swap_run "$NOTES" 1
-ok "a swap at the probe: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the probe: the swap happened" test -e "$T/stat.fired"
 ok "a swap at the probe: the run went on past the probe" test -s "$SD/claude.argv"
 ok "a swap at the probe: the moved-aside folder holds no probe file" is "$(ls -A "$T/aside" | grep -c weekly-research-probe)" 0
 ok "a swap at the probe: the outside folder is empty" is "$(ls -A "$T/outside")" ""
 put_back "$NOTES"
 swap_run "$NOTES" 2
-ok "a swap at the note: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the note: the swap happened" test -e "$T/stat.fired"
 ok "a swap at the note: the note is in the moved-aside folder" cmp -s "$(note)" "$T/aside/$TODAY-weekly-research.md"
 ok "a swap at the note: the outside folder is empty" is "$(ls -A "$T/outside")" ""
 ok "a swap at the note: the run is ok" is "$(lr result)" ok
 put_back "$NOTES"
 swap_run "$QUEUE" 2
-ok "a swap at the Queue item: the swap happened" test -e "$T/pwd.fired"
+ok "a swap at the Queue item: the swap happened" test -e "$T/stat.fired"
 ok "a swap at the Queue item: the item is in the moved-aside folder" test -s "$T/aside/$TODAY Weekly research.md"
 ok "a swap at the Queue item: the outside folder is empty" is "$(ls -A "$T/outside")" ""
 ok "a swap at the Queue item: the run is ok" is "$(lr result)" ok
 put_back "$QUEUE"
+# The dangerous variant (entering through a link put back before pwd -P) cannot be staged between two builtins; this pins the same comparison.
+swap_run "$NOTES" 2 midway
+ok "a swap inside the check: the swap happened" test -e "$T/stat.fired"
+failed "a swap inside the check"
+ok "a swap inside the check: vault=not writable" is "$(lr vault)" "not writable"
+ok "a swap inside the check: it is the note that was refused" has "$ST/failures/$TODAY.txt" "cannot write the vault note"
+ok "a swap inside the check: the moved-aside folder holds no note" absent "$T/aside/$TODAY-weekly-research.md"
+ok "a swap inside the check: the new folder holds no note" absent "$NOTES/$TODAY-weekly-research.md"
+[ ! -d "$T/aside" ] || { rm -rf "$NOTES"; mv "$T/aside" "$NOTES"; }
 
 echo "L. State, quiet and broken sources, upkeep"
 mkrows() { cat > "$T/rows"; }

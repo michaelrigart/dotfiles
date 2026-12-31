@@ -167,10 +167,12 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
     (`grep` for `> "$notes`, `> "$queue` and `mktemp "$` over the vault folders must find none).
     `vault_create <folder> file <filename>` and `vault_create <folder> probe`, the whole body in
     one subshell:
-    1. resolve the vault's root (`cd -- "$vault"`, then the physical path from `pwd -P` run as
-       the external command found on `PATH`, never the builtin), `cd -- "$folder"`, read the
-       physical path the same way, and require it to equal the resolved root plus the folder's
-       path below the vault; otherwise exit 1;
+    1. resolve the vault's root (`cd -- "$vault"`, then the builtin `pwd -P`), `cd -- "$folder"`,
+       read the physical path the same way, and require it to equal the resolved root plus the
+       folder's path below the vault; then require `stat -f %d:%i .` to equal `stat -f %d:%i` of
+       that path, which ties the path to the folder entered and reads no folder (spec, decision
+       7; `/bin/pwd` would have to read it). `stat` is the command the suite's swap stub stands
+       in for; otherwise exit 1;
     2. `file`: a filename containing `/` is refused; `set -o noclobber; exec 3> "./$filename"`,
        then stdin is copied to it. Exit codes keep today's meaning (exists, cannot create, write
        failed);

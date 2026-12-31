@@ -100,19 +100,24 @@ notify() {
 # vault_create <folder> file <filename>: stdin becomes that file in <folder>, never over one that exists (a
 # dangling link counts). Returns 0 when the file is written, 2 when it was already there (left as it is), 1 when it
 # cannot be written. vault_create <folder> probe: a file of the run's own is created and removed at once.
-# Every vault file the run makes or removes goes through here. <folder> is below $vault: the subshell enters it,
-# requires the path it is then in to be that same path below the vault's resolved root (so no link leads outside)
-# and names the file relative to it, so a folder replaced after the check does not move the create. pwd is the one
-# on PATH, not the builtin, so that the suite can act between the check and the create.
+# Every vault file the run makes or removes goes through here. <folder> is below $vault, and no vault folder is
+# read (listed): macOS may let the job create in a folder it may not read. The subshell enters the folder and
+# requires its physical path to be that same path below the vault's resolved root, so no link leads outside. Both
+# paths come from the builtin pwd -P, since /bin/pwd reads folders. bash 3.2 works the builtin's answer out from
+# the path cd was given, not from the folder it entered, so stat must then find that same folder at the path. The
+# file is named relative to the folder entered, so a folder replaced after the check does not move the create.
+# stat is a command on PATH, so that the suite can act between the check and the create.
 # The file is opened once, exclusively (noclobber makes the redirection O_CREAT|O_EXCL) and written through that
 # descriptor, so a file that appears or is replaced after the open is never truncated. A note is never unlinked:
 # the path is shared with the vault's sync, so a write that fails leaves whatever is at the path (at worst a partial
 # note of this run, which a later run the same day sees and leaves alone).
 vault_create() {
   (
-    root=$(cd -- "$vault" && env pwd -P) || exit 1
+    root=$(cd -- "$vault" && pwd -P) || exit 1
     cd -- "$1" || exit 1
-    [ "$(env pwd -P)" = "$root${1#"$vault"}" ] || exit 1
+    p=$(pwd -P) || exit 1
+    [ "$p" = "$root${1#"$vault"}" ] || exit 1
+    here=$(stat -f %d:%i .) && there=$(stat -f %d:%i -- "$p") && [ "$here" = "$there" ] || exit 1
     case $2 in
       file)
         case $3 in */*) exit 1 ;; esac
