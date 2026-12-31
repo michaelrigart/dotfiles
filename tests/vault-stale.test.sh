@@ -237,6 +237,7 @@ mkdir "$T/elsewhere"; ln -s "$T/elsewhere" "$V"
 run; is "a vault that is a link exits 2" 2
 says "a vault it cannot open is named" "vault-stale: cannot read $V"
 printf -- "---\ndescribes: ['Org/repo:gone.txt']\n---\n" > "$T/elsewhere/n.md"
+mkdir "$T/elsewhere/x"
 SAVED=$V
 for tail in // /. /./ /x/..; do
   V="$SAVED$tail"; run
