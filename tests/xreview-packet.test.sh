@@ -1293,6 +1293,7 @@ def _f7():
     base = commit(repo, "seed")
     for i in range(20000):
         put(repo, "d{:02d}/file{:05d}.txt".format(i // 1000, i), ("content %d\n" % i).encode())
+    git(repo, "-c", "core.bigFileThreshold=1", "add", "-A")  # one pack, not 20,000 object files: the same commit, 18 s less
     tip = commit(repo, "many")
     home = mkhome("f7")
     rollout(home, "thW", 1000, 258400)
