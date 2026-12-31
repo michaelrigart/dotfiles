@@ -126,7 +126,7 @@ Library/…/Alfred/         # only the Relay snippet collection
 
 ```bash
 ./tests/run.sh                 # every suite with no special requirement
-./tests/run.sh --all           # those too, heavy ones included (at least 15 min) — read each `needs:` tag before believing it
+./tests/run.sh --all           # those too, heavy ones included (at least 8 min) — read each `needs:` tag before believing it
 ./tests/run.sh --changed       # default suites plus each heavy suite whose subject changed against main; the pre-merge run
 ./tests/run.sh --changed=<ref> # the same against another base
 ./tests/run.sh forge worktree  # only suites whose name contains one of these
@@ -134,7 +134,8 @@ Library/…/Alfred/         # only the Relay snippet collection
 
 Suites run in parallel (`RUN_JOBS`; an explicit `RUN_JOBS=1` restores sequential order). The
 verdicts are the same either way; a load-sensitive suite's assertion count can differ. Before
-setting a knob or marking a suite (`# test-serial`, `# test-slow`), read `./tests/run.sh --help`.
+setting a knob or marking a suite (`# test-serial`, `# test-slow`, `# test-parts`), read
+`./tests/run.sh --help`.
 
 **The runner locks itself:** one per machine. A runner that has to wait prints on stderr who holds
 the lock. `RUN_SH_LOCK_WAIT=<seconds>` bounds the wait (`0` does not wait): past it the runner
@@ -149,12 +150,11 @@ Suites needing conditions `run.sh` cannot create carry a `# test-requires:` line
 default (a `heavy` tag gives only the suite's timing; what the suite loads is in the subject map
 alone). A substring filter to `./tests/run.sh` keeps that gate; only an exact suite name lifts it
 (so `./tests/run.sh reconcile-agents` runs the suite, while `./tests/run.sh reconcile` does not;
-`./tests/run.sh xreview` is the exact name, so it lifts the gate and also selects every `xreview-*`
-suite, which run beside it at no extra wall time):
+`./tests/run.sh xreview`, the exact name, lifts the gate and also selects every `xreview-*` suite):
 
 | Suite | Needs | Why |
 |---|---|---|
-| `xreview`, `git-forge-guard`, `wt-functions`, `test-audit` | `heavy`: 508 s, 142 s, 149 s, 103 s | Before every pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed against main, and runs it whenever it cannot tell. After a tool upgrade that could reach them (`brew upgrade`), run all four by name, since no diff shows that: `./tests/run.sh xreview git-forge-guard wt-functions test-audit` |
+| `xreview`, `git-forge-guard`, `wt-functions`, `test-audit` | `heavy`: together about 5 min | Before every pre-merge review run `./tests/run.sh --changed`: it runs each one whose subject changed against main, and runs it whenever it cannot tell. After a tool upgrade that could reach them (`brew upgrade`), run all four by name, since no diff shows that: `./tests/run.sh xreview git-forge-guard wt-functions test-audit` |
 | `reconcile-agents`, `ssh-credential-inventory`, `zshrc` | unsandboxed | sandboxed, each exits 2 rather than green |
 | `live-codex-daemon` | unsandboxed + the Herdr app + clean daemon | drives the real Codex daemon and a scratch app tab; the canary for Codex protocol changes. Run from a terminal of the app after `chezmoi apply`, when no review is active |
 | `live-deny-modes`, `live-rm-denies`, `live-weekly-research` | unsandboxed + model | spend model calls. Run after each Claude Code upgrade |
@@ -171,7 +171,7 @@ quote those lines in the pre-merge report.
 
 `git-pre-push-hook` needs `gitleaks` and runs sandboxed; its rows are dry-run pushes through a real
 git, so none publishes anything. `forge-protection` stubs `gh`, `glab` and `az` on `PATH` and takes
-about two minutes (it is not tagged heavy).
+two to three minutes (it is not tagged heavy).
 
 `live-write-boundary` also probes a dotfiles `wt` sibling. That probe measures only from a session
 started in one (`~/.local/share/chezmoi-<branch>`); from anywhere else it reads FAIL (exit 2) with
