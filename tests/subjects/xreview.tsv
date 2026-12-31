@@ -10,3 +10,4 @@ dot_local/bin/executable_agent-text-scan	py	-
 dot_local/bin/executable_xreview	bash	own
 dot_local/bin/executable_xreview-app-pane	zsh	-
 dot_local/bin/executable_xreview-rpc	py	-
+tests/section.sh	sh	guard
