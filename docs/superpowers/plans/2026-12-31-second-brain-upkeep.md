@@ -11,7 +11,8 @@ Backups rule and the old vault paths in records are settled.
 **Architecture:** one new read-only command (`vault-stale`), one helper inside `weekly-research`
 that owns every vault create, and instruction text in the skills, pinned in `rules.tsv`.
 
-**Tech Stack:** bash 3.2 (macOS `/bin/bash`), git, the repository's bash suites.
+**Tech Stack:** Python 3 standard library (`/usr/bin/python3 -I`) for `vault-stale`, bash 3.2
+(macOS `/bin/bash`) for `weekly-research`, git, the repository's bash suites.
 
 **Spec:** `docs/superpowers/specs/2026-12-31-second-brain-upkeep-design.md` (sections 1 to 5 and
 Tests are the acceptance text; where this plan is silent, the spec decides).
@@ -23,8 +24,12 @@ Tests are the acceptance text; where this plan is silent, the spec decides).
 - No vault file is touched by a task: suites use a scratch vault (`VAULT_STALE_VAULT`,
   `WEEKLY_RESEARCH_VAULT`). `weekly-research` is never run for real, and its live suite is not run.
 - `global.md` stays within 150 lines, `AGENTS.md` within 220 lines and 17,200 bytes.
-- Note text, queue text and diff paths are data: `vault-stale` runs nothing they name and never
-  passes one to `eval`, a pattern-free `printf` format or an unquoted expansion.
+- Note text, queue text and diff paths are data: `vault-stale` runs nothing they name; its only
+  subprocess is `git`, called with an argument list and no shell.
+- Every suite invocation of either command runs with `HOME` set to a scratch folder, so a default
+  path can never reach the real vault.
+- Revert check: every new assertion is seen to fail under a mutation of the code or text it
+  guards. Mutations may be grouped only when each expected failure is observed by name.
 - Implementers run only the suites for what they changed, never the full suite, and do not commit.
 - No tool named as author in a commit; no explanatory comments beyond the surrounding style.
 - Size: the spec estimates 250 lines of non-test code; past 375 the run splits (mandate decision 4).
@@ -48,7 +53,7 @@ Tests are the acceptance text; where this plan is silent, the spec decides).
 **Depends on:** nothing
 
 **Files:** `dot_local/bin/executable_vault-stale` (new, mode 755), `tests/vault-stale.test.sh` (new,
-mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `bash`, `own,guard`), and
+mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `py`, `own,guard`), and
 `tests/missing-subject.test.sh` only if its guard roles need the new row.
 
 - [ ] **Step 1: the suite.** `tests/vault-stale.test.sh`, bash, in the style of
@@ -68,31 +73,37 @@ mode 755), `tests/subjects/vault-stale.tsv` (new: the command, `bash`, `own,guar
   `describes:` is skipped silently; a diff path with a space and one with a newline; an unknown
   option exits 2 with usage. Output format asserted exactly: `<note path>\t<entry>\n`.
 - [ ] **Step 2: see it fail** (`./tests/vault-stale.test.sh` exits 2: no command).
-- [ ] **Step 3: the command.** `#!/bin/bash`, `set -u`, usage `vault-stale [--base <ref>]`:
-  - vault: `${VAULT_STALE_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}`;
-    not a directory or not readable: exit 2.
+- [ ] **Step 3: the command.** `#!/usr/bin/python3 -I`, standard library only, usage
+  `vault-stale [--base <ref>]`:
+  - vault: `VAULT_STALE_VAULT`, else `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB`;
+    it is opened once with `os.open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW)`; failure: exit 2.
   - project: the parent of `git rev-parse --path-format=absolute --git-common-dir`;
     `$HOME/.local/share/chezmoi` is `dotfiles`, `$HOME/Code/<Org>/<repo>` (exactly two levels) is
     `<Org>/<repo>`, anything else exit 2 with one line on stderr.
-  - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else
-    `main`; a ref git cannot resolve: exit 2.
-  - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, read with
-    `read -r -d ''` into an array.
-  - notes: `find -P "$vault" \( -name Queue -o -name templates -o -name .obsidian \) -prune -o
-    -type f -name '*.md' -print0` (only the three top-level folders are pruned: test `-path`
-    against `$vault/<name>`), so no link is followed.
-  - per note: read only the frontmatter (first line `---` to the next `---`); a read error (errno
-    11 for an iCloud placeholder) records the note as unreadable and goes on. `describes:` is an
-    inline list `[a, b]` or a block list of `- a` lines; entries may be quoted with `"` or `'`.
-    Split an entry at its first `:`; an empty project or glob records the note as bad.
-  - match: for entries of this project, `case "$file" in $glob) …` with the glob unquoted in the
-    pattern position only (that is the intended matching; nothing else expands it). First matching
-    entry per note is printed, one line per note.
+  - base: `--base <ref>`, else `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`; a
+    ref git cannot resolve: exit 2.
+  - changed files: `git diff --name-only --no-renames -z <base>...HEAD`, split on NUL.
+  - walk: from the vault's descriptor, `os.scandir(fd)`; an entry is taken only when
+    `is_dir(follow_symlinks=False)` or `is_file(follow_symlinks=False)`, and then opened with
+    `os.open(name, O_RDONLY | O_NOFOLLOW [| O_DIRECTORY], dir_fd=parent)`; `ELOOP`/`ENOTDIR` from
+    that open (an entry swapped for a link since the listing) skips it like a link. No path is ever
+    opened from the vault's root by name. The three top-level folders `Queue`, `templates` and
+    `.obsidian` are not entered. Only names ending in `.md` are read.
+  - per note: `os.fstat` must say regular file; read at most the frontmatter (first line `---` to
+    the next `---`, capped at 64 kB). Any other `OSError` (errno 11 for an iCloud placeholder)
+    records the note as unreadable and goes on. `describes:` is an inline list `[a, b]` or a block
+    list of `- a` lines; entries may be quoted with `"` or `'`. No YAML library: the two forms are
+    parsed by hand. Split an entry at its first `:`; an empty project or glob records the note as
+    bad.
+  - match: entries of this project, with `fnmatch.fnmatchcase(file, glob)` (`*` crosses `/`). The
+    first matching entry per note is printed, one line per note, in sorted path order.
   - exit 2 when any note was unreadable or bad, each on stderr as `vault-stale: cannot read
     <path>` or `vault-stale: entry without a project in <path>`; else 0.
-- [ ] **Step 4: see it pass,** and `shellcheck` both files if it is installed.
-- [ ] **Step 5: revert check:** stub the link test out (follow links) and see the link cases fail;
-  restore.
+- [ ] **Step 4: see it pass.**
+- [ ] **Step 5: revert checks,** each failure observed by case name: follow links in the walk (the
+  link cases); drop `--no-renames` (the rename case); ignore `--base` (the stacked case); enter
+  `Queue/` (the excluded-folder case); swallow read errors (the unreadable case); accept an entry
+  without a project; match with `*` stopping at `/`; match other projects' entries. Restore.
 
 Commit (by the controller): `Add vault-stale: the vault notes a branch's diff touches`.
 
@@ -106,15 +117,23 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
 
 - [ ] **Step 1: tests first,** in `tests/weekly-research.test.sh`: the suite's vault becomes
   `VAULT="$T/vault"` with `NOTES="$VAULT/3. Areas/Dev Setup/Agent workflow/Weekly research"` and
-  `QUEUE="$VAULT/Queue"`, passed as `WEEKLY_RESEARCH_VAULT`; every existing inbox case moves to
+  `QUEUE="$VAULT/Queue"`, passed as `WEEKLY_RESEARCH_VAULT`. Until step 3 the environment also
+  keeps `WEEKLY_RESEARCH_INBOX` set, to a scratch folder beside the scratch `Queue`, and `HOME`
+  stays the suite's scratch home in every invocation, so the unchanged job of step 2 writes only
+  under `$T`; step 3 removes the old variable from the suite. Every existing inbox case moves to
   `NOTES` with its assertion unchanged in strength. New cases (spec, Tests): `title:
   <date>-weekly-research` and `dev-setup` as first tag; a missing notes folder fails before the
   model stub starts, with `vault: not writable`; `Dev Setup` a link to an outside folder, and in a
   second case `Queue` a link, fail before the model starts and leave the outside folder empty; the
   same swap made while the model stub runs fails the run after it, outside folder empty; three
   cases, one each for the probe, the note and the queue item, where a `pwd` stub first on `PATH`
-  prints the real path (through `/bin/pwd -P`) and then replaces the folder with a link to an
-  outside folder: the outside folder stays empty. `--status` prints `vault folder: …`.
+  prints the real path (through `/bin/pwd -P`), then moves the folder aside and puts a link to an
+  outside folder in its place, and writes a marker that it fired. The outside folder is mode 555,
+  so a create or a removal by full path fails there. Each case asserts: the marker exists (the swap
+  fired at that create); the file is in the moved-aside folder (for the probe: the run went on past
+  the probe and the moved-aside folder holds no probe file afterwards, so the removal was also made
+  from inside the entered folder); the outside folder is empty. `--status` prints
+  `vault folder: …`.
 - [ ] **Step 2: see the new cases fail.**
 - [ ] **Step 3: the change.**
   - `vault=${WEEKLY_RESEARCH_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}`,
@@ -137,8 +156,10 @@ Commit (by the controller): `Add vault-stale: the vault notes a branch's diff to
 - [ ] **Step 4: see the suite pass** (`./tests/weekly-research.test.sh`), plus
   `./tests/run.sh weekly-research` for its sibling suites and `provisioning` if the checklist row
   changed.
-- [ ] **Step 5: revert check** on the swap cases: create by full path instead of bare filename,
-  see the three cases fail; restore.
+- [ ] **Step 5: revert checks,** each failure observed by case name: create by full path (the
+  note and the queue-item swap cases, separately, and the probe case); remove the probe by full
+  path (the probe case); drop the physical-path comparison (the link cases, before and during the
+  model stub); the old title and the old tag order; `vault inbox` in `--status`. Restore.
 
 Commit (by the controller): `weekly-research: file the run in its vault folder, one helper for
 every vault create`.
@@ -174,11 +195,13 @@ every vault create`.
   same step comes before the note's end state; and Beside `second-brain` no longer cites "only when
   asked": both are written unasked, a queue note is a work item, the never-store list applies
   unchanged. `autonomous-run` (The end of a run): "An offer (a second-brain note, a follow-up)…"
-  becomes: the `second-brain` step runs once the PR is open and never ends a turn; a follow-up
-  offer goes in the final report. `design-records` (Completed documents): a vault path in a record
+  becomes: the `second-brain` step runs once the PR is open, or before `queue-merge finish` for a
+  run that ends without one, and never ends a turn; a follow-up offer goes in the final report.
+  `ar-end` pins both moments. `design-records` (Completed documents): a vault path in a record
   is as of the record's date; a renamed note keeps its old name under `aliases`.
 - [ ] **Step 5: see the suite pass,** with `./tests/run.sh agent-instructions agent-skills
-  agent-text-scan`. Revert check on one new pin per file.
+  agent-text-scan`. Revert check: each new or changed pin is seen to fail
+  with its sentence reverted, then restored.
 
 Commit: `Agents write vault notes unasked and bring stale ones up to date; Backups rule corrected`.
 
@@ -187,13 +210,15 @@ Commit: `Agents write vault notes unasked and bring stale ones up to date; Backu
 ## Finish
 
 1. `./tests/run.sh --changed`; `command chezmoi --source <checkout> cat ~/.local/bin/vault-stale`
-   and the same for the `second-brain` skill and `~/.claude/CLAUDE.md`; `vault-stale` run from this
-   checkout against the real vault (read-only); `change-facts origin/main...HEAD` against the size.
+   and the same for the `second-brain` skill and `~/.claude/CLAUDE.md`;
+   `./dot_local/bin/executable_vault-stale` run from this checkout against the real vault
+   (read-only), its exit-2 lines kept for the final report; `change-facts origin/main...HEAD` against the size.
 2. The final whole-branch review, the pre-merge review, the PR (ready for review, assigned).
 3. Once the PR is open, the vault edits of done-when 5 and 7, inside the mandate's `May touch`:
    the vault's `AGENTS.md` (capture unasked, folder first, `describes:`, the Weekly research
    folder), the Backups note (the missing source, one sentence on the dotfiles siblings), and
    `describes:` on each downloaded Dev Setup note that describes files of this repository. Then
-   `vault-stale` on this branch lists the notes this change touches; each is checked and, where it
+   `./dot_local/bin/executable_vault-stale` on this branch (the command is not deployed before the
+   merge) lists the notes this change touches; each is checked and, where it
    is one the mandate lets the run edit, brought in line; any other is a step for Michael.
 4. Merge state, the queue note's merge row, the watch, `mandate end`, the final report.
