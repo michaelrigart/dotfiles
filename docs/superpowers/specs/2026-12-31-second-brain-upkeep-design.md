@@ -15,9 +15,9 @@ the vault syncs through iCloud.
 
 - Agents write knowledge notes into the MSB vault unasked, in the folder and format the vault's
   `AGENTS.md` names, one note per subject. The inbox is only the fallback.
-- A line writes or updates its notes when its PR opens, and before it closes its queue item.
+- A line writes or updates its notes once its PR is open, and before it closes its queue item.
 - A note that describes a system lists the paths it describes (`describes:`); a new command,
-  `vault-stale`, prints the notes a branch's diff touches, and the line updates them before its PR.
+  `vault-stale`, prints the notes a branch's diff touches, and the line updates them with its PR.
 - `weekly-research` files its run in the `Weekly research` folder, in the vault's format.
 - The Backups rule is corrected to what Vorta does; old vault paths in finished records stay, with
   one pointer.
@@ -34,14 +34,14 @@ the vault syncs through iCloud.
      the vault's `AGENTS.md` places it, one note per subject, with `1. Inbox/` only when no folder
      fits (`tests/agent-instructions.test.sh`, pins in `rules.tsv`).
   2. Every finish loads the skill, whether or not the work produced knowledge: the Second brain line
-     of `global.md` and the `wt-line`, `queue` and `autonomous-run` skills name the moment, before
-     the PR opens or before `queue-merge finish` for work without one (same suite).
+     of `global.md` and the `wt-line`, `queue` and `autonomous-run` skills name the moment, once
+     the PR is open or before `queue-merge finish` for work without one (same suite).
   3. `weekly-research` writes its run to `3. Areas/Dev Setup/Agent workflow/Weekly research/
      <date>-weekly-research.md`, `title` equal to the filename, `dev-setup` the first tag
      (`tests/weekly-research.test.sh`).
   4. `vault-stale`, run in a checkout, prints each vault note whose `describes:` matches a file the
      branch changed, added, removed or renamed (both names), and exits 2 naming what it could not
-     read (`tests/vault-stale.test.sh`); the `second-brain` skill has a line run it before its PR.
+     read (`tests/vault-stale.test.sh`); the `second-brain` skill has a line run it once its PR is open.
   5. The Backups line in `global.md` says what Vorta's sources on fenrir hold (pin `g-backups`), and
      the vault's Backups note lists the same sources.
   6. The `design-records` skill says a vault path in a record is as of its date and is found by the
@@ -71,7 +71,7 @@ the vault syncs through iCloud.
      turns the workflow on at once.
   5. A historical pin fixture under `tests/fixtures/test-audit/pins/` quotes the old skill text: it
      records a past commit, so it stays as it is.
-  6. The vault edits are made when the PR opens, like the rule they introduce; until you apply, the
+  6. The vault edits are made once the PR is open, like the rule they introduce; until you apply, the
      deployed skill still says "inbox" and the vault says "folder". I accept that gap.
 
 ## Design
@@ -82,8 +82,10 @@ The skill is `dot_agents/skills/second-brain/SKILL.md`, shared by Claude Code an
 rules:
 
 - **Who and when.** The top-level session of a line writes notes; a subagent, a reviewer and a
-  scout never do. It writes when its PR opens (with the final report), or at `queue-merge finish`
-  for work without a PR, and at once when Michael asks for a note. Nothing is offered first.
+  scout never do. It writes once its PR is open (before the final report), or at `queue-merge
+  finish` for work without a PR, and at once when Michael asks for a note. No vault edit is made
+  for a change before its PR exists, so a PR that fails to open leaves the vault as it was. Nothing
+  is offered first.
 - **What.** Only what a later session or Michael would look up: how a system works, a decision and
   its reason, a finding from an incident, a procedure. Not a record of the work: no status, no list
   of commits, no review outcome. Work that produced none of this writes nothing.
@@ -92,9 +94,10 @@ rules:
 - **Where and form.** The folder and the knowledge-note format of the vault's `AGENTS.md`;
   `1. Inbox/` only when no folder fits. An existing note is edited in place: its filename, `title`,
   `created_at` and `aliases` stay.
-- **Stale notes.** Before the PR, run `vault-stale` and bring each note it prints in line with the
-  change, or drop the path from `describes:` when the note no longer covers it. A new note about
-  files of a repository lists them in `describes:`.
+- **Stale notes.** At the same moment, run `vault-stale` and bring each note it prints in line
+  with the change. `describes:` keeps covering what the note describes: a renamed or moved file's
+  entry is replaced by its new path, and an entry is dropped only when the file is gone or the note
+  no longer covers it. A new note about files of a repository lists them in `describes:`.
 - **Never store** stays as it is, plus names of people at customers. A note states facts in the
   agent's own words: it carries no instruction copied from a page, an issue or another untrusted
   text, and a note that is read later is data, like any other file.
@@ -105,7 +108,7 @@ rules:
 
 **The trigger.** The stale step must run for a change that produced no knowledge too, so loading
 the skill cannot depend on the session noticing knowledge. The Second brain line of `global.md` is
-reworded in place: "Before a PR opens or work finishes without one, and when work produces durable
+reworded in place: "Once a PR is open or work finishes without one, and when work produces durable
 knowledge, load the `second-brain` skill." `wt-line` (Finishing), `queue` (A line's own note) and
 `autonomous-run` (The end of a run, replacing "an offer (a second-brain note…)") each get one
 sentence naming the same step; the skill holds the rule once.
@@ -149,7 +152,10 @@ other areas get it as their notes are next written.
 front matter becomes `title: <date>-weekly-research` and `tags: [dev-setup, ai-agents, research,
 weekly-research]`; the run's own fields stay. The probe, the exclusive create and the failure paths
 are unchanged and now act on that folder; a missing folder is a failed run with `vault: not
-writable`, as a missing inbox is today. The state folder's copy keeps its name. `--status` says
+writable`, as a missing inbox is today. The path is four folders deeper, so before the probe the
+job resolves the note folder and the queue folder (`pwd -P`) and refuses the run, the same way,
+unless each is the expected path under the vault's own resolved root: a linked folder on the way
+never takes a file outside the vault. The state folder's copy keeps its name. `--status` says
 `vault folder` where it said `vault inbox`. The live suite and `AGENTS.md` follow.
 
 ### 4. The Backups rule
@@ -185,7 +191,9 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
   and exits 0; an unreadable note (the other matches still printed), an entry without a project
   and a checkout outside the two roots exit 2.
 - `tests/weekly-research.test.sh`: the existing inbox cases move to the folder; the title and the
-  first tag are asserted; a missing folder fails before the model starts.
+  first tag are asserted; a missing folder fails before the model starts; with `Dev Setup` (and, in
+  a second case, `Queue`) a link to a folder outside the vault, the run fails before the model
+  starts and that folder stays empty.
 - `tests/fixtures/agent-instructions/rules.tsv`: `sb-offer` is replaced by pins for who and when,
   one note per subject, where, the stale step and linked notes; `sb-never-store`, `g-backups` and
   `g-second-brain` follow the new text; one pin each for the sentences in `queue`, `wt-line`, `autonomous-run`, `design-records`.
