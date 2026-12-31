@@ -535,7 +535,7 @@ check "a saved temporary deny, hercules: rollback-failed, not rolled-back" state
 check "a saved temporary deny, hercules: the message has the count" grep -q 'the rollback failed (1 saved temporary rule(s) that are not allow rules' "$C/err"
 check "a saved temporary deny, hercules: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
 # biglegacy rules|text|numbers: restore 1, open, whose compact old-rules.json is 10 bytes under the size limit and
-# holds one temporary allow; the rest is many small rules (any spacing added would pass the limit), one rule with
+# holds one temporary allow; the rest is 5000 small rules and a long text (any spacing added would pass the limit), one rule with
 # a long text that is not ASCII (escaped, it would pass the limit), or one rule with numbers written shorter than
 # Python writes them (sent, they do pass the limit)
 biglegacy() {
@@ -546,7 +546,7 @@ limit = 20971520 - 10
 head = b'[{"process":"/usr/bin/temp-a","action":"allow","lifetime":"untilQuit"}'
 if sys.argv[2] == "rules":
     rule = b',{"process":"/usr/bin/p","action":"allow"}'
-    body = head + rule * ((limit - len(head) - 60) // len(rule))
+    body = head + rule * 5000
     body += b',{"process":"/usr/bin/p","action":"allow","notes":"' + b"x" * (limit - len(body) - 54) + b'"}]'
 elif sys.argv[2] == "text":
     body = head + b',{"process":"/usr/bin/big","action":"allow","notes":"'
