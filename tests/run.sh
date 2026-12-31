@@ -557,7 +557,7 @@ declare -a problems=()
     broken=$((broken + 1))
   elif [ "$tot" -eq 0 ]; then
     printf '  ????  %-28s no assertions, exit=%s%s\n' "$name" "$rc" "$note"
-    if printf '%s\n' "$out" | grep -qE '^[[:space:]]*INCONCLUSIVE:'; then
+    if grep -qE '^[[:space:]]*INCONCLUSIVE:' <<< "$out"; then
       show_inconclusive
     else
       first_lines "$out"
