@@ -121,6 +121,7 @@ vault_create() {
         exec 3> "./$3" || { { [ -e "./$3" ] || [ -L "./$3" ]; } && exit 2; exit 1; }
         cat >&3 || exit 1 ;;
       probe)
+        trap '' INT TERM HUP
         f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1
         trap 'rm -f -- "$f"' EXIT
         rm -f -- "$f" || exit 3
@@ -364,8 +365,9 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
 # creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
 # create, but not a new file. mktemp makes the file under a name no file had, and the subshell that made it removes
-# it: a removal that failed or was interrupted is tried once more by its trap, from the same folder, so it can only
-# remove that file. A signal to the run is handled once that subshell has ended.
+# it. That subshell ignores INT, TERM and HUP, so a signal to the whole process group (Ctrl-C) cannot end it between
+# the two; the run handles its own once the subshell has ended. A removal that failed is tried once more by the
+# subshell's EXIT trap, from the same folder, so it can only remove that file.
 takes_new_file() { vault_create "$1" probe; }
 takes_new_file "$notes" || { vault_state="not writable"; fail_run "the vault folder is not writable: $notes"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }

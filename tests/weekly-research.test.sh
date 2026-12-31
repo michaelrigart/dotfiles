@@ -786,8 +786,9 @@ ok "a Queue folder that takes no new file: the reason names it" has "$ST/failure
 ok "a Queue folder that takes no new file: claude never started" absent "$SD/claude.argv"
 # Stubs for a probe that does not end at once: an rm that, the first time it is given the probe's file, leaves
 # it there and fails (rm.mode refuse), after a TERM to the wrapper (term: a signal between the probe's create and
-# its removal); and a mktemp that makes the probe's file and sends the wrapper a TERM before it returns the name
-# (mkterm: a signal while the probe is made). The wrapper runs in the background, so its own pid is known.
+# its removal); and a mktemp that makes the probe's file and, before it returns the name, sends HUP, INT and TERM to
+# the run's whole process group, as Ctrl-C does (mkterm: a signal while the probe is made, to everything the run has
+# started). The wrapper runs in the background, so its own pid is known.
 mkdir -p "$T/rmstub"
 cat > "$T/rmstub/rm" <<EOF
 #!/usr/bin/env bash
@@ -808,21 +809,28 @@ cat > "$T/rmstub/mktemp" <<EOF
 case "\$*:\$(cat "$T/rm.mode")" in
   *.weekly-research-probe.*:mkterm)
     f=\$(/usr/bin/mktemp "\$@") || exit 1
-    ls -A "\${f%/*}" > "$T/rm.dir"; kill -TERM "\$(cat "$T/wrapper.pid")"; /bin/sleep 0.5; printf '%s\n' "\$f" ;;
+    ls -A "\${f%/*}" > "$T/rm.dir"
+    trap '' HUP INT TERM
+    for s in HUP INT TERM; do kill -\$s -- "-\$(cat "$T/wrapper.pid")"; done
+    /bin/sleep 0.5; printf '%s\n' "\$f" ;;
   *) exec /usr/bin/mktemp "\$@" ;;
 esac
 EOF
 chmod 755 "$T/rmstub/rm" "$T/rmstub/mktemp"
 for mode in refuse term mkterm; do
-  printf '%s\n' "$mode" > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir"
+  printf '%s\n' "$mode" > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir" "$T/wrapper.pid"
   fresh; clear_records; PATHW="$T/rmstub:$PATHV"; wrenv
-  # env runs the wrapper in its own process, so $! is the wrapper's pid; written before the probe can need it.
-  env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" >"$T/out" 2>"$T/err" </dev/null & echo "$!" > "$T/wrapper.pid"
+  # perl puts itself in a process group of its own, so a signal to that group does not reach the suite, and env runs
+  # the wrapper in the same process: $! is the wrapper's pid and its group's id, written before the probe can need it.
+  # A background job starts with INT ignored, which bash could then not trap: perl restores it.
+  /usr/bin/perl -e 'setpgrp(0, 0) or die "setpgrp: $!"; $SIG{$_} = "DEFAULT" for qw(HUP INT TERM); exec @ARGV or die "exec: $!"' \
+    env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" >"$T/out" 2>"$T/err" </dev/null & echo "$!" > "$T/wrapper.pid"
   wait "$!"; rc=$?
   failed "$mode: a probe file the run did not remove at once"
   ok "$mode: the file was there when the stub ran" test "$(grep -c '^\.weekly-research-probe\.' "$T/rm.dir")" = 1
   ok "$mode: and the run's exit removed it" is "$(ls -A "$NOTES" | grep -c weekly-research-probe)" 0
   [ "$mode" = refuse ] || ok "$mode: the run records the signal" is "$(lr reason)" "interrupted by a signal"
+  rm -f "$NOTES"/.weekly-research-probe.*  # a file this mode left behind must not count against the cases below
 done
 # The folder is replaced while the removal fails: the second try is made from inside the folder the run entered.
 printf 'refuse\n' > "$T/rm.mode"; rm -f "$T/rm.refused" "$T/rm.dir"; : > "$T/rm.swap"
@@ -1182,10 +1190,10 @@ ok "a dangling link in the way does not fail the run" is "$(lr result)" ok
 ok "and is not written through" absent "$T/nowhere/x"
 rm -f "$NOTES/2026-11-23-weekly-research.md"
 # The cat shim renames THEIRS over the vault path when the note is written. This catches a write that goes to the
-# path by name after stdin is read (e.g. `printf '%s' "$(cat)" > "$1"`), which would truncate THEIRS. It does not
-# catch a create-then-reopen `put_in_vault`: no shim can run between that version's two builtin opens, so the
+# path by name after stdin is read (e.g. `printf '%s' "$(cat)" > "./$3"`), which would truncate THEIRS. It does not
+# catch a create-then-reopen `vault_create`: no shim can run between that version's two builtin opens, so the
 # single-open property itself has no behavioural test (it was checked once with the swap injected between the
-# old version's two opens, in a scratch copy).
+# two opens of an earlier version, in a scratch copy).
 # The day's Queue item is there already in these cases, so the first stdin cat is the vault note's.
 queued() { printf 'x\n' > "$QUEUE/2026-11-23 Weekly research.md"; }
 fresh; queued; printf 'THEIRS\n' > "$T/theirs"
