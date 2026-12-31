@@ -238,7 +238,9 @@ OUT=$(PATH="$T/fakebin:$PATH" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$R" "$INST" 2>&
 rc_is 0 "fake dirname on PATH: install still succeeds"
 ok "fake dirname on PATH cannot change the installed policy" is_policy "$TGT"
 fresh
-OUT=$(cd "$SRC" && CDPATH="$T/cdp" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$R" .scripts/install-claude-managed-settings.sh 2>&1); RC=$?
+# From a copy: bash 3.2 may put the script's here-documents in the folder it is started from (run.sh, --run-one).
+mkdir -p "$T/co/.scripts"; cp "$INST" "$PSRC" "$T/co/.scripts/"
+OUT=$(cd "$T/co" && CDPATH="$T/cdp" CLAUDE_MANAGED_SETTINGS_TEST_ROOT="$R" .scripts/install-claude-managed-settings.sh 2>&1); RC=$?
 rc_is 0 "CDPATH decoy with a relative \$0: install still succeeds"
 ok "CDPATH decoy cannot change the installed policy" is_policy "$TGT"
 

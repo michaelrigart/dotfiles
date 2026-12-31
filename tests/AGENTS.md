@@ -18,6 +18,11 @@ the one suite marking a file `own`; otherwise `-`, meaning the audit never mutat
 marks a file whose absence the suite must turn into exit 2; `own,guard` is both. A file no
 suite loads is absent.
 
+`run.sh` starts each suite in an empty folder outside the checkout. A subject that runs under
+`/bin/bash` and changes into its own repository is run from a copy: in the sandbox bash 3.2 puts
+here-documents in the current folder, and a `chezmoi` that another suite runs on the checkout stops
+when one of them vanishes.
+
 Two output idioms exist and `run.sh` counts both: prose (`  ok  …` / `  PASS: …`) and the
 `KEY=VALUE` status the `live-agent-auth`, `live-agent-signing`, `live-credential-boundary` and
 `live-write-boundary` suites share (the first three also so they never print key material). A kv

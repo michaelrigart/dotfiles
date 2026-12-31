@@ -5,9 +5,14 @@
 # dedupe and ordering. The script runs under /bin/bash to pin Bash 3.2 compatibility.
 # Run: ./tests/skill-updates.test.sh
 set -u
-SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/.scripts/skill-updates.sh"
-[ -f "$SCRIPT" ] || { echo "missing script under test: $SCRIPT" >&2; exit 2; }
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+SCAN=dot_local/bin/executable_agent-text-scan
+for f in .scripts/skill-updates.sh "$SCAN"; do [ -f "$SRC/$f" ] || { echo "missing script under test: $SRC/$f" >&2; exit 2; }; done
 T=$(mktemp -d "${TMPDIR:-/tmp}/skill-updates.XXXXXX") || { echo "cannot create a temp dir" >&2; exit 2; }
+# The script works from its own repository root, and bash 3.2 may put here-documents there (run.sh, --run-one):
+# run it from a copy, with the scanner it calls beside it.
+SCRIPT="$T/repo/.scripts/skill-updates.sh"
+mkdir -p "$T/repo/.scripts" "$T/repo/dot_local/bin" && cp "$SRC/.scripts/skill-updates.sh" "$SCRIPT" && cp "$SRC/$SCAN" "$T/repo/$SCAN" || exit 2
 BIN="$T/bin"; NOGH="$T/nogh"; CALLS="$T/calls.log"
 mkdir -p "$BIN" "$NOGH"
 trap 'rm -rf "$T"' EXIT
@@ -414,7 +419,7 @@ rc_is 2 "only a failed lookup: exit 2"
 not_called "label" "failed lookup, no updates: no label call"
 
 # Static checks on the weekly workflow.
-WF="$(dirname "$SCRIPT")/../.github/workflows/skill-updates.yml"
+WF="$SRC/.github/workflows/skill-updates.yml"
 : > "$CALLS"
 chk() { if [ "$1" = 0 ]; then _pass "$2"; else OUT=""; ERR=""; _fail "$2"; fi; }
 echo; echo "workflow: static checks"

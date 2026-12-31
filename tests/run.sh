@@ -22,6 +22,7 @@
 #      folded into a total.
 #
 # A suite may declare arguments with `# test-args:` (`{repo}` = this repo's root).
+# Each suite starts in an empty folder of its own, outside the checkout, which goes when the run ends.
 #
 # Suites run concurrently, RUN_JOBS at a time (default: half the online CPUs, at least 2;
 # 4 when the count cannot be read). RUN_JOBS=1 restores sequential order. Each suite's
@@ -334,13 +335,16 @@ if [ "$one" -eq 1 ]; then
   name=${key%%:*}
   unset RUN_PART
   case $key in *:*) export RUN_PART=${key#*:} ;; esac
-  f=./$name.test.sh
+  f=$PWD/$name.test.sh
   # A suite may declare its arguments; `{repo}` is this repository's root. Without this
   # live-agent-auth ran with no $1, died in its own usage guard, and reported nothing.
   args=$(sed -n 's/^# test-args: *//p' "$f" | head -1)
   args=${args%%  #*}
   set --
   [ -n "$args" ] && set -- ${args//\{repo\}/$repo_root}
+  # Never in the checkout: macOS's bash 3.2 puts a here-document in the current folder where a sandbox
+  # closes /tmp, and chezmoi, which reads the whole checkout, stops when a file vanishes under it.
+  mkdir "$RUN_SH_WORK/$key.cwd" && cd "$RUN_SH_WORK/$key.cwd" || exit 2
   "$f" "$@" </dev/null >"$RUN_SH_WORK/$key.out" 2>&1
   echo $? >"$RUN_SH_WORK/$key.rc"
   echo "$SECONDS $name" >"$RUN_SH_WORK/$key.secs"

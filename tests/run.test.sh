@@ -56,6 +56,13 @@ cat > "$T/startdir.test.sh" <<'SUITE'
 #!/usr/bin/env bash
 if [ "${RUN_SH_START_DIR:-unset}" = "$WANT_START" ]; then echo "  ok  start dir"; else echo "  FAIL: start dir ${RUN_SH_START_DIR:-unset}"; exit 1; fi
 SUITE
+# Two suites that each want an empty folder, not the one of the suites, and leave a file in it.
+for n in a b; do cat > "$T/owndir$n.test.sh" <<'SUITE'
+#!/usr/bin/env bash
+if [ "$(pwd -P)" != "$(cd "$(dirname "$0")" && pwd -P)" ] && [ -z "$(ls -A)" ]; then echo "  ok  own dir"; else echo "  FAIL: runs in $PWD with [$(ls -A | head -n 3)]"; exit 1; fi
+pwd -P >> "$MARK/owndirs"; touch left
+SUITE
+done
 cat > "$T/kvskip.test.sh" <<'SUITE'
 #!/usr/bin/env bash
 echo "first=DENIED"
@@ -210,6 +217,11 @@ ran "the following ok line is not folded in"     no  '^ +  ok  after' "$out"
 want="$(cd "$T/.." && pwd -P)"
 out="$(cd "$T/.." && WANT_START="$want" "$T/run.sh" startdir 2>&1)"
 ran "RUN_SH_START_DIR is the physical directory run.sh was started from" yes 'ok +startdir' "$out"
+rm -f "$MARK/owndirs"
+out="$("$T/run.sh" owndir 2>&1)"
+ran "every suite starts in an empty folder of its own" yes 'all 2 suites passed \(2 assertions\)' "$out"
+if [ "$(sort -u "$MARK/owndirs" | wc -l | tr -d ' ')" = 2 ] && [ -z "$(while IFS= read -r d; do ls -d "$d" 2>/dev/null; done < "$MARK/owndirs")" ]; then _pass "and the folder goes when the run ends"
+else _fail "and the folder goes when the run ends" "$(cat "$MARK/owndirs")"; fi
 out="$("$T/run.sh" kvskip 2>&1)"
 ran "a SKIPPED key=value line is not counted as an assertion" yes 'ok +kvskip +2/2' "$out"
 
@@ -1439,7 +1451,7 @@ out="$(closing zz-d)"; wait "$holder"
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
 cp "$SECTIONS" "$C/section.sh"
-printf '#!/bin/sh\n%s: 2\n. ./section.sh\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
+printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART * 2 - 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/yy-uneven.test.sh"
 chmod 755 "$C/yy-uneven.test.sh"
 ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [2-9] s, zz-d [0-9] s$' "$(closing yy-uneven zz-d)"
 ran "no suite matched: nothing is slowest" no '^slowest:' "$(closing nothing-here)"
