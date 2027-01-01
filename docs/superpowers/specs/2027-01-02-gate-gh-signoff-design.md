@@ -39,11 +39,9 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
      installed commit; `tests/provision.test.sh` and `tests/provisioning.test.sh` pass.
   4. The trust spec's §7 line on `gh signoff` is not rewritten; this spec records the ruling.
   5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the
-     PR, and the branch's copy of the canary, run there (§6), completes its `gh top level`
-     comparison without `signoff` in it: the suite exits 0, or it prints no `gh top level:` line,
-     or that line has the form `added …; removed …` and does not name `signoff`. A `gh top level:`
-     line of any other form (gh missing, no names listed) fails this item. Any other difference it
-     reports there does not block the PR (decision 4).
+     PR, and gh lists it there: the output of `gh __complete ''` on hercules has a line whose first
+     field is `signoff`. The branch's copy of the canary is also run there (§6) and its exit status
+     and output are quoted in the PR; they decide nothing here (decision 4).
   6. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
 - **May touch.** This repository only: `tests/xreview-guard-cli.test.sh`,
   `dot_claude/modify_private_settings.json`, `tests/claude-settings.test.sh`, `.scripts/provision.sh`,
@@ -62,8 +60,8 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
      and record the ruling; the guard is outside `May touch`.
   3. A review asks for the same deny in Codex's configuration: out of scope (`dot_codex/`), named
      in the PR as an accepted limit.
-  4. The canary differs on hercules for another reason than `signoff`: I report it in the PR and
-     change no pin for it.
+  4. The canary on hercules does not exit 0, for a difference or because it could not run: I quote
+     it in the PR and change no pin for it. Done-when 5 rests on its two direct reads.
 
 ## 1. What `gh signoff` does
 
@@ -150,7 +148,7 @@ to this repository: the commit in both places, after reading the new code.
   `machine-check.sh` runs it (`row_verify`, `run_verify`) with a stubbed `git`: HEAD at the commit
   passes, HEAD at another commit fails, a missing folder fails. The commit in the row equals the one
   in `provision.sh`, so the two cannot drift apart.
-- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir. Before the PR, on hercules: the branch's
-  copy of the suite is fed over stdin (`hc exec --on hercules -i -- /bin/bash -s`), since hercules'
-  own checkout holds the old pin, and the installed commit is read with `git rev-parse HEAD` in the
-  extension's folder (done-when 5). Both only read.
+- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir. Before the PR, on hercules, through
+  `hc exec --on hercules`, three reads: `git rev-parse HEAD` in the extension's folder and
+  `gh __complete ''` (done-when 5), and the branch's copy of the suite fed over stdin
+  (`-i -- /bin/bash -s`), since hercules' own checkout holds the old pin (quoted in the PR).
