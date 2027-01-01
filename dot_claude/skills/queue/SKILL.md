@@ -142,4 +142,4 @@ One list of work items, independent of any client, plus whatever waits on Michae
 - **Beside `second-brain`.** A queue note is written without being asked, as that skill's
   knowledge notes are. A queue note is a work item and not a transient working note, and it is no
   knowledge note: it stays in `Queue/`, in the form above. That skill's never-store list applies
-  unchanged: no secrets, credentials, customer data.
+  unchanged: no secrets, credentials, customer data, names of people at customers.
