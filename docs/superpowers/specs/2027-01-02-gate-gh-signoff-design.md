@@ -17,7 +17,7 @@ modelled on step 8a (the azure-devops extension, 12 lines), one checklist row, o
 `tests/xreview-guard-cli.test.sh` exits 2 on fenrir (`gh top level: added signoff`): the `gh signoff`
 extension was never weighed. Michael keeps it ("I use the signoff"). This change weighs it and:
 
-- denies `gh signoff` to agents with a permission rule, since a signoff is Michael's attestation;
+- denies `gh signoff` to Claude Code sessions with a permission rule, since a signoff is Michael's attestation;
 - adds `signoff` to the canary's `gh top level` pin;
 - provisions the extension on every Mac at one commit, with a checklist row that verifies the commit.
 
@@ -27,8 +27,9 @@ checks the commit, so an upgrade shows as drift.
 
 ## Mandate
 
-- **Goal.** The pre-merge gate's canary passes again on both Macs with `gh signoff` weighed: agents
-  cannot sign off, install or uninstall in Michael's name, and every Mac gets the extension the same
+- **Goal.** The pre-merge gate's canary passes again on both Macs with `gh signoff` weighed: a Claude
+  Code session is denied the command, so it cannot sign off, install or uninstall in Michael's name
+  under its plain spelling (§5 names what that leaves), and every Mac gets the extension the same
   way, at a pinned commit.
 - **Done when.**
   1. `./tests/xreview-guard-cli.test.sh` exits 0 on fenrir, with `signoff` in `PIN_GH_TOP`.
@@ -38,7 +39,8 @@ checks the commit, so an upgrade shows as drift.
      `.scripts/machine-checklist.tsv` has the row `gh-signoff-extension`, whose verify compares the
      installed commit; `tests/provision.test.sh` and `tests/provisioning.test.sh` pass.
   4. The trust spec's §7 line on `gh signoff` is not rewritten; this spec records the ruling.
-  5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the PR.
+  5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the
+     PR, and the branch's copy of the canary exits 0 there (§6).
   6. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
 - **May touch.** This repository only: `tests/xreview-guard-cli.test.sh`,
   `dot_claude/modify_private_settings.json`, `tests/claude-settings.test.sh`, `.scripts/provision.sh`,
@@ -94,7 +96,7 @@ change forge settings, a stop for every agent.
 **Deny rule.** `"Bash(gh signoff*)"` joins the deny list with a comment: a status in Michael's name
 and two branch-protection writes. It covers the reads too: the bare-word form makes every unknown
 word a signoff, so no subcommand list is safe to allow, and agents read statuses with `gh api`.
-It takes effect for agents after Michael's `chezmoi apply`.
+It takes effect in Claude Code sessions after Michael's `chezmoi apply`.
 
 **Pin.** `signoff` is added to `PIN_GH_TOP`, in sorted order. `PIN_VERSIONS` is unchanged. The
 header's rule stays: an extension is pinned only when every machine has it, which §2 and the new
@@ -126,8 +128,11 @@ to this repository: the commit in both places, after reading the new code.
 - The deny rule matches the plain spelling only. `gh -R x signoff`, an alias, a script or the three
   `gh api` calls themselves are not matched (trust spec §7, unchanged); the token is what stops the
   writes.
-- Codex has no such rule; its `gh` uses the same token.
-- A token later given Commit statuses or Administration permission removes that backstop.
+- Codex has no such rule and no such backstop. Its daemon starts with a clean environment and must
+  hold none of Claude Code's `env` block, forge tokens included (`dot_local/bin/executable_codex-daemon`,
+  spec 2026-12-25-codex-claude-import), so a `gh` it runs may resolve Michael's own login. This
+  change covers Claude Code sessions only; `dot_codex/` is outside `May touch`.
+- A Claude Code token later given Commit statuses or Administration permission removes that backstop.
 
 ## 6. Tests
 
@@ -137,7 +142,11 @@ to this repository: the commit in both places, after reading the new code.
   `extension install`. Cases, modelled on N2: a run without the folder installs once, with `--pin`
   and the commit; a second run adds no call; a failing install does not end the run and the warning
   names the command; the install reads `/dev/null`.
-- `tests/provisioning.test.sh`: the row passes the file's lint, and the commit in the row equals
-  the one in `provision.sh`, so the two cannot drift apart.
-- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir; on hercules it is read through `hc exec`
-  before the PR (done-when 5 and decision 4).
+- `tests/provisioning.test.sh`: the row passes the file's lint. Its verify is run as
+  `machine-check.sh` runs it (`row_verify`, `run_verify`) with a stubbed `git`: HEAD at the commit
+  passes, HEAD at another commit fails, a missing folder fails. The commit in the row equals the one
+  in `provision.sh`, so the two cannot drift apart.
+- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir. Before the PR, on hercules: the branch's
+  copy of the suite is fed over stdin (`hc exec --on hercules -i -- /bin/bash -s`), since hercules'
+  own checkout holds the old pin, and the installed commit is read with `git rev-parse HEAD` in the
+  extension's folder (done-when 5). Both only read.
