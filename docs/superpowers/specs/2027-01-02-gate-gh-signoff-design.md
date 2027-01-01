@@ -26,7 +26,7 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
 
 ## Mandate
 
-- **Goal.** The pre-merge gate's canary passes again on both Macs with `gh signoff` weighed: a Claude
+- **Goal.** The pre-merge gate's canary passes again with `gh signoff` weighed and its pin true on both Macs: a Claude
   Code session is denied the command, so it cannot sign off, install or uninstall in Michael's name
   under its plain spelling (§5 names what that leaves), and every Mac gets the extension the same
   way, at a pinned commit.
