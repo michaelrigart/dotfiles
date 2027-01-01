@@ -89,7 +89,7 @@ the fix and passes after it.
 `dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
 `dot_claude/skills/queue/SKILL.md`, `tests/fixtures/agent-instructions/rules.tsv`.
 
-- [ ] **A project directly under `~/Code`.** Test first, in `tests/vault-stale.test.sh`: the
+- [x] **A project directly under `~/Code`.** Test first, in `tests/vault-stale.test.sh`: the
   refusal loop keeps `elsewhere-repo` and `.local/share/other` and gains a repository at the
   fixture's `Code` itself; new cases make a checkout at `Code/repo` match a `repo:f` entry and
   one at `Code/Org/sub/repo` match `Org/sub/repo:f`, and neither match another project's entry.
@@ -100,21 +100,21 @@ the fix and passes after it.
   checkout exits 2 and prints no note for that entry. The header comment and the
   skill's `describes:` sentence name the project as `dotfiles` or the checkout's path under
   `~/Code`; pin `sb-describes` gets that term. `./tests/vault-stale.test.sh` passes.
-- [ ] **Who writes.** `second-brain`, Who and when: the top-level session writes, a line's or
+- [x] **Who writes.** `second-brain`, Who and when: the top-level session writes, a line's or
   one working without a line, and a session without a queue note writes when its work is done.
   Pin `sb-who-when` follows. `second-brain`, Stale notes: with no repository, or on `not a git
   repository` or `not a checkout under ~/Code or the dotfiles`, the place has no project key:
   the notes are still written, the check is skipped and the final report says so; only another
   exit 2 means fix the call. `second-brain`, `describes:`: a note about files of a place without
   a project key gets no entry for them. Pins `sb-stale` and `sb-describes` follow.
-- [ ] **A dropped PR's notes.** `second-brain`, Report: the line's queue note also names the
+- [x] **A dropped PR's notes.** `second-brain`, Report: the line's queue note also names the
   notes written or updated, under `Links`. Pin `sb-report` follows.
-- [ ] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
+- [x] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
   the standing instruction, that a mandate whose `May touch` names the vault keeps its own limit.
   Pin `ar-end` gains the sentence.
-- [ ] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
+- [x] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
   customers too. Pin `q-beside` follows.
-- [ ] `./tests/agent-instructions.test.sh` passes; for each changed pin, the old text fails it.
+- [x] `./tests/agent-instructions.test.sh` passes; for each changed pin, the old text fails it.
   `global.md` still reads 150 lines. The renders of Task 2 are repeated for `second-brain`.
 
 ## Task 3: the records, the reviews and the pull request
