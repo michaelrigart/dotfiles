@@ -51,26 +51,26 @@ the rule they introduce says.
 
 **Files:** the six named above.
 
-- [ ] `git diff --stat 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf HEAD -- <the six files>` prints
+- [x] `git diff --stat 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf HEAD -- <the six files>` prints
   nothing: none changed since, so the revert applies cleanly.
-- [ ] `git revert --no-edit 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf`, then reword the subject to
+- [x] `git revert --no-edit 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf`, then reword the subject to
   `Restore the skill texts: the second brain workflow is on`.
-- [ ] `git diff 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf^ HEAD -- <the six files>` prints nothing.
-- [ ] `wc -l .chezmoitemplates/agents/global.md` reads 150 or less.
-- [ ] `./tests/agent-instructions.test.sh` passes, 502/502 expected.
-- [ ] Revert check of the pins, on one of them: change "Nothing is offered first" in the skill,
+- [x] `git diff 440fd029280ecbf70eef1dbeeff6e2b488c9cfaf^ HEAD -- <the six files>` prints nothing.
+- [x] `wc -l .chezmoitemplates/agents/global.md` reads 150 or less.
+- [x] `./tests/agent-instructions.test.sh` passes, 502/502 expected.
+- [x] Revert check of the pins, on one of them: change "Nothing is offered first" in the skill,
   see `sb-who-when` fail, restore it.
 
 ## Task 2: the change the way its user meets it, and the pre-merge run
 
 **Depends on:** Task 1
 
-- [ ] `command chezmoi --source <checkout> cat ~/.claude/CLAUDE.md` shows the new Second brain
+- [x] `command chezmoi --source <checkout> cat ~/.claude/CLAUDE.md` shows the new Second brain
   line; `command chezmoi --source <checkout> cat ~/.agents/skills/second-brain/SKILL.md` (the
   target the source file deploys to) shows the restored skill.
-- [ ] `change-facts origin/feat/second-brain-upkeep...HEAD`: about 130 lines of instruction text
+- [x] `change-facts origin/feat/second-brain-upkeep...HEAD`: about 130 lines of instruction text
   and pins, no code; recorded for the final report.
-- [ ] `RUN_SH_LOCK_WAIT=600 ./tests/run.sh --changed=origin/feat/second-brain-upkeep`, on the
+- [x] `RUN_SH_LOCK_WAIT=600 ./tests/run.sh --changed=origin/feat/second-brain-upkeep`, on the
   runner's own lock: a first reading of what the revert does to the suites. A run that gives up
   on the lock is tried again; no other lock is used.
 

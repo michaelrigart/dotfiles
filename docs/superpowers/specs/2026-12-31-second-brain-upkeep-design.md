@@ -1,6 +1,7 @@
 # The second brain stays filled and true
 
-**Status:** In progress (increment 1: the pull request of `feat/second-brain-upkeep`)
+**Status:** In progress (increment 1: pull request #139; increment 2: the pull request of
+`feat/second-brain-upkeep-2`)
 
 **Sign-off:** Michael, 2026-12-31: "go"
 
@@ -263,6 +264,22 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    the limit, because the job only creates one note and two Queue items, in bash, and the
    descriptor helper would be a second implementation to keep. To reverse: move the creates
    into a small Python helper that opens each folder with `O_NOFOLLOW`.
+9. **Done-when 8 on increment 2: two suites do not pass on this machine, and neither is the
+   change's** (2027-01-01, the pre-merge run of the second increment, which is instruction text
+   and pins only). `./tests/run.sh --changed=origin/feat/second-brain-upkeep` exits 1 on two rows.
+   `xreview-guard-cli` exits 2, `INCONCLUSIVE: gh top level: added signoff; removed none`: the
+   installed `gh` is newer than the suite's pin, as in the first increment's run. `ssh-agent-run`
+   fails one case of 29, "gives up when no socket appears: within 8 s", with 10 to 11 s: on this
+   machine `sleep 0.1` now takes about 0.2 s (ten of them 1.96 s, with ten process starts in
+   0.07 s), so the command's fifty waits take ten seconds. Both read the same from the main
+   checkout's own copy, and the branch changes neither suite nor its subject. Options: hold the
+   pull request until both pass; move the `gh` pin and the time bound here; open it and say so.
+   Taken: the third. The pin belongs to a guard, a safety boundary with its own change, and the
+   bound measures the machine, not this text. Every other suite must pass, the two rows are quoted
+   in the pull request, and its merge state carries them as a check for Michael, so it never reads
+   `safe to merge` on this run. The same holds for the run against `origin/main` before the
+   retarget, for these two rows and these causes only. To reverse: keep the hold until a run
+   exits 0.
 
 ## Increments
 
