@@ -208,8 +208,9 @@ over, or `blocked` as soon as the lower PR's watch ends without `merged`. The `s
 runs once the PR is open, or before `queue-merge finish` for a run that finished without one, and
 never ends a turn; a run that ends unfinished skips it. It is Michael's standing instruction, so it
 is neither a stop nor a `May touch` question, as far as that skill allows: knowledge notes and their
-`describes:` field, nothing else in the vault. A follow-up offer never ends a turn mid-run either:
-it goes in the final report. The line starts its own PR's watch before `mandate end` (the `wt-line`
+`describes:` field, nothing else in the vault. A mandate whose `May touch` names the vault keeps its
+own limit. A follow-up offer never ends a turn mid-run either: it goes in the final report.
+The line starts its own PR's watch before `mandate end` (the `wt-line`
 skill, Watching a merge). A run still open when its own PR merges or closes ends there, as that
 section says. The final report follows `wt-line`. Before `mandate end`, close the queue notes as the
 `queue` skill says: with a PR, `queue-merge set` is the own note's end state, with `--last` when
