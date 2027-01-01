@@ -95,18 +95,18 @@ the fix and passes after it.
   one at `Code/Org/sub/repo` match `Org/sub/repo:f`, and neither match another project's entry.
   See them fail. Then `project()` returns the main worktree's path under `~/Code` at any depth;
   `~/Code` itself and a path outside it still raise the same refusal. A checkout at
-  `Code/dotfiles` is refused by a message of its own, and the suite holds both directions: the
-  chezmoi checkout matches a `dotfiles:f` entry, and the `Code/dotfiles` checkout exits 2 and
-  prints no note for that entry. The header comment and the
+  `Code/dotfiles` gets that same refusal, with no message of its own, and the suite holds both
+  directions: the chezmoi checkout matches a `dotfiles:f` entry, and the `Code/dotfiles`
+  checkout exits 2 and prints no note for that entry. The header comment and the
   skill's `describes:` sentence name the project as `dotfiles` or the checkout's path under
   `~/Code`; pin `sb-describes` gets that term. `./tests/vault-stale.test.sh` passes.
 - [ ] **Who writes.** `second-brain`, Who and when: the top-level session writes, a line's or
   one working without a line, and a session without a queue note writes when its work is done.
-  Pin `sb-who-when` follows. `second-brain`, Stale notes: the step applies in a checkout of the
-  dotfiles or of a project under `~/Code`; with no repository, or on `not a git repository` or
-  `not a checkout under ~/Code or the dotfiles`, the notes are still written, the check is
-  skipped and the final report says so; only another exit 2 means fix the call. Pin `sb-stale`
-  follows.
+  Pin `sb-who-when` follows. `second-brain`, Stale notes: with no repository, or on `not a git
+  repository` or `not a checkout under ~/Code or the dotfiles`, the place has no project key:
+  the notes are still written, the check is skipped and the final report says so; only another
+  exit 2 means fix the call. `second-brain`, `describes:`: a note about files of a place without
+  a project key gets no entry for them. Pins `sb-stale` and `sb-describes` follow.
 - [ ] **A dropped PR's notes.** `second-brain`, Report: the line's queue note also names the
   notes written or updated, under `Links`. Pin `sb-report` follows.
 - [ ] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after

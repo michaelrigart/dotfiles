@@ -292,18 +292,20 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
       and no call works. Now the project is the main worktree's path under `~/Code`, at any
       depth (`<repo>`, `<Org>/<repo>`, `<Org>/<group>/<repo>`), the key `wt` and
       `~/.config/code/config.json` already use; `~/Code` itself and anything outside still exit
-      2. So does a checkout at `~/Code/dotfiles`: the name `dotfiles` belongs to the chezmoi
-      repository, and a second project under it would be sent to that repository's notes (no
-      such checkout exists; the refusal names the clash). About ten lines in `vault-stale`, its
-      suite's cases, and the skill's `describes:` sentence.
+      2. So does a checkout at `~/Code/dotfiles`, with that same refusal and no message of its
+      own: the name `dotfiles` belongs to the chezmoi repository, so that path has no project
+      key (no such checkout exists). About ten lines in `vault-stale`, its suite's cases, and
+      the skill's `describes:` sentence.
     - *Who writes.* The skill said "the top-level session of a line"; a session working without
       a line (in a main checkout) was told neither to write nor to leave it. Done-when 1 says
       "the top-level session", and the skill now says so, with its moment: when the work is done.
-      Such a session may have no checkout to check. The stale step therefore applies in a
-      checkout of the dotfiles or of a project under `~/Code`; anywhere else (no repository, or
-      `vault-stale` answering `not a git repository` or `not a checkout under ~/Code or the
-      dotfiles`) the notes are still written, the check is skipped and the final report says so.
-      This also ends "fix the call and run it again" where no call can work.
+      Such a session may have no checkout to check. One rule covers every place without a
+      project key: no repository, a repository outside `~/Code` and the dotfiles, `~/Code`
+      itself, `~/Code/dotfiles`. There `vault-stale` answers `not a git repository` or `not a
+      checkout under ~/Code or the dotfiles`, its only two refusals of a place; the notes are
+      still written, the check is skipped, a note about files there gets no `describes:` entry
+      for them, and the final report says so. This also ends "fix the call and run it again"
+      where no call can work.
     - *A dropped PR's notes.* The line that drops a PR is often another session, and the notes
       written were listed only in the first one's final report. The line's queue note now names
       them under `Links`.
