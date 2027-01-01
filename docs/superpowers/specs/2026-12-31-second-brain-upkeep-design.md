@@ -1,6 +1,6 @@
 # The second brain stays filled and true
 
-**Status:** In progress (increment 1: the pull request of `feat/second-brain-upkeep`)
+**Status:** Implemented (increment 1: pull request #139; increment 2: pull request #140)
 
 **Sign-off:** Michael, 2026-12-31: "go"
 
@@ -263,6 +263,65 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    the limit, because the job only creates one note and two Queue items, in bash, and the
    descriptor helper would be a second implementation to keep. To reverse: move the creates
    into a small Python helper that opens each folder with `O_NOFOLLOW`.
+9. **Done-when 8 on increment 2: two suites do not pass on this machine, and neither is the
+   change's** (2027-01-01, the pre-merge run of the second increment, which is instruction text
+   and pins only). `./tests/run.sh --changed=origin/feat/second-brain-upkeep` exits 1 on two rows.
+   `xreview-guard-cli` exits 2, `INCONCLUSIVE: gh top level: added signoff; removed none`: the
+   installed `gh` is newer than the suite's pin, as in the first increment's run. `ssh-agent-run`
+   fails one case of 29, "gives up when no socket appears: within 8 s", with 10 to 11 s: on this
+   machine `sleep 0.1` now takes about 0.2 s (ten of them 1.96 s, with ten process starts in
+   0.07 s), so the command's fifty waits take ten seconds. Both read the same from the main
+   checkout's own copy, and the branch changes neither suite nor its subject. Options: hold the
+   pull request until both pass; move the `gh` pin and the time bound here; open it and say so.
+   Taken: the third. The pin belongs to a guard, a safety boundary with its own change, and the
+   bound measures the machine, not this text. Every other suite must pass, the two rows are quoted
+   in the pull request, and its merge state carries them as a check for Michael, so it never reads
+   `safe to merge` on this run. The same holds for the run against `origin/main` before the
+   retarget, for these two rows and these causes only. To reverse: keep the hold until a run
+   exits 0.
+10. **The second increment changes four things in what the first wrote, and leaves a fifth as
+    signed** (2027-01-01, its whole-range reviews). Increments, item 2, says the texts return as
+    reviewed and that it holds no code; the review found five defects that a real session
+    reaches. Options for each: leave it and report it; fix it here. Taken: fix four here, each
+    in commits of their own after the revert, because the increment turns the workflow on and a
+    follow-up would ship it wrong first. To reverse: revert those commits. The increment still
+    holds no code.
+    - *A project directly under `~/Code`: left as signed.* Section 2 names a project
+      `<Org>/<repo>` and has `vault-stale` exit 2 anywhere else, so the check cannot run in
+      `~/Code/<repo>`, where several active projects live; the skill then said to fix the call, and
+      no call works. A first fix widened the project to the path under `~/Code` at any depth.
+      Three review rounds each found a new gap in it (a `~/Code/dotfiles` that would share the
+      chezmoi repository's name, a submodule, a worktree of a bare repository, a `wt` sibling's
+      own path written as the key), so that fix is withdrawn: `vault-stale` and its suite are
+      byte-identical to the first increment's. What remains is the rule below for a place
+      without a project key: there the notes are still written, the stale check is skipped and
+      the final report says so. So knowledge from those projects reaches the vault, and
+      their notes are not checked for staleness. To reverse, or rather to close the gap: a
+      change of its own that takes the project from git (the main worktree, not bare, not a
+      submodule) and reserves the name `dotfiles`.
+    - *Who writes.* The skill said "the top-level session of a line"; a session working without
+      a line (in a main checkout) was told neither to write nor to leave it. Done-when 1 says
+      "the top-level session", and the skill now says so, with its moment: when the work is done.
+      Such a session may have no checkout to check. One rule covers every place without a
+      project key: no repository, and a repository that is not the dotfiles or
+      `~/Code/<Org>/<repo>`. There `vault-stale` answers `not a git repository` or `not a
+      checkout under ~/Code or the dotfiles`, its only two refusals of a place; the notes are
+      still written, the check is skipped, a note about files there gets no `describes:` entry
+      for them, and the final report says so. This also ends "fix the call and run it again"
+      where no call can work. Such a session may also commit on the default branch itself, where
+      the range against origin's default branch is empty once the work is there: it gives
+      `--base` the commit its work started from.
+    - *A dropped PR's notes.* The line that drops a PR is often another session, and the notes
+      written were listed only in the first one's final report. The line's queue note now names
+      them under `Links`.
+    - *A mandate that limits the vault.* Decision 2's sentence in `autonomous-run` read as
+      overriding a `May touch` that limits the vault, as this spec's does. Most mandates name
+      the vault only for the line's own `Queue/` note, and that is no limit on knowledge notes:
+      read as one, it would park every note, which decision 2 was written to prevent. The
+      sentence now says that a mandate that names vault paths outside `Queue/`, or rules
+      knowledge notes out, keeps its own limit.
+    - *The never-store list in `queue`* repeated the old list; it now names people at customers
+      too.
 
 ## Increments
 
