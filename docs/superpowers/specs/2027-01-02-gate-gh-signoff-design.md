@@ -14,16 +14,15 @@ modelled on step 8a (the azure-devops extension, 12 lines), one checklist row, o
 
 ## Summary
 
-`tests/xreview-guard-cli.test.sh` exits 2 on fenrir (`gh top level: added signoff`): the `gh signoff`
-extension was never weighed. Michael keeps it ("I use the signoff"). This change weighs it and:
+The gate's canary exits 2 on fenrir (`gh top level: added signoff`): the `gh signoff` extension,
+which Michael keeps, was never weighed. This change:
 
-- denies `gh signoff` to Claude Code sessions with a permission rule, since a signoff is Michael's attestation;
-- adds `signoff` to the canary's `gh top level` pin;
-- provisions the extension on every Mac at one commit, with a checklist row that verifies the commit.
+- denies `gh signoff` to Claude Code sessions by permission rule: a signoff is his attestation;
+- adds `signoff` to the canary's pin;
+- provisions the extension on every Mac at one commit, which a checklist row verifies.
 
-The guard `dot_claude/xreview-guard.py` does not change. Michael's choices: the deny covers the
-whole command, reads included; the extension is a dependency at the commit fenrir runs; the row
-checks the commit, so an upgrade shows as drift.
+`dot_claude/xreview-guard.py` does not change. His choices: the deny covers the whole command,
+reads included; the dependency is the commit fenrir runs; an upgrade shows as drift.
 
 ## Mandate
 
@@ -40,7 +39,8 @@ checks the commit, so an upgrade shows as drift.
      installed commit; `tests/provision.test.sh` and `tests/provisioning.test.sh` pass.
   4. The trust spec's §7 line on `gh signoff` is not rewritten; this spec records the ruling.
   5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the
-     PR, and the branch's copy of the canary exits 0 there (§6).
+     PR, and the branch's copy of the canary, run there (§6), reports no difference in `signoff`.
+     Any other difference it reports there does not block the PR (decision 4).
   6. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
 - **May touch.** This repository only: `tests/xreview-guard-cli.test.sh`,
   `dot_claude/modify_private_settings.json`, `tests/claude-settings.test.sh`, `.scripts/provision.sh`,
@@ -80,7 +80,8 @@ change forge settings, a stop for every agent.
 
 ## 2. What was measured (2027-01-01 and 2027-01-02)
 
-- fenrir: gh 2.108.0, glab 1.141.0, both equal to the pin. The suite's only line:
+- fenrir: gh 2.108.0, glab 1.141.0, both equal to the pin. The suite's only
+  `INCONCLUSIVE:` line (the versions and the procedure follow it):
   `INCONCLUSIVE: gh top level: added signoff; removed none`. The six other groups match.
 - fenrir's extension: `basecamp/gh-signoff` at `24f2740…`, a plain clone on its branch.
 - hercules: no extension on 01-01; on 01-02, after Michael's install, the same commit, pinned
