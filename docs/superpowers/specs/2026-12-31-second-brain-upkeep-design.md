@@ -280,6 +280,31 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    `safe to merge` on this run. The same holds for the run against `origin/main` before the
    retarget, for these two rows and these causes only. To reverse: keep the hold until a run
    exits 0.
+10. **The second increment changes five things in what the first wrote** (2027-01-01, its
+    whole-range review). Increments, item 2, says the texts return as reviewed and that it holds
+    no code; the review found five defects that a real session reaches. Options for each: leave
+    it and report it; fix it here. Taken: fix all five here, each in a commit of its own after
+    the revert, because the increment turns the workflow on and a follow-up would ship it wrong
+    first. To reverse: revert that commit.
+    - *A project directly under `~/Code`.* Section 2 names a project `<Org>/<repo>` and has
+      `vault-stale` exit 2 anywhere else, so the check can never run in `~/Code/<repo>`, where
+      five active projects live, against "every project"; the skill then says to fix the call,
+      and no call works. Now the project is the main worktree's path under `~/Code`, at any
+      depth (`<repo>`, `<Org>/<repo>`, `<Org>/<group>/<repo>`), the key `wt` and
+      `~/.config/code/config.json` already use; `~/Code` itself and anything outside still exit
+      2. About ten lines in `vault-stale`, its suite's cases, and the skill's `describes:`
+      sentence.
+    - *Who writes.* The skill said "the top-level session of a line"; a session working without
+      a line (in a main checkout) was told neither to write nor to leave it. Done-when 1 says
+      "the top-level session", and the skill now says so, with its moment: when the work is done.
+    - *A dropped PR's notes.* The line that drops a PR is often another session, and the notes
+      written were listed only in the first one's final report. The line's queue note now names
+      them under `Links`.
+    - *A mandate that limits the vault.* Decision 2's sentence in `autonomous-run` read as
+      overriding a `May touch` that names the vault, as this spec's does. It now says that such
+      a mandate keeps its own limit.
+    - *The never-store list in `queue`* repeated the old list; it now names people at customers
+      too.
 
 ## Increments
 

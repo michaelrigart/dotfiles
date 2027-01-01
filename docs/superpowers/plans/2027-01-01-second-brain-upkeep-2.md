@@ -21,14 +21,19 @@ the rule they introduce says.
 - In the repository only these change: `.chezmoitemplates/agents/global.md`,
   `dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
   `dot_claude/skills/queue/SKILL.md`, `dot_claude/skills/wt-line/SKILL.md`,
-  `tests/fixtures/agent-instructions/rules.tsv`, this plan and the spec's Status line.
+  `tests/fixtures/agent-instructions/rules.tsv`, this plan, and in the spec its Status line and
+  the decisions this increment records (9 and 10). Decision 10 adds
+  `dot_local/bin/executable_vault-stale` and `tests/vault-stale.test.sh`.
 - The six files end byte-identical to their state in `440fd029…^`: no rewording, in the revert
   or after it. The comparison of Task 1 is repeated on every later head and must print nothing.
   A verified defect in the restored text that cannot be fixed with those bytes kept is outside
   this plan: no head is accepted with it. It is a change to the spec, which says the texts return
   as reviewed, so it is decided and recorded under the spec's `## Decisions made without you` and
   reviewed at a `spec` checkpoint, and this plan is amended and reviewed again, before any such
-  edit is made.
+  edit is made. Decision 10 of the spec is that case, and Task 2a holds its five fixes: from
+  there on the comparison must show the lines of Task 2a's commits in `second-brain`,
+  `autonomous-run`, `queue` and `rules.tsv`, and nothing else; `global.md` and `wt-line` stay
+  byte-identical.
 - `global.md` stays within 150 lines; the spec's `## Mandate` section is not edited.
 - In the vault only what the mandate's `May touch` names, and only once the PR is open: `AGENTS.md`,
   `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md`, the `describes:` field of notes under
@@ -74,9 +79,40 @@ the rule they introduce says.
   runner's own lock: a first reading of what the revert does to the suites. A run that gives up
   on the lock is tried again; no other lock is used.
 
+## Task 2a: the five fixes of decision 10
+
+**Depends on:** Task 1. Added after the whole-range review of Task 3 found five defects; the spec
+checkpoint approved decision 10 first. Each fix is one commit, and its pin or case fails before
+the fix and passes after it.
+
+**Files:** `dot_local/bin/executable_vault-stale`, `tests/vault-stale.test.sh`,
+`dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
+`dot_claude/skills/queue/SKILL.md`, `tests/fixtures/agent-instructions/rules.tsv`.
+
+- [ ] **A project directly under `~/Code`.** Test first, in `tests/vault-stale.test.sh`: the
+  refusal loop keeps `elsewhere-repo` and `.local/share/other` and gains a repository at the
+  fixture's `Code` itself; new cases make a checkout at `Code/repo` match a `repo:f` entry and
+  one at `Code/Org/sub/repo` match `Org/sub/repo:f`, and neither match another project's entry.
+  See them fail. Then `project()` returns the main worktree's path under `~/Code` at any depth;
+  `~/Code` itself and a path outside it still raise the same refusal. The header comment and the
+  skill's `describes:` sentence name the project as `dotfiles` or the checkout's path under
+  `~/Code`; pin `sb-describes` gets that term. `./tests/vault-stale.test.sh` passes.
+- [ ] **Who writes.** `second-brain`, Who and when: the top-level session writes, a line's or
+  one working without a line, and a session without a queue note writes when its work is done.
+  Pin `sb-who-when` follows.
+- [ ] **A dropped PR's notes.** `second-brain`, Report: the line's queue note also names the
+  notes written or updated, under `Links`. Pin `sb-report` follows.
+- [ ] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
+  the standing instruction, that a mandate whose `May touch` names the vault keeps its own limit.
+  Pin `ar-end` gains the sentence.
+- [ ] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
+  customers too. Pin `q-beside` follows.
+- [ ] `./tests/agent-instructions.test.sh` passes; for each changed pin, the old text fails it.
+  `global.md` still reads 150 lines. The renders of Task 2 are repeated for `second-brain`.
+
 ## Task 3: the records, the reviews and the pull request
 
-**Depends on:** Task 2
+**Depends on:** Task 2 and Task 2a
 
 - [ ] Records commit: the spec's `**Status:**` stays `In progress` and names both increments'
   pull requests; the boxes of Tasks 1 to 3 that are done are ticked, and no other.
@@ -102,6 +138,8 @@ the rule they introduce says.
   `describes:` holds.
 - [ ] `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md` lists the sources of spec section 4,
   with one sentence on the dotfiles `wt` siblings.
+- [ ] A note the check prints whose body this run may not edit (any note but `AGENTS.md` and the
+  Backups note) is left as it is and named in the final report with what is stale in it.
 - [ ] Every note under `3. Areas/Dev Setup/` that describes files of this repository and is
   downloaded gets `describes:`; a note that describes no file gets none (mandate decision 1); a
   note iCloud has not downloaded (empty, or errno 11) is left and named in the final report
