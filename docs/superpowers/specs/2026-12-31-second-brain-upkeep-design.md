@@ -1,7 +1,6 @@
 # The second brain stays filled and true
 
-**Status:** In progress (increment 1: pull request #139; increment 2: the pull request of
-`feat/second-brain-upkeep-2`)
+**Status:** Implemented (increment 1: pull request #139; increment 2: pull request #140)
 
 **Sign-off:** Michael, 2026-12-31: "go"
 

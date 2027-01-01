@@ -1,5 +1,7 @@
 # The second brain stays filled and true, increment 2: implementation plan
 
+> **Completed 2027-01-01 (pull request #140). Do not run this plan again.**
+>
 > **For agentic workers:** run this plan with the `plan-run` skill, in the line's own checkout. The
 > line's session does every task itself: the increment is one revert and its checks. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
@@ -123,37 +125,37 @@ the fix and passes after it.
 
 **Depends on:** Task 2 and Task 2a
 
-- [ ] Records commit: the spec's `**Status:**` stays `In progress` and names both increments'
+- [x] Records commit: the spec's `**Status:**` stays `In progress` and names both increments'
   pull requests; the boxes of Tasks 1 to 3 that are done are ticked, and no other.
-- [ ] On that commit: the byte comparison of Task 1 again, and `RUN_SH_LOCK_WAIT=600
+- [x] On that commit: the byte comparison of Task 1 again, and `RUN_SH_LOCK_WAIT=600
   ./tests/run.sh --changed=origin/feat/second-brain-upkeep`. It passes only when the runner
   exits 0. Any other exit, an `INCONCLUSIVE:` row included, is not a pass: its cause is fixed and
   the run repeated. A cause this increment may not fix (an installed tool's version against a pin
   that is a safety boundary) leaves done-when 8 unmet: the pull request is not opened as passing.
   That case is a spec decision like the one under Global Constraints, recorded and reviewed at a
   `spec` checkpoint first, and it reaches the merge state as a `--check` with the row quoted.
-- [ ] Whole-range review by `sp-architect`, then the pre-merge review with
+- [x] Whole-range review by `sp-architect`, then the pre-merge review with
   `--diff origin/feat/second-brain-upkeep...feat/second-brain-upkeep-2`. A fix commit repeats the
   comparison, the suite run and the review.
-- [ ] Push, `merge-state` with `--hold "until #139 merges and this PR has a fresh review against
+- [x] Push, `merge-state` with `--hold "until #139 merges and this PR has a fresh review against
   the default branch"`, and `gh pr create --base feat/second-brain-upkeep`, assigned to Michael.
 
 ## Task 4: the vault, once the pull request is open
 
 **Depends on:** Task 3
 
-- [ ] The vault's `AGENTS.md` says what the `second-brain` skill says: notes are written unasked,
+- [x] The vault's `AGENTS.md` says what the `second-brain` skill says: notes are written unasked,
   in the folder and format it names, one per subject, the inbox only as fallback, and what
   `describes:` holds.
-- [ ] `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md` lists the sources of spec section 4,
+- [x] `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md` lists the sources of spec section 4,
   with one sentence on the dotfiles `wt` siblings.
-- [ ] A note the check prints whose body this run may not edit (any note but `AGENTS.md` and the
+- [x] A note the check prints whose body this run may not edit (any note but `AGENTS.md` and the
   Backups note) is left as it is and named in the final report with what is stale in it.
-- [ ] Every note under `3. Areas/Dev Setup/` that describes files of this repository and is
+- [x] Every note under `3. Areas/Dev Setup/` that describes files of this repository and is
   downloaded gets `describes:`; a note that describes no file gets none (mandate decision 1); a
   note iCloud has not downloaded (empty, or errno 11) is left and named in the final report
   (mandate decision 2).
-- [ ] `dot_local/bin/executable_vault-stale --base 983e65b930dc5d09c2f075d5700e79831010e88a` in
+- [x] `dot_local/bin/executable_vault-stale --base 983e65b930dc5d09c2f075d5700e79831010e88a` in
   the checkout; each note it prints is brought in line with both increments, inside the same
   limits. Notes it could not read go in the final report.
 
@@ -162,12 +164,12 @@ the fix and passes after it.
 **Depends on:** Task 3 for the watches; Task 4 for everything after them. The hold stays until
 Task 4 is complete, also when #139 merges first.
 
-- [ ] Once the pull request is open: watch #139 and this pull request (`queue-merge watch`).
-- [ ] At `merged` for #139 and with Task 4 complete: `git fetch origin`, then check that
+- [x] Once the pull request is open: watch #139 and this pull request (`queue-merge watch`).
+- [x] At `merged` for #139 and with Task 4 complete: `git fetch origin`, then check that
   `origin/main` holds the first increment (`git merge-base --is-ancestor` for a merge commit, or
   an empty `git diff origin/main origin/feat/second-brain-upkeep` over its files). Only then
   rebase onto `origin/main` if the branch is not already on it.
-- [ ] The last commit: the spec's `**Status:**` becomes `Implemented`, naming both pull
+- [x] The last commit: the spec's `**Status:**` becomes `Implemented`, naming both pull
   requests; the boxes of Tasks 4 and 5 that are done are ticked and the plan is marked completed.
 
 The steps below follow the last commit, so they have no box; the pull request's merge state and
