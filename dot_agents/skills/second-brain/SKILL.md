@@ -8,9 +8,10 @@ description: Use once a PR is open or work finishes without one, when work produ
 - **Vault:** the Obsidian vault "MSB" lives at
   `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB`. Its own `AGENTS.md`
   defines its structure and conventions.
-- **Who and when.** The top-level session of a line writes the notes; a subagent, a reviewer and a
-  scout never do. It writes once its PR is open, before the final report, or before `queue-merge
-  finish` for finished work without a PR, and at once when Michael asks for a note. Unasked, no
+- **Who and when.** The top-level session writes the notes, a line's or one working without a line;
+  a subagent, a reviewer and a scout never do. It writes once its PR is open, before the final
+  report, or before `queue-merge finish` for finished work without a PR (a session without a queue
+  note: when its work is done), and at once when Michael asks for a note. Unasked, no
   knowledge note is written or changed for a change before its PR exists, and work that ends
   unfinished (parked, moved to a restart line, dropped) writes nothing new. Nothing is offered
   first: write the note.
@@ -27,14 +28,16 @@ description: Use once a PR is open or work finishes without one, when work produ
   increment's lower branch, not the default; no `--base` for work without a PR). It prints each note
   whose `describes:` names a file the branch changed: bring each in line with the change. Exit 2
   with `cannot read` or `entry without a project` lines names notes it could not check: the notes it
-  printed still count, and the ones it names go in the final report. Any other exit 2 means the
-  check did not run: fix the call and run it again.
+  printed still count, and the ones it names go in the final report. With no repository, or on
+  `not a git repository` or `not a checkout under ~/Code or the dotfiles`, the place has no project
+  key: the notes are still written, the check is skipped and the final report says so. Any other
+  exit 2 means the check did not run: fix the call and run it again.
 - **`describes:`** is a frontmatter list of `<project>:<glob>` entries, the project `dotfiles` or
   the checkout's path under `~/Code` (`<repo>`, `<Org>/<repo>`). It keeps covering what the note
   describes: a renamed or moved file's entry is replaced by the new path, an entry is dropped only
   when the file is gone or the note no longer covers it, and a note about files of a repository
   lists them: a new note when it is written, an existing note without the field when it is next
-  updated.
+  updated. A note about files of a place without a project key gets no entry for them.
 - **A PR dropped unmerged,** open or already closed. Before its queue note is set to `done`, the
   line that drops the work brings the notes it changed for it back in line with what is merged.
 - **A linked note** (a symbolic link, or a note under a linked folder) is never read for this and
