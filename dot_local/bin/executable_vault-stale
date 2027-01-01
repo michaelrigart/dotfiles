@@ -3,9 +3,8 @@
 
 Print the vault notes that describe a file this branch changed, added, removed or renamed (both
 names): one line per note, its path, a tab and the first of its describes: entries that matched.
-An entry is <project>:<glob>, the project `dotfiles` or the checkout's path under ~/Code (`<repo>`,
-`<Org>/<repo>`), the glob read as shell `case` reads it. The base is --base, else the remote's
-default branch, else main.
+An entry is <project>:<glob>, the project `dotfiles` or `<Org>/<repo>` as under ~/Code, the glob
+read as shell `case` reads it. The base is --base, else the remote's default branch, else main.
 Exit 0 with or without matches; 2 for a usage error, a checkout outside those two roots, a base
 that names no commit, or a vault, folder or note it cannot read or whose entry names no project,
 each on stderr with the matches among the other notes still printed.
@@ -77,10 +76,9 @@ def project():
     home = os.path.expanduser("~")
     if main_tree == os.path.realpath(os.path.join(home, ".local/share/chezmoi")):
         return "dotfiles"
-    name = os.path.relpath(main_tree, os.path.realpath(os.path.join(home, "Code")))
-    # ~/Code itself is no project, and ~/Code/dotfiles has no key: that name is the chezmoi repository's.
-    if name not in (".", "..", "dotfiles") and not name.startswith(".." + os.sep):
-        return name
+    parts = os.path.relpath(main_tree, os.path.realpath(os.path.join(home, "Code"))).split(os.sep)
+    if len(parts) == 2 and parts[0] != "..":
+        return "/".join(parts)
     raise Fail("not a checkout under ~/Code or the dotfiles")
 
 

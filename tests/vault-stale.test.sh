@@ -324,20 +324,11 @@ unset GIT_DIR
 
 vault
 note out.md 'Org/repo:f' 'dotfiles:f'
-note one.md 'repo:f'
-note deep.md 'Org/sub/repo:f'
-repo "$T/Code/repo"; only f
-run; is "a checkout directly under ~/Code is the project of its own name" 0 "$(hit one.md repo:f)"
-repo "$T/Code/Org/sub/repo"; only f
-run; is "a checkout three folders under ~/Code is the project of its whole path" 0 "$(hit deep.md Org/sub/repo:f)"
-# ~/Code/dotfiles has no project key: the name is the chezmoi repository's. The Code folder itself
-# is tried last, because a repository there would hold the ones above.
-for d in elsewhere-repo .local/share/other Code/dotfiles Code; do
+for d in elsewhere-repo Code/repo Code/Org/sub/repo .local/share/other; do
   repo "$T/$d"; only f
   run; is "a checkout at $d exits 2" 2
   says "a checkout at $d is refused by name" "vault-stale: not a checkout under ~/Code or the dotfiles"
 done
-rm -rf "$T/Code/.git"
 mkdir "$T/plain"
 runin "$T/plain"; is "outside a repository exits 2" 2
 says "outside a repository says so" "vault-stale: not a git repository"

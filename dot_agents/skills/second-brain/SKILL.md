@@ -33,11 +33,11 @@ description: Use once a PR is open or work finishes without one, when work produ
   key: the notes are still written, the check is skipped and the final report says so. Any other
   exit 2 means the check did not run: fix the call and run it again.
 - **`describes:`** is a frontmatter list of `<project>:<glob>` entries, the project `dotfiles` or
-  the checkout's path under `~/Code` (`<repo>`, `<Org>/<repo>`). It keeps covering what the note
-  describes: a renamed or moved file's entry is replaced by the new path, an entry is dropped only
-  when the file is gone or the note no longer covers it, and a note about files of a repository
-  lists them: a new note when it is written, an existing note without the field when it is next
-  updated. A note about files of a place without a project key gets no entry for them.
+  `<Org>/<repo>` as under `~/Code`. It keeps covering what the note describes: a renamed or moved
+  file's entry is replaced by the new path, an entry is dropped only when the file is gone or the
+  note no longer covers it, and a note about files of a repository lists them: a new note when it is
+  written, an existing note without the field when it is next updated. A note about files of a
+  place without a project key gets no entry for them.
 - **A PR dropped unmerged,** open or already closed. Before its queue note is set to `done`, the
   line that drops the work brings the notes it changed for it back in line with what is merged.
 - **A linked note** (a symbolic link, or a note under a linked folder) is never read for this and
