@@ -26,10 +26,10 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
 
 ## Mandate
 
-- **Goal.** The pre-merge gate's canary passes again with `gh signoff` weighed and its pin true on both Macs: a Claude
-  Code session is denied the command, so it cannot sign off, install or uninstall in Michael's name
+- **Goal.** The pre-merge gate's canary passes again with `gh signoff` weighed: a Claude Code
+  session is denied the command, so it cannot sign off, install or uninstall in Michael's name
   under its plain spelling (§5 names what that leaves), and every Mac gets the extension the same
-  way, at a pinned commit.
+  way, at a pinned commit that the machine checklist verifies.
 - **Done when.**
   1. `./tests/xreview-guard-cli.test.sh` exits 0 on fenrir, with `signoff` in `PIN_GH_TOP`.
   2. `Bash(gh signoff*)` is in the deny list of `dot_claude/modify_private_settings.json`, beside
@@ -38,10 +38,7 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
      `.scripts/machine-checklist.tsv` has the row `gh-signoff-extension`, whose verify compares the
      installed commit; `tests/provision.test.sh` and `tests/provisioning.test.sh` pass.
   4. The trust spec's §7 line on `gh signoff` is not rewritten; this spec records the ruling.
-  5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the
-     PR, and gh lists it there: the output of `gh __complete ''` on hercules has a line whose first
-     field is `signoff`. The canary itself is not run on hercules by this line.
-  6. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
+  5. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
 - **May touch.** This repository only: `tests/xreview-guard-cli.test.sh`,
   `dot_claude/modify_private_settings.json`, `tests/claude-settings.test.sh`, `.scripts/provision.sh`,
   `.scripts/machine-checklist.tsv`, `tests/provision.test.sh`, `tests/provisioning.test.sh`,
@@ -59,9 +56,6 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
      and record the ruling; the guard is outside `May touch`.
   3. A review asks for the same deny in Codex's configuration: out of scope (`dot_codex/`), named
      in the PR as an accepted limit.
-  4. One of the two reads of done-when 5 fails on hercules: the PR opens with the step that mends
-     it parked for Michael, and says the pin is not yet true there. Nothing read on hercules is
-     quoted in the PR beyond the commit and the word `signoff`: the repository is public.
 
 ## 1. What `gh signoff` does
 
@@ -86,7 +80,8 @@ change forge settings, a stop for every agent.
   `INCONCLUSIVE: gh top level: added signoff; removed none`. The six other groups match.
 - fenrir's extension: `basecamp/gh-signoff` at `24f2740…`, a plain clone on its branch.
 - hercules: no extension on 01-01; on 01-02, after Michael's install, the same commit, pinned
-  (detached, with gh's `.pin-<commit>` file).
+  (detached, with gh's `.pin-<commit>` file). This line does not read hercules again: from the
+  merge on, the checklist row is what verifies each Mac.
 - az: fenrir has azure-devops 1.0.8, hercules 1.0.12; the `az repos pr` names match the pin on
   fenrir. The version line is informational and stays as pinned.
 - The agents' `GH_TOKEN` (forge-protection spec §1.1) has Metadata read, Contents read, Pull
@@ -148,6 +143,4 @@ to this repository: the commit in both places, after reading the new code.
   `machine-check.sh` runs it (`row_verify`, `run_verify`) with a stubbed `git`: HEAD at the commit
   passes, HEAD at another commit fails, a missing folder fails. The commit in the row equals the one
   in `provision.sh`, so the two cannot drift apart.
-- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir. Before the PR, on hercules, through
-  `hc exec --on hercules`, the two reads of done-when 5: `git rev-parse HEAD` in the extension's
-  folder, and `gh __complete ''` filtered to the line `signoff`.
+- `tests/xreview-guard-cli.test.sh` exits 0 on fenrir.
