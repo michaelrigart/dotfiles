@@ -22,8 +22,8 @@ the rule they introduce says.
   `dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
   `dot_claude/skills/queue/SKILL.md`, `dot_claude/skills/wt-line/SKILL.md`,
   `tests/fixtures/agent-instructions/rules.tsv`, this plan, and in the spec its Status line and
-  the decisions this increment records (9 and 10). Decision 10 adds
-  `dot_local/bin/executable_vault-stale` and `tests/vault-stale.test.sh`.
+  the decisions this increment records (9 and 10). `dot_local/bin/executable_vault-stale` and
+  `tests/vault-stale.test.sh` end byte-identical to the lower branch's.
 - The six files end byte-identical to their state in `440fd029…^`: no rewording, in the revert
   or after it. The comparison of Task 1 is repeated on every later head and must print nothing.
   A verified defect in the restored text that cannot be fixed with those bytes kept is outside
@@ -85,21 +85,11 @@ the rule they introduce says.
 checkpoint approved decision 10 first. Each fix is one commit, and its pin or case fails before
 the fix and passes after it.
 
-**Files:** `dot_local/bin/executable_vault-stale`, `tests/vault-stale.test.sh`,
-`dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
+**Files:** `dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
 `dot_claude/skills/queue/SKILL.md`, `tests/fixtures/agent-instructions/rules.tsv`.
 
-- [x] **A project directly under `~/Code`.** Test first, in `tests/vault-stale.test.sh`: the
-  refusal loop keeps `elsewhere-repo` and `.local/share/other` and gains a repository at the
-  fixture's `Code` itself; new cases make a checkout at `Code/repo` match a `repo:f` entry and
-  one at `Code/Org/sub/repo` match `Org/sub/repo:f`, and neither match another project's entry.
-  See them fail. Then `project()` returns the main worktree's path under `~/Code` at any depth;
-  `~/Code` itself and a path outside it still raise the same refusal. A checkout at
-  `Code/dotfiles` gets that same refusal, with no message of its own, and the suite holds both
-  directions: the chezmoi checkout matches a `dotfiles:f` entry, and the `Code/dotfiles`
-  checkout exits 2 and prints no note for that entry. The header comment and the
-  skill's `describes:` sentence name the project as `dotfiles` or the checkout's path under
-  `~/Code`; pin `sb-describes` gets that term. `./tests/vault-stale.test.sh` passes.
+- [x] **A project directly under `~/Code`.** Built, then withdrawn (spec decision 10): see the
+  corrections below.
 - [x] **Who writes.** `second-brain`, Who and when: the top-level session writes, a line's or
   one working without a line, and a session without a queue note writes when its work is done.
   Pin `sb-who-when` follows. `second-brain`, Stale notes: with no repository, or on `not a git
@@ -112,15 +102,16 @@ the fix and passes after it.
 - [x] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
   the standing instruction, that a mandate whose `May touch` names the vault keeps its own limit.
   Pin `ar-end` gains the sentence.
-- [ ] **Three corrections from the second whole-range review,** each a commit of its own, after
-  decision 10's amended text passed its spec checkpoint. (1) `autonomous-run`: the sentence
-  becomes "A mandate that names vault paths outside `Queue/`, or rules knowledge notes out, keeps
-  its own limit."; pin `ar-end` follows, and the old sentence fails it. (2) `vault-stale`, test
-  first: a submodule checked out under `Code/Org/repo` and a worktree of a bare repository
-  `Code/Org/bare.git` each exit 2 with the place refusal and print nothing, though a note names
-  the key the path arithmetic would give; see both fail; then `project()` refuses when the
-  common git directory is not named `.git`. (3) `second-brain`, Stale notes: for commits made on
-  the default branch itself, `--base <the commit the work started from>`; pin `sb-stale` follows.
+- [ ] **Corrections from the second whole-range review,** each a commit of its own, after
+  decision 10's amended text passed its spec checkpoint. (1) The project fix is withdrawn:
+  `dot_local/bin/executable_vault-stale` and `tests/vault-stale.test.sh` return to their state
+  on `origin/feat/second-brain-upkeep` (an empty `git diff` against it), the skill's
+  `describes:` sentence names the project again as `dotfiles` or `<Org>/<repo>` as under
+  `~/Code`, and pin `sb-describes` loses that term; the sentence on a place without a project
+  key stays. (2) `autonomous-run`: the sentence becomes "A mandate that names vault paths outside
+  `Queue/`, or rules knowledge notes out, keeps its own limit."; pin `ar-end` follows, and the
+  old sentence fails it. (3) `second-brain`, Stale notes: for commits made on the default branch
+  itself, `--base <the commit the work started from>`; pin `sb-stale` follows.
 - [x] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
   customers too. Pin `q-beside` follows.
 - [x] `./tests/agent-instructions.test.sh` passes; for each changed pin, the old text fails it.

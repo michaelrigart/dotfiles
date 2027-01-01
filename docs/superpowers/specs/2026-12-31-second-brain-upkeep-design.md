@@ -280,30 +280,32 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
    `safe to merge` on this run. The same holds for the run against `origin/main` before the
    retarget, for these two rows and these causes only. To reverse: keep the hold until a run
    exits 0.
-10. **The second increment changes five things in what the first wrote** (2027-01-01, its
-    whole-range review). Increments, item 2, says the texts return as reviewed and that it holds
-    no code; the review found five defects that a real session reaches. Options for each: leave
-    it and report it; fix it here. Taken: fix all five here, each in a commit of its own after
-    the revert, because the increment turns the workflow on and a follow-up would ship it wrong
-    first. To reverse: revert that commit.
-    - *A project directly under `~/Code`.* Section 2 names a project `<Org>/<repo>` and has
-      `vault-stale` exit 2 anywhere else, so the check can never run in `~/Code/<repo>`, where
-      five active projects live, against "every project"; the skill then says to fix the call,
-      and no call works. Now the project is the main worktree's path under `~/Code`, at any
-      depth (`<repo>`, `<Org>/<repo>`, `<Org>/<group>/<repo>`), as `wt` names a checkout
-      (`~/.config/code/config.json` takes keys of one or two parts only); `~/Code` itself and
-      anything outside still exit 2. A submodule and a worktree of a bare repository are refused
-      as before: the project is read only from a main worktree whose git directory is its own
-      `.git`. So does a checkout at `~/Code/dotfiles`, with that same refusal and no message of its
-      own: the name `dotfiles` belongs to the chezmoi repository, so that path has no project
-      key (no such checkout exists). About ten lines in `vault-stale`, its suite's cases, and
-      the skill's `describes:` sentence.
+10. **The second increment changes four things in what the first wrote, and leaves a fifth as
+    signed** (2027-01-01, its whole-range reviews). Increments, item 2, says the texts return as
+    reviewed and that it holds no code; the review found five defects that a real session
+    reaches. Options for each: leave it and report it; fix it here. Taken: fix four here, each
+    in commits of their own after the revert, because the increment turns the workflow on and a
+    follow-up would ship it wrong first. To reverse: revert those commits. The increment still
+    holds no code.
+    - *A project directly under `~/Code`: left as signed.* Section 2 names a project
+      `<Org>/<repo>` and has `vault-stale` exit 2 anywhere else, so the check cannot run in
+      `~/Code/<repo>`, where five active projects live; the skill then said to fix the call, and
+      no call works. A first fix widened the project to the path under `~/Code` at any depth.
+      Three review rounds each found a new gap in it (a `~/Code/dotfiles` that would share the
+      chezmoi repository's name, a submodule, a worktree of a bare repository, a `wt` sibling's
+      own path written as the key), so that fix is withdrawn: `vault-stale` and its suite are
+      byte-identical to the first increment's. What remains is the rule below for a place
+      without a project key: there the notes are still written, the stale check is skipped and
+      the final report says so. So knowledge from those five projects reaches the vault, and
+      their notes are not checked for staleness. To reverse, or rather to close the gap: a
+      change of its own that takes the project from git (the main worktree, not bare, not a
+      submodule) and reserves the name `dotfiles`.
     - *Who writes.* The skill said "the top-level session of a line"; a session working without
       a line (in a main checkout) was told neither to write nor to leave it. Done-when 1 says
       "the top-level session", and the skill now says so, with its moment: when the work is done.
       Such a session may have no checkout to check. One rule covers every place without a
-      project key: no repository, a repository outside `~/Code` and the dotfiles, `~/Code`
-      itself, `~/Code/dotfiles`. There `vault-stale` answers `not a git repository` or `not a
+      project key: no repository, and a repository that is not the dotfiles or
+      `~/Code/<Org>/<repo>`. There `vault-stale` answers `not a git repository` or `not a
       checkout under ~/Code or the dotfiles`, its only two refusals of a place; the notes are
       still written, the check is skipped, a note about files there gets no `describes:` entry
       for them, and the final report says so. This also ends "fix the call and run it again"
