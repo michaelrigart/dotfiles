@@ -25,8 +25,9 @@ description: Use once a PR is open or work finishes without one, when work produ
   `created_at` and `aliases` stay.
 - **Stale notes.** At the same moment, also when the work produced no knowledge, run `git fetch
   origin`, then `vault-stale --base origin/<the PR's target branch>` in the checkout (a stacked
-  increment's lower branch, not the default; no `--base` for work without a PR). It prints each note
-  whose `describes:` names a file the branch changed: bring each in line with the change. Exit 2
+  increment's lower branch, not the default; no `--base` for work without a PR, except for commits
+  made on the default branch itself: `--base <the commit the work started from>`). It prints each
+  note whose `describes:` names a file the branch changed: bring each in line with the change. Exit 2
   with `cannot read` or `entry without a project` lines names notes it could not check: the notes it
   printed still count, and the ones it names go in the final report. With no repository, or on
   `not a git repository` or `not a checkout under ~/Code or the dotfiles`, the place has no project
