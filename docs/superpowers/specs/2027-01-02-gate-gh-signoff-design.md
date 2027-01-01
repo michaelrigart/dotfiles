@@ -2,7 +2,8 @@
 
 **Status:** In progress
 **Date:** 2027-01-02
-**Sign-off:** pending
+**Sign-off:** Michael, 2027-01-02, "go". Spec review: approve in round 7, no findings
+(`xr-1798847615-bee01ce8`).
 **Branch:** `feat/gate-gh-signoff`, in the `wt` checkout `~/.local/share/chezmoi-feat-gate-gh-signoff`,
 from `main` at `a9cce46`
 **Size:** about 25 lines of non-test code: one deny rule and its comment, one provisioning step
