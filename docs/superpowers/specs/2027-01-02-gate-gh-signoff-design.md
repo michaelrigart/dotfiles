@@ -40,8 +40,7 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
   4. The trust spec's §7 line on `gh signoff` is not rewritten; this spec records the ruling.
   5. hercules has the extension at that commit (true since 2027-01-02, §2), read again before the
      PR, and gh lists it there: the output of `gh __complete ''` on hercules has a line whose first
-     field is `signoff`. The branch's copy of the canary is also run there (§6) and its exit status
-     and output are quoted in the PR; they decide nothing here (decision 4).
+     field is `signoff`. The canary itself is not run on hercules by this line.
   6. `./tests/run.sh --changed` passes and Codex's pre-merge review approves.
 - **May touch.** This repository only: `tests/xreview-guard-cli.test.sh`,
   `dot_claude/modify_private_settings.json`, `tests/claude-settings.test.sh`, `.scripts/provision.sh`,
@@ -60,8 +59,9 @@ reads included; the dependency is the commit fenrir runs; an upgrade shows as dr
      and record the ruling; the guard is outside `May touch`.
   3. A review asks for the same deny in Codex's configuration: out of scope (`dot_codex/`), named
      in the PR as an accepted limit.
-  4. The canary on hercules does not exit 0, for a difference or because it could not run: I quote
-     it in the PR and change no pin for it. Done-when 5 rests on its two direct reads.
+  4. One of the two reads of done-when 5 fails on hercules: the PR opens with the step that mends
+     it parked for Michael, and says the pin is not yet true there. Nothing read on hercules is
+     quoted in the PR beyond the commit and the word `signoff`: the repository is public.
 
 ## 1. What `gh signoff` does
 
@@ -149,6 +149,5 @@ to this repository: the commit in both places, after reading the new code.
   passes, HEAD at another commit fails, a missing folder fails. The commit in the row equals the one
   in `provision.sh`, so the two cannot drift apart.
 - `tests/xreview-guard-cli.test.sh` exits 0 on fenrir. Before the PR, on hercules, through
-  `hc exec --on hercules`, three reads: `git rev-parse HEAD` in the extension's folder and
-  `gh __complete ''` (done-when 5), and the branch's copy of the suite fed over stdin
-  (`-i -- /bin/bash -s`), since hercules' own checkout holds the old pin (quoted in the PR).
+  `hc exec --on hercules`, the two reads of done-when 5: `git rev-parse HEAD` in the extension's
+  folder, and `gh __complete ''` filtered to the line `signoff`.
