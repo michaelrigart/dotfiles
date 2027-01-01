@@ -23,9 +23,12 @@ the rule they introduce says.
   `dot_claude/skills/queue/SKILL.md`, `dot_claude/skills/wt-line/SKILL.md`,
   `tests/fixtures/agent-instructions/rules.tsv`, this plan and the spec's Status line.
 - The six files end byte-identical to their state in `440fd029…^`: no rewording, in the revert
-  or after it. The comparison of Task 1 is repeated on every later head. Only a verified defect
-  that a review finds in the restored text may change one, as a commit of its own that a decision
-  in the spec names; the comparison then shows that commit's lines and nothing else.
+  or after it. The comparison of Task 1 is repeated on every later head and must print nothing.
+  A verified defect in the restored text that cannot be fixed with those bytes kept is outside
+  this plan: no head is accepted with it. It is a change to the spec, which says the texts return
+  as reviewed, so it is decided and recorded under the spec's `## Decisions made without you` and
+  reviewed at a `spec` checkpoint, and this plan is amended and reviewed again, before any such
+  edit is made.
 - `global.md` stays within 150 lines; the spec's `## Mandate` section is not edited.
 - In the vault only what the mandate's `May touch` names, and only once the PR is open: `AGENTS.md`,
   `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md`, the `describes:` field of notes under
@@ -78,10 +81,12 @@ the rule they introduce says.
 - [ ] Records commit: the spec's `**Status:**` stays `In progress` and names both increments'
   pull requests; the boxes of Tasks 1 to 3 that are done are ticked, and no other.
 - [ ] On that commit: the byte comparison of Task 1 again, and `RUN_SH_LOCK_WAIT=600
-  ./tests/run.sh --changed=origin/feat/second-brain-upkeep`. It passes when the runner exits 0.
-  The one exception is a `????` row that AGENTS.md says is no regression (an `INCONCLUSIVE:` exit
-  2, such as `xreview-guard-cli` on its `gh` version pin): that row is quoted in the report with
-  its cause, and every other row must pass.
+  ./tests/run.sh --changed=origin/feat/second-brain-upkeep`. It passes only when the runner
+  exits 0. Any other exit, an `INCONCLUSIVE:` row included, is not a pass: its cause is fixed and
+  the run repeated. A cause this increment may not fix (an installed tool's version against a pin
+  that is a safety boundary) leaves done-when 8 unmet: the pull request is not opened as passing.
+  That case is a spec decision like the one under Global Constraints, recorded and reviewed at a
+  `spec` checkpoint first, and it reaches the merge state as a `--check` with the row quoted.
 - [ ] Whole-range review by `sp-architect`, then the pre-merge review with
   `--diff origin/feat/second-brain-upkeep...feat/second-brain-upkeep-2`. A fix commit repeats the
   comparison, the suite run and the review.
@@ -111,7 +116,10 @@ the rule they introduce says.
 Task 4 is complete, also when #139 merges first.
 
 - [ ] Once the pull request is open: watch #139 and this pull request (`queue-merge watch`).
-- [ ] At `merged` for #139 and with Task 4 complete: rebase onto `origin/main` if needed.
+- [ ] At `merged` for #139 and with Task 4 complete: `git fetch origin`, then check that
+  `origin/main` holds the first increment (`git merge-base --is-ancestor` for a merge commit, or
+  an empty `git diff origin/main origin/feat/second-brain-upkeep` over its files). Only then
+  rebase onto `origin/main` if the branch is not already on it.
 - [ ] The last commit: the spec's `**Status:**` becomes `Implemented`, naming both pull
   requests; the boxes of Tasks 4 and 5 that are done are ticked and the plan is marked completed.
 
@@ -119,7 +127,9 @@ The steps below follow the last commit, so they have no box; the pull request's 
 the line's queue note record them.
 
 1. On that head: the byte comparison of Task 1, and `RUN_SH_LOCK_WAIT=600 ./tests/run.sh
-   --changed` against `origin/main` (done-when 8), judged as in Task 3. Any later head change
-   repeats both.
-2. A fresh full-range pre-merge review with `--diff origin/main...feat/second-brain-upkeep-2`.
-3. Only after its approval: the retarget to `main` and a new `merge-state` without the hold.
+   --changed=origin/main` (done-when 8), judged as in Task 3. Any later head change repeats both.
+2. A fresh full-range pre-merge review with `--diff origin/main...feat/second-brain-upkeep-2`,
+   whose range must hold this increment's commits only.
+3. After its approval: `git push origin feat/second-brain-upkeep-2`, with `--force-with-lease`
+   when the branch was rebased, and `gh pr view --json headRefOid` must name the approved head.
+4. Only then: the retarget to `main` and a new `merge-state` without the hold.
