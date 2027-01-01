@@ -102,7 +102,7 @@ the fix and passes after it.
 - [x] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
   the standing instruction, that a mandate whose `May touch` names the vault keeps its own limit.
   Pin `ar-end` gains the sentence.
-- [ ] **Corrections from the second whole-range review,** each a commit of its own, after
+- [x] **Corrections from the second whole-range review,** each a commit of its own, after
   decision 10's amended text passed its spec checkpoint. (1) The project fix is withdrawn:
   `dot_local/bin/executable_vault-stale` and `tests/vault-stale.test.sh` return to their state
   on `origin/feat/second-brain-upkeep` (an empty `git diff` against it), the skill's
