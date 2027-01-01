@@ -5,8 +5,8 @@
 # headless Claude Code session that holds only WebFetch and WebSearch, and writes one dated
 # note to ${XDG_STATE_HOME:-~/.local/state}/weekly-research/notes. The model returns the note's
 # body as text; this script builds the prompt, validates the body and writes the note itself. A note
-# with something to review is copied to the vault's inbox and gets an item in the Queue folder beside
-# it; a second failure in a row gets an item too.
+# with something to review is copied to its folder in the vault and gets an item in the vault's Queue
+# folder; a second failure in a row gets an item too.
 #
 # What keeps an agent that reads untrusted pages confined, all outside the model:
 #   - claude starts under sandbox-exec (network.sb) with a clean environment, from an empty
@@ -19,7 +19,7 @@
 # With --if-due, the way the schedule starts it every morning, it stops at once when a run has already
 # succeeded since Monday; without it, it always runs. last-run records which of the two started a run.
 #
-# Overrides (tests and the live suite; launchd sets none): WEEKLY_RESEARCH_CONFIG, _STATE, _INBOX,
+# Overrides (tests and the live suite; launchd sets none): WEEKLY_RESEARCH_CONFIG, _STATE, _VAULT,
 # _TODAY (YYYY-MM-DD), _TIMEOUT (seconds), _MODEL, _BUDGET, _PATH.
 # Exit 0 a note was written or no run was due, 1 a failed run, 2 a refusal to start. A second instance exits 0 at once.
 # Compatible with macOS /bin/bash 3.2.
@@ -33,8 +33,9 @@ refuse() { printf 'weekly-research: %s\n' "$1" >&2; exit 2; }
 
 config=${WEEKLY_RESEARCH_CONFIG:-$HOME/.config/weekly-research}
 state=${WEEKLY_RESEARCH_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/weekly-research}
-inbox=${WEEKLY_RESEARCH_INBOX:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB/1. Inbox}
-queue=${inbox%/*}/Queue
+vault=${WEEKLY_RESEARCH_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MSB}
+notes="$vault/3. Areas/Dev Setup/Agent workflow/Weekly research"
+queue="$vault/Queue"
 today=${WEEKLY_RESEARCH_TODAY:-$(date +%Y-%m-%d)}
 timeout=${WEEKLY_RESEARCH_TIMEOUT:-1800}
 model=${WEEKLY_RESEARCH_MODEL:-opus}
@@ -59,8 +60,8 @@ jsonl=$state/logs/$today.jsonl
 proxy_log=$state/logs/$today.proxy.log
 
 # Everything that exists only while a run does; the cleanup removes exactly these.
-run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""; probe=""
-vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
+run=""; work=""; fifo=""; proxy_pid=""; cpid=""; timer=""; wdog=""
+vault_root=""; vault_state=unknown; cost_txt=""; prev_date=""; prev_fails=0; prev_ok=""; started=hand
 fetched=0; nrows=0
 
 sanitize() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '[:cntrl:]' | cut -c1-300; }
@@ -96,20 +97,43 @@ notify() {
   osascript -e "display notification \"$(printf '%s' "$1" | tr -d '"\\')\" with title \"weekly-research\"" >/dev/null 2>&1 9>&- || true
 }
 
-# put_in_vault <file>: stdin becomes <file>, never over one that exists (a dangling link counts).
-# Returns 0 when the file is written, 2 when it was already there (left as it is), 1 when it cannot be written.
+# vault_create <folder> file <filename>: stdin becomes that file in <folder>, never over one that exists (a
+# dangling link counts). Returns 0 when the file is written, 2 when it was already there (left as it is), 1 when it
+# cannot be written. vault_create <folder> probe: a file of the run's own is created and removed at once.
+# Every vault file the run makes or removes goes through here. <folder> is below $vault, and no vault folder is
+# read (listed): macOS may let the job create in a folder it may not read. The subshell enters the folder and
+# requires its physical path to be that same path below the vault's resolved root, so no link leads outside. Both
+# paths come from the builtin pwd -P, since /bin/pwd reads folders. bash 3.2 works the builtin's answer out from
+# the path cd was given, not from the folder it entered, so stat must then find that same folder at the path. The
+# file is named relative to the folder entered, so a folder replaced after the check does not move the create.
+# stat is a command on PATH, so that the suite can act between the check and the create.
 # The file is opened once, exclusively (noclobber makes the redirection O_CREAT|O_EXCL) and written through that
-# descriptor, so a file that appears or is replaced after the open is never truncated. Nothing is ever
-# unlinked here: the path is shared with the vault's sync, so a write that fails leaves whatever is at the path
-# (at worst a partial note of this run, which a later run the same day sees and leaves alone).
-put_in_vault() {
-  { [ -e "$1" ] || [ -L "$1" ]; } && return 2
-  ( set -o noclobber; exec 3> "$1" || exit 3; cat >&3 || exit 1 ) 2>/dev/null
-  case $? in
-    0) return 0 ;;
-    3) if [ -e "$1" ] || [ -L "$1" ]; then return 2; fi; return 1 ;;
-    *) return 1 ;;
-  esac
+# descriptor, so a file that appears or is replaced after the open is never truncated. A note is never unlinked:
+# the path is shared with the vault's sync, so a write that fails leaves whatever is at the path (at worst a partial
+# note of this run, which a later run the same day sees and leaves alone).
+vault_create() {
+  (
+    root=$vault_root; [ -n "$root" ] || exit 1
+    cd -- "$1" || exit 1
+    p=$(pwd -P) || exit 1
+    [ "$p" = "$root${1#"$vault"}" ] || exit 1
+    here=$(stat -f %d:%i .) && there=$(stat -f %d:%i -- "$p") && [ "$here" = "$there" ] || exit 1
+    case $2 in
+      file)
+        case $3 in */*) exit 1 ;; esac
+        { [ -e "./$3" ] || [ -L "./$3" ]; } && exit 2
+        set -o noclobber
+        exec 3> "./$3" || { { [ -e "./$3" ] || [ -L "./$3" ]; } && exit 2; exit 1; }
+        cat >&3 || exit 1 ;;
+      probe)
+        trap '' INT TERM HUP
+        f=$(mktemp ./.weekly-research-probe.XXXXXX) || exit 1
+        trap 'rm -f -- "$f"' EXIT
+        rm -f -- "$f" || exit 3
+        trap - EXIT ;;
+      *) exit 1 ;;
+    esac
+  ) 2>/dev/null
 }
 
 # queue_item <kind> <next>: the properties of a Queue item for Michael, as the queue skill lists them.
@@ -150,7 +174,7 @@ fail_run() {
   reason=$(sanitize "$1${2:+: ${2:0:200}}$lost")
   { printf 'date=%s\nreason=%s\nlog=%s\n' "$today" "$reason" "$jsonl"; } > "$state/failures/$today.txt" || recorded=0
   if [ "$vault_state" != "not writable" ] && [ "$count" = 2 ]; then
-    failing_item "$(sanitize "$1$lost")" | put_in_vault "$queue/$today Weekly research is failing.md"
+    failing_item "$(sanitize "$1$lost")" | vault_create "$queue" file "$today Weekly research is failing.md"
     [ "$?" != 1 ] || vault_state="not writable"
   fi
   write_last_run failed "$reason" "${cost_txt:-unknown}" "" "$count" || recorded=0
@@ -191,7 +215,7 @@ finish_run() {
     names=${names%, }
   fi
   {
-    printf -- '---\ntitle: Weekly research %s\ncreated_at: %s\ntags: [ai-agents, research, weekly-research]\nsource: agent-capture\n' "$today" "$today"
+    printf -- '---\ntitle: %s-weekly-research\ncreated_at: %s\ntags: [dev-setup, ai-agents, research, weekly-research]\nsource: agent-capture\n' "$today" "$today"
     printf 'run: ok\nrows_fetched: %s of %s\ncost_usd: %s\nmodel: %s\nprevious_run: %s\nnot_available: [%s]\n---\n' \
       "$fetched" "$nrows" "$cost_field" "$model" "${prev_date:-none}" "$names"
     note_sections
@@ -199,14 +223,14 @@ finish_run() {
     cat "$body"
   } > "$run/note.new" || fail_run "cannot write the note $note"
   if [ -s "$run/upkeep" ] || [ "$(count_proposals "$body")" -gt 0 ]; then
-    review_item | put_in_vault "$queue/$today Weekly research.md"
+    review_item | vault_create "$queue" file "$today Weekly research.md"
     [ "$?" != 1 ] || { vault_state="not writable"; fail_run "cannot write the Queue item in $queue"; }
-    put_in_vault "$inbox/$today-weekly-research.md" < "$run/note.new"
+    vault_create "$notes" file "$today-weekly-research.md" < "$run/note.new"
     case $? in
       0) ;;
       2) # a copy of this day is already there and stays; an upkeep entry it does not carry is not marked reported
          if [ -s "$run/upkeep" ]; then mv "$run/state.unmarked" "$state/state.tsv.tmp" || fail_run "cannot write the state file"; fi ;;
-      *) vault_state="not writable"; fail_run "cannot write the vault note in $inbox" ;;
+      *) vault_state="not writable"; fail_run "cannot write the vault note in $notes" ;;
     esac
   fi
   mv "$run/note.new" "$note" || fail_run "cannot write the note $note"
@@ -275,7 +299,6 @@ cleanup() {
   if [ -n "$timer" ]; then kill "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; fi
   if [ -n "$wdog" ]; then kill "$wdog" 2>/dev/null; wait "$wdog" 2>/dev/null; fi
   stop_proxy
-  [ -z "$probe" ] || rm -f "$probe"
   if [ -n "$run" ]; then
     local f
     for f in prompt stream port port.tmp timedout claude.err proxy.err rows ids body seen seen.raw seen.head \
@@ -303,9 +326,9 @@ status_report() {
   v=$(sanitize "$(last_get note)"); printf 'note: %s\n' "${v:-none}"
   printf 'failures in a row: %s\n' "$(sanitize "$(last_get failures_in_row)")"
   case $(last_get vault) in
-    writable) printf 'vault inbox: writable\n' ;;
-    'not writable') printf 'vault inbox: not writable\n' ;;
-    *) printf 'vault inbox: unknown\n' ;;
+    writable) printf 'vault folder: writable\n' ;;
+    'not writable') printf 'vault folder: not writable\n' ;;
+    *) printf 'vault folder: unknown\n' ;;
   esac
   exit 0
 }
@@ -339,6 +362,9 @@ read_previous
 if [ "$if_due" = 1 ] && week_done; then
   printf 'weekly-research: the run of %s covers this week\n' "$prev_ok"; exit 0
 fi
+# The vault's root is worked out once, here, before anything can fail the run, as its parent's physical path plus its own name, never by following
+# it: every later create is held to this one answer, so a root that is a link, now or later in the run, is refused.
+vault_root=$(cd -- "$(dirname -- "$vault")" 2>/dev/null && pwd -P) && vault_root=${vault_root%/}/$(basename -- "$vault") || vault_root=""
 trap cleanup EXIT
 trap 'fail_run "interrupted by a signal"' INT TERM HUP
 mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot create the folders under $state"
@@ -346,14 +372,12 @@ mkdir -p "$state/notes" "$state/failures" "$state/logs" || fail_run "cannot crea
 # --- the vault probe: both folders must take a new file before the model costs anything ----------
 # takes_new_file <folder>: a file of the run's own, created exclusively and removed at once. The run only ever
 # creates vault files, and macOS (27.2) refuses a job launchd started an overwrite of a vault file it did not
-# create, but not a new file. mktemp makes the file under a name no file had, and this one assignment records it:
-# bash runs a trapped signal's handler only once the command it waits on has completed, so the cleanup removes
-# the file after a signal too, and never removes a file this run did not make.
-takes_new_file() {
-  probe=$(mktemp "$1/.weekly-research-probe.XXXXXX" 2>/dev/null) || { probe=""; return 1; }
-  rm -f "$probe" && probe=""
-}
-takes_new_file "$inbox" || { vault_state="not writable"; fail_run "the vault inbox is not writable: $inbox"; }
+# create, but not a new file. mktemp makes the file under a name no file had, and the subshell that made it removes
+# it. That subshell ignores INT, TERM and HUP, so a signal to the whole process group (Ctrl-C) cannot end it between
+# the two; the run handles its own once the subshell has ended. A removal that failed is tried once more by the
+# subshell's EXIT trap, from the same folder, so it can only remove that file.
+takes_new_file() { vault_create "$1" probe; }
+takes_new_file "$notes" || { vault_state="not writable"; fail_run "the vault folder is not writable: $notes"; }
 [ -d "$queue" ] || { vault_state="not writable"; fail_run "the vault's Queue folder is missing: $queue"; }
 takes_new_file "$queue" || { vault_state="not writable"; fail_run "the vault's Queue folder is not writable: $queue"; }
 vault_state=writable
