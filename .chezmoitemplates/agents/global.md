@@ -66,7 +66,7 @@ live, what is tracked and when each is committed never vary per repository.
   agent attribution (session links, `Claude-Session:` trailers, `Co-authored-by:` agent lines,
   "Generated with…" footers, naming the tool) in commits, MR/PR titles and bodies, issues or
   review comments. The published record is Michael's.
-- **Second brain.** When work produces durable knowledge, load the `second-brain` skill.
+- **Second brain.** PR open, work finished or durable knowledge: load the `second-brain` skill.
 
 ## Engineering judgement
 
