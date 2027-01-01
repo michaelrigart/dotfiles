@@ -128,8 +128,10 @@ the line's queue note record them.
 
 1. On that head: the byte comparison of Task 1, and `RUN_SH_LOCK_WAIT=600 ./tests/run.sh
    --changed=origin/main` (done-when 8), judged as in Task 3. Any later head change repeats both.
-2. A fresh full-range pre-merge review with `--diff origin/main...feat/second-brain-upkeep-2`,
-   whose range must hold this increment's commits only.
+2. The whole-range review by `sp-architect` again, on that head against `origin/main`, then a
+   fresh full-range pre-merge review with `--diff origin/main...feat/second-brain-upkeep-2`,
+   whose range must hold this increment's commits only. `merge-state` gets that `sp-architect`
+   run and its commit id.
 3. After its approval: `git push origin feat/second-brain-upkeep-2`, with `--force-with-lease`
    when the branch was rebased, and `gh pr view --json headRefOid` must name the approved head.
 4. Only then: the retarget to `main` and a new `merge-state` without the hold.
