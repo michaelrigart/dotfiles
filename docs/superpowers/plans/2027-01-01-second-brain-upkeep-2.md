@@ -112,6 +112,15 @@ the fix and passes after it.
 - [x] **A mandate that limits the vault.** `autonomous-run`, The end of a run: one sentence after
   the standing instruction, that a mandate whose `May touch` names the vault keeps its own limit.
   Pin `ar-end` gains the sentence.
+- [ ] **Three corrections from the second whole-range review,** each a commit of its own, after
+  decision 10's amended text passed its spec checkpoint. (1) `autonomous-run`: the sentence
+  becomes "A mandate that names vault paths outside `Queue/`, or rules knowledge notes out, keeps
+  its own limit."; pin `ar-end` follows, and the old sentence fails it. (2) `vault-stale`, test
+  first: a submodule checked out under `Code/Org/repo` and a worktree of a bare repository
+  `Code/Org/bare.git` each exit 2 with the place refusal and print nothing, though a note names
+  the key the path arithmetic would give; see both fail; then `project()` refuses when the
+  common git directory is not named `.git`. (3) `second-brain`, Stale notes: for commits made on
+  the default branch itself, `--base <the commit the work started from>`; pin `sb-stale` follows.
 - [x] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
   customers too. Pin `q-beside` follows.
 - [x] `./tests/agent-instructions.test.sh` passes; for each changed pin, the old text fails it.

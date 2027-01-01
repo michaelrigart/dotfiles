@@ -290,9 +290,11 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
       `vault-stale` exit 2 anywhere else, so the check can never run in `~/Code/<repo>`, where
       five active projects live, against "every project"; the skill then says to fix the call,
       and no call works. Now the project is the main worktree's path under `~/Code`, at any
-      depth (`<repo>`, `<Org>/<repo>`, `<Org>/<group>/<repo>`), the key `wt` and
-      `~/.config/code/config.json` already use; `~/Code` itself and anything outside still exit
-      2. So does a checkout at `~/Code/dotfiles`, with that same refusal and no message of its
+      depth (`<repo>`, `<Org>/<repo>`, `<Org>/<group>/<repo>`), as `wt` names a checkout
+      (`~/.config/code/config.json` takes keys of one or two parts only); `~/Code` itself and
+      anything outside still exit 2. A submodule and a worktree of a bare repository are refused
+      as before: the project is read only from a main worktree whose git directory is its own
+      `.git`. So does a checkout at `~/Code/dotfiles`, with that same refusal and no message of its
       own: the name `dotfiles` belongs to the chezmoi repository, so that path has no project
       key (no such checkout exists). About ten lines in `vault-stale`, its suite's cases, and
       the skill's `describes:` sentence.
@@ -305,13 +307,18 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
       checkout under ~/Code or the dotfiles`, its only two refusals of a place; the notes are
       still written, the check is skipped, a note about files there gets no `describes:` entry
       for them, and the final report says so. This also ends "fix the call and run it again"
-      where no call can work.
+      where no call can work. Such a session may also commit on the default branch itself, where
+      the range against origin's default branch is empty once the work is there: it gives
+      `--base` the commit its work started from.
     - *A dropped PR's notes.* The line that drops a PR is often another session, and the notes
       written were listed only in the first one's final report. The line's queue note now names
       them under `Links`.
     - *A mandate that limits the vault.* Decision 2's sentence in `autonomous-run` read as
-      overriding a `May touch` that names the vault, as this spec's does. It now says that such
-      a mandate keeps its own limit.
+      overriding a `May touch` that limits the vault, as this spec's does. Most mandates name
+      the vault only for the line's own `Queue/` note, and that is no limit on knowledge notes:
+      read as one, it would park every note, which decision 2 was written to prevent. The
+      sentence now says that a mandate that names vault paths outside `Queue/`, or rules
+      knowledge notes out, keeps its own limit.
     - *The never-store list in `queue`* repeated the old list; it now names people at customers
       too.
 
