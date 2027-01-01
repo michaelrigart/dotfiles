@@ -289,14 +289,14 @@ renamed note keeps its old name under `aliases`. The `queue` and `merge-request`
     holds no code.
     - *A project directly under `~/Code`: left as signed.* Section 2 names a project
       `<Org>/<repo>` and has `vault-stale` exit 2 anywhere else, so the check cannot run in
-      `~/Code/<repo>`, where five active projects live; the skill then said to fix the call, and
+      `~/Code/<repo>`, where several active projects live; the skill then said to fix the call, and
       no call works. A first fix widened the project to the path under `~/Code` at any depth.
       Three review rounds each found a new gap in it (a `~/Code/dotfiles` that would share the
       chezmoi repository's name, a submodule, a worktree of a bare repository, a `wt` sibling's
       own path written as the key), so that fix is withdrawn: `vault-stale` and its suite are
       byte-identical to the first increment's. What remains is the rule below for a place
       without a project key: there the notes are still written, the stale check is skipped and
-      the final report says so. So knowledge from those five projects reaches the vault, and
+      the final report says so. So knowledge from those projects reaches the vault, and
       their notes are not checked for staleness. To reverse, or rather to close the gap: a
       change of its own that takes the project from git (the main worktree, not bare, not a
       submodule) and reserves the name `dotfiles`.

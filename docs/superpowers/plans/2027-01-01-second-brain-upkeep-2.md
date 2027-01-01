@@ -30,7 +30,7 @@ the rule they introduce says.
   this plan: no head is accepted with it. It is a change to the spec, which says the texts return
   as reviewed, so it is decided and recorded under the spec's `## Decisions made without you` and
   reviewed at a `spec` checkpoint, and this plan is amended and reviewed again, before any such
-  edit is made. Decision 10 of the spec is that case, and Task 2a holds its five fixes: from
+  edit is made. Decision 10 of the spec is that case, and Task 2a holds its fixes: from
   there on the comparison must show the lines of Task 2a's commits in `second-brain`,
   `autonomous-run`, `queue` and `rules.tsv`, and nothing else; `global.md` and `wt-line` stay
   byte-identical.
@@ -79,7 +79,7 @@ the rule they introduce says.
   runner's own lock: a first reading of what the revert does to the suites. A run that gives up
   on the lock is tried again; no other lock is used.
 
-## Task 2a: the five fixes of decision 10
+## Task 2a: the fixes of decision 10
 
 **Depends on:** Task 1. Added after the whole-range review of Task 3 found five defects; the spec
 checkpoint approved decision 10 first. Each fix is one commit, and its pin or case fails before
@@ -111,7 +111,8 @@ the fix and passes after it.
   `<Org>/<repo>` as under `~/Code`", which the widened text fails; the sentence on a place without a project
   key stays. (2) `autonomous-run`: the sentence becomes "A mandate that names vault paths outside
   `Queue/`, or rules knowledge notes out, keeps its own limit."; pin `ar-end` follows, and the
-  old sentence fails it. (3) `second-brain`, Stale notes: for commits made on the default branch
+  old sentence fails it; after the third whole-range review it also says that a mandate naming
+  only `Queue/` is no such limit, as decision 10 has it. (3) `second-brain`, Stale notes: for commits made on the default branch
   itself, `--base <the commit the work started from>`; pin `sb-stale` follows.
 - [x] **The never-store list in `queue`.** Beside `second-brain`: the list names people at
   customers too. Pin `q-beside` follows.
