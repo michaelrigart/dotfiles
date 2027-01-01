@@ -22,8 +22,10 @@ the rule they introduce says.
   `dot_agents/skills/second-brain/SKILL.md`, `dot_claude/skills/autonomous-run/SKILL.md`,
   `dot_claude/skills/queue/SKILL.md`, `dot_claude/skills/wt-line/SKILL.md`,
   `tests/fixtures/agent-instructions/rules.tsv`, this plan and the spec's Status line.
-- The six files end byte-identical to their state in `440fd029…^`: no rewording on the way. A
-  finding on the restored text is fixed as its own commit after the revert.
+- The six files end byte-identical to their state in `440fd029…^`: no rewording, in the revert
+  or after it. The comparison of Task 1 is repeated on every later head. Only a verified defect
+  that a review finds in the restored text may change one, as a commit of its own that a decision
+  in the spec names; the comparison then shows that commit's lines and nothing else.
 - `global.md` stays within 150 lines; the spec's `## Mandate` section is not edited.
 - In the vault only what the mandate's `May touch` names, and only once the PR is open: `AGENTS.md`,
   `3. Areas/Dev Setup/Backups with BorgBase and Vorta.md`, the `describes:` field of notes under
@@ -65,19 +67,24 @@ the rule they introduce says.
   target the source file deploys to) shows the restored skill.
 - [ ] `change-facts origin/feat/second-brain-upkeep...HEAD`: about 130 lines of instruction text
   and pins, no code; recorded for the final report.
-- [ ] `RUN_SH_LOCK=/tmp/claude-501/tests-run.second-brain-2.lock ./tests/run.sh
-  --changed=origin/feat/second-brain-upkeep` (the default lock is held by another checkout's run
-  since 30 December, which this line leaves alone). `xreview-guard-cli` reading `INCONCLUSIVE` on
-  its `gh` version pin is not a regression.
+- [ ] `RUN_SH_LOCK_WAIT=600 ./tests/run.sh --changed=origin/feat/second-brain-upkeep`, on the
+  runner's own lock: a first reading of what the revert does to the suites. A run that gives up
+  on the lock is tried again; no other lock is used.
 
 ## Task 3: the records, the reviews and the pull request
 
 **Depends on:** Task 2
 
-- [ ] Final commit: the spec's `**Status:**` becomes `Implemented`, naming #139 and this branch's
-  pull request; this plan's boxes are ticked and it is marked completed.
+- [ ] Records commit: the spec's `**Status:**` stays `In progress` and names both increments'
+  pull requests; the boxes of Tasks 1 to 3 that are done are ticked, and no other.
+- [ ] On that commit: the byte comparison of Task 1 again, and `RUN_SH_LOCK_WAIT=600
+  ./tests/run.sh --changed=origin/feat/second-brain-upkeep`. It passes when the runner exits 0.
+  The one exception is a `????` row that AGENTS.md says is no regression (an `INCONCLUSIVE:` exit
+  2, such as `xreview-guard-cli` on its `gh` version pin): that row is quoted in the report with
+  its cause, and every other row must pass.
 - [ ] Whole-range review by `sp-architect`, then the pre-merge review with
-  `--diff origin/feat/second-brain-upkeep...feat/second-brain-upkeep-2`.
+  `--diff origin/feat/second-brain-upkeep...feat/second-brain-upkeep-2`. A fix commit repeats the
+  comparison, the suite run and the review.
 - [ ] Push, `merge-state` with `--hold "until #139 merges and this PR has a fresh review against
   the default branch"`, and `gh pr create --base feat/second-brain-upkeep`, assigned to Michael.
 
@@ -98,10 +105,21 @@ the rule they introduce says.
   the checkout; each note it prints is brought in line with both increments, inside the same
   limits. Notes it could not read go in the final report.
 
-## Task 5: after #139 merges
+## Task 5: the last commit and the retarget, after #139 merges
 
-**Depends on:** Task 3
+**Depends on:** Task 3 for the watches; Task 4 for everything after them. The hold stays until
+Task 4 is complete, also when #139 merges first.
 
-- [ ] Watch #139 and this pull request (`queue-merge watch`). At `merged` for #139: rebase onto
-  `origin/main` if needed, a fresh full-range pre-merge review against `origin/main`, then the
-  retarget and a new `merge-state` without the hold.
+- [ ] Once the pull request is open: watch #139 and this pull request (`queue-merge watch`).
+- [ ] At `merged` for #139 and with Task 4 complete: rebase onto `origin/main` if needed.
+- [ ] The last commit: the spec's `**Status:**` becomes `Implemented`, naming both pull
+  requests; the boxes of Tasks 4 and 5 that are done are ticked and the plan is marked completed.
+
+The steps below follow the last commit, so they have no box; the pull request's merge state and
+the line's queue note record them.
+
+1. On that head: the byte comparison of Task 1, and `RUN_SH_LOCK_WAIT=600 ./tests/run.sh
+   --changed` against `origin/main` (done-when 8), judged as in Task 3. Any later head change
+   repeats both.
+2. A fresh full-range pre-merge review with `--diff origin/main...feat/second-brain-upkeep-2`.
+3. Only after its approval: the retarget to `main` and a new `merge-state` without the hold.
