@@ -107,7 +107,8 @@ the fix and passes after it.
   `dot_local/bin/executable_vault-stale` and `tests/vault-stale.test.sh` return to their state
   on `origin/feat/second-brain-upkeep` (an empty `git diff` against it), the skill's
   `describes:` sentence names the project again as `dotfiles` or `<Org>/<repo>` as under
-  `~/Code`, and pin `sb-describes` loses that term; the sentence on a place without a project
+  `~/Code`, and in pin `sb-describes` that term is replaced by the restored one, "the project `dotfiles` or
+  `<Org>/<repo>` as under `~/Code`", which the widened text fails; the sentence on a place without a project
   key stays. (2) `autonomous-run`: the sentence becomes "A mandate that names vault paths outside
   `Queue/`, or rules knowledge notes out, keeps its own limit."; pin `ar-end` follows, and the
   old sentence fails it. (3) `second-brain`, Stale notes: for commits made on the default branch
