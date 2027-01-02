@@ -145,3 +145,24 @@ to this repository: the commit in both places, after reading the new code.
   passes, HEAD at another commit fails, a missing folder fails. The commit in the row equals the one
   in `provision.sh`, so the two cannot drift apart.
 - `tests/xreview-guard-cli.test.sh` exits 0 on fenrir.
+
+## Decisions made without you
+
+### 1. Three more deny rules, for `gh extension exec signoff` (2027-01-02)
+
+- **What came up.** The final whole-branch review found that gh has a second documented plain
+  spelling for running an installed extension: `gh extension exec <name> [args]`, with `extensions`
+  and `ext` as aliases of `extension` (`gh extension --help`). `Bash(gh signoff*)` does not match
+  `gh extension exec signoff`, and §5 did not name that form.
+- **Options.** (a) Name it in §5 as one more accepted limit, leaving the token as the only stop.
+  (b) Deny the three spellings beside the first rule.
+- **Taken: (b).** `"Bash(gh extension exec signoff*)"`, `"Bash(gh extensions exec signoff*)"` and
+  `"Bash(gh ext exec signoff*)"` join the deny list and its pin in `tests/claude-settings.test.sh`.
+  The goal is that a Claude Code session is denied the command under its plain spelling; this is a
+  plain spelling gh documents, the deny list already carries the aliases of its other verbs, and
+  the token backstop was never confirmed by a run (§2). Cost: three lines in two files, both
+  inside `May touch`.
+- **What stays a limit.** `gh extension exec` with a global option before it, and the other forms
+  §5 lists.
+- **To reverse.** Remove the three rules from `dot_claude/modify_private_settings.json` and from
+  the pinned list in the suite.
