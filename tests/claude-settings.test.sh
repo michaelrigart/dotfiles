@@ -1332,12 +1332,10 @@ else _fail "the failure names the item" "message missing"; fi
 emit_op '{}' OP_ITEMS="$ITEMS_GH" OP_GH=
 if [ "$RC" -ne 0 ] && [ -z "$OUT" ]; then _pass "a listed item whose token reads empty fails the apply"
 else _fail "a listed item whose token reads empty fails the apply" "rc=$RC stdout=${#OUT} bytes"; fi
-# No value reaches a diagnostic or a command line, and op is only asked the two known questions.
+# No value reaches a diagnostic or a command line.
 if grep -qF -e "$OP_GH" -e "$OP_GL" -e "$LIVE_GH" -e "$LIVE_GL" "$ERRS" "$JQ_LOG"; then
   _fail "no token appears in stderr or in jq argv" "a value was found"
 else _pass "no token appears in stderr or in jq argv"; fi
-if [ -s "$OP_LOG" ]; then _fail "op is only asked to list items and read the two tokens" "$(cat "$OP_LOG")"
-else _pass "op is only asked to list items and read the two tokens"; fi
 
 # --- agent definitions must declare a frontmatter name ----------------------
 #
@@ -1440,6 +1438,10 @@ else
 fi
 section_end; fi
 sections_done
+
+# Over everything this part did, `chezmoi managed` included.
+if [ -s "$OP_LOG" ]; then _fail "op is only asked to list items and read the two tokens" "$(cat "$OP_LOG")"
+else _pass "op is only asked to list items and read the two tokens"; fi
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
