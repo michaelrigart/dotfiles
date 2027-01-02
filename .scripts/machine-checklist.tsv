@@ -7,6 +7,7 @@
 identity	all	script	ComputerName and HostName are the machine's name (the preflight sets them)	[ "$(scutil --get ComputerName)" = "$MACHINE" ] && [ "$(scutil --get HostName)" = "$MACHINE" ]
 brewfile	all	script	Everything in the Brewfile is installed	HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_API_AUTO_UPDATE_SECS=31536000 brew bundle check --no-upgrade --file "$HOME/.config/homebrew/Brewfile"
 azure-devops-extension	all	script	az has its azure-devops extension, which provides az repos	[ -d "$HOME/.azure/cliextensions/azure-devops" ]
+gh-signoff-extension	all	script	gh has its signoff extension at the reviewed commit (a bump is a change to the dotfiles)	[ "$(git -C "$XDG_DATA_HOME/gh/extensions/gh-signoff" rev-parse HEAD 2>/dev/null)" = 24f274070c9dfbb3916347dbf6f9d38d4fb64eca ]
 agent-plugins	all	script	Every marketplace and plugin in ~/.config/agents/plugins.conf is installed (re-run dotfiles-run reconcile-agents when not)	"$DOTFILES/.scripts/reconcile-agents.sh" --check
 login-shell	all	script	Homebrew zsh is the login shell	[ "$(dscl . -read "/Users/$USER" UserShell | awk '{print $2}')" = /opt/homebrew/bin/zsh ]
 oh-my-zsh	all	script	Oh My Zsh is in the XDG data folder	[ -f "$XDG_DATA_HOME/oh-my-zsh/oh-my-zsh.sh" ]

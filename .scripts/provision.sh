@@ -498,6 +498,23 @@ if command -v az >/dev/null 2>&1; then
 fi
 
 # ============================================================================
+# 8a2. The signoff extension of gh
+# ============================================================================
+# basecamp/gh-signoff, at the commit that was read (spec 2027-01-02-gate-gh-signoff): the checklist
+# verifies that commit, so a bump changes both. Skipped when the folder is there, whatever its
+# commit: the checklist reports a drifted one.
+if command -v gh >/dev/null 2>&1; then
+  GH_SIGNOFF_COMMIT=24f274070c9dfbb3916347dbf6f9d38d4fb64eca
+  if [ -d "${XDG_DATA_HOME}/gh/extensions/gh-signoff" ]; then
+    log_info "✓ gh's signoff extension already installed"
+  else
+    log_info "Installing gh's signoff extension..."
+    gh extension install basecamp/gh-signoff --pin "$GH_SIGNOFF_COMMIT" </dev/null >/dev/null 2>&1 \
+      || warn "gh's signoff extension not installed — run: gh extension install basecamp/gh-signoff --pin $GH_SIGNOFF_COMMIT"
+  fi
+fi
+
+# ============================================================================
 # 8b. NetBird's daemon
 # ============================================================================
 # The cask installs the binary; the system daemon is a separate step. Skipped when launchd
