@@ -264,11 +264,14 @@ fi
 exit 0
 AZ
 # gh installs its signoff extension by creating the folder; fail-gh fails it and creates nothing, and
-# read-stdin-gh makes the install read one line of stdin and fail on EOF.
+# read-stdin-gh makes the install read one line of stdin and fail on EOF. Like gh, it refuses an
+# install whose words are not exactly: extension install <repository> --pin <commit>.
 cat > "$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$CALLS"
 if [ "$1 $2" = "extension install" ]; then
+  [ $# -eq 5 ] && [ "$3" = basecamp/gh-signoff ] && [ "$4" = --pin ] && [[ "$5" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "gh-bad-args $#" >> "$CALLS"; exit 1; }
   [ -e "$SBX_ROOT/fail-gh" ] && exit 1
   [ -e "$SBX_ROOT/read-stdin-gh" ] && { read -r _ || exit 1; }
   mkdir -p "$XDG_DATA_HOME/gh/extensions/gh-signoff"

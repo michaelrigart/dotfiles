@@ -552,9 +552,14 @@ says "FAIL: a mutated verify: every call of the stubbed commands is bare" "and t
 # gh-signoff-extension: the verify compares the commit the extension's folder is at. The stub git
 # answers only the exact call the row makes, for that folder: the content of $HOME/head when the
 # folder is there, a diagnostic on stderr and 128 for a missing folder or any other arguments.
-GSO_COMMIT=24f274070c9dfbb3916347dbf6f9d38d4fb64eca
+# The commit is read from provision.sh, so the row is held to the one that step installs.
+GSO_COMMIT=$(sed -n 's/^ *GH_SIGNOFF_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$SRC/.scripts/provision.sh")
+[ -n "$GSO_COMMIT" ] && _pass "provision.sh names the commit of the signoff extension" || _fail "provision.sh names the commit of the signoff extension"
 GSO_VERIFY=$(row_verify gh-signoff-extension)
 [ -n "$GSO_VERIFY" ] && _pass "the gh-signoff-extension verify is in the real list" || _fail "the gh-signoff-extension verify is in the real list"
+# Every machine, and provisioning's own step: a row narrowed to one machine would stop reporting the others.
+GSO_WHO=$(awk -F'\t' '$1 == "gh-signoff-extension" { print $2 "/" $3 }' "$LISTFILE")
+[ "$GSO_WHO" = all/script ] && _pass "the gh-signoff-extension row is for every machine, done by provisioning" || _fail "the gh-signoff-extension row is for every machine, done by provisioning (found: ${GSO_WHO:-none})"
 mkdir -p "$T/gso-stubs"
 cat > "$T/gso-stubs/git" <<'GSO'
 #!/bin/sh
@@ -577,10 +582,6 @@ gso_case at ext "$GSO_COMMIT" "gh-signoff-extension at the reviewed commit" pass
 gso_case other ext 0000000000000000000000000000000000000000 "gh-signoff-extension at another commit" fail
 gso_case none parent "$GSO_COMMIT" "gh-signoff-extension with no extension folder" fail
 [ ! -s "$VOUT" ] && _pass "and a missing folder prints nothing" || _fail "and a missing folder prints nothing ($(head -n 1 "$VOUT"))"
-# One commit, two files: the row's and the one provision.sh installs.
-GSO_VAR=$(sed -n 's/^ *GH_SIGNOFF_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$SRC/.scripts/provision.sh")
-[ "$GSO_VAR" = "$GSO_COMMIT" ] && _pass "provision.sh installs the reviewed commit" || _fail "provision.sh installs the reviewed commit (found: ${GSO_VAR:-none})"
-case "$GSO_VERIFY" in *"= $GSO_COMMIT ]") _pass "and the row verifies that commit";; *) _fail "and the row verifies that commit";; esac
 
 TAG_ID=io.github.michaelrigart.tagteam
 TAG_VERIFY=$(row_verify tagteam-daemon)
