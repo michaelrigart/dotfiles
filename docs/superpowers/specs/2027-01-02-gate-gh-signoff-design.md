@@ -1,6 +1,6 @@
 # Pre-merge gate: weigh `gh signoff`, deny it to agents, pin and provision it
 
-**Status:** In progress
+**Status:** Implemented (the pull request of branch `feat/gate-gh-signoff`)
 **Date:** 2027-01-02
 **Sign-off:** Michael, 2027-01-02, "go". Spec review: approve in round 7, no findings
 (`xr-1798847615-bee01ce8`).

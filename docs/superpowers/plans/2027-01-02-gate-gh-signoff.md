@@ -1,5 +1,7 @@
 # Weigh `gh signoff`: deny, pin, provision — implementation plan
 
+**Status:** Completed on 2027-01-02 (branch `feat/gate-gh-signoff`); do not run again.
+
 **Goal:** Deny `gh signoff` to Claude Code sessions, provision the extension at one commit with a
 checklist row that verifies it, and add `signoff` to the canary's pin.
 
