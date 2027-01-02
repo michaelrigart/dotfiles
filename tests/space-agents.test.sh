@@ -40,6 +40,10 @@ out_is() { test "$(<$world/out)" = "$1" }
 err_is() { test "$(<$world/err)" = "$1" }
 rc_is() { test "$rc" = "$1" }
 
+# The script's own two pauses, 0.5 s between two keys and 1 s between two looks, are cut short: what changes
+# between two looks does so at the stub hc's Nth call, never with time, and the cases count looks and keys.
+print -r -- $'#!/bin/sh\ncase $1 in 0.5|1) set -- 0.02 ;; esac\nexec /bin/sleep "$@"' > $root/sleep; chmod 755 $root/sleep
+
 # newworld <name> — a scratch HOME, state and config; the space sp1 lists terminals t1 and t2.
 newworld() {
   world=$root/$1; mkdir -p $world/home/.local/bin $world/state $world/config/herdr-app
@@ -48,6 +52,7 @@ newworld() {
   export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1 SPACE_AGENTS_RUNG_WAIT=1 HERDR_APP_HOME=$world/happ
   unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND STUB_HOLD_KEYS
   local s; for s in hc ps mandate xreview-rpc; do ln -s $stubs/$s $HOME/.local/bin/$s; done
+  ln -s $root/sleep $HOME/.local/bin/sleep
   mkdir -p $HOME/.config/herdr-app/bin
   for s in space-agents session-running session-written; do cp $bins/executable_$s $HOME/.config/herdr-app/bin/$s; done
   subject=$HOME/.config/herdr-app/bin/space-agents
