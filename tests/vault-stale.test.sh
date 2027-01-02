@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 46 s on 2027-01-02
 # Tests for dot_local/bin/executable_vault-stale: it prints each vault note whose describes: entry
 # matches a file the branch changed, added, removed or renamed, names what it could not read, follows
 # no symbolic link, and never opens the real vault (HOME and VAULT_STALE_VAULT are scratch folders).
