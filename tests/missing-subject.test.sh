@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 13 s on 2027-01-02
 # Tests what a suite does when a file it reads is gone: it must stop with exit 2 before it
 # asserts anything (tests/AGENTS.md, "A new suite"). Each case comes from a guard role in
 # tests/subjects/<suite>.tsv: it hides that file in a throwaway copy of the tracked tree and

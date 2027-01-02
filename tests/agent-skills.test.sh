@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 44 s on 2026-12-31
+# test-slow  # 11 s on 2027-01-02
 # Third-party agent skills are pinned archive externals in .chezmoiexternal.toml, each with
 # a Claude Code symlink in dot_claude/skills/ and a .chezmoiignore re-include. The
 # first-party shared skills in dot_agents/skills/ get the same symlink and re-include.

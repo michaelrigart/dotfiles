@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 10 s on 2027-01-02
 # Tests for the nav mod's terminal link handler (mods/nav/link.js, nvim.js) and the declarations
 # that hand it the clicks. Run: ./tests/herdr-app-link.test.sh
 #

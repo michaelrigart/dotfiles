@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 11 s on 2027-01-02
 # Mocked test for .scripts/skill-updates.sh: stubs gh on PATH (served from per-case
 # environment variables, every call appended to $CALLS) and asserts the stdout lines, the
 # exit codes, the 404 fallback, the validation of every gh answer, and the --open-issues

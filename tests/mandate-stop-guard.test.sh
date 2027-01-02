@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 18 s on 2027-01-02
 # Tests for dot_claude/hooks/executable_mandate-stop-guard.sh, the Stop and PreToolUse
 # (AskUserQuestion) hook that holds a line with an active mandate to its run (spec
 # 2026-12-01-autonomous-runs-design, "The stop-guard"; plan increment 2, Task 2).

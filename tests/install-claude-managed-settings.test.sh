@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 13 s on 2027-01-02
 # Tests for .scripts/install-claude-managed-settings.sh and the policy file it installs.
 # Every run points the installer at a scratch root through CLAUDE_MANAGED_SETTINGS_TEST_ROOT:
 # no sudo, nothing under /Library. Run: ./tests/install-claude-managed-settings.test.sh

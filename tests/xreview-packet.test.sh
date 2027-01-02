@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 78 s on 2026-12-31
+# test-slow  # 44 s on 2027-01-02
 # Tests for dot_claude/xreview-packet.py: the module that builds every xreview review packet
 # (spec docs/superpowers/specs/2026-10-25-xreview-review-packets-design.md, 3.1 framing, 3.2
 # fit arithmetic, 3.3 review units and parts, 3.8 switches), and the config files it ships with.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 17 s on 2027-01-02
 # Feeds a session JSON through dot_claude/executable_statusline.sh with a stub tagteam on
 # PATH and checks the tagteam segment:
 #   - shown in teal, and in red once a percentage reaches 90;

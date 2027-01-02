@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 10 s on 2027-01-02
 # Tests dot_local/bin/executable_ssh-agent-run, the loader the be.netronix.ssh-agent LaunchAgent
 # runs: it starts ssh-agent on the fixed socket and loads a fixed key list.
 #
