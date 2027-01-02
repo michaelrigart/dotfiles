@@ -473,7 +473,7 @@ partrun() {
   sections="$(sort "$MARK/sections" 2>/dev/null | tr '\n' ' ')"
 }
 told='echo "part ${SECTION_PART:-unset}" >> "$MARK/sections"' # which part this is, as an outermost line
-every="one three two " whole="one part unset three two "
+whole="one part unset three two "
 meeting() { # outermost lines: each part waits for others to begin, then counts the parts still running
   printf '%s\n' "$told"
   printf ': > "$MARK/part.${SECTION_PART:-whole}"\n: > "$MARK/began.${SECTION_PART:-whole}"\n"$MEET_CMD" "^began[.]"\nsleep 1\nls "$MARK" | grep -c "^part[.]" > "$MARK/saw.${SECTION_PART:-whole}"\nrm -f "$MARK/part.${SECTION_PART:-whole}"\necho "  ok  outside the sections"\n'
@@ -542,6 +542,11 @@ eq "P6: and the guard's line once" 1 "$(printf '%s\n' "$parts_out" | grep -c 'mi
 { part_section one; echo '[ "$SECTION_PART" != 2 ] || { echo "no port left" >&2; exit 2; }'; part_section two; } | mkparts zz-silent "$partstag: 2"
 partrun 2 zz-silent
 ran "P6: a part stopped beside a good one: its reason is shown" yes '^ +no port left$' "$parts_out"
+for first in "" '  ok  one thing'; do # before or after its first assertion
+  { part_section one; echo "[ \"\$SECTION_PART\" != 2 ] || { echo '$first'; echo 'INCONCLUSIVE: no network'; exit 2; }"; part_section two; } | mkparts zz-nonet "$partstag: 2"
+  partrun 2 zz-nonet
+  eq "P6: a part that is inconclusive beside a good one, after '$first': the reason once" "1 1" "$(grep -c '^ *INCONCLUSIVE: no network$' <<<"$parts_out") $parts_rc"
+done
 printf '#!/usr/bin/env bash\n%s: 3\necho "INCONCLUSIVE: cold cache"\nexit 2\n' "$partstag" > "$PD/zz-cold.test.sh"; chmod 755 "$PD/zz-cold.test.sh"
 partrun 3 zz-cold
 eq "P6: every part inconclusive: the reason once" 1 "$(printf '%s\n' "$parts_out" | grep -c 'INCONCLUSIVE: cold cache')"
@@ -581,10 +586,10 @@ ran "P8: and is one row" yes '^  ok    zz-alone +3/3$' "$parts_out"
 $tag: a live herdr"
 partrun 3 zz-live
 eq "P8: so does a suite gated on something live" "$whole" "$sections"
-sections3 | mkparts zz-heavy "$partstag: 3
+{ echo "$told"; sections3; } | mkparts zz-heavy "$partstag: 3
 $tag: heavy"
 partrun 3 zz-heavy
-eq "P8: a heavy one runs in parts, each section once" "$every" "$sections"
+eq "P8: a heavy one runs in parts, each section once" "one part 1 part 2 part 3 three two " "$sections"
 ran "P8: and keeps its tag in the row" yes '^  ok    zz-heavy +3/3  \[needs: heavy\]$' "$parts_out"
 printf '#!/usr/bin/env bash\necho "  ok  part ${RUN_PART-unset}" | tee "$MARK/plainpart"\n' > "$PD/zz-plain.test.sh"; chmod 755 "$PD/zz-plain.test.sh"
 RUN_PART=2 "$PD/run.sh" zz-plain >/dev/null 2>&1
@@ -592,19 +597,23 @@ eq "P9: an outer part does not reach a suite that is not split" "  ok  part unse
 printf '#!/usr/bin/env bash\n. "${0%%/*}/section.sh"\n"${0%%/*}/zz-plain.test.sh"\n' > "$PD/zz-starts.test.sh"; chmod 755 "$PD/zz-starts.test.sh"
 rm -f "$MARK/plainpart"; RUN_PART=2 "$PD/zz-starts.test.sh" >/dev/null 2>&1
 eq "P9: nor one that a part starts itself" "  ok  part unset" "$(cat "$MARK/plainpart")"
-sections3 | sed 's/^echo \(.*\) >> .*/echo "split" >> "$MARK\/order"/' | mkparts aa-split "$partstag: 3
+{ echo 'echo "part ${SECTION_PART:-unset}" >> "$MARK/order"'; sections3; } | mkparts aa-split "$partstag: 3
 $slowtag  # 50 s on 2026-12-30"
 printf '#!/usr/bin/env bash\n%s  # 10 s on 2026-12-30\necho short >> "$MARK/order"\necho "  ok  x"\n' "$slowtag" > "$PD/aa-short.test.sh"; chmod 755 "$PD/aa-short.test.sh"
 rm -f "$MARK/order"; partrun 1 aa-split aa-short
-eq "P11: every part takes the marker's place in the order" "split split split short " "$(tr '\n' ' ' < "$MARK/order")"
+eq "P11: every part takes the marker's place in the order" "part 1 part 2 part 3 short 0" "$(tr '\n' ' ' < "$MARK/order")$parts_rc"
 for v in 0 1 x 100 ""; do
   { echo "$told"; sections3; } | mkparts zz-value "$partstag: $v"
   partrun 3 zz-value
   eq "P12: the marker with '$v' runs the suite whole, once" "$whole/0" "$sections/$parts_rc"
 done
-sections3 | PARTS_SHELL=zsh mkparts zz-zsh "$partstag: 3"
+{ echo "$told"; for n in 1 2 3 4 5 6 7 8 9 10 11; do part_section "s$n"; done; } | mkparts zz-eleven "$partstag: 11"
+partrun 11 zz-eleven
+eq "P12: the marker with '11' runs eleven parts" 11 "$(grep -c '^part [0-9]' "$MARK/sections")"
+ran "P12: and adds up eleven" yes '^  ok    zz-eleven +11/11$' "$parts_out"
+{ echo "$told"; sections3; } | PARTS_SHELL=zsh mkparts zz-zsh "$partstag: 3"
 partrun 3 zz-zsh
-eq "P13: a zsh suite runs each section once" "$every" "$sections"
+eq "P13: a zsh suite runs each section once, in parts" "one part 1 part 2 part 3 three two " "$sections"
 ran "P13: and is one row" yes '^  ok    zz-zsh +3/3$' "$parts_out"
 { printf 'echo "start $SECTION_PART" >> "$MARK/order"\n: > "$MARK/part.$SECTION_PART"\n"$MEET_CMD" "^part[.]"\nsleep 1\necho "end $SECTION_PART" >> "$MARK/order"\n'; part_section one; part_section two; part_section three; } | mkparts zz-last "$partstag: 3 last-alone"
 printf '#!/usr/bin/env bash\n: > "$MARK/part.other"\n"$MEET_CMD" "^part[.]"\nsleep 3\necho "end other" >> "$MARK/order"\necho "  ok  x"\n' > "$PD/zz-other.test.sh"; chmod 755 "$PD/zz-other.test.sh"

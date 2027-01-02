@@ -284,6 +284,9 @@ the branch before the rebase took 297 s on the same evening. What changed for th
   through. With a relative `TMPDIR` no suite could start; the folder's real path cures that too.
 - **A part whose exit status was not written counts as dead.** A full disk leaves that file empty, and the
   next part's 0 then hid it.
+- **Each of 27 changes to the runner was broken once in a copy.** `run` missed four: a heavy suite in
+  parts, the order of a marked suite's parts, ten parts or more, and the reason of an inconclusive part,
+  which was also printed twice. It now notices them all, but for a count that the runner never reads.
 
 Main moved on once more, with the `gh signoff` change; that rebase had no conflict, and `provision`,
 `provisioning` and `claude-settings` give the same assertions as main's own versions.

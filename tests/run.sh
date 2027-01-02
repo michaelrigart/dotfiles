@@ -565,7 +565,7 @@ declare -a problems=()
   # not an inconsistency.
   if [ -n "$odd" ] && [ "$tot" -gt 0 ]; then
     printf '  ????  %-28s %s/%s asserted but %s — INCONSISTENT%s\n' "$name" "$p" "$tot" "$odd" "$note"
-    [ -z "$silent" ] || first_lines "$silent"
+    [ -z "$silent" ] || grep -qE '^[[:space:]]*INCONCLUSIVE:' <<< "$silent" || first_lines "$silent"
     show_failures
     show_inconclusive
     problems+=("$name (inconsistent: $odd)")
