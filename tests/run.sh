@@ -427,6 +427,10 @@ part_keys() {
   fi
 }
 
+for f in ./*:*.test.sh; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  echo "run.sh: a colon marks a part (<suite>:<k>), so no suite can have one in its name: $f" >&2; exit 2
+done
 sel_reason="git failed" # the safe state; compute_selection clears it only when it ran to the end
 [ "$changed" -eq 0 ] || compute_selection
 # A shell error in a loop (an expansion error, say) abandons the whole top-level command, not
