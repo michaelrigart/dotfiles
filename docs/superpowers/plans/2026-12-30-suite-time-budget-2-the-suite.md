@@ -244,7 +244,7 @@ the spec expects of it. The deciding runs on the final code, with their load, ar
 
 What differs from the tasks above:
 
-- **181 lines of non-test code instead of about 110** (167 before the last reviews); the
+- **185 lines of non-test code instead of about 110** (167 before the last reviews); the
   spec's second decision says why it is not split.
 - **15 at a time, the highest number the spec allows.** At 12 the default run took 303 s.
 - **`run` has four parts and `little-snitch-rules` four, the last one alone.** Its case with 487,000
@@ -273,8 +273,9 @@ the branch before the rebase took 297 s on the same evening. What changed for th
   same cases before and after.
 - **`time-budget`'s stub keeps its compiled modules.** The system Python keeps none under `-I`, so each
   of several hundred calls compiled them again: 48 s of computing instead of 73 s.
-- **A suite may not have a colon in its name.** The runner names a part `<suite>:<k>`, so such a file
-  would have started another suite, past its requirements. The runner now refuses it, exit 2.
+- **A suite's name has only letters, digits, `.`, `_` and `-`.** The runner names a part `<suite>:<k>`, one
+  a line, so a colon or a newline in a name would have started another suite, past its requirements, or
+  read another suite's result. The runner now refuses any other name, exit 2.
 - **`claude-settings` reads the log of its 1Password stand-in after the last section.** The section that
   asks chezmoi had moved behind that check, so an unexpected call there went unseen.
 - **`TMPDIR` must lie outside the checkout.** The suites' folders go there, and inside it they brought back

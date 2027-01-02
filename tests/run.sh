@@ -435,9 +435,13 @@ part_keys() {
   fi
 }
 
-for f in ./*:*.test.sh; do
+# The names become keys (<suite>:<k>), lines and files here, so no character in one may mean anything.
+for f in ./*.test.sh; do
   [ -e "$f" ] || [ -L "$f" ] || continue
-  echo "run.sh: a colon marks a part (<suite>:<k>), so no suite can have one in its name: $f" >&2; exit 2
+  name=${f#./}
+  case ${name%.test.sh} in *[!A-Za-z0-9._-]*)
+    printf 'run.sh: a suite name has only letters, digits, ".", "_" and "-": %q\n' "$name" >&2; exit 2 ;;
+  esac
 done
 sel_reason="git failed" # the safe state; compute_selection clears it only when it ran to the end
 [ "$changed" -eq 0 ] || compute_selection

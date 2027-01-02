@@ -560,13 +560,18 @@ eq "P8: started by itself, a suite runs every section" "$whole" "$(sort "$MARK/s
 out="$(RUN_PART=4 "$PD/zz-over.test.sh" 2>&1)"; rc=$?
 eq "P8: started by itself for a part it does not have, it exits 2" 2 "$rc"
 ran "P8: and says how many there are" yes 'RUN_PART=4.*3' "$out"
-# A key names a part as <suite>:<k>, so a suite with a colon in its name would start another one, past its gate.
+# A key names a part as <suite>:<k>, one key a line: with a colon or a newline in its name a suite would start
+# another one, past its gate, or be judged by another one's result.
 { echo "$told"; sections3; } | mkparts zz-gated "# test-requires: unsandboxed"
-part_section mock | mkparts zz-gated:mock "$partstag: 1"
-partrun 3
-eq "P8: a suite with a colon in its name: no suite is started" "2 " "$parts_rc $sections"
-ran "P8: and the runner says which" yes '^run\.sh: .*zz-gated:mock' "$parts_out"
-rm "$PD/zz-gated.test.sh" "$PD/zz-gated:mock.test.sh"
+for n in zz-gated:mock $'zz-gated\nmock' 'zz-gated mock'; do
+  part_section mock | mkparts "$n" "$partstag: 1"
+  partrun 3
+  printf -v shown %q "$n"
+  eq "P8: a suite named $shown: no suite is started" "2 " "$parts_rc $sections"
+  ran "P8: a suite named $shown: the runner says which" yes '^run\.sh: .*zz-gated.*mock' "$parts_out"
+  rm "$PD/$n.test.sh"
+done
+rm "$PD/zz-gated.test.sh"
 { echo "$told"; sections3; } | mkparts zz-alone "$partstag: 3
 # test-serial"
 partrun 3 zz-alone
