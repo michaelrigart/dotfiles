@@ -568,7 +568,7 @@ ran "P8: and says how many there are" yes 'RUN_PART=4.*3' "$out"
 # A key names a part as <suite>:<k>, one key a line: with a colon or a newline in its name a suite would start
 # another one, past its gate, or be judged by another one's result.
 { echo "$told"; sections3; } | mkparts zz-gated "# test-requires: unsandboxed"
-for n in zz-gated:mock $'zz-gated\nmock' 'zz-gated mock'; do
+for n in zz-gated:mock $'zz-gated\nmock' 'zz-gated mock' zz-gated.mock; do
   part_section mock | mkparts "$n" "$partstag: 1"
   partrun 3
   printf -v shown %q "$n"

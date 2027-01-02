@@ -297,11 +297,11 @@ decide_subjects() {
 }
 
 # changed_subjects <suite> sets why; returns 0 to run the heavy suite, 2 to skip it. The decision
-# is made once per suite per run, by the first call, and kept in $RUN_SH_WORK/sel.<suite> (status,
+# is made once per suite per run, by the first call, and kept in $RUN_SH_WORK/<suite>.sel (status,
 # then why), so the dispatch loop and the report loop agree even when a suite edits its own
 # subject file while it runs.
 changed_subjects() {
-  local cache=$RUN_SH_WORK/sel.$1 st=
+  local cache=$RUN_SH_WORK/$1.sel st=
   if [ -f "$cache" ]; then
     { IFS= read -r st; IFS= read -r why; } <"$cache"
     case $st in
@@ -435,12 +435,12 @@ part_keys() {
   fi
 }
 
-# The names become keys (<suite>:<k>), lines and files here, so no character in one may mean anything.
+# The names become keys (<suite>:<k>), lines and files (<key>.<kind>) here, so no character in one may mean anything.
 for f in ./*.test.sh; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   name=${f#./}
-  case ${name%.test.sh} in *[!A-Za-z0-9._-]*)
-    printf 'run.sh: a suite name has only letters, digits, ".", "_" and "-": %q\n' "$name" >&2; exit 2 ;;
+  case ${name%.test.sh} in *[!A-Za-z0-9_-]*)
+    printf 'run.sh: a suite name has only letters, digits, "_" and "-": %q\n' "$name" >&2; exit 2 ;;
   esac
 done
 sel_reason="git failed" # the safe state; compute_selection clears it only when it ran to the end
