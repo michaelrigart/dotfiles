@@ -273,3 +273,10 @@ the branch before the rebase took 297 s on the same evening. What changed for th
   same cases before and after.
 - **`time-budget`'s stub keeps its compiled modules.** The system Python keeps none under `-I`, so each
   of several hundred calls compiled them again: 48 s of computing instead of 73 s.
+- **A suite may not have a colon in its name.** The runner names a part `<suite>:<k>`, so such a file
+  would have started another suite, past its requirements. The runner now refuses it, exit 2.
+- **`claude-settings` reads the log of its 1Password stand-in after the last section.** The section that
+  asks chezmoi had moved behind that check, so an unexpected call there went unseen.
+
+Main moved on once more, with the `gh signoff` change; that rebase had no conflict, and `provision`,
+`provisioning` and `claude-settings` give the same assertions as main's own versions.
