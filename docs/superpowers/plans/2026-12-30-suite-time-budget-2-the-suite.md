@@ -258,3 +258,18 @@ What differs from the tasks above:
   its answer), `xreview-packet` (20,000 object files for one commit), `write-boundary-probe` (two runs
   with the same arguments) and `provisioning` (13,000 greps). Before the first three, the default run
   with the last part above took 302 s.
+
+**After main moved on, 2027-01-02.** The rebase brought 104 more assertions in `weekly-research` and a
+new suite, `vault-stale`, of 22 s. The default run was then over the limit again: 322 and 324 s, where
+the branch before the rebase took 297 s on the same evening. What changed for that:
+
+- **`weekly-research` has five parts.** Main's new section J2 is the third. A folder that J made and N
+  now uses too is made outside the sections.
+- **Every suite of 10 s or more carries the `test-slow` marker,** no longer only those of 20 s: the run
+  ended on suites of 10 to 18 s that had started last.
+- **`space-agents` cuts the script's own pauses short,** with a stand-in `sleep` on the `PATH` where its
+  other stand-ins already are. Its four parts take 110 s together instead of 303 s. What changes between
+  two looks does so at the stub's Nth call, never with time. Six broken copies of the script failed the
+  same cases before and after.
+- **`time-budget`'s stub keeps its compiled modules.** The system Python keeps none under `-I`, so each
+  of several hundred calls compiled them again: 48 s of computing instead of 73 s.

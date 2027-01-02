@@ -6,7 +6,7 @@
 # the subject pins; every call lands in one log, so what is asserted is what was typed and labeled.
 # The real hc is never run, and neither is anything under the real HOME or state. The subject runs as a
 # copy beside copies of the two helpers it finds next to itself, under their deployed names.
-# test-slow  # 122 s on 2026-12-31
+# test-slow  # 50 s on 2027-01-02
 # test-parts: 4
 emulate -L zsh
 setopt no_unset pipe_fail no_bg_nice
