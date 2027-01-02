@@ -281,6 +281,8 @@ the branch before the rebase took 297 s on the same evening. What changed for th
   the files that vanish under chezmoi. The runner makes its folder, looks where that really is, and
   refuses one inside the checkout, exit 2. Two checks of the path itself had each let another spelling
   through. With a relative `TMPDIR` no suite could start; the folder's real path cures that too.
+- **A part whose exit status was not written counts as dead.** A full disk leaves that file empty, and the
+  next part's 0 then hid it.
 
 Main moved on once more, with the `gh signoff` change; that rebase had no conflict, and `provision`,
 `provisioning` and `claude-settings` give the same assertions as main's own versions.

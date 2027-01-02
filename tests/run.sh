@@ -428,7 +428,7 @@ part_keys() {
   n=$(sed -nE 's/^# test-parts: *([1-9][0-9]?)([[:space:]].*)?$/\1/p' "$1" | head -1)
   for ((k = 1; k <= ${n:-1}; k++)); do keys+=("$2:$k"); done
   [ "${n:-1}" -gt 1 ] || keys=("$2")
-  printf '%s\n' "${keys[@]}" >"$RUN_SH_WORK/$2.keys"
+  printf '%s\n' "${keys[@]}" >"$RUN_SH_WORK/$2.keys" || exit 2 # a shorter list would hide the parts it lacks
   if [ "${n:-1}" -gt 1 ] && grep -qE '^# test-parts: *[0-9]+ +last-alone([[:space:]]|$)' "$1"; then
     serial+=("${keys[n - 1]}")
     unset "keys[n - 1]"
@@ -502,11 +502,11 @@ read_result() {
   n=${#keys[@]}
   for key in "${keys[@]}"; do
     k=$((k + 1))
-    if [ -f "$RUN_SH_WORK/$key.rc" ]; then
-      out=$(<"$RUN_SH_WORK/$key.out"); rc=$(<"$RUN_SH_WORK/$key.rc")
-    else
-      out="run.sh: $name left no result"; rc=70
-    fi
+    rc=$(cat "$RUN_SH_WORK/$key.rc" 2>/dev/null)
+    case $rc in
+      ''|*[!0-9]*) out="run.sh: $name left no result"; rc=70 ;;
+      *) out=$(<"$RUN_SH_WORK/$key.out") ;;
+    esac
     count_lines
     [ "$n" -gt 1 ] || return 0
     seen=$(printf '%s\n' "$out" | sed -n 's/^sections: \([0-9][0-9]*\)$/\1/p' | tail -n 1)

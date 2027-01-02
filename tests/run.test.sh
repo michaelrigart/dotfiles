@@ -530,6 +530,11 @@ odd zz-extra "P5: a section call that only one part meets" 'it counted 3 section
 odd zz-both "P5: a part that dies beside one that fails" '0/1 asserted but exit=0' "$(part_section one '  FAIL: one is wrong'; part_section two '  FAIL: two is wrong')
 [ \"\$SECTION_PART\" != 1 ] || fail=1"
 ran "P5: the other part's failure is still shown" yes '^ +FAIL: one is wrong$' "$parts_out"
+# Bug caught: an exit status that could not be written (a full disk leaves an empty file), hidden by the next part's 0.
+printf '%s\n' "$two_sections" '[ "$SECTION_PART" != 1 ] || { : > "$RUN_SH_WORK/zz-norc:1.rc"; chmod 444 "$RUN_SH_WORK/zz-norc:1.rc"; exit 3; }' | mkparts zz-norc "$partstag: 2"
+partrun 2 zz-norc
+ran "P5: a part without an exit status: the suite is ????, naming the part" yes '^  \?\?\?\?  zz-norc .*part 1 of 2: no assertions, exit=70' "$parts_out"
+eq "P5: a part without an exit status: and the run fails" 1 "$parts_rc"
 printf '#!/usr/bin/env bash\n%s: 3\necho "missing file under test: /x/y" >&2\nexit 2\n' "$partstag" > "$PD/zz-guard.test.sh"; chmod 755 "$PD/zz-guard.test.sh"
 partrun 3 zz-guard
 ran "P6: every part stopped by its guard: one row" yes '^  \?\?\?\?  zz-guard +no assertions, exit=2$' "$parts_out"
