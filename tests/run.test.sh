@@ -1503,7 +1503,7 @@ C="$T/closing"
 for d in all lock parts none red; do mkdir -p "$C/$d"; cp "$RUN" "$C/$d/run.sh"; sleeper $d 0 zz-d; done
 sleeper all 3 zz-a; sleeper all 1 zz-b; sleeper all 0 zz-c; sleeper red 1 zz-b
 cp "$SECTIONS" "$C/parts/section.sh"
-printf '#!/bin/sh\n%s: 2\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART + 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/parts/yy-uneven.test.sh"
+printf '#!/bin/sh\n%s: 3\n. "${0%%/*}/section.sh"\nsleep $((SECTION_PART == 2 ? 4 : 2))\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nif section; then echo "  ok  x"; section_end; fi\nsections_done\n' "$partstag" > "$C/parts/yy-uneven.test.sh"
 printf '#!/bin/sh\necho "  FAIL: x"\nexit 1\n' > "$C/red/zz-c.test.sh"
 chmod 755 "$C"/*/*.sh
 lockf -k "$C/lock/lock" sh -c ': > "$1"; sleep 4' sh "$C/lock/held" &
@@ -1520,7 +1520,7 @@ ran "and how long the run took and when it ended" yes '^all 4 suites passed \(4 
 out=$(<"$C/lock/out")
 ran "the wait for the lock is not part of the time" yes 'waited [3-9] s' "$out"
 ran "a run of one suite after that wait takes no time" yes '^all 1 suites passed \(1 assertions\) in [0-2] s, ended ' "$out"
-# The parts take 3 and 4 s: 7 would be their sum.
+# The parts take 2, 4 and 2 s: 8 would be their sum, 2 the first's or the last's.
 ran "P10: a suite in parts is named once, with its longest part's time" yes '^slowest: yy-uneven [4-6] s, zz-d [0-9] s$' "$(<"$C/parts/out")"
 out=$(<"$C/none/out")
 ran "a filter that matches no suite says so" yes '^no suites matched$' "$out"
