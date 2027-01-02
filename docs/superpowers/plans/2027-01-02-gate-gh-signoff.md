@@ -71,6 +71,8 @@ line), `tests/claude-settings.test.sh` (the pinned list, same position).
   - a second run: exactly one `gh extension install` in the log;
   - the folder present beforehand (any content): no install call;
   - `fail-gh`: rc 0 and the output has `run: <the install command>`;
+  - no `gh` on `PATH` (the stub moved aside, the folder absent): rc 0, no folder, and the output
+    does not have `signoff extension not installed`; the stub is put back;
   - section T: the scratch extension folder is removed beside `.azure` before the run (earlier
     cases leave it, and `reset` does not clear it), `gh` joins the `read-stdin-` loop, and the
     output has `gh's signoff extension not installed`.
@@ -82,9 +84,8 @@ line), `tests/claude-settings.test.sh` (the pinned list, same position).
   to stderr and exits 128:
   - folder present, head the commit: pass;
   - folder present, another 40-character id: fail;
-  - no folder, `$HOME/head` still the commit: fail, and `$VOUT` is empty (the `2>/dev/null`);
-  - the parent folder `…/gh/extensions` alone present, head the commit: fail (a verify naming
-    another path gets no commit from the stub).
+  - no folder but its parent `…/gh/extensions` present, `$HOME/head` still the commit: fail, and
+    `$VOUT` is empty (the `2>/dev/null`).
   And one assertion that the commit in the row equals the one after `--pin` in `provision.sh`.
   Run the suite; expected: the new cases fail (the row does not exist).
 - [ ] `provision.sh`, step 8a2, only when `gh` is on `PATH`: folder present, log `✓`; else log,
@@ -114,8 +115,9 @@ line), `tests/claude-settings.test.sh` (the pinned list, same position).
 
 **Depends on:** Task 3
 
-- [ ] Run `./tests/run.sh --changed` on the final commit; expected: the runner exits 0 and every
-  row is a PASS with its passed/total (no FAIL, no `????`). Quote the heavy-suite lines.
+- [ ] Run `./tests/run.sh --changed` on the final commit; expected: the runner exits 0, with
+  its passed/total per suite and no FAIL or `????` row; the skip rows of gated suites and of
+  heavy suites with no changed subject are expected. Quote the heavy-suite lines.
 - [ ] Final whole-branch review (`sp-architect`) and Codex's pre-merge review of
   `origin/main...feat/gate-gh-signoff`, together. Any commit after an approval gets the suite run
   and a fresh full-range round again.
