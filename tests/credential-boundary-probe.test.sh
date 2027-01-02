@@ -102,7 +102,7 @@ az_is() { # az_is <expected AZURE_ lines> <expected failed AZURE_ keys> <label>
 az_has() { # az_has <KEY=STATE> <failed: yes|no> <label>
   local key=${1%%=*} listed=no
   case ",$AZ_FAILED," in *",$key,"*) listed=yes ;; esac
-  if printf '%s\n' "$AZ_KEYS" | grep -qxF -- "$1" && [ "$listed" = "$2" ]; then _pass "$3"; else _fail "$3" "failed: ${AZ_FAILED:-none}; $AZ_KEYS"; fi
+  if grep -qxF -- "$1" <<<"$AZ_KEYS" && [ "$listed" = "$2" ]; then _pass "$3"; else _fail "$3" "failed: ${AZ_FAILED:-none}; $AZ_KEYS"; fi
 }
 
 az_run "$T/none"

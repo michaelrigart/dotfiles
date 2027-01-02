@@ -22,9 +22,10 @@
 #      folded into a total.
 #
 # A suite may declare arguments with `# test-args:` (`{repo}` = this repo's root).
+# Each suite starts in an empty folder of its own, outside the checkout, which goes when the run ends.
 #
-# Suites run concurrently, RUN_JOBS at a time (default: half the online CPUs, at least 2;
-# 4 when the count cannot be read). RUN_JOBS=1 restores sequential order. Each suite's
+# Suites run concurrently, RUN_JOBS at a time (default: one and a half times the online CPUs, because many
+# suites mostly wait; at least 2; 4 when the count cannot be read). RUN_JOBS=1 restores sequential order. Each suite's
 # output is buffered and printed in name order, so the verdicts are the same either way (a
 # load-sensitive suite's assertion count may differ). A suite that cannot share the
 # machine (timing assertions, fixed ports, shared state) carries a `# test-serial` line and
@@ -35,6 +36,13 @@
 # longest first, by the first integer in the marker's comment (`# test-slow  # 508 s on ...`; none
 # counts as 0), ties by name. The marker orders dispatch only, and a serial suite, or one gated on
 # something other than `heavy`, is unaffected.
+#
+# A suite marked `# test-parts: <n>` (2 to 99) has n sections (tests/section.sh). It is started n times
+# side by side, with RUN_PART=<k> for section k, and reported as one suite: assertions added up, red when
+# any part is red, and ???? naming the part when one asserted nothing, contradicts its exit status or did
+# not count n sections. Its `# test-slow` seconds, like its time in the closing lines, are those of its
+# longest part. With `# test-parts: <n> last-alone` the last part runs alone after the parallel suites,
+# as a serial suite does. A serial suite runs whole.
 #
 # The closing lines name the three slowest suites and, when every suite passed, how long the run took
 # (from the lock on) and when it ended. `time-budget` reads them from the agents' session logs, so a
@@ -289,11 +297,11 @@ decide_subjects() {
 }
 
 # changed_subjects <suite> sets why; returns 0 to run the heavy suite, 2 to skip it. The decision
-# is made once per suite per run, by the first call, and kept in $RUN_SH_WORK/sel.<suite> (status,
+# is made once per suite per run, by the first call, and kept in $RUN_SH_WORK/<suite>.sel (status,
 # then why), so the dispatch loop and the report loop agree even when a suite edits its own
 # subject file while it runs.
 changed_subjects() {
-  local cache=$RUN_SH_WORK/sel.$1 st=
+  local cache=$RUN_SH_WORK/$1.sel st=
   if [ -f "$cache" ]; then
     { IFS= read -r st; IFS= read -r why; } <"$cache"
     case $st in
@@ -323,17 +331,23 @@ select_suite() {
 }
 
 if [ "$one" -eq 1 ]; then
-  name=${filters[0]}
-  f=./$name.test.sh
+  key=${filters[0]} # <suite>, or <suite>:<k> for its part k
+  name=${key%%:*}
+  unset RUN_PART
+  case $key in *:*) export RUN_PART=${key#*:} ;; esac
+  f=$PWD/$name.test.sh
   # A suite may declare its arguments; `{repo}` is this repository's root. Without this
   # live-agent-auth ran with no $1, died in its own usage guard, and reported nothing.
   args=$(sed -n 's/^# test-args: *//p' "$f" | head -1)
   args=${args%%  #*}
   set --
   [ -n "$args" ] && set -- ${args//\{repo\}/$repo_root}
-  "$f" "$@" </dev/null >"$RUN_SH_WORK/$name.out" 2>&1
-  echo $? >"$RUN_SH_WORK/$name.rc"
-  echo "$SECONDS $name" >"$RUN_SH_WORK/$name.secs"
+  # Never in the checkout: macOS's bash 3.2 puts a here-document in the current folder where a sandbox
+  # closes /tmp, and chezmoi, which reads the whole checkout, stops when a file vanishes under it.
+  mkdir "$RUN_SH_WORK/$key.cwd" && cd "$RUN_SH_WORK/$key.cwd" || exit 2
+  "$f" "$@" </dev/null >"$RUN_SH_WORK/$key.out" 2>&1
+  echo $? >"$RUN_SH_WORK/$key.rc"
+  echo "$SECONDS $name" >"$RUN_SH_WORK/$key.secs"
   exit 0
 fi
 
@@ -342,11 +356,19 @@ if [ -z "$jobs" ]; then
   cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null)
   case "$cpus" in
     ''|*[!0-9]*) jobs=4 ;;
-    *) jobs=$((cpus / 2)); [ "$jobs" -lt 2 ] && jobs=2 ;;
+    *) jobs=$((cpus * 3 / 2)); [ "$jobs" -lt 2 ] && jobs=2 ;;
   esac
 fi
 
-RUN_SH_WORK=$(mktemp -d "${TMPDIR:-/tmp}/run-sh.XXXXXX") || exit 2
+# The suites' folders go in here, so never inside the checkout (see --run-one). What is checked is the folder
+# that was made, by its real path, which also serves a suite that starts in a folder of its own.
+made=$(mktemp -d "${TMPDIR:-/tmp}/run-sh.XXXXXX") && RUN_SH_WORK=$(CDPATH='' cd -P -- "$made" && pwd -P) || exit 2
+up=$RUN_SH_WORK
+while [ -n "$up" ]; do
+  [ "$up" -ef .. ] && { rmdir "$RUN_SH_WORK"; echo "run.sh: TMPDIR must be outside this checkout: $TMPDIR" >&2; exit 2; }
+  up=${up%/*}
+done
+case ${TMPDIR:-/} in /*) ;; *) TMPDIR=${RUN_SH_WORK%/*} ;; esac # the suites make folders of their own in it
 export RUN_SH_WORK
 trap 'rm -rf "$RUN_SH_WORK"; [ "$lock_owner" != 1 ] || rm -f "$lock.holder"' EXIT
 trap 'exit 130' INT TERM
@@ -397,6 +419,30 @@ link_jq() {
 link_jq || exit 2
 export PATH
 
+# part_keys <file> <name> sets keys, what --run-one gets for a suite: its name, or one key for each part (a
+# last part that runs alone goes to serial instead). The report reads all of them from
+# $RUN_SH_WORK/<name>.keys, so both agree even when a suite file changes meanwhile.
+part_keys() {
+  local n k
+  keys=()
+  n=$(sed -nE 's/^# test-parts: *([1-9][0-9]?)([[:space:]].*)?$/\1/p' "$1" | head -1)
+  for ((k = 1; k <= ${n:-1}; k++)); do keys+=("$2:$k"); done
+  [ "${n:-1}" -gt 1 ] || keys=("$2")
+  printf '%s\n' "${keys[@]}" >"$RUN_SH_WORK/$2.keys" || exit 2 # a shorter list would hide the parts it lacks
+  if [ "${n:-1}" -gt 1 ] && grep -qE '^# test-parts: *[0-9]+ +last-alone([[:space:]]|$)' "$1"; then
+    serial+=("${keys[n - 1]}")
+    unset "keys[n - 1]"
+  fi
+}
+
+# The names become keys (<suite>:<k>), lines and files (<key>.<kind>) here, so no character in one may mean anything.
+for f in ./*.test.sh; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  name=${f#./}
+  case ${name%.test.sh} in *[!A-Za-z0-9_-]*)
+    printf 'run.sh: a suite name has only letters, digits, "_" and "-": %q\n' "$name" >&2; exit 2 ;;
+  esac
+done
 sel_reason="git failed" # the safe state; compute_selection clears it only when it ran to the end
 [ "$changed" -eq 0 ] || compute_selection
 # A shell error in a loop (an expansion error, say) abandons the whole top-level command, not
@@ -408,13 +454,16 @@ slow=() parallel=() serial=() slow_rows="" dispatch_done=0
   select_suite "$f" || continue
   if grep -qE '^# test-serial([[:space:]]|$)' "$f" || { [ -n "$req" ] && [ "$req" != heavy ]; }; then
     serial+=("$name")
-  elif marker=$(grep -m1 -E '^# test-slow([[:space:]]|$)' "$f"); then
+    continue
+  fi
+  part_keys "$f" "$name"
+  if marker=$(grep -m1 -E '^# test-slow([[:space:]]|$)' "$f"); then
     # The marker's seconds are the first integer after it; none counts as 0.
     secs=$(printf '%s\n' "$marker" | sed -e 's/^# test-slow//' -e 's/^[^0-9]*//' -e 's/[^0-9].*//')
-    slow_rows="$slow_rows${secs:-0} $name
+    slow_rows="$slow_rows$(printf "${secs:-0} %s\n" "${keys[@]}")
 "
   else
-    parallel+=("$name")
+    parallel+=("${keys[@]}")
   fi
 done; dispatch_done=1; }
 [ "$dispatch_done" = 1 ] || { echo "run.sh: selecting the suites failed; running none" >&2; exit 2; }
@@ -425,6 +474,59 @@ fi
 # An empty array expands as unbound under set -u in bash 3.2, so each is guarded.
 [ $((${#slow[@]} + ${#parallel[@]})) -gt 0 ] && { [ ${#slow[@]} -eq 0 ] || printf '%s\0' "${slow[@]}"; [ ${#parallel[@]} -eq 0 ] || printf '%s\0' "${parallel[@]}"; } | xargs -0 -n1 -P "$jobs" "$self" --run-one
 [ ${#serial[@]} -gt 0 ] && printf '%s\0' "${serial[@]}" | xargs -0 -n1 -P 1 "$self" --run-one
+
+# count_lines sets p and fl, the passed and failed assertions in out.
+count_lines() {
+  p=$(printf '%s\n' "$out" | grep -cE '^[[:space:]]*(ok|PASS)([[:space:]]|:)')
+  fl=$(printf '%s\n' "$out" | grep -cE '^[[:space:]]*(FAIL|not ok)([[:space:]]|:)')
+}
+
+# show_failures: each failure in out with up to 3 continuation lines (the suite's `| got:` detail).
+show_failures() {
+  printf '%s\n' "$out" | awk '
+    /^[[:space:]]*(FAIL|not ok)/ { print; keep = 3; next }
+    keep > 0 && /^[[:space:]]+[^[:space:]]/ && !/^[[:space:]]*(ok|PASS)([[:space:]]|:)/ { print; keep--; next }
+    { keep = 0 }' | sed 's/^/          /'
+}
+
+# first_lines shows why the suite or part whose output is $1 asserted nothing: a guard says so in its first
+# lines (`missing file under test: …`). Never a KEY=VALUE line, so no status value is echoed.
+first_lines() {
+  printf '%s\n' "$1" | grep -vE '^[[:space:]]*$|^[A-Za-z_][A-Za-z0-9_.-]*=' | head -n 3 | sed 's/^/          /'
+}
+
+# read_result sets out, rc, p and fl for the suite in name: its output, exit status and counts, or for a
+# suite in parts all outputs in order and the first exit status that is not 0. odd then names the first
+# part whose result cannot stand for its share, and silent holds that part's output if it asserted nothing.
+read_result() {
+  local key all_out= all_rc=0 k=0 n seen
+  keys=() odd= silent=
+  [ ! -f "$RUN_SH_WORK/$name.keys" ] || while IFS= read -r key; do keys+=("$key"); done <"$RUN_SH_WORK/$name.keys"
+  [ ${#keys[@]} -gt 0 ] || keys=("$name")
+  n=${#keys[@]}
+  for key in "${keys[@]}"; do
+    k=$((k + 1))
+    rc=$(cat "$RUN_SH_WORK/$key.rc" 2>/dev/null)
+    case $rc in
+      ''|*[!0-9]*) out="run.sh: $name left no result"; rc=70 ;;
+      *) out=$(<"$RUN_SH_WORK/$key.out") ;;
+    esac
+    count_lines
+    [ "$n" -gt 1 ] || return 0
+    seen=$(printf '%s\n' "$out" | sed -n 's/^sections: \([0-9][0-9]*\)$/\1/p' | tail -n 1)
+    if [ -n "$odd" ]; then :
+    elif [ $((p + fl)) -eq 0 ]; then odd="part $k of $n: no assertions, exit=$rc" silent=$out
+    elif { [ "$rc" -eq 0 ] && [ "$fl" -gt 0 ]; } || { [ "$rc" -ne 0 ] && [ "$fl" -eq 0 ]; }; then odd="part $k of $n: $p/$((p + fl)) asserted but exit=$rc"
+    elif [ "$rc" -eq 0 ] && [ "$seen" != "$n" ]; then odd="part $k of $n: it counted ${seen:-no} sections"
+    fi
+    all_out=$all_out${all_out:+$'\n'}$out
+    [ "$all_rc" -ne 0 ] || all_rc=$rc
+  done
+  out=$all_out rc=$all_rc
+  count_lines
+  # parts stopped by the same guard say the same
+  [ $((p + fl)) -gt 0 ] || out=$(printf '%s\n' "$out" | awk '!seen[$0]++')
+}
 
 suites=0 green=0 red=0 broken=0 skipped=0 report_done=0
 declare -a problems=()
@@ -439,13 +541,7 @@ declare -a problems=()
       continue ;;
   esac
 
-  if [ -f "$RUN_SH_WORK/$name.rc" ]; then
-    out=$(<"$RUN_SH_WORK/$name.out"); rc=$(<"$RUN_SH_WORK/$name.rc")
-  else
-    out="run.sh: $name left no result"; rc=70
-  fi
-  p=$(printf '%s\n' "$out" | grep -cE '^[[:space:]]*(ok|PASS)([[:space:]]|:)')
-  fl=$(printf '%s\n' "$out" | grep -cE '^[[:space:]]*(FAIL|not ok)([[:space:]]|:)')
+  read_result
   # The live-* suites deliberately report machine-readable status (`michael=DENIED`,
   # `AUTH=READY`) instead of prose, so they never emit an `ok`/`PASS` line. Counting
   # only the prose idiom reported them as "asserted nothing" — a false alarm on the
@@ -467,19 +563,24 @@ declare -a problems=()
   # suite encodes its failures in the VALUES (`michael=READABLE`) and its exit status
   # is the count of them, so "non-zero with no FAIL line" is its normal way to fail,
   # not an inconsistency.
-  if [ "$idiom" = prose ] && { { [ "$rc" -eq 0 ] && [ "$fl" -gt 0 ]; } || { [ "$rc" -ne 0 ] && [ "$fl" -eq 0 ] && [ "$tot" -gt 0 ]; }; }; then
+  if [ -n "$odd" ] && [ "$tot" -gt 0 ]; then
+    printf '  ????  %-28s %s/%s asserted but %s — INCONSISTENT%s\n' "$name" "$p" "$tot" "$odd" "$note"
+    [ -z "$silent" ] || grep -qE '^[[:space:]]*INCONCLUSIVE:' <<< "$silent" || first_lines "$silent"
+    show_failures
+    show_inconclusive
+    problems+=("$name (inconsistent: $odd)")
+    broken=$((broken + 1))
+  elif [ "$idiom" = prose ] && { { [ "$rc" -eq 0 ] && [ "$fl" -gt 0 ]; } || { [ "$rc" -ne 0 ] && [ "$fl" -eq 0 ] && [ "$tot" -gt 0 ]; }; }; then
     printf '  ????  %-28s %s/%s asserted but exit=%s — INCONSISTENT%s\n' "$name" "$p" "$tot" "$rc" "$note"
     show_inconclusive
     problems+=("$name (inconsistent: exit=$rc, $fl failed assertions)")
     broken=$((broken + 1))
   elif [ "$tot" -eq 0 ]; then
     printf '  ????  %-28s no assertions, exit=%s%s\n' "$name" "$rc" "$note"
-    # A suite stopped by a guard says why in its first lines (`missing file under test: …`).
-    # Never a KEY=VALUE line, so no status value is echoed.
-    if printf '%s\n' "$out" | grep -qE '^[[:space:]]*INCONCLUSIVE:'; then
+    if grep -qE '^[[:space:]]*INCONCLUSIVE:' <<< "$out"; then
       show_inconclusive
     else
-      printf '%s\n' "$out" | grep -vE '^[[:space:]]*$|^[A-Za-z_][A-Za-z0-9_.-]*=' | head -n 3 | sed 's/^/          /'
+      first_lines "$out"
     fi
     problems+=("$name (asserted nothing)")
     broken=$((broken + 1))
@@ -498,11 +599,7 @@ declare -a problems=()
       show_inconclusive
       problems+=("$name (exit=$rc)")
     else
-      # Each failure with up to 3 continuation lines (the suite's `| got:` detail).
-      printf '%s\n' "$out" | awk '
-        /^[[:space:]]*(FAIL|not ok)/ { print; keep = 3; next }
-        keep > 0 && /^[[:space:]]+[^[:space:]]/ && !/^[[:space:]]*(ok|PASS)([[:space:]]|:)/ { print; keep--; next }
-        { keep = 0 }' | sed 's/^/          /'
+      show_failures
       problems+=("$name ($fl failed)")
     fi
     red=$((red + p))
@@ -514,7 +611,7 @@ echo
 printf '%s suites run' "$suites"
 [ "$skipped" -gt 0 ] && printf ', %s skipped (see the needs: lines)' "$skipped"
 printf '\n'
-cat "$RUN_SH_WORK"/*.secs 2>/dev/null | LC_ALL=C sort -k1,1nr -k2,2 | head -n 3 |
+cat "$RUN_SH_WORK"/*.secs 2>/dev/null | LC_ALL=C sort -k1,1nr -k2,2 | awk '!seen[$2]++' | head -n 3 |
   awk '{ printf "%s%s %s s", (NR == 1 ? "slowest: " : ", "), $2, $1 } END { if (NR) print "" }'
 
 if [ ${#problems[@]} -gt 0 ]; then

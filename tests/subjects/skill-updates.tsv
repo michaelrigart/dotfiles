@@ -1,2 +1,3 @@
 .github/workflows/skill-updates.yml	data	own
 .scripts/skill-updates.sh	bash	own
+dot_local/bin/executable_agent-text-scan	py	guard

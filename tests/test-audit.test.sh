@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-slow  # 98 s on 2026-11-14
+# test-slow  # 207 s on 2026-12-31
 # Suite for .scripts/test-audit/audit.py, the mutation-audit harness. Every case runs the
 # harness against a throwaway git repository built from tests/fixtures/test-audit, with its
 # own state, copy root, run lock and a read-only probe directory standing in for $HOME.
@@ -1115,7 +1115,8 @@ lacks "Traceback" "Q29: instead of a traceback" "$ERR"
 # Q30: tar stops reading two records past the end-of-archive marker, before the padding git archive
 # writes after it. Piped, a git that tar outran (the machine under load) wrote that padding into a
 # closed pipe and exited 141 without a word, and the session died with "cannot archive". The stub
-# git writes through what tar reads, waits, then writes the rest; every other command is git's.
+# git writes through what tar reads, waits, then writes the rest; every other command is git's. It adds a
+# record of padding, since git writes none when the content happens to end where a record does.
 mk Q30
 mkdir -p "$T/gitstub"
 cat > "$T/gitstub/git" <<'STUB'
@@ -1123,7 +1124,7 @@ cat > "$T/gitstub/git" <<'STUB'
 [ "${3:-}" = archive ] || exec "$REAL_GIT" "$@"
 "$REAL_GIT" "$@" | python3 -c '
 import os, sys, time
-data = sys.stdin.buffer.read()
+data = sys.stdin.buffer.read() + bytes(10240)
 cut = -(-len(data.rstrip(b"\0")) // 512) * 512 + 1024
 out = sys.stdout.buffer
 out.write(data[:cut]); out.flush()

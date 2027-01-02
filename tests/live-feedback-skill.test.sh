@@ -16,13 +16,13 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/live-feedback-skill.XXXXXX")"; trap 'rm -rf "$T"
 
 # --- frontmatter ----------------------------------------------------------------
 front="$(awk 'NR==1 && $0=="---" {f=1; next} f && $0=="---" {exit} f' "$SKILL")"
-if printf '%s\n' "$front" | grep -qx 'name: live-feedback'; then
+if grep -qx 'name: live-feedback' <<<"$front"; then
   _pass "frontmatter name is live-feedback, matching its directory"
 else
   _fail "frontmatter name is live-feedback, matching its directory" \
         "$(printf '%s\n' "$front" | grep '^name:' || echo 'no name: line')"
 fi
-if printf '%s\n' "$front" | grep -qE '^description: .{40,}'; then
+if grep -qE '^description: .{40,}' <<<"$front"; then
   _pass "frontmatter carries a description"
 else
   _fail "frontmatter carries a description" "missing or shorter than 40 characters"
@@ -35,7 +35,7 @@ if ! managed="$(chezmoi --source "$ROOT" managed 2>"$T/managed.err")"; then
   printf 'INCONCLUSIVE: chezmoi managed failed: %s\n  a cold external cache does this; warm it outside the sandbox: command chezmoi --source %s managed >/dev/null\n' "$(awk 'NF { print; exit }' "$T/managed.err" | grep . || echo '(no stderr)')" "$ROOT" >&2
   exit 2
 fi
-if printf '%s\n' "$managed" | grep -qx '.claude/skills/live-feedback/SKILL.md'; then
+if grep -qx '.claude/skills/live-feedback/SKILL.md' <<<"$managed"; then
   _pass "chezmoi manages .claude/skills/live-feedback/SKILL.md"
 else
   _fail "chezmoi manages .claude/skills/live-feedback/SKILL.md" \

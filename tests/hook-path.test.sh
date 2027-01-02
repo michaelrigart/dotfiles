@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 48 s on 2026-12-31
 # Every hook and statusline command the settings configure runs outside the sandbox. Each is
 # executed here exactly as configured, with a hostile directory first on PATH holding stubs
 # for every executable the system directories hold; each stub writes a marker. No marker may

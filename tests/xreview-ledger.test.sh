@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 147 s on 2026-12-31
 # Tests for dot_claude/xreview-ledger.py: the pre-merge review ledger and the identity of a
 # reviewed change (spec docs/superpowers/specs/2026-10-02-xreview-receipt-binding-design.md,
 # sections 3.1-3.3 and the decision in 3.6).

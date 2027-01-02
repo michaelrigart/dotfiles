@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 12 s on 2027-01-02
 # Test for .scripts/machine-check.sh: the marks and summary, machine scoping, --todo, the
 # environment a verify command sees, the timeout, the default machine, and a malformed list.
 # The script is copied into a temporary tree with a fixture checklist and machines.toml, so no

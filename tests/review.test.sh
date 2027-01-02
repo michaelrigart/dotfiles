@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 42 s on 2026-12-31
 # Tests for dot_local/bin/executable_review: it runs a headless claude -p session in the
 # current repository on a Console API key, refuses --fix outside a clean feature-branch
 # worktree, aborts unless claude reports the API key as its credential, and writes a report.

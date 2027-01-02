@@ -1,5 +1,6 @@
 #!/usr/bin/env zsh
-# test-slow  # 166 s on 2026-11-14
+# test-slow  # 192 s on 2026-12-31
+# test-parts: 3
 # Mocked test for the worktree/session helpers and the .worktreehook protocol in
 # dot_config/zsh/functions. Twenty-three sections, in dependency order — helpers
 # first, then the commands composed from them:
@@ -43,6 +44,9 @@ FUNCS="$(cd "${0:h}/.." && pwd)/dot_config/zsh/functions"
 [[ -r "$FUNCS" ]] || { print -ru2 -- "cannot read $FUNCS"; exit 2 }
 MISECONF="$(cd "${0:h}/.." && pwd)/dot_config/mise/config.toml"
 [[ -r "$MISECONF" ]] || { print -ru2 -- "cannot read $MISECONF"; exit 2 }
+SECTIONS="${0:h}/section.sh"
+[[ -r "$SECTIONS" ]] || { print -ru2 -- "cannot read $SECTIONS"; exit 2 }
+source "$SECTIONS"
 
 # Isolate git from the real user/system config so tests are reproducible.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -523,6 +527,10 @@ case \$1 in check) exit ${1:-0} ;; close) [ -n \"\${MOCK_APP_CLOSE_TOUCH:-}\" ] 
   chmod +x "$HOME/.config/herdr-app/bin/checkout-spaces"
 }
 
+# _wt_here <wt argument>... — wt, then where it left the caller; outside the sections, since T and AA use it.
+_wt_here() { wt "$@"; local rc=$?; print -r -- "here=$PWD"; return $rc }
+
+if section; then
 print -r -- "B. wt — destination validation"
 setup
 mkdir -p "$HOME/Code/Org/repo-husk/tmp/cache"     # leftover husk: no .git at all
@@ -2190,7 +2198,6 @@ eq "$(<$OLOG)" "" "T --no-focus: control: open-space is never invoked after the 
 
 # wt -C <checkout> runs wt as if started in <checkout>, whatever folder the caller is in, and
 # leaves the caller where it was.
-_wt_here() { wt "$@"; local rc=$?; print -r -- "here=$PWD"; return $rc }
 setup
 run "$ROOTTMP" _wt_here -C "$REPO" feature/c main
 rc_is 0 "T -C: wt opens a line in a checkout from a folder outside any repository"
@@ -3263,7 +3270,9 @@ OUT="$(builtin cd "$REPO" && source "$FUNCS" && export PATH="$NOXA" && wt-rm arc
 rc_is 0 "W13 a missing xreview-rpc keeps the registration path's status"
 has "wt-rm: xreview-rpc is missing — review threads not archived; the removal stands." "W13 the missing command is named"
 has "    Retry: xreview-rpc archive-checkout --dir $AR3" "W13 the retry is printed"
+section_end; fi
 
+if section; then
 print -r -- "X. wt, wt-rm — mise trust is carried from any checkout of the repository into a new worktree; wt-rm checks it before closing anything"
 # --- mise trust carried into a new worktree ---------------------------------
 # The runner may give this suite /dev/null for stdin, which would hide a mise call that
@@ -4542,7 +4551,12 @@ mise_sweep "$XALL"
 eq "$bad" "" "Y18 section Y's mise trust is never bare, never --all, and only ever aimed at a file of a destination checkout"
 eq "$(<$XUNEXP)" "" "Y18 ... and mise rejected no call"; : > "$XUNEXP"
 [[ "$(grep -c '^trust ' "$XALL")" -gt 0 ]] && _pass "Y18 section Y's trust calls were collected" || _fail "Y18 section Y's trust calls were collected"
+section_end; fi
 
+# X leaves the suite's stdin on a file, and a whole run reads Z and AA with it: so does their part.
+print -r -- "not /dev/null" > "$MISESTUBS/stdin-file"; exec 0< "$MISESTUBS/stdin-file"
+
+if section; then
 print -r -- "Z. the shell snapshot — public functions reload the file when their _helpers are gone"
 # --- Z. the shell snapshot ----------------------------------------------------
 # Claude Code's Bash tool sources a snapshot of the interactive shell that keeps every function
@@ -5387,6 +5401,8 @@ for n in 124 1; do   # 1: what hc says when it has no status of its own for it, 
   alog_hasnt "space.select" "AA31 ... selecting nothing"
   on_held "AA31 ... and the popup waits"
 done
+section_end; fi
+sections_done
 
 export HOME="$REAL_HOME"
 print -r -- ""

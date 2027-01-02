@@ -6,6 +6,8 @@
 # the subject pins; every call lands in one log, so what is asserted is what was typed and labeled.
 # The real hc is never run, and neither is anything under the real HOME or state. The subject runs as a
 # copy beside copies of the two helpers it finds next to itself, under their deployed names.
+# test-slow  # 50 s on 2027-01-02
+# test-parts: 4
 emulate -L zsh
 setopt no_unset pipe_fail no_bg_nice
 PATH=/usr/bin:$PATH  # the system jq: a mise shim reads the real home's config, which this suite never touches
@@ -14,9 +16,10 @@ here=${0:A:h}
 SRC=${0:A:h:h}
 bins=$SRC/dot_config/herdr-app/bin
 stubs=$here/fixtures/herdr-app/stubs
-for f in $bins/executable_{space-agents,session-running,session-written} $stubs/{hc,ps,mandate,xreview-rpc}; do
+for f in $bins/executable_{space-agents,session-running,session-written} $stubs/{hc,ps,mandate,xreview-rpc} $here/section.sh; do
   [[ -f $f ]] || { print -u2 -- "missing ${f#$SRC/}"; exit 2 }
 done
+source $here/section.sh
 root=$(mktemp -d "${TMPDIR:-/tmp}/space-agents-tests.XXXXXX") || exit 1
 root=${root:A}
 trap 'rm -f $root/*/state/hold-send(N); rm -rf "$root"' EXIT
@@ -37,6 +40,10 @@ out_is() { test "$(<$world/out)" = "$1" }
 err_is() { test "$(<$world/err)" = "$1" }
 rc_is() { test "$rc" = "$1" }
 
+# The script's own two pauses, 0.5 s between two keys and 1 s between two looks, are cut short: what changes
+# between two looks does so at the stub hc's Nth call, never with time, and the cases count looks and keys.
+print -r -- $'#!/bin/sh\ncase $1 in 0.5|1) set -- 0.02 ;; esac\nexec /bin/sleep "$@"' > $root/sleep; chmod 755 $root/sleep
+
 # newworld <name> — a scratch HOME, state and config; the space sp1 lists terminals t1 and t2.
 newworld() {
   world=$root/$1; mkdir -p $world/home/.local/bin $world/state $world/config/herdr-app
@@ -45,6 +52,7 @@ newworld() {
   export HC_TERMINAL_ID=t9 HC_SCOPE=space SPACE_AGENTS_WAIT=1 SPACE_AGENTS_RUNG_WAIT=1 HERDR_APP_HOME=$world/happ
   unset SPACE_AGENTS_LOCK_WAIT STUB_HOLD_SEND STUB_HOLD_KEYS
   local s; for s in hc ps mandate xreview-rpc; do ln -s $stubs/$s $HOME/.local/bin/$s; done
+  ln -s $root/sleep $HOME/.local/bin/sleep
   mkdir -p $HOME/.config/herdr-app/bin
   for s in space-agents session-running session-written; do cp $bins/executable_$s $HOME/.config/herdr-app/bin/$s; done
   subject=$HOME/.config/herdr-app/bin/space-agents
@@ -90,6 +98,65 @@ labelings() { count '^hc-args \[label\]' }
 # waitfor <file> — a marker, for 10 seconds at most.
 waitfor() { local i; for i in {1..100}; do [[ -e $1 ]] && return 0; sleep 0.1; done; return 1 }
 
+cid1=11111111-1111-4111-8111-111111111111
+cid2=22222222-2222-4222-8222-222222222222
+cid3=33333333-3333-4333-8333-333333333333
+# agent <t> <claude|codex> <pid> <fg pid> <cwd> <title> — an idle agent in front of its shell. keyed-<t>.json is what the
+# second Ctrl+C leaves: the shell back in front.
+agent() {
+  jq -n --argjson pid $3 --argjson fpid $4 --arg name $2 --arg cwd $5 --arg title "$6" --arg sapp $(app_of $2) '{
+    pid: $pid, labels: {}, title: $title,
+    foreground: {argv: [$name], cwd: $cwd, name: $name, pid: $fpid}, status: {app: $sapp, state: "idle"}}' > $STUB_DIR/get-$1.json
+  jq -n --argjson pid $3 --arg cwd $5 '{foreground: {argv: ["zsh"], cwd: $cwd, name: "zsh", pid: $pid}, status: null, title: ""}' \
+    > $STUB_DIR/keyed-$1.json
+}
+# record <t> <claude|codex> <id> — the resume mod's record of a terminal, with the fields it adds to a park record
+record() {
+  local f=$HERDR_APP_HOME/shared.json cmd
+  [[ $2 == claude ]] && cmd="'claude' '--resume' '$3'" || cmd="'codex' 'resume' '$3'"
+  [[ -f $f ]] || print -r -- '{"resume.sessions":{}}' > $f
+  jq --arg t $1 --arg app $2 --arg id $3 --arg cmd $cmd --arg fresh "'$2'" \
+    '.["resume.sessions"][$t] = {app: $app, id: $id, cwd: "/r", cmd: $cmd, fresh: $fresh, pid: 1, quit: false, sent: 0}' $f > $f.new &&
+    mv $f.new $f
+}
+# child <t> <parent> — a sub-agent terminal, as its own hc get answers (the listing carries no parent)
+child() { jq -n --arg p $2 '{pid: 700, labels: {}, parent: $p, foreground: {name: "claude", pid: 701, cwd: "/"}, status: null}' > $STUB_DIR/get-$1.json }
+edit() { jq "$2" $STUB_DIR/$1 > $STUB_DIR/$1.new && mv $STUB_DIR/$1.new $STUB_DIR/$1 }
+# parkworld <name> — an idle Claude t1 and an idle Codex t2, each with a session and a record
+parkworld() {
+  newworld $1
+  mkdir -p $HERDR_APP_HOME $world/r1 $world/r2 $HOME/.claude/sessions
+  print -r -- "{\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/101.json
+  agent t1 claude 100 101 $world/r1 ""
+  agent t2 codex 200 201 $world/r2 "${cid2[1,29]}... | task | $world/r2"
+  record t1 claude $cid1
+  record t2 codex $cid2
+}
+parkcase() { parkworld pk-${1// /-}; casename=$1 }
+run_park() { run_up park sp1 }
+label_gone() { jq -e '.labels["michael.agent"] == null' $STUB_DIR/get-$1.json >/dev/null }
+label_is_park() { jq -e '.labels["michael.agent"] | fromjson | .park | keys == ["app", "cmd", "cwd", "fresh", "id"]' $STUB_DIR/get-$1.json >/dev/null }
+keys_of() { count "^hc-args \[keys\] \[$1\] \[ctrl+c\]\$" }
+# first_before <a> <b> — the first log line matching a comes before the first matching b
+first_before() {
+  local a b
+  a=$(grep -n -- "$1" $STUB_LOG | head -1 | cut -d: -f1); b=$(grep -n -- "$2" $STUB_LOG | head -1 | cut -d: -f1)
+  [[ -n $a && -n $b ]] && (( a < b ))
+}
+# kept <t> <line> — <t> was kept with <line>, nothing labeled or keyed for it, the other terminal parked
+kept() {
+  local want
+  [[ $1 == t1 ]] && want="$2"$'\n'"t2: parked codex" || want="t1: parked claude"$'\n'"$2"
+  check "$casename: $2" out_is $want
+  check "$casename: exit 0" rc_is 0
+  check "$casename: no label and no key for $1" test "$(count "^hc-args \[label\] \[$1\]")$(count "^hc-args \[keys\] \[$1\]")" = 00
+}
+parked_both() {
+  check "$casename: both parked" out_is $'t1: parked claude\nt2: parked codex'
+  check "$casename: exit 0" rc_is 0
+}
+
+if section; then
 # --- no label anywhere --------------------------------------------------------------------------
 newworld nolabel
 get_json get-t1.json "" 100 100 zsh ""
@@ -448,64 +515,6 @@ check "overlap, B again: no output, exit 0" test "$(<$world/out)$rc" = 0
 check "overlap: one send per slot in all" counts '^hc-args \[send\]' 2
 
 # --- park ---------------------------------------------------------------------------------------
-cid1=11111111-1111-4111-8111-111111111111
-cid2=22222222-2222-4222-8222-222222222222
-cid3=33333333-3333-4333-8333-333333333333
-# agent <t> <claude|codex> <pid> <fg pid> <cwd> <title> — an idle agent in front of its shell. keyed-<t>.json is what the
-# second Ctrl+C leaves: the shell back in front.
-agent() {
-  jq -n --argjson pid $3 --argjson fpid $4 --arg name $2 --arg cwd $5 --arg title "$6" --arg sapp $(app_of $2) '{
-    pid: $pid, labels: {}, title: $title,
-    foreground: {argv: [$name], cwd: $cwd, name: $name, pid: $fpid}, status: {app: $sapp, state: "idle"}}' > $STUB_DIR/get-$1.json
-  jq -n --argjson pid $3 --arg cwd $5 '{foreground: {argv: ["zsh"], cwd: $cwd, name: "zsh", pid: $pid}, status: null, title: ""}' \
-    > $STUB_DIR/keyed-$1.json
-}
-# record <t> <claude|codex> <id> — the resume mod's record of a terminal, with the fields it adds to a park record
-record() {
-  local f=$HERDR_APP_HOME/shared.json cmd
-  [[ $2 == claude ]] && cmd="'claude' '--resume' '$3'" || cmd="'codex' 'resume' '$3'"
-  [[ -f $f ]] || print -r -- '{"resume.sessions":{}}' > $f
-  jq --arg t $1 --arg app $2 --arg id $3 --arg cmd $cmd --arg fresh "'$2'" \
-    '.["resume.sessions"][$t] = {app: $app, id: $id, cwd: "/r", cmd: $cmd, fresh: $fresh, pid: 1, quit: false, sent: 0}' $f > $f.new &&
-    mv $f.new $f
-}
-# child <t> <parent> — a sub-agent terminal, as its own hc get answers (the listing carries no parent)
-child() { jq -n --arg p $2 '{pid: 700, labels: {}, parent: $p, foreground: {name: "claude", pid: 701, cwd: "/"}, status: null}' > $STUB_DIR/get-$1.json }
-edit() { jq "$2" $STUB_DIR/$1 > $STUB_DIR/$1.new && mv $STUB_DIR/$1.new $STUB_DIR/$1 }
-# parkworld <name> — an idle Claude t1 and an idle Codex t2, each with a session and a record
-parkworld() {
-  newworld $1
-  mkdir -p $HERDR_APP_HOME $world/r1 $world/r2 $HOME/.claude/sessions
-  print -r -- "{\"sessionId\":\"$cid1\"}" > $HOME/.claude/sessions/101.json
-  agent t1 claude 100 101 $world/r1 ""
-  agent t2 codex 200 201 $world/r2 "${cid2[1,29]}... | task | $world/r2"
-  record t1 claude $cid1
-  record t2 codex $cid2
-}
-parkcase() { parkworld pk-${1// /-}; casename=$1 }
-run_park() { run_up park sp1 }
-label_gone() { jq -e '.labels["michael.agent"] == null' $STUB_DIR/get-$1.json >/dev/null }
-label_is_park() { jq -e '.labels["michael.agent"] | fromjson | .park | keys == ["app", "cmd", "cwd", "fresh", "id"]' $STUB_DIR/get-$1.json >/dev/null }
-keys_of() { count "^hc-args \[keys\] \[$1\] \[ctrl+c\]\$" }
-# first_before <a> <b> — the first log line matching a comes before the first matching b
-first_before() {
-  local a b
-  a=$(grep -n -- "$1" $STUB_LOG | head -1 | cut -d: -f1); b=$(grep -n -- "$2" $STUB_LOG | head -1 | cut -d: -f1)
-  [[ -n $a && -n $b ]] && (( a < b ))
-}
-# kept <t> <line> — <t> was kept with <line>, nothing labeled or keyed for it, the other terminal parked
-kept() {
-  local want
-  [[ $1 == t1 ]] && want="$2"$'\n'"t2: parked codex" || want="t1: parked claude"$'\n'"$2"
-  check "$casename: $2" out_is $want
-  check "$casename: exit 0" rc_is 0
-  check "$casename: no label and no key for $1" test "$(count "^hc-args \[label\] \[$1\]")$(count "^hc-args \[keys\] \[$1\]")" = 00
-}
-parked_both() {
-  check "$casename: both parked" out_is $'t1: parked claude\nt2: parked codex'
-  check "$casename: exit 0" rc_is 0
-}
-
 parkcase "both idle"
 run_park
 parked_both
@@ -584,6 +593,8 @@ parkcase "a live sub-agent terminal"
 child t7 t1; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
 kept t1 "t1: kept, a sub-agent terminal is open"
+section_end; fi
+if section; then
 parkcase "a listed terminal of nobody"
 child t7 t5; print '{"terminals":[{"address":"t1"},{"address":"t7"}]}' > $STUB_DIR/hc-ls-all.json
 run_park
@@ -643,6 +654,8 @@ parkcase "thread without a status"; print '{"loaded":true}' > $STUB_DIR/thread-$
 kept t2 "t2: kept, its thread is unknown"
 parkcase "thread not loaded"; print '{"loaded":false,"status":"notLoaded","running":false}' > $STUB_DIR/thread-$cid2; run_park
 parked_both
+section_end; fi
+if section; then
 parkcase "no record"; jq 'del(.["resume.sessions"].t1)' $HERDR_APP_HOME/shared.json > $world/sh.new; mv $world/sh.new $HERDR_APP_HOME/shared.json; run_park
 kept t1 "t1: kept, no resume record for its session"
 parkcase "record of another id"; record t1 claude $cid3; run_park
@@ -728,7 +741,9 @@ parkcase "a thread turns active after the label"
 print '{"loaded":true,"status":"active","running":true}' > $STUB_DIR/thread-$cid2-2; run_park
 check "a thread turns active: kept, it changed while parking" out_is $'t1: parked claude\nt2: kept, it changed while parking'
 check "a thread turns active: no key for t2, the label removed" test "$(count '^hc-args \[keys\] \[t2\]')$(label_gone t2 && print gone)" = 0gone
+section_end; fi
 
+if section; then
 # what changes while the re-check reads (its mandate, its thread): the last read before the keys sees it
 flipper() { print -r -- "jq '$3' $STUB_DIR/$2 > $STUB_DIR/$2.flip && mv $STUB_DIR/$2.flip $STUB_DIR/$2" > $STUB_DIR/$1 }
 t1_changed() {
@@ -1127,6 +1142,8 @@ for args in "" "park" "park hercules/sp1" "park sp1 sp2" "down sp1" "up" "up her
   check "usage ($args): the usage line on stderr" err_is "usage: space-agents up|park <space-id>"
   check "usage ($args): no hc call" test ! -s $STUB_LOG
 done
+section_end; fi
+sections_done
 
 print -- "$passed/$total passed"
 (( passed == total ))

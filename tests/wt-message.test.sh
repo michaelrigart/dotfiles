@@ -1,4 +1,5 @@
 #!/bin/zsh
+# test-slow  # 37 s on 2026-12-31
 # Tests for dot_local/bin/executable_wt-message: the delivery rules of a brief or a report to a
 # line on another machine, against a fake hc. Run: ./tests/wt-message.test.sh
 #

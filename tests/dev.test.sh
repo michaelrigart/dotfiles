@@ -1,4 +1,5 @@
 #!/usr/bin/env zsh
+# test-slow  # 21 s on 2026-12-31
 # Mocked test for dev.
 #
 #   A  dev            repo resolution cascade

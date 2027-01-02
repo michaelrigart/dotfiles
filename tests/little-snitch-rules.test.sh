@@ -8,12 +8,17 @@
 # helper, or writes outside the scratch folder. Fixtures hold invented rules and hosts only.
 #
 #   ./tests/little-snitch-rules.test.sh   (sandboxed is fine)
+# test-slow  # 103 s on 2026-12-31
+# test-parts: 4 last-alone
 set -uo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CMD="$SRC/dot_local/bin/executable_little-snitch-rules"
 [ -f "$CMD" ] || { echo "missing script under test: $CMD" >&2; exit 2; }
 ROOT_HELPER="$SRC/.scripts/little-snitch-root.sh"
 [ -f "$ROOT_HELPER" ] || { echo "missing the root helper the command is checked against: $ROOT_HELPER" >&2; exit 2; }
+SECTIONS="$SRC/tests/section.sh"
+[ -f "$SECTIONS" ] || { echo "missing the section helper: $SECTIONS" >&2; exit 2; }
+. "$SECTIONS"
 JQ=/usr/bin/jq; [ -x "$JQ" ] || JQ=$(command -v jq) || { echo "no jq" >&2; exit 2; }
 PY=/usr/bin/python3; [ -x "$PY" ] || { echo "no $PY" >&2; exit 2; }
 pass=0; fail=0
@@ -227,6 +232,47 @@ wait_idle() {
   until_true 40 sh -c "! pgrep -f '$T/(cmd-|stubhelper)' >/dev/null"
 }
 
+# what more than one section uses
+# addlive <rule>...: add rules to the case's live list
+addlive() { local r; for r in "$@"; do $JQ --argjson x "$r" '.rules += [$x]' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"; done; }
+# legacy <deadline-offset> <old rule>...: restore 1, open, whose old-rules.json is the fixture's rules and these
+legacy() {
+  local offset=$1 r; shift
+  mkdir -p "$CST/restores/1" && chmod 700 "$CST" "$CST/restores" "$CST/restores/1"
+  $JQ -c .rules "$T/fx/live.json" > "$CST/restores/1/old-rules.json"
+  for r in "$@"; do $JQ -c --argjson x "$r" '. + [$x]' "$CST/restores/1/old-rules.json" > "$C/old.new" && mv "$C/old.new" "$CST/restores/1/old-rules.json"; done
+  "$PY" -c "import json,sys,time; json.dump({'state':'open','deadline':time.time()+$offset}, open(sys.argv[1],'w'))" "$CST/restores/1/state.json"
+  chmod 600 "$CST/restores/1/"*
+  addlive '{"process":"/usr/bin/added","action":"allow"}'
+}
+# biglegacy rules|text|numbers: restore 1, open, whose compact old-rules.json is 10 bytes under the size limit and
+# holds one temporary allow; the rest is many small rules (any spacing added would pass the limit), one rule with
+# a long text that is not ASCII (escaped, it would pass the limit), or one rule with numbers written shorter than
+# Python writes them (sent, they do pass the limit)
+biglegacy() {
+  legacy 60
+  "$PY" - "$CST/restores/1/old-rules.json" "$1" <<'PYEOF'
+import sys
+limit = 20971520 - 10
+head = b'[{"process":"/usr/bin/temp-a","action":"allow","lifetime":"untilQuit"}'
+if sys.argv[2] == "rules":
+    rule = b',{"process":"/usr/bin/p","action":"allow"}'
+    body = head + rule * ((limit - len(head) - 60) // len(rule))
+    body += b',{"process":"/usr/bin/p","action":"allow","notes":"' + b"x" * (limit - len(body) - 54) + b'"}]'
+elif sys.argv[2] == "text":
+    body = head + b',{"process":"/usr/bin/big","action":"allow","notes":"'
+    body += bytes([0xc3, 0xa9]) * ((limit - len(body) - 3) // 2)
+    body += b"x" * (limit - len(body) - 3) + b'"}]'
+else:
+    body = head + b',{"process":"/usr/bin/big","action":"allow","n":[1e3'
+    body += b",1e3" * ((limit - len(body) - 60) // 4)
+    body += b'],"notes":"' + b"x" * (limit - len(body) - 14) + b'"}]'
+assert len(body) == limit, len(body)
+open(sys.argv[1], "wb").write(body)
+PYEOF
+}
+
+if section; then
 # ---- usage ----
 newcase
 for args in "" "bogus" "export x" "confirm" "confirm x" "confirm 0" "rollback" "restore a" "restore a b c" "_timer 1"; do
@@ -384,8 +430,6 @@ check "an unsent rule after a rollback: the message counts it" grep -q 'the roll
 TEMP_ALLOW='{"process":"/usr/bin/temp-a","action":"allow","remote-domains":"temp-a.example.com","lifetime":"untilQuit"}'
 TEMP_DENY='{"process":"/usr/bin/temp-d","action":"deny","remote-domains":"temp-d.example.com","lifetime":"untilQuit"}'
 TEMP_ASK='{"process":"/usr/bin/temp-k","action":"ask","remote-domains":"temp-k.example.com","lifetime":"untilQuit"}'
-# addlive <rule>...: add rules to the case's live list
-addlive() { local r; for r in "$@"; do $JQ --argjson x "$r" '.rules += [$x]' "$C/live.json" > "$C/live.new" && mv "$C/live.new" "$C/live.json"; done; }
 NOTEMP='.rules | map(select(has("lifetime") | not))'
 PERMANENT='.rules | map(del(.lifetime))'
 filtering_is_old() { eq "$($JQ -cS ".rules | map(select(.action != \"suggestion\") | $STRIP) | sort" "$C/live.json")" "$($JQ -cS ".rules | map($STRIP) | sort" "$T/fx/live.json")"; }
@@ -492,16 +536,6 @@ check "hercules rollback that cannot be read back: it says so" grep -q 'rolled b
 check "hercules rollback that cannot be read back: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
 
 # ---- a restore saved before temporary rules were kept out of the old rules ----
-# legacy <deadline-offset> <old rule>...: restore 1, open, whose old-rules.json is the fixture's rules and these
-legacy() {
-  local offset=$1 r; shift
-  mkdir -p "$CST/restores/1" && chmod 700 "$CST" "$CST/restores" "$CST/restores/1"
-  $JQ -c .rules "$T/fx/live.json" > "$CST/restores/1/old-rules.json"
-  for r in "$@"; do $JQ -c --argjson x "$r" '. + [$x]' "$CST/restores/1/old-rules.json" > "$C/old.new" && mv "$C/old.new" "$CST/restores/1/old-rules.json"; done
-  "$PY" -c "import json,sys,time; json.dump({'state':'open','deadline':time.time()+$offset}, open(sys.argv[1],'w'))" "$CST/restores/1/state.json"
-  chmod 600 "$CST/restores/1/"*
-  addlive '{"process":"/usr/bin/added","action":"allow"}'
-}
 newcase; legacy 60 "$TEMP_ALLOW" "$TEMP_DENY"
 lsr fen rollback 1
 check "saved temporary rules, fenrir: rollback exits 0" rc_is 0
@@ -529,36 +563,6 @@ check "a saved temporary deny, hercules: no helper restore" eq "$(inputs_n)" 0
 check "a saved temporary deny, hercules: rollback-failed, not rolled-back" state_is 1 rollback-failed
 check "a saved temporary deny, hercules: the message has the count" grep -q 'the rollback failed (1 saved temporary rule(s) that are not allow rules' "$C/err"
 check "a saved temporary deny, hercules: no count of allows made permanent" sh -c "! grep -q 'made permanent' '$C/err' '$C/out'"
-# biglegacy rules|text|numbers: restore 1, open, whose compact old-rules.json is 10 bytes under the size limit and
-# holds one temporary allow; the rest is many small rules (any spacing added would pass the limit), one rule with
-# a long text that is not ASCII (escaped, it would pass the limit), or one rule with numbers written shorter than
-# Python writes them (sent, they do pass the limit)
-biglegacy() {
-  legacy 60
-  "$PY" - "$CST/restores/1/old-rules.json" "$1" <<'PYEOF'
-import sys
-limit = 20971520 - 10
-head = b'[{"process":"/usr/bin/temp-a","action":"allow","lifetime":"untilQuit"}'
-if sys.argv[2] == "rules":
-    rule = b',{"process":"/usr/bin/p","action":"allow"}'
-    body = head + rule * ((limit - len(head) - 60) // len(rule))
-    body += b',{"process":"/usr/bin/p","action":"allow","notes":"' + b"x" * (limit - len(body) - 54) + b'"}]'
-elif sys.argv[2] == "text":
-    body = head + b',{"process":"/usr/bin/big","action":"allow","notes":"'
-    body += bytes([0xc3, 0xa9]) * ((limit - len(body) - 3) // 2)
-    body += b"x" * (limit - len(body) - 3) + b'"}]'
-else:
-    body = head + b',{"process":"/usr/bin/big","action":"allow","n":[1e3'
-    body += b",1e3" * ((limit - len(body) - 60) // 4)
-    body += b'],"notes":"' + b"x" * (limit - len(body) - 14) + b'"}]'
-assert len(body) == limit, len(body)
-open(sys.argv[1], "wb").write(body)
-PYEOF
-}
-newcase; biglegacy rules
-lsr herc rollback 1
-check "saved rules near the size limit, one temporary allow: rollback exits 0" rc_is 0
-check "saved rules near the size limit, one temporary allow: what is sent is within the limit" test "$(wc -c < "$C/in.tmp" | tr -d ' ')" -le 20971520
 newcase; biglegacy text
 lsr herc rollback 1
 check "saved rules near the size limit with text that is not ASCII: rollback exits 0" rc_is 0
@@ -667,7 +671,9 @@ lsr slow rollback 1
 check "stuck restore: rollback exits 0" rc_is 0
 check "stuck restore: state rolled-back" state_is 1 rolled-back
 check "stuck restore: the old rules are live" live_is_old
+section_end; fi
 
+if section; then
 # ---- a helper that cannot be signalled ----
 newcase
 doexport; newrules "$DROP"; touch "$C/knob/hang"
@@ -761,7 +767,9 @@ lsr nosig rollback 1
 check "unwritten stuck state: rollback exits 0 once the helper has ended" rc_is 0
 check "unwritten stuck state: state rolled-back" state_is 1 rolled-back
 check "unwritten stuck state: the old rules are live" live_is_old
+section_end; fi
 
+if section; then
 # ---- a restore whose check passed but whose open state cannot be written ----
 newcase
 doexport; newrules "$DROP"
@@ -1161,6 +1169,16 @@ lsr long restore "$C/files/new.json" "$EXP"
 check "settings: a number that became a boolean is named, nested" grep -q 'settings changed: .*globalDefaults\.x' "$C/out"
 check "settings: and at the top level" grep -q 'settings changed: .*topflag' "$C/out"
 lsr long rollback 1
+section_end; fi
+
+# 487,000 rules take the command 12 s on a free processor, which the 30 s of lsr leave no room for beside other suites
+if section; then
+newcase; biglegacy rules
+lsr herc rollback 1
+check "saved rules near the size limit, one temporary allow: rollback exits 0" rc_is 0
+check "saved rules near the size limit, one temporary allow: what is sent is within the limit" test "$(wc -c < "$C/in.tmp" | tr -d ' ')" -le 20971520
+section_end; fi
+sections_done
 
 # ---- no rule text in any message ----
 check "no message quoted a rule's text" sh -c "! grep -q 'SENTINEL-RULE-TEXT\|SENTINEL-SETTING-VALUE' '$T/alloutput'"

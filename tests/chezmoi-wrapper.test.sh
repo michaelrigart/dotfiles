@@ -1,4 +1,5 @@
 #!/usr/bin/env zsh
+# test-slow  # 60 s on 2026-12-31
 # Tests the chezmoi wrapper in dot_config/zsh/functions (spec 2026-10-16, sandbox write
 # boundary, section 3): apply and update deploy a fresh clone of origin's main, only from a
 # clean main checkout equal to it, and the previews that run the working tree's code (diff,

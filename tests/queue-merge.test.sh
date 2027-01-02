@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 128 s on 2026-12-31
 # Tests for dot_local/bin/executable_queue-merge: it keeps the state and the merge row of a queue
 # note, closes finished ones with their card, and merges nothing. `gh`, `glab`, `az` and `basecamp`
 # are stubs first on PATH that log every call and answer from files the case writes; QUEUE_DIR and HOME are temporary directories.

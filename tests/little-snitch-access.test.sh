@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 74 s on 2026-12-31
 # Tests for the Little Snitch agent access: the root helper (.scripts/little-snitch-root.sh), the
 # sudo rule script (.scripts/little-snitch-sudo-rule.sh) and the installer
 # (.scripts/install-little-snitch-access.sh).

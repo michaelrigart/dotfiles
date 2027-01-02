@@ -1,4 +1,5 @@
 #!/bin/zsh
+# test-slow  # 14 s on 2027-01-02
 # Tests for dot_local/bin/executable_xreview-app-pane, the `pane …` calls ~/.local/bin/xreview makes
 # in the Herdr app, answered from the app. Run: ./tests/xreview-app-pane.test.sh
 #

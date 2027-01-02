@@ -86,11 +86,16 @@
 #    macOS tail and head read -N as -n N; head -0 fails as head -n 0 does.
 
 # test-requires: heavy  # 142 s on 2026-11-15
+# test-slow  # 111 s on 2026-12-31
+# test-parts: 3
 set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="${1:-$SRC/dot_claude/executable_git-forge-guard.sh}"
 [ -f "$GUARD" ] || { echo "missing guard: $GUARD" >&2; exit 2; }
+SECTIONS="$SRC/tests/section.sh"
+[ -f "$SECTIONS" ] || { echo "missing file under test: $SECTIONS" >&2; exit 2; }
+. "$SECTIONS"
 
 pass=0; fail=0
 # BSD mktemp -d without a template ignores $TMPDIR, so give it one explicitly.
@@ -251,6 +256,67 @@ Fix the importer
 Generated with Claude Code
 EOF
 
+# What more than one section uses.
+# reason <cwd> <command> -> the permissionDecisionReason, or nothing on allow
+reason() {
+  run "$1" "$2" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null
+}
+# expect_default <label> <cwd> <command>: a push of the default branch is the silent deny, whose
+# reason is exactly the one text (Push guard, the default branch is Michael's). The verdict and
+# the reason come from the same answer: an ask with this reason is a failure.
+DEFAULT_DENY="Push guard: the default branch is Michael's; push the branch and open a merge request or pull request."
+expect_default() {
+  local label=$1 out got
+  out=$(run "$2" "$3")
+  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput | "\(.permissionDecision // "none"): \(.permissionDecisionReason // "no reason")"' 2>/dev/null)
+  if [ "$got" = "deny: $DEFAULT_DENY" ]; then
+    pass=$((pass + 1)); printf '  ok   %s\n' "$label"
+  else
+    fail=$((fail + 1)); printf '  FAIL %s (want the default-branch deny, got: %s)\n' "$label" "${got:-allow}"
+  fi
+}
+# has_reason <label> <needle> <cwd> <command>
+has_reason() {
+  local label=$1 needle=$2 got
+  got=$(reason "$3" "$4")
+  case "$got" in
+    *"$needle"*) pass=$((pass + 1)); printf '  ok   %s\n' "$label" ;;
+    *) fail=$((fail + 1)); printf '  FAIL %s (reason lacks %s: %s)\n' "$label" "$needle" "$got" ;;
+  esac
+}
+# lacks_reason <label> <needle> <cwd> <command>: there is a reason, and the needle is not in it
+lacks_reason() {
+  local label=$1 needle=$2 got
+  got=$(reason "$3" "$4")
+  case "$got" in
+    "") fail=$((fail + 1)); printf '  FAIL %s (no reason)\n' "$label" ;;
+    *"$needle"*) fail=$((fail + 1)); printf '  FAIL %s (reason has %s: %s)\n' "$label" "$needle" "$got" ;;
+    *) pass=$((pass + 1)); printf '  ok   %s\n' "$label" ;;
+  esac
+}
+
+# ---------------------------------------------------------------- rule 4 fixtures
+# Two bare remotes and a work repo whose origin/HEAD names main. The repo sits on a
+# pushed feature branch; clone() copies it so a case can bend its config alone.
+REMOTES="$TMP/remotes"; mkdir -p "$REMOTES"
+git init -q --bare "$REMOTES/origin.git"
+git init -q --bare "$REMOTES/backup.git"
+BASE="$TMP/work"   # no "push" in the path: the fast path matches the raw payload
+git init -q "$BASE"
+git -C "$BASE" commit -q --allow-empty -m init
+git -C "$BASE" remote add origin "$REMOTES/origin.git"
+git -C "$BASE" push -q origin main 2>/dev/null
+git -C "$BASE" remote set-head origin main
+git -C "$BASE" switch -q -c feat
+git -C "$BASE" commit -q --allow-empty -m feature
+git -C "$BASE" push -q -u origin feat 2>/dev/null
+git -C "$BASE" config alias.lp 'push origin main'
+[ "$(git -C "$BASE" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" = origin/main ] \
+  || { echo "rule 4 fixture setup failed" >&2; exit 1; }
+clone() { cp -R "$BASE" "$TMP/$1" && printf '%s' "$TMP/$1"; }
+R=$BASE
+
+if section; then
 echo "== fast path: commands the guard must ignore =="
 expect allow "plain ls"                 "$BARE" 'ls -la'
 expect allow "grep mentioning git commit" "$HEADS" 'rg "git commit" docs/'
@@ -407,44 +473,6 @@ expect ask   "unparseable asks"         "$BARE" 'glab api "unbalanced'
 expect ask   "a quote inside \${...}, where the shells differ, asks" "$BARE" 'glab api "projects/${P:-"1"}/labels/3" -X DELETE'
 expect ask   "the bypass does not lift rule 3" "$BARE" 'FORGE_GUARD=off glab api -X DELETE "projects/1"'
 
-# reason <cwd> <command> -> the permissionDecisionReason, or nothing on allow
-reason() {
-  run "$1" "$2" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null
-}
-# expect_default <label> <cwd> <command>: a push of the default branch is the silent deny, whose
-# reason is exactly the one text (Push guard, the default branch is Michael's). The verdict and
-# the reason come from the same answer: an ask with this reason is a failure.
-DEFAULT_DENY="Push guard: the default branch is Michael's; push the branch and open a merge request or pull request."
-expect_default() {
-  local label=$1 out got
-  out=$(run "$2" "$3")
-  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput | "\(.permissionDecision // "none"): \(.permissionDecisionReason // "no reason")"' 2>/dev/null)
-  if [ "$got" = "deny: $DEFAULT_DENY" ]; then
-    pass=$((pass + 1)); printf '  ok   %s\n' "$label"
-  else
-    fail=$((fail + 1)); printf '  FAIL %s (want the default-branch deny, got: %s)\n' "$label" "${got:-allow}"
-  fi
-}
-# has_reason <label> <needle> <cwd> <command>
-has_reason() {
-  local label=$1 needle=$2 got
-  got=$(reason "$3" "$4")
-  case "$got" in
-    *"$needle"*) pass=$((pass + 1)); printf '  ok   %s\n' "$label" ;;
-    *) fail=$((fail + 1)); printf '  FAIL %s (reason lacks %s: %s)\n' "$label" "$needle" "$got" ;;
-  esac
-}
-# lacks_reason <label> <needle> <cwd> <command>: there is a reason, and the needle is not in it
-lacks_reason() {
-  local label=$1 needle=$2 got
-  got=$(reason "$3" "$4")
-  case "$got" in
-    "") fail=$((fail + 1)); printf '  FAIL %s (no reason)\n' "$label" ;;
-    *"$needle"*) fail=$((fail + 1)); printf '  FAIL %s (reason has %s: %s)\n' "$label" "$needle" "$got" ;;
-    *) pass=$((pass + 1)); printf '  ok   %s\n' "$label" ;;
-  esac
-}
-
 echo "== rule 3: a call is read as the pre-merge gate reads it =="
 # The spec of 2026-12-15 (guards, a quoted separator). Each write runs wherever it stands and
 # however its words and options are spelled.
@@ -579,27 +607,6 @@ has_reason "the template deny offers FORGE_GUARD=off only when Michael asked" \
            "Only if Michael has asked, in this" "$HEADS" 'glab mr create -t "Fix" --description "Just some prose."'
 has_reason "the attribution deny names the Merge requests rule" \
            '"Merge requests" rule in' "$BARE" "git commit -F $ATTRIB_MSG"
-
-# ---------------------------------------------------------------- rule 4 fixtures
-# Two bare remotes and a work repo whose origin/HEAD names main. The repo sits on a
-# pushed feature branch; clone() copies it so a case can bend its config alone.
-REMOTES="$TMP/remotes"; mkdir -p "$REMOTES"
-git init -q --bare "$REMOTES/origin.git"
-git init -q --bare "$REMOTES/backup.git"
-BASE="$TMP/work"   # no "push" in the path: the fast path matches the raw payload
-git init -q "$BASE"
-git -C "$BASE" commit -q --allow-empty -m init
-git -C "$BASE" remote add origin "$REMOTES/origin.git"
-git -C "$BASE" push -q origin main 2>/dev/null
-git -C "$BASE" remote set-head origin main
-git -C "$BASE" switch -q -c feat
-git -C "$BASE" commit -q --allow-empty -m feature
-git -C "$BASE" push -q -u origin feat 2>/dev/null
-git -C "$BASE" config alias.lp 'push origin main'
-[ "$(git -C "$BASE" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" = origin/main ] \
-  || { echo "rule 4 fixture setup failed" >&2; exit 1; }
-clone() { cp -R "$BASE" "$TMP/$1" && printf '%s' "$TMP/$1"; }
-R=$BASE
 
 echo "== rule 4: recognising a push =="
 expect_default "push to the default branch"             "$R"   'git push origin main'
@@ -972,7 +979,9 @@ expect ask   "--delete of heads/<another branch>"     "$R" 'git push --delete or
 expect ask   "a :heads/<another branch> refspec"      "$R" 'git push origin :heads/feat'
 expect ask   "--prune alone"                          "$R" 'git push --prune origin'
 expect ask   "--delete of another branch"             "$R" 'git push origin --delete feat'
+section_end; fi
 
+if section; then
 echo "== rule 4: merged-branch deletes =="
 # A remote of its own, so the cases that move it never touch the fixtures above. done and
 # done2 are merged into main, here and on the remote; open is not merged; v1 is a tag; gone
@@ -1557,6 +1566,15 @@ if git -C "$DEL" push -q --force-with-lease="done2:$DONE2" origin --delete done2
 else
   fail=$((fail + 1)); printf '  FAIL %s\n' "git deletes a branch pinned to its current tip"
 fi
+section_end; fi
+
+# Section 2 leaves OTHER naming a second checkout, which section 3's cases point git at. It is not on the
+# default branch: the guard denies that one for a reason of its own, which would hide a broken check.
+if [ ! -d "$TMP/delother" ]; then
+  OTHER="$TMP/delother"; git clone -q "$REMOTES/origin.git" "$OTHER" 2>/dev/null; git -C "$OTHER" switch -q -c done
+fi
+
+if section; then
 ONMAIN=$(clone onmain); git -C "$ONMAIN" switch -q main
 expect_default "a bare push while on main"              "$ONMAIN" 'git push'
 expect_default "push <remote> while on main"            "$ONMAIN" 'git push origin'
@@ -2236,7 +2254,7 @@ echo "== the helper deploys beside the guard =="
 # The guard looks for git-push-guard.py next to itself. A helper chezmoi never deploys
 # would leave rule 4 denying every push. .chezmoiignore is an allowlist for ~/.claude.
 if command -v chezmoi >/dev/null 2>&1 \
-   && chezmoi --source "$SRC" managed 2>/dev/null | grep -qx '.claude/git-push-guard.py'; then
+   && managed=$(chezmoi --source "$SRC" managed 2>/dev/null) && grep -qx '.claude/git-push-guard.py' <<<"$managed"; then
   pass=$((pass + 1)); printf '  ok   %s\n' "git-push-guard.py is chezmoi-managed"
 else
   fail=$((fail + 1)); printf '  FAIL %s\n' "git-push-guard.py is chezmoi-managed"
@@ -2590,6 +2608,8 @@ fi
 expect_quiet   "sed failing in the alias scan: git status stays silent" "$FCSTUBS/sedalias:$PATH" 'git status'
 expect_quiet   "grep failing on the attribution scan: ls stays silent" "$FCSTUBS/greprule1:$PATH" 'ls -la'
 expect_quiet   "sed failing on the template markers: ls stays silent" "$FCSTUBS/sedtpl:$PATH" 'ls -la'
+section_end; fi
+sections_done
 
 echo
 echo "passed: $pass  failed: $fail"

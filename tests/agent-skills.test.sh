@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 11 s on 2027-01-02
 # Third-party agent skills are pinned archive externals in .chezmoiexternal.toml, each with
 # a Claude Code symlink in dot_claude/skills/ and a .chezmoiignore re-include. The
 # first-party shared skills in dot_agents/skills/ get the same symlink and re-include.
@@ -272,7 +273,8 @@ exec "$REAL_CHEZMOI" "\$@"
 STUB
 chmod 755 "$T/stub/chezmoi"
 for suite in codex-config claude-settings live-feedback-skill; do
-  PATH="$T/stub:$PATH" "$SRC/tests/$suite.test.sh" >"$T/$suite.out" 2>"$T/$suite.err"
+  part=; [ "$suite" != claude-settings ] || part=2 # its section that asks chezmoi
+  RUN_PART=$part PATH="$T/stub:$PATH" "$SRC/tests/$suite.test.sh" >"$T/$suite.out" 2>"$T/$suite.err"
   rc=$?
   if [ "$rc" -eq 2 ]; then _pass "$suite: exits 2 on a failing chezmoi managed"
   else _fail "$suite: exits 2 on a failing chezmoi managed" "exit $rc"; fi
@@ -328,14 +330,14 @@ cp -R "$SRC/dot_claude/skills/autonomous-run" "$shared/dot_claude/skills/"
 if managed=$(chezmoi --config "$T/empty.toml" --source "$shared" managed 2>"$T/managed.err"); then
   for name in merge-request second-brain design-records; do
     for path in ".agents/skills/$name/SKILL.md" ".claude/skills/$name"; do
-      if printf '%s\n' "$managed" | grep -qxF "$path"; then _pass "managed lists $path"
+      if grep -qxF "$path" <<<"$managed"; then _pass "managed lists $path"
       else _fail "managed lists $path" "absent from chezmoi managed"; fi
     done
     link=$(cat "$SRC/dot_claude/skills/symlink_$name" 2>/dev/null)
     if [ "$link" = "../../.agents/skills/$name" ]; then _pass "symlink_$name points at ../../.agents/skills/$name"
     else _fail "symlink_$name points at ../../.agents/skills/$name" "holds: $link"; fi
   done
-  if printf '%s\n' "$managed" | grep -qxF ".claude/skills/autonomous-run/SKILL.md"; then
+  if grep -qxF ".claude/skills/autonomous-run/SKILL.md" <<<"$managed"; then
     _pass "managed lists .claude/skills/autonomous-run/SKILL.md"
   else _fail "managed lists .claude/skills/autonomous-run/SKILL.md" "absent from chezmoi managed"; fi
 else _fail "chezmoi managed runs" "$(head -n 2 "$T/managed.err")"; fi
@@ -356,7 +358,7 @@ proj_cm() {
     --cache "$proj/cache" --persistent-state "$proj/state.db" "$@" </dev/null 2>&1
 }
 if status=$(proj_cm status); then
-  if printf '%s\n' "$status" | grep -qE '^.. \.claude/projects$'; then
+  if grep -qE '^.. \.claude/projects$' <<<"$status"; then
     _fail "status reports no change to .claude/projects" "$status"
   else _pass "status reports no change to .claude/projects"; fi
   if [ "$status" = ' A .claude/projects/.stignore' ]; then

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 67 s on 2027-01-02
 # Tests for dot_local/bin/executable_time-budget: the times it measures from stub forges and fixture
 # session logs, what it judges over its limit or not measured, and the queue notes `weekly` writes.
 #
@@ -19,7 +20,10 @@ mkdir "$T/bin" "$T/run" || exit 2
 
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/python3 -IS
-import json, os, re, resource, sys, time
+import sys
+# The system Python keeps no compiled modules under -I, and compiling them is most of what a call costs.
+sys.pycache_prefix, sys.dont_write_bytecode = sys.argv[0].rpartition("/")[0] + "/../pyc", False
+import json, os, re, resource, time
 resource.setrlimit(resource.RLIMIT_FSIZE, (resource.getrlimit(resource.RLIMIT_FSIZE)[1],) * 2)
 tool, args, here = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["STUB"]
 with open(here + "/calls.log", "a") as log:

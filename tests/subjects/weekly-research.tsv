@@ -5,3 +5,4 @@ dot_config/weekly-research/sources.tsv	data	own,guard
 dot_local/bin/executable_weekly-research	bash	own,guard
 dot_local/bin/executable_weekly-research-proxy	py	guard
 tests/fixtures/weekly-research/init.json	data	guard
+tests/section.sh	sh	guard

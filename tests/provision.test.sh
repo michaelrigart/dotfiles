@@ -3,8 +3,12 @@
 # Isolation is not optional: provision.sh deletes files under $HOME and rewrites macOS
 # defaults, so every run gets a temporary HOME and every temporary XDG root, plus the
 # two override points. Run: ./tests/provision.test.sh
+# test-slow  # 154 s on 2026-12-31
+# test-parts: 3
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$SRC/tests/section.sh" ] || { echo "FATAL: missing $SRC/tests/section.sh" >&2; exit 2; }
+. "$SRC/tests/section.sh"
 pass=0; fail=0; OUT=""; RC=0
 _pass(){ echo "  PASS: $1"; pass=$((pass+1)); }
 _fail(){ echo "  FAIL: $1"; fail=$((fail+1)); }
@@ -486,6 +490,7 @@ run(){ local ans=$1; shift
     ${EXPORT_AZ_EXT_DIR+"AZURE_EXTENSION_DIR=$EXPORT_AZ_EXT_DIR"} \
     zsh "$SRC/.scripts/provision.sh" "$@" 2>&1); RC=$?; }
 
+if section; then
 echo "A. containment"
 REAL_HOME="$HOME"
 reset; run 'hercules\ny\n'
@@ -753,6 +758,9 @@ echo "G. configure.sh identity validation (the real script, not a stub)"
 # under $T (the test mode's whole check always has both and runs the real one). If the first barrier were lost, the
 # installer would meet the trap and not the machine; assert_ls_trap checks that nothing reached it.
 LSTRAP="$T/ls-trap"; mkdir -m 755 "$LSTRAP" "$LSTRAP/h" "$LSTRAP/s"
+assert_ls_trap(){ [ ! -e "$LSTRAP/sudo-calls" ] && [ ! -e "$LSTRAP/visudo-calls" ] \
+    && [ -z "$(/bin/ls -A "$LSTRAP/h")" ] && [ -z "$(/bin/ls -A "$LSTRAP/s")" ] \
+    && _pass "$1" || _fail "$1"; }
 printf '#!/bin/bash\necho "$*" >> "%s/sudo-calls"\nexit 1\n' "$LSTRAP" > "$LSTRAP/sudo"
 printf '#!/bin/bash\nprev=""; for a in "$@"; do\n  if [ "$prev" = -f ]; then case $a in "%s"/*) exec /usr/sbin/visudo "$@" ;; esac; fi\n  prev=$a\ndone\necho "$*" >> "%s/visudo-calls"\nexit 1\n' "$T" "$LSTRAP" > "$LSTRAP/visudo"
 chmod 755 "$LSTRAP/sudo" "$LSTRAP/visudo"
@@ -773,9 +781,6 @@ rewrite_once "$LSI" 'SUDO=/usr/bin/sudo' "SUDO=$LSTRAP/sudo"
 rewrite_once "$LSI" 'HELPER_DIR=/Library/PrivilegedHelperTools' "HELPER_DIR=$LSTRAP/h"
 rewrite_once "$LSI" 'SUDOERS_DIR=/private/etc/sudoers.d' "SUDOERS_DIR=$LSTRAP/s"
 rewrite_once "$LSI" 'VISUDO=/usr/sbin/visudo' "VISUDO=$LSTRAP/visudo"
-assert_ls_trap(){ [ ! -e "$LSTRAP/sudo-calls" ] && [ ! -e "$LSTRAP/visudo-calls" ] \
-    && [ -z "$(/bin/ls -A "$LSTRAP/h")" ] && [ -z "$(/bin/ls -A "$LSTRAP/s")" ] \
-    && _pass "$1" || _fail "$1"; }
 # cfg_run feeds stdin ($1) and the configure.sh arguments after it. $CFG_DATA, when set, is
 # XDG_DATA_HOME (where configure.sh looks for the chezmoi checkout's backgrounds). $CFG_ENV,
 # when set, is extra NAME=value words for the run's environment. $CFG_SCRIPTS, when set, is
@@ -1086,6 +1091,11 @@ rm -f "$T/fail-nvim"
 rc_is 0 "a failing Neovim install does not end the run"
 has "neovim: not everything installed" "and it warns"
 
+# Only this section runs the copy of .scripts that holds the trap.
+assert_ls_trap "at the end: the trap sudo recorded nothing and the trap folders are as they were"
+section_end; fi
+
+if section; then
 echo "P. the Codex pin runs only on a machine with no daemon package"
 PKG="$T/home/.codex/packages/app-server-daemon"
 PIN="codex-daemon update --yes"
@@ -1413,7 +1423,9 @@ not_called "netbird up" "no join without a state"
 has "netbird up (SSO login)" "and a warning names the SSO fallback"
 called "sleep 2" "after waiting in 2 s steps"
 [ "$(grep -c '^sleep 2$' "$CALLS")" -eq 15 ] && _pass "for 15 steps, 30 s" || _fail "for 15 steps, 30 s ($(grep -c '^sleep 2$' "$CALLS"))"
+section_end; fi
 
+if section; then
 echo "W. Syncthing's config before its first start"
 ST_GEN="syncthing generate --home $ST_DIR --gui-user st-user --gui-password=-"
 xp(){ xmllint --xpath "string(//options/$1)" "$ST_DIR/config.xml" 2>/dev/null; }
@@ -1752,8 +1764,8 @@ has "Setup secrets ...... none needed" "the summary says nothing was needed"
 warns=$(printf '%s\n' "$OUT" | grep '⚠' | sed 's/^[[:space:]]*//')
 [ "$warns" = "$warns1" ] && _pass "the second run adds no warning" || _fail "the second run adds no warning (got: $warns)"
 rm -f "$T/fast-sleep" "$T/config.z"
-
-assert_ls_trap "at the end: the trap sudo recorded nothing and the trap folders are as they were"
+section_end; fi
+sections_done
 
 echo; echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

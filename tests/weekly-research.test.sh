@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# test-slow  # 140 s on 2026-11-21
+# test-slow  # 112 s on 2026-12-31
+# test-parts: 5
 # Tests for dot_local/bin/executable_weekly-research, the weekly research job's wrapper: it
 # validates the source list, builds the prompt, starts the fetch proxy, runs claude inside
 # sandbox-exec with a clean environment, checks the JSON stream (init first, then the result)
@@ -14,9 +15,11 @@ PROXY="$SRC/dot_local/bin/executable_weekly-research-proxy"
 CFGSRC="$SRC/dot_config/weekly-research"
 FIXTURE="$SRC/tests/fixtures/weekly-research/init.json"
 PRINCIPLES="$SRC/.chezmoitemplates/agents/principles.md"
-for f in "$WR" "$PROXY" "$CFGSRC/prompt.md" "$CFGSRC/sources.tsv" "$CFGSRC/network.sb" "$FIXTURE" "$PRINCIPLES"; do
+SECTIONS="$SRC/tests/section.sh"
+for f in "$WR" "$PROXY" "$CFGSRC/prompt.md" "$CFGSRC/sources.tsv" "$CFGSRC/network.sb" "$FIXTURE" "$PRINCIPLES" "$SECTIONS"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
+. "$SECTIONS"
 command -v jq >/dev/null || { echo "jq not found" >&2; exit 2; }
 pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
@@ -228,6 +231,62 @@ mkcfg() {  # mkcfg <name> <list file>: a config folder holding the real prompt a
   mkdir -p "$T/$1"; cp "$CFGSRC/prompt.md" "$CFGSRC/network.sb" "$T/$1/"; cp "$2" "$T/$1/sources.tsv"
 }
 
+mkrows() { cat > "$T/rows"; }
+mklist() { local i; for i in $(seq "$1"); do printf 'r%s\tvendor\thttps://example.com/%s\n' "$i" "$i"; done; }
+mklist 10 > "$T/list-10"; mkcfg cfg-10 "$T/list-10"
+mklist 12 > "$T/list-12"; mkcfg cfg-12 "$T/list-12"
+# sbody <proposals>: a valid body whose Seen rows are the stdin lines: "id date title", or a raw table row starting with |.
+sbody() {
+  local i line id d t
+  printf '## Proposals\n'
+  if [ "$1" = 0 ]; then printf 'None.\n\n'; else
+    for i in $(seq "$1"); do printf '### %s. Try a thing\n- Source: MODELMARKER [I]\n\n' "$i"; done
+  fi
+  printf '## Evidence on settled questions\nNone.\n\n## New this week, no change proposed\nNone.\n\n## Pages that addressed the agent\nNone.\n\n'
+  printf '## Seen\n| id | newest item date | newest item title, or fetch failed |\n|---|---|---|\n'
+  while IFS= read -r line; do
+    case $line in
+      '|'*) printf '%s\n' "$line" ;;
+      *) read -r id d t <<< "$line"; printf '| %s | %s | %s |\n' "$id" "$d" "$t" ;;
+    esac
+  done
+}
+# fill <from> <to> <date>: Seen rows r<from>..r<to>, all with that item date.
+fill() { local i; for i in $(seq "$1" "$2"); do printf 'r%s %s Item %s\n' "$i" "$3" "$i"; done; }
+# srun <today> <proposals> [VAR=val ...]: the rows on stdin are the Seen table of one run on that day, over cfg-10
+# (or $SCFG), in the current state folder. SMODE picks the stub's mode.
+SCFG=cfg-10; SMODE=ok
+srun() {
+  TODAY=$1; local p=$2; shift 2
+  sbody "$p" < "$T/rows" > "$T/sb.md"; stub_reset; stub_body "$T/sb.md"; printf '%s\n' "$SMODE" > "$SD/mode"
+  CFGD="$T/$SCFG" go "$@"
+}
+stf() { awk -F'\t' -v i="$1" -v f="$2" '$1 == i { print $f }' "$ST/state.tsv"; }
+strow() { grep "^$1$(printf '\t')" "$ST/state.tsv"; }
+vault_notes() { ls "$NOTES" | wc -l | tr -d ' '; }
+upkeep_line() { sed -n 's/^Propose removing or repairing: //p' "$(note)"; }
+# hold_lock <file>: another process takes the flock and keeps it until it is killed (hpid).
+hold_lock() {
+  rm -f "$T/held"
+  /usr/bin/python3 -I -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a")
+fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+open(sys.argv[2], "w").close()
+time.sleep(120)' "$1" "$T/held" 2>/dev/null &
+  hpid=$!
+  for _ in $(seq 50); do [ -e "$T/held" ] && break; sleep 0.1; done
+}
+release_lock() { kill "$hpid" 2>/dev/null; { wait "$hpid"; } 2>/dev/null; }
+
+# What more than one section uses, and the stubs' state a section starts from.
+mkdir -p "$T/vault-nonotes/Queue"  # a vault without the notes folder
+{ cat "$CFGSRC/sources.tsv"; printf 'Bad_Id\tvendor\thttps://example.com/x\n'; } > "$T/list-id"
+mkcfg cfg-id "$T/list-id"
+stub_reset
+cp "$SD/result.json" "$T/res-good.json"
+jq -c '.permission_denials = [{"tool_name":"Bash","tool_use_id":"x","tool_input":{}}]' "$T/res-good.json" > "$T/res-denied.json"
+
+if section; then
 echo "A. The source list"
 ROWS=$(grep -vc '^#' "$CFGSRC/sources.tsv")
 ok "the real list has at most 40 rows" test "$ROWS" -le 40
@@ -245,8 +304,6 @@ mkcfg cfg-41 "$T/list-41"
 mkcfg cfg-dup "$T/list-dup"
 { cat "$CFGSRC/sources.tsv"; printf 'odd-one\tpodcast\thttps://example.com/odd\n'; } > "$T/list-kind"
 mkcfg cfg-kind "$T/list-kind"
-{ cat "$CFGSRC/sources.tsv"; printf 'Bad_Id\tvendor\thttps://example.com/x\n'; } > "$T/list-id"
-mkcfg cfg-id "$T/list-id"
 { cat "$CFGSRC/sources.tsv"; printf 'two-fields\tvendor\n'; } > "$T/list-fields"
 mkcfg cfg-fields "$T/list-fields"
 { cat "$CFGSRC/sources.tsv"; printf 'plain-http\tvendor\thttp://example.com/x\n'; } > "$T/list-http"
@@ -385,7 +442,6 @@ check_result() {  # check_result <label> <body or result file>: a failed run, no
   run
   failed "$1"
 }
-cp "$SD/result.json" "$T/res-good.json"
 jq -c '.is_error = true | .subtype = "error_during_execution"' "$T/res-good.json" > "$T/res-error.json"
 check_result "a result with is_error" "$T/res-error.json"
 ok "the reason names the subtype, not the model's text" has "$ST/failures/$TODAY.txt" "error_during_execution"
@@ -398,7 +454,6 @@ jq -c 'del(.permission_denials)' "$T/res-good.json" > "$T/res-nodenials.json"
 check_result "a result without permission_denials" "$T/res-nodenials.json"
 jq -c '.permission_denials = "none MODELMARKER"' "$T/res-good.json" > "$T/res-strdenials.json"
 check_result "a result whose permission_denials is not a list" "$T/res-strdenials.json"
-jq -c '.permission_denials = [{"tool_name":"Bash","tool_use_id":"x","tool_input":{}}]' "$T/res-good.json" > "$T/res-denied.json"
 check_result "a denied tool call" "$T/res-denied.json"
 ok "the denial reason names the field" has "$ST/failures/$TODAY.txt" "permission_denials"
 stub_reset; printf '%s\n' exit1 > "$SD/mode"; run
@@ -499,7 +554,9 @@ stub_body "$T/b-tab.md"; run
 ok "a tab in the body is allowed" is "$(lr result)" ok
 awk '{ print } /^## Pages that addressed/ { print "## Extra MODELMARKER" }' "$T/body.md" > "$T/b-extra.md"
 check_result "an extra level-two heading" "$T/b-extra.md"
+section_end; fi
 
+if section; then
 echo "F. A good run"
 awk '{ print } /^### 1\./ { for (i = 2; i <= 4; i++) printf "### %d. More\n", i }' "$T/body.md" > "$T/b-four.md"
 stub_body "$T/b-four.md"; run
@@ -662,18 +719,6 @@ try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(3)' "$1" 2>/dev/null
   case $? in 0) echo free ;; 3) echo held ;; *) echo error ;; esac
 }
-# hold_lock <file>: another process takes the flock and keeps it until it is killed (hpid).
-hold_lock() {
-  rm -f "$T/held"
-  /usr/bin/python3 -I -c 'import fcntl, sys, time
-f = open(sys.argv[1], "a")
-fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-open(sys.argv[2], "w").close()
-time.sleep(120)' "$1" "$T/held" 2>/dev/null &
-  hpid=$!
-  for _ in $(seq 50); do [ -e "$T/held" ] && break; sleep 0.1; done
-}
-release_lock() { kill "$hpid" 2>/dev/null; { wait "$hpid"; } 2>/dev/null; }
 stub_reset; printf '%s\n' hang > "$SD/mode"
 fresh; clear_records
 ( wrenv; exec env "${WRE[@]}" "$WRBASH" "$BIN/weekly-research" ) >"$T/out-a" 2>"$T/err-a" </dev/null &
@@ -756,8 +801,8 @@ ok "it notifies through osascript, naming the state folder" has "$SD/osascript.a
 ok "claude never starts" absent "$SD/claude.argv"
 
 echo "J. The vault probe"
-# A vault without the notes folder, and one whose notes folder takes no new file; both have their Queue.
-mkdir -p "$T/vault-nonotes/Queue" "$T/vault-ro/Queue" "$T/vault-ro/$NREL"
+# A vault whose notes folder takes no new file; it has its Queue.
+mkdir -p "$T/vault-ro/Queue" "$T/vault-ro/$NREL"
 stub_reset
 VLT="$T/vault-nonotes" run
 failed "a missing notes folder"
@@ -856,7 +901,9 @@ rm -f "$NOTES/.weekly-research-probe.earlier"
 stub_reset; PATHW=$PATH_NOCLAUDE run
 ok "osascript is not called for a failure that is not the vault" absent "$SD/osascript.args"
 PATHW=$PATHV
+section_end; fi
 
+if section; then
 echo "J2. A vault folder that is a link, or becomes one"
 # The folder pointed at is writable and holds the rest of the hierarchy, so only the path the run is in can refuse it.
 listing() { find "$1" | sort; }
@@ -960,42 +1007,10 @@ ok "a swap inside the check: it is the note that was refused" has "$ST/failures/
 ok "a swap inside the check: the moved-aside folder holds no note" absent "$T/aside/$TODAY-weekly-research.md"
 ok "a swap inside the check: the new folder holds no note" absent "$NOTES/$TODAY-weekly-research.md"
 [ ! -d "$T/aside" ] || { rm -rf "$NOTES"; mv "$T/aside" "$NOTES"; }
+section_end; fi
 
+if section; then
 echo "L. State, quiet and broken sources, upkeep"
-mkrows() { cat > "$T/rows"; }
-mklist() { local i; for i in $(seq "$1"); do printf 'r%s\tvendor\thttps://example.com/%s\n' "$i" "$i"; done; }
-mklist 10 > "$T/list-10"; mkcfg cfg-10 "$T/list-10"
-mklist 12 > "$T/list-12"; mkcfg cfg-12 "$T/list-12"
-# sbody <proposals>: a valid body whose Seen rows are the stdin lines: "id date title", or a raw table row starting with |.
-sbody() {
-  local i line id d t
-  printf '## Proposals\n'
-  if [ "$1" = 0 ]; then printf 'None.\n\n'; else
-    for i in $(seq "$1"); do printf '### %s. Try a thing\n- Source: MODELMARKER [I]\n\n' "$i"; done
-  fi
-  printf '## Evidence on settled questions\nNone.\n\n## New this week, no change proposed\nNone.\n\n## Pages that addressed the agent\nNone.\n\n'
-  printf '## Seen\n| id | newest item date | newest item title, or fetch failed |\n|---|---|---|\n'
-  while IFS= read -r line; do
-    case $line in
-      '|'*) printf '%s\n' "$line" ;;
-      *) read -r id d t <<< "$line"; printf '| %s | %s | %s |\n' "$id" "$d" "$t" ;;
-    esac
-  done
-}
-# fill <from> <to> <date>: Seen rows r<from>..r<to>, all with that item date.
-fill() { local i; for i in $(seq "$1" "$2"); do printf 'r%s %s Item %s\n' "$i" "$3" "$i"; done; }
-# srun <today> <proposals> [VAR=val ...]: the rows on stdin are the Seen table of one run on that day, over cfg-10
-# (or $SCFG), in the current state folder. SMODE picks the stub's mode.
-SCFG=cfg-10; SMODE=ok
-srun() {
-  TODAY=$1; local p=$2; shift 2
-  sbody "$p" < "$T/rows" > "$T/sb.md"; stub_reset; stub_body "$T/sb.md"; printf '%s\n' "$SMODE" > "$SD/mode"
-  CFGD="$T/$SCFG" go "$@"
-}
-stf() { awk -F'\t' -v i="$1" -v f="$2" '$1 == i { print $f }' "$ST/state.tsv"; }
-strow() { grep "^$1$(printf '\t')" "$ST/state.tsv"; }
-vault_notes() { ls "$NOTES" | wc -l | tr -d ' '; }
-upkeep_line() { sed -n 's/^Propose removing or repairing: //p' "$(note)"; }
 
 fresh; mkdir -p "$ST"
 printf 'r1\t2026-11-01\t2026-10-01\tOld one\t2\t-\t-\ngone\t2026-11-01\t2026-10-01\tGone row\t0\t-\t-\nr8\t2026-11-01\t2026-10-30\tx\033[2Jy\t0\t-\t-\n' > "$ST/state.tsv"
@@ -1290,7 +1305,9 @@ ok "it leaves the state byte-identical" cmp -s "$ST/state.tsv" "$T/state-before"
 ok "and the notes as they were" is "$(ls "$ST/notes" | cmp - "$T/notes-before" && echo same)" same
 ok "and no temp state file" absent "$ST/state.tsv.tmp"
 ok "the status says the vault folder is not writable" is "$(wra --status | sed -n 's/^vault folder: //p')" "not writable"
+section_end; fi
 
+if section; then
 echo "N. Failures in a row and the vault"
 TODAY=2026-11-23
 FAILNOTE="$QUEUE/2026-11-23 Weekly research is failing.md"
@@ -1547,6 +1564,8 @@ TODAY=2026-11-23; last_ok 2026-11-23; go; runs "without the flag, a good run tha
 last_ok 2026-11-16; due extra
 ok "--if-due with another argument exits 2" rc_is 2
 ok "and starts nothing" absent "$SD/claude.argv"
+section_end; fi
+sections_done
 
 TODAY=2026-11-23
 echo "K. No stray process"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 13 s on 2027-01-02
 # Tests for dot_claude/hooks/executable_session-close.sh, the SessionEnd hook that records the ended
 # session and starts `queue-merge close` and then `time-budget weekly` in the background.
 #

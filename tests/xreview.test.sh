@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# test-slow  # 549 s on 2026-11-14
+# test-slow  # 245 s on 2026-12-31
+# test-parts: 8
 # Tests for dot_local/bin/executable_xreview on the Codex daemon (spec section 7).
 #
 # Every collaborator is stubbed on PATH:
@@ -21,9 +22,10 @@ XREVIEW="$SRC/dot_local/bin/executable_xreview"
 LEDGER="$SRC/dot_claude/xreview-ledger.py"
 PACKET="$SRC/dot_claude/xreview-packet.py"
 RPC_SRC="$SRC/dot_local/bin/executable_xreview-rpc"
-for f in "$XREVIEW" "$LEDGER" "$PACKET" "$RPC_SRC"; do
+for f in "$XREVIEW" "$LEDGER" "$PACKET" "$RPC_SRC" "$SRC/tests/section.sh"; do
   [ -f "$f" ] || { echo "missing file under test: $f" >&2; exit 2; }
 done
+. "$SRC/tests/section.sh"
 pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
@@ -453,6 +455,107 @@ refusal_msg() { # refusal_msg <text> <output>: the message of the refusal whose 
     f { print }'
 }
 
+# Shared by more than one section.
+relaunch="^app-pane pane run w1:p2 $PANE_CMD\$"
+# A mkdir that fails only on an argument ending in $MKDIR_FAIL_SUFFIX (RC4, X8).
+cat > "$STUB/mkdir" <<'M'
+#!/bin/sh
+if [ -n "${MKDIR_FAIL_SUFFIX:-}" ]; then
+  for a in "$@"; do case "$a" in *"$MKDIR_FAIL_SUFFIX") exit 1 ;; esac; done
+fi
+exec /bin/mkdir "$@"
+M
+chmod +x "$STUB/mkdir"
+LOCKF="$XDG_STATE_HOME/xreview/locks/$(printf '%s' "$CWD" | shasum -a 256 | cut -c1-64).lock"
+LIMIT='xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null}'
+# vrepo <dir>: a repository on main with one commit, and a branch, feature, one change ahead and
+# checked out. Its own default branch is main, whatever this machine's git configuration says.
+vrepo() {
+  mkdir -p "$1" && git -C "$1" init -q -b main && git -C "$1" config user.email t@t \
+    && git -C "$1" config user.name t && git -C "$1" config commit.gpgsign false
+  printf 'one\n' > "$1/a.txt" && git -C "$1" add a.txt && git -C "$1" commit -q -m init
+  git -C "$1" switch -q -c feature && printf 'two\n' >> "$1/a.txt" && git -C "$1" commit -q -am feature
+  printf 'body\n' > "$1/b.md"
+}
+V2="$ROOT/v-two"; vrepo "$V2"
+V2LEDGER="$(/usr/bin/python3 "$LEDGER" path "$V2")"
+# A rollout is where the module reads a thread's context and its window from. U2 holds the
+# checkpoint's context; the window of every other rollout stands for a fresh thread's.
+rollout() { # rollout <thread> <context tokens> <window>
+  local d="$CODEX_HOME/sessions/2026/10/25"; mkdir -p "$d"
+  printf '{"type":"event_msg","payload":{"type":"task_started","model_context_window":%s}}\n' "$3" \
+    > "$d/rollout-2026-10-25T00-00-00-$1.jsonl"
+  printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":%s},"model_context_window":%s}}}\n' \
+    "$2" "$3" >> "$d/rollout-2026-10-25T00-00-00-$1.jsonl"
+}
+u1_tier() {
+  ROLL1="$CODEX_HOME/sessions/2026/09/01"; mkdir -p "$ROLL1"
+  printf '{"type":"turn_context","payload":{"model":"gpt-5.6-sol","effort":"xhigh"}}\n' \
+    > "$ROLL1/rollout-2026-09-01T09-00-00-$U1.jsonl"
+}
+xbranch() { git rev-parse --abbrev-ref HEAD; }
+XD=(--diff HEAD~1..HEAD)
+wait_for() { # wait_for <file>: until it exists, 60 s at most; says so when it gives up
+  local k
+  for k in $(seq 600); do [ -e "$1" ] && return 0; sleep 0.1; done
+  printf '  (gave up after 60 s waiting for %s; the assertions that follow are void)\n' "$1"
+  return 1
+}
+hold_lock() { # hold_lock <secs>: another dispatch takes the pane lock now and holds it that long
+  rm -f "$ROOT/held"
+  /usr/bin/python3 -c 'import fcntl,sys,time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(float(sys.argv[3]))' \
+    "$LOCKF" "$ROOT/held" "$1" &
+  holder=$!
+  wait_for "$ROOT/held"
+}
+reports_left() { ls "$STATE/turns" 2>/dev/null | grep -c "^$1\.report" || true; }
+receipt() { jq -c --arg n "$1" 'select(.nonce == $n and .kind == "receipt")' "${2:-$MAIN_LEDGER}"; }
+framed() { # framed <verdict> <label>...: a framed answer that lists those labels
+  local v="$1"; shift
+  jq -nc --arg v "$v" '{verdict:$v, findings:[], reviewed_files:$ARGS.positional}' --args "$@"
+}
+framed_dispatch() { # framed_dispatch <checkpoint> [--diff ...]: framing and fit on, a first dispatch
+  fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U0 1000 258400
+  local cp="$1"; shift
+  nonce="$(bash "$XREVIEW" dispatch --checkpoint "$cp" "$@" b.md 2>/dev/null)"
+}
+sliced() { # a first pre-merge dispatch of SLR, sliced; sets nonce and sl, and L1-L3 (the labels)
+  fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U0 1000 114300
+  nonce="$(bash "$XREVIEW" dispatch --checkpoint pre-merge --diff "$SLR" b.md 2>/dev/null)"
+  sl="$STATE/turns/$nonce.slices"
+  L1="$(jq -r '.packets[0].shown[]' "$sl" 2>/dev/null)"; L2="$(jq -r '.packets[1].shown[]' "$sl" 2>/dev/null)"
+  L3="$(jq -r '.packets[2].shown[]' "$sl" 2>/dev/null)"
+  printf '%s\n%s\n' "$U3" "$U4" > "$P/uuids"   # the threads collect starts for slices 2 and 3
+}
+approve_all() { # approve_all <slice-2 turn>: every slice approves, listing its own labels
+  framed approve $L1 > "$P/answer.turn-$U1"; framed approve $L2 > "$P/answer.$1"; framed approve $L3 > "$P/answer.turn-$U4"
+}
+slices_done() { [ -e "$sl" ] && echo left || echo gone; }
+# The commits of $ROOT/repo that more than one section starts from: each makes its own once, where
+# it is first needed, and is called again between two sections for the parts that skipped that one.
+commit_change() {
+  [ -e tracked.txt ] && return 0
+  printf 'change\n' > tracked.txt && git add tracked.txt && git commit -q -m "a change to review"
+}
+commit_big() {
+  [ -e big1.txt ] && return 0
+  for n in 1 2 3; do seq 1 3000 | sed "s/^/file $n line /" > "big$n.txt"; done
+  git add big1.txt big2.txt big3.txt && git commit -q -m "three big files to review"
+}
+commit_small() {
+  [ -e cl1.txt ] && return 0
+  printf 'one\n' > cl1.txt; printf 'two\n' > cl2.txt
+  git add cl1.txt cl2.txt && git commit -q -m "two small files"
+}
+commit_sliced() {
+  [ -e s1.txt ] && return 0
+  for n in 1 2 3; do seq 1 1500 | sed "s/^/slice $n line /" > "s$n.txt"; done
+  git add s1.txt s2.txt s3.txt && git commit -q -m "three files, a slice each"
+  SLR="$(git rev-parse HEAD~1)..$(git rev-parse HEAD)"
+}
+
+if section; then
 echo "FE. every dispatch goes through the app's driver, whatever the caller's environment"
 fe_dispatch() { bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1; }   # fe_dispatch: env set by the caller
 fresh
@@ -518,7 +621,7 @@ is "A2 a whole number (0) is accepted as a bound" "$(printf '%s' "$out" | grep -
 echo "B. inline diffs"
 # A dispatch that names a path makes the reviewer go and read it; carrying the diff inline
 # lets it answer from what it was handed (measured 2026-09-01: ~16 steps per review).
-printf 'change\n' > tracked.txt && git add tracked.txt && git commit -q -m "a change to review"
+commit_change
 fresh
 bash "$XREVIEW" dispatch --checkpoint plan --diff HEAD~1..HEAD b.md >/dev/null 2>&1
 is "the diff travels in the packet"          "$(grep -q 'tracked.txt' "$P/packet" && echo yes || echo no)" yes
@@ -664,7 +767,6 @@ is "D8 and relaunched as a fresh session" "$(called "^app-pane pane run w1:p2 $P
 echo "RC. a refusal after pane_free relaunches Codex in the pane (fix round 2/C)"
 fresh; out="$(RPC_START_FAIL=1 bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "RC1 it still refuses" "$rc" 1
-relaunch="^app-pane pane run w1:p2 $PANE_CMD\$"
 is "RC1 the relaunch happens after both ctrl+c" \
    "$([ "$(first 'app-pane pane send-keys')" -lt "$(first "$relaunch")" ] && echo yes || echo no)" yes
 is "RC1 and exactly once" "$(called "$relaunch")" 1
@@ -678,14 +780,6 @@ is "RC3 and never runs the relaunch" "$(called "$relaunch")" 0
 is "RC3 and never touches the pane at all" "$(untouched)" yes
 # An errexit exit (not die): a mkdir fails after pane_free. The guard must still know the pane.
 # The stub fails only the mkdir of the turns directory, which dispatch makes inside that window.
-cat > "$STUB/mkdir" <<'M'
-#!/bin/sh
-if [ -n "${MKDIR_FAIL_SUFFIX:-}" ]; then
-  for a in "$@"; do case "$a" in *"$MKDIR_FAIL_SUFFIX") exit 1 ;; esac; done
-fi
-exec /bin/mkdir "$@"
-M
-chmod +x "$STUB/mkdir"
 fresh; out="$(MKDIR_FAIL_SUFFIX=/turns bash "$XREVIEW" dispatch --checkpoint plan b.md 2>&1)"; rc=$?
 is "RC4 a failed mkdir after pane_free refuses" "$rc" 1
 is "RC4 and no turn was started" "$(called 'xreview-rpc turn-start')" 0
@@ -911,7 +1005,9 @@ bash "$XREVIEW" dispatch --checkpoint plan b.md >/dev/null 2>&1   # the next suc
 is "M3b the next successful dispatch archives it and removes the list" \
    "$(called "xreview-rpc thread-archive --thread $U1")/$([ -e "$STATE/superseded" ] && echo yes || echo no)" "1/no"
 export NEW_UUID="$U1"
+section_end; fi
 
+if section; then
 echo "M4. the checkpoint thread itself already running a turn refuses, pane untouched"
 fresh
 bash "$XREVIEW" init "$U2" >/dev/null   # pin a thread distinct from the pane's own title (U0)
@@ -1209,14 +1305,16 @@ mkdir -p "$STATE" && printf '%s\n' "$U0" > "$STATE/thread"
 bash "$XREVIEW" round --reset >/dev/null 2>&1
 is "E7 reset drops the legacy file" "$([ -e "$STATE/thread" ] && echo kept || echo dropped)" dropped
 is "E7 reset never archives the legacy file" "$([ -e "$STATE/superseded" ] && echo yes || echo no)" no
+section_end; fi
 
+commit_change   # F diffs HEAD~1..HEAD
+
+if section; then
 echo "F. collect"
 ANSWER='{"verdict":"changes","findings":[{"severity":"P1","file":"a","line":1,"summary":"s","failure_scenario":"f"}]}'
 fresh
 nonce="$(bash "$XREVIEW" dispatch --checkpoint plan --diff HEAD~1..HEAD b.md 2>/dev/null)"
-ROLL1="$CODEX_HOME/sessions/2026/09/01"; mkdir -p "$ROLL1"
-printf '{"type":"turn_context","payload":{"model":"gpt-5.6-sol","effort":"xhigh"}}\n' \
-  > "$ROLL1/rollout-2026-09-01T09-00-00-$U1.jsonl"
+u1_tier
 sleep 1
 t0="$(/usr/bin/python3 "$LEDGER" now)"
 out="$(RPC_WAIT_OUT="$ANSWER" bash "$XREVIEW" collect "$nonce" 2>&1)"; rc=$?
@@ -1477,7 +1575,6 @@ is "SA12 a space-agents that is not there is skipped: the no-pane refusal as bef
 fresh
 
 echo "P. one dispatch at a time per pane (spec 2026-10-01 §4.9)"
-LOCKF="$XDG_STATE_HOME/xreview/locks/$(printf '%s' "$CWD" | shasum -a 256 | cut -c1-64).lock"
 fresh; mkdir -p "$(dirname "$LOCKF")"; rm -f "$ROOT/held"
 /usr/bin/python3 -c 'import fcntl,sys,time
 f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' \
@@ -1880,23 +1977,15 @@ is "O1 and still prints a number, not an empty line" "$(printf '%s' "$out" | gre
 
 git checkout -q "$ORIG_BRANCH"
 git branch -q -D feat/x feat/xy 'a.b+c' 'x=y' x
+section_end; fi
+u1_tier   # V's receipts carry the tier F1 reads
 
+if section; then
 echo "V. review targets and pending entries (spec 2026-10-02 §3.2-§3.4)"
-# vrepo <dir>: a repository on main with one commit, and a branch, feature, one change ahead and
-# checked out. Its own default branch is main, whatever this machine's git configuration says.
-vrepo() {
-  mkdir -p "$1" && git -C "$1" init -q -b main && git -C "$1" config user.email t@t \
-    && git -C "$1" config user.name t && git -C "$1" config commit.gpgsign false
-  printf 'one\n' > "$1/a.txt" && git -C "$1" add a.txt && git -C "$1" commit -q -m init
-  git -C "$1" switch -q -c feature && printf 'two\n' >> "$1/a.txt" && git -C "$1" commit -q -am feature
-  printf 'body\n' > "$1/b.md"
-}
 V="$ROOT/v-one"; vrepo "$V"
-V2="$ROOT/v-two"; vrepo "$V2"
 VCWD="$(git -C "$V" rev-parse --show-toplevel)"
 VSTATE="$XDG_STATE_HOME/xreview/$(printf '%s' "$VCWD" | tr '/' '_' | sed 's/^_//')"
 VLEDGER="$(/usr/bin/python3 "$LEDGER" path "$V")"
-V2LEDGER="$(/usr/bin/python3 "$LEDGER" path "$V2")"
 targets_files() { find "$VSTATE/turns" -name '*.targets' 2>/dev/null | wc -l | tr -d ' '; }
 cd "$V" || exit 1
 fresh; export PANE_CWD="$VCWD"
@@ -2116,7 +2205,6 @@ is "W29 record_pending fails on a targets document naming no repository, writing
    "$rp/$([ -e "$ROOT/rp-calls" ] && echo wrote || echo none)" "1/none"
 
 echo "OUT. a usage-limit failure is recorded as an outage by the ledger's rule, and only then (spec 2026-12-01 entry 7)"
-LIMIT='xreview-rpc: reviewer turn failed: {"message": "You have hit your usage limit.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null}'
 OVERLOAD="${LIMIT//usageLimitExceeded/serverOverloaded}"
 outmsg() { printf 'xreview: Codex is out of usage for %s: recorded as unavailable in the ledger. Do NOT retry the dispatch now; the cross-review skill'"'"'s "Codex out of usage" says what follows.' "$1"; }
 kinds_of() { jq -rs --arg n "$1" 'map(select(.nonce == $n) | .kind) | sort | join(" ")' "$2"; }
@@ -2355,19 +2443,7 @@ is "AL6 and the remote's uploadpack never ran" "$(ls "$DM" | tr '\n' ' ')" ""
 
 
 echo "X. review packets: the dispatch asks the packet module (spec 2026-10-25 §3.2, §3.3, §3.8)"
-# A rollout is where the module reads a thread's context and its window from. U2 holds the
-# checkpoint's context; the window of every other rollout stands for a fresh thread's.
-rollout() { # rollout <thread> <context tokens> <window>
-  local d="$CODEX_HOME/sessions/2026/10/25"; mkdir -p "$d"
-  printf '{"type":"event_msg","payload":{"type":"task_started","model_context_window":%s}}\n' "$3" \
-    > "$d/rollout-2026-10-25T00-00-00-$1.jsonl"
-  printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":%s},"model_context_window":%s}}}\n' \
-    "$2" "$3" >> "$d/rollout-2026-10-25T00-00-00-$1.jsonl"
-}
-xbranch() { git rev-parse --abbrev-ref HEAD; }
-for n in 1 2 3; do seq 1 3000 | sed "s/^/file $n line /" > "big$n.txt"; done
-git add big1.txt big2.txt big3.txt && git commit -q -m "three big files to review"
-XD=(--diff HEAD~1..HEAD)
+commit_big
 last_nonce() { ls -t "$STATE/turns" | grep -m1 '^xr-[0-9a-f-]*$'; }
 
 fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U0 1000 258400
@@ -2532,7 +2608,12 @@ for variant in plain thread_running rounds; do
   is "X7 $variant: no daemon, rpc or pane call was made" "$(wc -c < "$CALLS" | tr -d ' ')" 0
   is "X7 $variant: no round consumed and no thread written" "$(bash "$XREVIEW" round)/$(cat "$STATE/review-thread")" "0/$U2"
 done
+section_end; fi
 
+commit_big   # XD is HEAD~1..HEAD, and BIGR in Y the commit below its own
+mkdir -p "$STATE"   # X8 writes the checkpoint's thread before any dispatch of its own has made it
+
+if section; then
 echo "X8. a refusal after the packet is built leaves no state behind"
 fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U2 250000 258400; printf '%s\n' "$U2" > "$STATE/review-thread"
 out="$(RPC_STATUS_FAIL_FOR=$U1 bash "$XREVIEW" dispatch --checkpoint plan "${XD[@]}" b.md 2>&1)"; rc=$?
@@ -2777,36 +2858,10 @@ is "XC packets.conf's cap= changed during the dispatch: refused, saying so, befo
 packets
 
 echo "Y. collect judges each turn clean or not, and records it (spec 2026-10-25 §3.6, §3.7)"
-printf 'one\n' > cl1.txt; printf 'two\n' > cl2.txt
-git add cl1.txt cl2.txt && git commit -q -m "two small files"
+commit_small
 CLR="$(git rev-parse HEAD~1)..$(git rev-parse HEAD)"
 BIGR="$(git rev-parse HEAD~2)..$(git rev-parse HEAD~1)"   # the three big files, another range on .
 YB="$(git rev-parse --abbrev-ref HEAD)"
-wait_for() { # wait_for <file>: until it exists, 60 s at most; says so when it gives up
-  local k
-  for k in $(seq 600); do [ -e "$1" ] && return 0; sleep 0.1; done
-  printf '  (gave up after 60 s waiting for %s; the assertions that follow are void)\n' "$1"
-  return 1
-}
-hold_lock() { # hold_lock <secs>: another dispatch takes the pane lock now and holds it that long
-  rm -f "$ROOT/held"
-  /usr/bin/python3 -c 'import fcntl,sys,time
-f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(float(sys.argv[3]))' \
-    "$LOCKF" "$ROOT/held" "$1" &
-  holder=$!
-  wait_for "$ROOT/held"
-}
-reports_left() { ls "$STATE/turns" 2>/dev/null | grep -c "^$1\.report" || true; }
-receipt() { jq -c --arg n "$1" 'select(.nonce == $n and .kind == "receipt")' "${2:-$MAIN_LEDGER}"; }
-framed() { # framed <verdict> <label>...: a framed answer that lists those labels
-  local v="$1"; shift
-  jq -nc --arg v "$v" '{verdict:$v, findings:[], reviewed_files:$ARGS.positional}' --args "$@"
-}
-framed_dispatch() { # framed_dispatch <checkpoint> [--diff ...]: framing and fit on, a first dispatch
-  fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U0 1000 258400
-  local cp="$1"; shift
-  nonce="$(bash "$XREVIEW" dispatch --checkpoint "$cp" "$@" b.md 2>/dev/null)"
-}
 
 framed_dispatch pre-merge --diff "$CLR"
 RPC_COMPACTED=true RPC_WAIT_OUT="$(framed approve cl1.txt cl2.txt)" bash "$XREVIEW" collect "$nonce" > "$ROOT/out" 2> "$ROOT/err"; rc=$?
@@ -2984,7 +3039,12 @@ wait "$first_collect"; rcA=$?
 is "CL10 a collect run while another waits on the same turn reads its own report" "$rcB/$(cat "$ROOT/errB")" "0/"
 is "CL10 and the first, answering after it, still reads its own: no compaction unknown" "$rcA/$(cat "$ROOT/errA")" "0/"
 is "CL10 neither report lingers" "$(reports_left "$nonce")" 0
+section_end; fi
 
+commit_small   # cl1.txt is what SL diffs as clr
+YB="$(git rev-parse --abbrev-ref HEAD)"
+
+if section; then
 echo "PB. a plan review records the plans its packet showed whole (spec 2026-10-25 §3.5)"
 mkdir -p docs/superpowers/plans && printf '# plan\n' > docs/superpowers/plans/2026-10-25-p.md
 git add docs && git commit -q -m "a plan"
@@ -3060,21 +3120,7 @@ cd "$ROOT/repo" || exit 1
 unset PANE_CWD
 
 echo "SL. collect runs a sliced round to the end, one fresh thread per slice (spec 2026-10-25 §3.3)"
-for n in 1 2 3; do seq 1 1500 | sed "s/^/slice $n line /" > "s$n.txt"; done
-git add s1.txt s2.txt s3.txt && git commit -q -m "three files, a slice each"
-SLR="$(git rev-parse HEAD~1)..$(git rev-parse HEAD)"
-sliced() { # a first pre-merge dispatch of SLR, sliced; sets nonce and sl, and L1-L3 (the labels)
-  fresh; packets framing fit; rm -rf "$CODEX_HOME/sessions"; rollout $U0 1000 114300
-  nonce="$(bash "$XREVIEW" dispatch --checkpoint pre-merge --diff "$SLR" b.md 2>/dev/null)"
-  sl="$STATE/turns/$nonce.slices"
-  L1="$(jq -r '.packets[0].shown[]' "$sl" 2>/dev/null)"; L2="$(jq -r '.packets[1].shown[]' "$sl" 2>/dev/null)"
-  L3="$(jq -r '.packets[2].shown[]' "$sl" 2>/dev/null)"
-  printf '%s\n%s\n' "$U3" "$U4" > "$P/uuids"   # the threads collect starts for slices 2 and 3
-}
-approve_all() { # approve_all <slice-2 turn>: every slice approves, listing its own labels
-  framed approve $L1 > "$P/answer.turn-$U1"; framed approve $L2 > "$P/answer.$1"; framed approve $L3 > "$P/answer.turn-$U4"
-}
-slices_done() { [ -e "$sl" ] && echo left || echo gone; }
+commit_sliced
 
 sliced
 is "SL1 (setup) the round is three slices, a file each" "$(jq -c '[.packets[].shown]' "$sl")" '[["s1.txt"],["s2.txt"],["s3.txt"]]'
@@ -3394,6 +3440,11 @@ for how in readonly rename; do
      "2/2/1/turn-recovered"
 done
 rm -f "$STUB/mv"
+section_end; fi
+
+commit_sliced   # SLR
+
+if section; then
 # A definitive turn-start failure on slice 2 leaves its ? record, on the archived thread, with no
 # .known: the next collect does not take that up, and starts slice 2 afresh on a new thread.
 sliced; approve_all "turn-$U2"
@@ -3640,7 +3691,9 @@ is "SL6 a label listed only by a slice that did not show it is not covered" \
 is "SL6 though the merged answer still lists what was listed" "$(jq -c .reviewed_files "$ROOT/out")" '["s1.txt","s2.txt","s3.txt"]'
 is "SL6 and the notice names the slice's label" \
    "$(cat "$ROOT/err")" "xreview: this review is not clean (missed: s1.txt); the merge gate stays closed for it"
+section_end; fi
 
+if section; then
 sliced; approve_all "turn-$U3"; echo null > "$P/compacted.turn-$U3"
 bash "$XREVIEW" collect "$nonce" >/dev/null 2>&1
 is "SL7 one slice of unknown compaction: the receipt's is unknown, and not clean" \
@@ -3869,6 +3922,8 @@ done
 unset PANE_CWD
 cd "$CWD" || exit 1
 git worktree remove --force "$ROOT/repo-ck"; git branch -q -D ck
+section_end; fi
+sections_done
 
 is "no program called herdr ran in the whole suite" "$([ -e "$HERDR_SENTINEL" ] && [ ! -s "$HERDR_SENTINEL" ] && echo empty || echo not-empty)" empty
 printf '\npassed: %d  failed: %d\n' "$pass" "$fail"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-slow  # 18 s on 2027-01-02
 # Tests for dot_claude/hooks/executable_mandate-stop-guard.sh, the Stop and PreToolUse
 # (AskUserQuestion) hook that holds a line with an active mandate to its run (spec
 # 2026-12-01-autonomous-runs-design, "The stop-guard"; plan increment 2, Task 2).
@@ -348,7 +349,7 @@ after=$(snapshot "$C2" "$ROOT/b21other")
 is "B21 and neither directory's files nor the marker's bytes change" "$after" "$before"
 
 code=$(grep -v '^[[:space:]]*#' "$HOOK")
-if printf '%s\n' "$code" | grep -Eq '(^|[;&|(`[:space:]])git[[:space:]]'; then _fail "B22 the hook runs no git command" "$(printf '%s\n' "$code" | grep -En '(^|[;&|(`[:space:]])git[[:space:]]')"
+if grep -Eq '(^|[;&|(`[:space:]])git[[:space:]]' <<<"$code"; then _fail "B22 the hook runs no git command" "$(printf '%s\n' "$code" | grep -En '(^|[;&|(`[:space:]])git[[:space:]]')"
 else _pass "B22 the hook runs no git command"; fi
 redir=$(printf '%s\n' "$code" | sed -E 's#[0-9]*>&[0-9]##g; s#[0-9]*>[[:space:]]*/dev/null##g' | grep -E '>>?[[:space:]]*[^[:space:]&|>]')
 is "B22 and writes to no file (only >&2 and /dev/null)" "$redir" ""
