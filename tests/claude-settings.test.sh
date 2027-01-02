@@ -32,7 +32,7 @@ jq_is() { # jq_is <filter> <expected> <label>
 # a command line would show in the log.
 # The first jq that is not a mise shim: a shim exec-ed through the logging shim resolves back to it.
 REAL_JQ=$(type -ap jq | grep -v '/shims/' | head -1); REAL_JQ=${REAL_JQ:-/usr/bin/jq}
-OPD="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-op.XXXXXX")"; trap 'rm -rf "$OPD"' EXIT
+OPD="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-op.XXXXXX")" || exit 2; trap 'rm -rf "$OPD"' EXIT
 export OP_LOG="$OPD/op.log" JQ_LOG="$OPD/jq.log"
 : > "$OP_LOG"; : > "$JQ_LOG"
 cat > "$OPD/op" <<'STUB'

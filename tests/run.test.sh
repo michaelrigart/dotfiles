@@ -26,7 +26,7 @@ _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
 # A runner takes the folder above its own for the checkout, and refuses a TMPDIR in there: hence $T one level down.
-TOP="$(mktemp -d "${TMPDIR:-/tmp}/runsh.XXXXXX")"; T="$TOP/tests"; mkdir "$T"
+TOP="$(mktemp -d "${TMPDIR:-/tmp}/runsh.XXXXXX")" && T="$TOP/tests" && mkdir "$T" || exit 2
 trap 'rm -rf "$TOP"' EXIT
 # Fixture runners lock on their own file, never the machine's; MARK is where fixtures
 # report what they saw of each other.

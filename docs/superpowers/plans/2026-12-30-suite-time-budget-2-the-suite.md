@@ -244,8 +244,8 @@ the spec expects of it. The deciding runs on the final code, with their load, ar
 
 What differs from the tasks above:
 
-- **167 lines of non-test code instead of about 110;** the spec's second decision says why it is not
-  split.
+- **181 lines of non-test code instead of about 110** (167 before the last reviews); the
+  spec's second decision says why it is not split.
 - **15 at a time, the highest number the spec allows.** At 12 the default run took 303 s.
 - **`run` has four parts and `little-snitch-rules` four, the last one alone.** Its case with 487,000
   rules needs 12 s of the 30 it has, and beside other suites it took 31.
