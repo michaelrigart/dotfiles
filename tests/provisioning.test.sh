@@ -550,7 +550,7 @@ rc_is 1 "a verify with /usr/bin/ssh in place of ssh is refused before it runs"
 says "FAIL: a mutated verify: every call of the stubbed commands is bare" "and the refusal is recorded as a failure"
 
 # gh-signoff-extension: the verify compares the commit the extension's folder is at. The stub git
-# answers only the exact call the row makes, for that folder: the content of $HOME/head when the
+# answers only the exact four words the row passes, for that folder: the content of $HOME/head when the
 # folder is there, a diagnostic on stderr and 128 for a missing folder or any other arguments.
 # The commit is read from provision.sh, so the row is held to the one that step installs.
 GSO_COMMIT=$(sed -n 's/^ *GH_SIGNOFF_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$SRC/.scripts/provision.sh")
@@ -564,7 +564,7 @@ mkdir -p "$T/gso-stubs"
 cat > "$T/gso-stubs/git" <<'GSO'
 #!/bin/sh
 d="$XDG_DATA_HOME/gh/extensions/gh-signoff"
-if [ "$*" = "-C $d rev-parse HEAD" ] && [ -d "$d" ]; then cat "$HOME/head"; exit 0; fi
+if [ $# -eq 4 ] && [ "$1" = -C ] && [ "$2" = "$d" ] && [ "$3" = rev-parse ] && [ "$4" = HEAD ] && [ -d "$d" ]; then cat "$HOME/head"; exit 0; fi
 echo "fatal: cannot change to '$2': No such file or directory" >&2
 exit 128
 GSO
