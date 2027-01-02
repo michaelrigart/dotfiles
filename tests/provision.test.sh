@@ -263,6 +263,21 @@ if [ "$1 $2" = "extension add" ]; then
 fi
 exit 0
 AZ
+# gh installs its signoff extension by creating the folder; fail-gh fails it and creates nothing, and
+# read-stdin-gh makes the install read one line of stdin and fail on EOF. Like gh, it refuses an
+# install whose words are not exactly: extension install <repository> --pin <commit>.
+cat > "$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "gh $*" >> "$CALLS"
+if [ "$1 $2" = "extension install" ]; then
+  [ $# -eq 5 ] && [ "$3" = basecamp/gh-signoff ] && [ "$4" = --pin ] && [[ "$5" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "gh-bad-args $#" >> "$CALLS"; exit 1; }
+  [ -e "$SBX_ROOT/fail-gh" ] && exit 1
+  [ -e "$SBX_ROOT/read-stdin-gh" ] && { read -r _ || exit 1; }
+  mkdir -p "$XDG_DATA_HOME/gh/extensions/gh-signoff"
+fi
+exit 0
+GH
 # fail-netbird-up fails only `up`.
 cat > "$T/bin/netbird" <<'NB'
 #!/usr/bin/env bash
@@ -1033,6 +1048,32 @@ rc_is 0 "a failing extension install does not end the run"
 has "run: az extension add --name azure-devops" "and the warning names the command"
 rm -rf "$T/home/.azure"
 
+echo "N3. the signoff extension of gh is installed once, at the reviewed commit"
+GH_EXT="$T/home/.local/share/gh/extensions/gh-signoff"
+GH_INSTALL="gh extension install basecamp/gh-signoff --pin 24f274070c9dfbb3916347dbf6f9d38d4fb64eca"
+reset; rm -rf "$GH_EXT"; run 'hercules\ny\n'
+rc_is 0 "a run without the signoff extension finishes"
+called "$GH_INSTALL" "the missing extension is installed, pinned to the commit"
+[ -d "$GH_EXT" ] && _pass "the first run leaves the extension folder" || _fail "the first run leaves the extension folder"
+run 'hercules\ny\n'
+rc_is 0 "a second run finishes"
+n=$(grep -cF -- "gh extension install" "$CALLS")
+[ "$n" -eq 1 ] && _pass "and does not install it again" || _fail "and does not install it again (calls: $n)"
+reset; rm -rf "$GH_EXT"; mkdir -p "$GH_EXT"; : > "$GH_EXT/other"; run 'hercules\ny\n'
+rc_is 0 "a run with an extension folder already there finishes"
+n=$(grep -cF -- "gh extension install" "$CALLS")
+[ "$n" -eq 0 ] && _pass "and leaves that folder alone, whatever is in it" || _fail "and leaves that folder alone, whatever is in it (calls: $n)"
+reset; rm -rf "$GH_EXT"; : > "$T/fail-gh"; run 'hercules\ny\n'
+rm -f "$T/fail-gh"
+rc_is 0 "a failing extension install does not end the run"
+has "run: $GH_INSTALL" "and the warning names the command"
+reset; rm -rf "$GH_EXT"; mv "$T/bin/gh" "$T/gh.aside"; run 'hercules\ny\n'
+mv "$T/gh.aside" "$T/bin/gh"
+rc_is 0 "a run on a machine without gh finishes"
+[ ! -e "$GH_EXT" ] && _pass "and installs nothing" || _fail "and installs nothing"
+case "$OUT" in *"signoff extension not installed"*) _fail "and does not warn about the extension";; *) _pass "and does not warn about the extension";; esac
+rm -rf "$GH_EXT"
+
 echo "O. Neovim plugins"
 reset; run 'hercules\ny\n'
 called "nvim --headless +Lazy! install +luafile $T/home/.cache/dotfiles-run/provision." "Neovim installs its plugins headless (on this provisioned machine, the script from a fresh clone)"
@@ -1138,16 +1179,17 @@ echo "T. no new step can hang the unattended run on stdin"
 # Each stub below reads a line of stdin and fails on EOF; the run is fed spare lines, so a step
 # that left stdin open would read one and succeed, and its warning would be missing.
 SPARE='hercules\ny\nx\nx\nx\nx\nx\nx\n'
-rm -rf "$T/home/.codex" "$T/home/.azure"
-for t in netbird nvim codex machine-check az; do : > "$T/read-stdin-$t"; done
+rm -rf "$T/home/.codex" "$T/home/.azure" "$T/home/.local/share/gh/extensions/gh-signoff"
+for t in netbird nvim codex machine-check az gh; do : > "$T/read-stdin-$t"; done
 reset; run "$SPARE"
 rc_is 0 "stdin read failures do not end the run"
 has "azure-devops extension not installed" "az extension add reads /dev/null"
+has "gh's signoff extension not installed" "gh extension install reads /dev/null"
 has "NetBird daemon not installed or started" "netbird service install and start read /dev/null"
 has "neovim: not everything installed" "nvim reads /dev/null"
 has "codex daemon not pinned — run: codex-daemon update" "the pin reads /dev/null"
 called "machine-check-stdin eof" "machine-check.sh reads /dev/null"
-for t in netbird nvim codex machine-check az; do rm -f "$T/read-stdin-$t"; done
+for t in netbird nvim codex machine-check az gh; do rm -f "$T/read-stdin-$t"; done
 rm -rf "$T/home/.codex" "$T/home/.azure"
 for t in codex-daemon netbird; do : > "$T/read-stdin-$t"; done
 echo netbird > "$LAUNCHCTL_LOADED"; : > "$T/lc-stopped"

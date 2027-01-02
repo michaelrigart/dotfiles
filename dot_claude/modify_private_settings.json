@@ -277,6 +277,11 @@ printf '%s' "$input" | AGENT_GH_TOKEN="$agent_gh_token" AGENT_GITLAB_TOKEN="$age
           "Bash(glab stack*)", "Bash(gh agent-task create*)", "Bash(az repos pr update*)",
           # Aliases of gh agent-task: gh agent, gh agents and gh agent-tasks.
           "Bash(gh agent create*)", "Bash(gh agents create*)", "Bash(gh agent-tasks create*)",
+          # The gh-signoff extension: a commit status that reads as signed off by Michael, and branch protection replaced
+          # or deleted. Every word after it can be a signoff, so the whole command is denied, and so is
+          # gh extension exec, the other plain way to run an extension, with its aliases.
+          "Bash(gh signoff*)", "Bash(gh extension exec signoff*)",
+          "Bash(gh extensions exec signoff*)", "Bash(gh ext exec signoff*)",
           # Lasting mail send-out paths: a server-side rule or an auto-reply keeps
           # sending long after the session that set it up.
           "mcp__claude_ai_Microsoft_365__outlook_create_filter",

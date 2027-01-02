@@ -155,6 +155,7 @@ ruleset
 run
 search
 secret
+signoff
 skill
 ssh-key
 status

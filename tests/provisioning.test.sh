@@ -549,6 +549,40 @@ OUT=$(guard "a mutated verify" "$(row_verify github-ssh | sed 's# ssh -F# /usr/b
 rc_is 1 "a verify with /usr/bin/ssh in place of ssh is refused before it runs"
 says "FAIL: a mutated verify: every call of the stubbed commands is bare" "and the refusal is recorded as a failure"
 
+# gh-signoff-extension: the verify compares the commit the extension's folder is at. The stub git
+# answers only the exact four words the row passes, for that folder: the content of $HOME/head when the
+# folder is there, a diagnostic on stderr and 128 for a missing folder or any other arguments.
+# The commit is read from provision.sh, so the row is held to the one that step installs.
+GSO_COMMIT=$(sed -n 's/^ *GH_SIGNOFF_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$SRC/.scripts/provision.sh")
+[ -n "$GSO_COMMIT" ] && _pass "provision.sh names the commit of the signoff extension" || _fail "provision.sh names the commit of the signoff extension"
+GSO_VERIFY=$(row_verify gh-signoff-extension)
+[ -n "$GSO_VERIFY" ] && _pass "the gh-signoff-extension verify is in the real list" || _fail "the gh-signoff-extension verify is in the real list"
+# Every machine, and provisioning's own step: a row narrowed to one machine would stop reporting the others.
+GSO_WHO=$(awk -F'\t' '$1 == "gh-signoff-extension" { print $2 "/" $3 }' "$LISTFILE")
+[ "$GSO_WHO" = all/script ] && _pass "the gh-signoff-extension row is for every machine, done by provisioning" || _fail "the gh-signoff-extension row is for every machine, done by provisioning (found: ${GSO_WHO:-none})"
+mkdir -p "$T/gso-stubs"
+cat > "$T/gso-stubs/git" <<'GSO'
+#!/bin/sh
+d="$XDG_DATA_HOME/gh/extensions/gh-signoff"
+if [ $# -eq 4 ] && [ "$1" = -C ] && [ "$2" = "$d" ] && [ "$3" = rev-parse ] && [ "$4" = HEAD ] && [ -d "$d" ]; then cat "$HOME/head"; exit 0; fi
+echo "fatal: cannot change to '$2': No such file or directory" >&2
+exit 128
+GSO
+chmod 755 "$T/gso-stubs/git"
+# gso_case <home name> <folder: ext|parent> <head> <description> <pass|fail>
+gso_case(){
+  local h="$T/home-gso-$1"
+  rm -rf "$h"; mkdir -p "$h/.local/share/gh/extensions"
+  [ "$2" = ext ] && mkdir -p "$h/.local/share/gh/extensions/gh-signoff"
+  printf '%s\n' "$3" > "$h/head"
+  guard "$4" "$GSO_VERIFY" git || return 0
+  run_verify "$GSO_VERIFY" "$h" "$T/gso-stubs"; verdict "$4" "$5"
+}
+gso_case at ext "$GSO_COMMIT" "gh-signoff-extension at the reviewed commit" pass
+gso_case other ext 0000000000000000000000000000000000000000 "gh-signoff-extension at another commit" fail
+gso_case none parent "$GSO_COMMIT" "gh-signoff-extension with no extension folder" fail
+[ ! -s "$VOUT" ] && _pass "and a missing folder prints nothing" || _fail "and a missing folder prints nothing ($(head -n 1 "$VOUT"))"
+
 TAG_ID=io.github.michaelrigart.tagteam
 TAG_VERIFY=$(row_verify tagteam-daemon)
 [ -n "$TAG_VERIFY" ] && _pass "the tagteam-daemon verify is in the real list" || _fail "the tagteam-daemon verify is in the real list"
