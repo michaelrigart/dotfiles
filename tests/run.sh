@@ -360,7 +360,15 @@ if [ -z "$jobs" ]; then
   esac
 fi
 
-RUN_SH_WORK=$(mktemp -d "${TMPDIR:-/tmp}/run-sh.XXXXXX") || exit 2
+# The suites' folders go in here, so never inside the checkout (see --run-one). What is checked is the folder
+# that was made, by its real path, which also serves a suite that starts in a folder of its own.
+made=$(mktemp -d "${TMPDIR:-/tmp}/run-sh.XXXXXX") && RUN_SH_WORK=$(CDPATH='' cd -P -- "$made" && pwd -P) || exit 2
+up=$RUN_SH_WORK
+while [ -n "$up" ]; do
+  [ "$up" -ef .. ] && { rmdir "$RUN_SH_WORK"; echo "run.sh: TMPDIR must be outside this checkout: $TMPDIR" >&2; exit 2; }
+  up=${up%/*}
+done
+case ${TMPDIR:-/} in /*) ;; *) TMPDIR=${RUN_SH_WORK%/*} ;; esac # the suites make folders of their own in it
 export RUN_SH_WORK
 trap 'rm -rf "$RUN_SH_WORK"; [ "$lock_owner" != 1 ] || rm -f "$lock.holder"' EXIT
 trap 'exit 130' INT TERM

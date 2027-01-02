@@ -277,6 +277,10 @@ the branch before the rebase took 297 s on the same evening. What changed for th
   would have started another suite, past its requirements. The runner now refuses it, exit 2.
 - **`claude-settings` reads the log of its 1Password stand-in after the last section.** The section that
   asks chezmoi had moved behind that check, so an unexpected call there went unseen.
+- **`TMPDIR` must lie outside the checkout.** The suites' folders go there, and inside it they brought back
+  the files that vanish under chezmoi. The runner makes its folder, looks where that really is, and
+  refuses one inside the checkout, exit 2. Two checks of the path itself had each let another spelling
+  through. With a relative `TMPDIR` no suite could start; the folder's real path cures that too.
 
 Main moved on once more, with the `gh signoff` change; that rebase had no conflict, and `provision`,
 `provisioning` and `claude-settings` give the same assertions as main's own versions.

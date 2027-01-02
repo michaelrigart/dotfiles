@@ -25,8 +25,9 @@ pass=0; fail=0
 _pass() { printf '  PASS: %s\n' "$1"; pass=$((pass + 1)); }
 _fail() { printf '  FAIL: %s\n    | got: %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/runsh.XXXXXX")"
-trap 'rm -rf "$T"' EXIT
+# A runner takes the folder above its own for the checkout, and refuses a TMPDIR in there: hence $T one level down.
+TOP="$(mktemp -d "${TMPDIR:-/tmp}/runsh.XXXXXX")"; T="$TOP/tests"; mkdir "$T"
+trap 'rm -rf "$TOP"' EXIT
 # Fixture runners lock on their own file, never the machine's; MARK is where fixtures
 # report what they saw of each other.
 export RUN_SH_LOCK="$T/lock" MARK="$T/mark"
@@ -970,6 +971,25 @@ if [ "$out" = "$want" ]; then _pass "without --changed the report is exactly tod
 out="$(rr --changed=)"; rc=$?
 if [ "$rc" = 2 ]; then _pass "--changed= is refused with exit 2"; else _fail "--changed= is refused with exit 2" "exit $rc"; fi
 ran "and names the option" yes 'unknown option: --changed=' "$out"
+
+# Bug caught: a work folder inside the checkout, which chezmoi reads while the suites' files come and go, or a
+# relative one, which a suite started in a folder of its own no longer finds.
+mkdir -p "$R/in/dir"; ln -s "$R/in/dir" "$T/inlink"; ln -s "$R/tests" "$T/testslink"; git init -q "$R/in/nested"
+for t in "$R/in/dir" "$T/inlink" "$T/testslink/.." "$R/in/nested" .; do
+  out="$(TMPDIR=$t rr plainc)"; rc=$?
+  if [ "$rc" = 2 ] && ! grep -q plainc <<<"$out"; then _pass "TMPDIR ${t#"$T/"}: exit 2, and no suite runs"
+  else _fail "TMPDIR ${t#"$T/"}: exit 2, and no suite runs" "exit $rc: $out"; fi
+  ran "TMPDIR ${t#"$T/"}: the runner says what is wrong" yes '^run\.sh: TMPDIR' "$out"
+done
+left=$(find "$R" -name 'run-sh.*')
+if [ -z "$left" ]; then _pass "and it leaves no folder in the checkout"; else _fail "and it leaves no folder in the checkout" "$left"; fi
+rm "$T/inlink" "$T/testslink"
+# Bug caught: a relative TMPDIR outside the checkout that the suite, in its own folder, no longer finds.
+mkdir "$T/rel"; printf '#!/bin/sh\nd=$(mktemp -d "$TMPDIR/x.XXXXXX") && echo "  ok  made $d"\n' > "$R/tests/relc.test.sh"; chmod 755 "$R/tests/relc.test.sh"
+out="$(TMPDIR=../../rel rr relc)"; rc=$?
+if [ "$rc" = 0 ] && [ -n "$(find "$T/rel" -name 'x.*')" ]; then _pass "a relative TMPDIR outside the checkout serves the suites"
+else _fail "a relative TMPDIR outside the checkout serves the suites" "exit $rc: $out"; fi
+rm -r "$T/rel" "$R/tests/relc.test.sh"
 
 # Bug caught: a changed subject not selecting its suite, or selecting every heavy suite.
 reset_repo; edit lib/a.sh; commit "edit a"
